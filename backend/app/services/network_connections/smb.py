@@ -132,6 +132,7 @@ class SmbShare(TailscaleBroker):
         self.target = target
         self.lease_id = uuid4()
         self._generation: int | None = None
+        self._node_id: str | None = None
         self._process: asyncio.subprocess.Process | None = None
         self._pump: asyncio.Task[None] | None = None
         self._ready: asyncio.Future[None] | None = None
@@ -243,6 +244,7 @@ class SmbShare(TailscaleBroker):
                 )
             )
             generation = row.policy_generation
+            self._node_id = row.node_id
         self._generation = generation
         return state
 
@@ -383,6 +385,10 @@ class SmbShare(TailscaleBroker):
             elif isinstance(frame, StatusFrame):
                 if frame.key_expired or frame.backend_state in ("NeedsLogin", "NeedsMachineAuth"):
                     raise ShareUnavailableError(message="The network connection is not signed in.")
+                if frame.node_id and self._node_id and frame.node_id != self._node_id:
+                    raise ShareUnavailableError(
+                        message="The network connection no longer matches its enrolled device."
+                    )
             elif isinstance(frame, ErrorFrame):
                 raise ShareUnavailableError(message=_CODES.get(frame.code, _UNAVAILABLE))
             elif isinstance(frame, CompleteFrame):
