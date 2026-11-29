@@ -63,6 +63,33 @@ logout, but a successful local logout is not evidence that the remote device
 was deleted from the tailnet. The product must retain manual/provider-side
 cleanup state where removal is required.
 
+## SMB mode
+
+`mode` `smb` restores an enrolled node and reads one SMB share for a knowledge
+source. The start frame adds `smb` with `peer_id`, `share`, `prefix`,
+`username`, `password` and `domain`; credentials travel only on stdin. The broker
+dials port 445 on a Tailscale address that the live netmap gives that peer, and
+no frame can name another destination.
+
+After `smb_ready` the parent sends one request at a time:
+
+~~~json
+{"type":"list","id":1,"path":"folder"}
+{"type":"read","id":2,"path":"folder/file.pdf","max_bytes":52428800}
+~~~
+
+Answers are `entries` or `data` frames followed by `done`, or one `failed` frame
+with `refused`, `not_found`, `too_large` or `io_failed`. A `done` with
+`truncated` means the listing is partial. Session errors are
+`peer_unavailable`, `smb_unreachable` and `smb_refused`.
+
+The share adapter has only list, stat and read operations. Every path component
+is checked and a reparse point (symlink, junction, DFS link) is refused. DFS
+referrals are not followed.
+
+`testdata/samba/run.sh` runs the adapter against a disposable Samba container;
+it needs Docker and is not part of `go test ./...`.
+
 ## Local checks
 
 Tests use fake node implementations and protocol pipes; they do not enroll a
