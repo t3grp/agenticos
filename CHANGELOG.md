@@ -19,10 +19,6 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
-### Added
-
-- An invitation to an existing account now also arrives as a notification naming the inviter, the organization and the role, linking to chat where the received-invitations notice offers a Join button. A signed-in invitee no longer only has the invitation deep link, whose accept request errors whenever the invitation cannot be accepted for their account. Genuine refusals on the deep link itself are unchanged. Migration `0376_invitation_received` admits the new `invitation_received` event type.
-
 ### Fixed
 
 - A status read of an eval run no longer returns 429 while the run's own comparison holds the organization comparison claim; only another comparison refuses it.
@@ -34,6 +30,8 @@ Two things are versioned separately from this file and worth knowing about:
 - Upstream v1.94.0 + v1.95.0 sync (this PR) applies upstream revisions `0365_attempt_receipt_only`, `0365_reusable_event_sources`, `0365_routine_tool_settings`, `0365_project_resources`, `0366_shared_mcp_oauth_clients`, `0366_improvement_holdout_share`, `0367_portability_operations`, `0368_password_sign_in_policy`, `0369_run_error_code`, `0371_portable_document_snapshots`, `0371_run_workspace_origins` through `0374_case_from_conversation` after T3 `0367_merge_t3_chat_queue`; the two heads are joined by merge revision `0375_merge_t3_v1950` (one head). The fork stays English-only: the new Dutch desktop start-screen and French/Turkish console translations are not taken. Apply `0365_reusable_event_sources` first: drain and stop old workers before starting upgraded workers or schedulers, then roll out the API — old workers cannot claim source dispatch. Apply `0366_improvement_holdout_share` with API admission and background workers paused, then restart both on the updated code. Stop old API and workers before migration `0374_case_from_conversation`, then start only updated code; mixed-version writes during this upgrade are unsupported. Dataset imports past 10 MB / 10,000 rows are now refused — raise `DATASET_IMPORT_MAX_BYTES` / `DATASET_IMPORT_MAX_ROWS` before upgrading if larger imports are needed. The judge prompt is now v5: earlier eval scores are re-graded from scratch after upgrade, not reused as cached baselines. Live project mounts need sandboxd SDK/image 0.2.40 + the filesystem gateway/exporter pair (feature stays disabled until configured). New projects default to stored files; API clients wanting auto sandbox selection must send `backend: auto`. `select_project_workspace` now selects file context only — use `select_execution_target` for execution. Steering (`"steer": true`) needs all API replicas/workers updated first. If API replicas and workers roll out separately, update all of them before clients send steering requests. Deploy API + workers together. Migration `0363_app_bases_have_no_org` (from the 1.93.0 sync) still applies: it nulls org on app-scoped KBs — check app-scoped KBs bound to agents before upgrading.
 
 ### Added
+
+- An invitation to an existing account now also arrives as a notification naming the inviter, the organization and the role, linking to chat where the received-invitations notice offers a Join button. A signed-in invitee no longer only has the invitation deep link, whose accept request errors whenever the invitation cannot be accepted for their account. Genuine refusals on the deep link itself are unchanged. Migration `0376_invitation_received` admits the new `invitation_received` event type.
 
 - Projects with live file mounts under `/project/<lease UUID>` in private Docker workspaces, plus project grouping, project file context separate from command execution, and `select_execution_target`.
 - Reusable webhook event sources with provider presets, Vault-backed auth and independent routine/workflow subscribers; event sources bind to organization Vault secrets including dedicated inbound Basic credentials.
