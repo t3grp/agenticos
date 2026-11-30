@@ -244,7 +244,7 @@ test.describe("desktop pointer controls", () => {
     await expect(appearance).toBeVisible();
     // The look lives in the "Style" group; "Corners" and "Text size" now
     // carry their own "Standard" radios, so an unscoped name is ambiguous.
-    const style = appearance.getByRole("group", { name: "Style" });
+    const style = appearance.getByRole("radiogroup", { name: "Style" });
     for (const theme of ["Light", "Dark"]) {
       await page.setViewportSize(
         theme === "Light" ? { width: 1440, height: 1000 } : { width: 900, height: 640 },
@@ -345,25 +345,41 @@ test.describe("desktop pointer controls", () => {
       await expect(panel.getByRole("treeitem")).toHaveCount(120);
       await settleEntrances(page);
 
+      // The fork's workspace rail (48px, WorkspaceRail) sits at the chat
+      // surface's far right, between the docked panel and the surface edge,
+      // so the panel docks flush against the rail rather than the edge:
+      // upstream's rightGap == 0 assumes no rail. The rail is absent in the
+      // constrained overlay layout below, where it is not rendered, so its
+      // absence is reported as 0 rather than failing the geometry read.
       const dockGeometry = () =>
         panel.evaluate((element) => {
-          const chat = element.closest(".chat-surface")?.getBoundingClientRect();
+          const surface = element.closest(".chat-surface");
+          const chat = surface?.getBoundingClientRect();
           const container = element.parentElement?.getBoundingClientRect();
+          const railElement = surface?.querySelector<HTMLElement>('[data-tour="chat-workspace"]');
           if (!chat || !container)
             throw new Error("The Files panel has no chat surface or container");
           const files = element.getBoundingClientRect();
+          const rail = railElement?.getBoundingClientRect();
           return {
             container: Math.round(container.width),
             files: Math.round(files.width),
             percentage: (100 * files.width) / container.width,
             rightGap: Math.round(chat.right - files.right),
+            rail: rail ? Math.round(rail.width) : 0,
+            panelToRail: rail ? Math.round(rail.left - files.right) : 0,
           };
         });
+      const expectDocked = async (width: number) => {
+        await expect.poll(dockGeometry).toMatchObject({ files: width, rail: 48, panelToRail: 0 });
+        const geometry = await dockGeometry();
+        expect(geometry.rightGap).toBe(geometry.rail);
+      };
       const resize = panel.getByRole("separator", { name: "Resize workspace" });
       const maximize = panel.getByRole("button", { name: "Expand workspace", exact: true });
       await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(55, 1);
-      await expect.poll(async () => (await dockGeometry()).rightGap).toBe(0);
       const initialFiles = (await dockGeometry()).files;
+      await expectDocked(initialFiles);
       const handle = await resize.boundingBox();
       if (!handle) throw new Error("The docked Files panel has no visible resize handle");
       const x = handle.x + handle.width / 2;
@@ -375,12 +391,12 @@ test.describe("desktop pointer controls", () => {
       await expect
         .poll(async () => Math.abs((await dockGeometry()).files - initialFiles - 40))
         .toBeLessThanOrEqual(1);
-      await expect.poll(async () => (await dockGeometry()).rightGap).toBe(0);
       const resizedFiles = (await dockGeometry()).files;
+      await expectDocked(resizedFiles);
       await clickCenter(page, maximize);
       await expect.poll(async () => (await panel.boundingBox())?.width).toBe(1680);
       await clickCenter(page, panel.getByRole("button", { name: "Dock workspace" }));
-      await expect.poll(dockGeometry).toMatchObject({ files: resizedFiles, rightGap: 0 });
+      await expectDocked(resizedFiles);
 
       await resize.press("Home");
       await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(35, 1);

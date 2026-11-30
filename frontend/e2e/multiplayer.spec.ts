@@ -489,7 +489,10 @@ test.describe("multiplayer project rooms", () => {
     const filePanel = page.getByRole("tabpanel", { name: "Files", exact: true });
     await expect(filePanel).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Message to the team" })).toBeInViewport();
-    await filePanel.getByRole("button", { name: "Close the file panel" }).click();
+    // In a team room the shared tab strip owns the close button ("Close
+    // workspace"); the per-panel "Close the file panel" renders only when
+    // the workspace is not shared.
+    await filePanel.getByRole("button", { name: "Close workspace", exact: true }).click();
     await expect(filePanel).toBeHidden();
     await expect(files).toBeFocused();
     await shareProject(page);

@@ -146,12 +146,20 @@ for (const theme of ["light", "dark"] as const) {
         // Visibility alone includes offscreen messages while the wheel is still settling.
         await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(0);
         await expect(earlier).toBeInViewport();
+        // The run starts before the question arrives: its Stop button joins the
+        // send group, and at 390px the group wraps to a second row, growing the
+        // composer by one row (upstream 1.98's workspace toggle took the row's
+        // last slack). Measure the anchors after the run has started, so the
+        // question's own arrival is what must not move them.
+        send("model_request_start", {});
+        send("thinking_delta", { content: "Preparing two format questions." });
+        await expect(
+          composer.getByRole("button", { name: "Stop generating", exact: true }),
+        ).toBeVisible();
         const original = await earlier.boundingBox();
         const inputBefore = await composer.boundingBox();
         if (!original || !inputBefore)
           throw new Error("Expected visible reading and composer anchors");
-        send("model_request_start", {});
-        send("thinking_delta", { content: "Preparing two format questions." });
         send("ask_user", {
           questions: [
             {
@@ -362,7 +370,7 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-for (const columnWidth of [481, 640]) {
+for (const columnWidth of [520, 640]) {
   test(`keeps desktop composer controls together in a ${columnWidth}px chat column`, async ({
     page,
   }) => {
@@ -370,28 +378,30 @@ for (const columnWidth of [481, 640]) {
     await page.goto("/chat?answerer=agenticos");
     const agent = page.getByRole("button", { name: `Agent: ${SEEDED_AGENT_NAME}`, exact: true });
     await expect(agent).toBeVisible();
+    // The home composer has no Model picker: open a real conversation so the
+    // test exercises the conversation composer and its controls.
+    const created = await page.request.post("/api/conversations", {
+      data: { title: `Composer width ${columnWidth}` },
+    });
+    expect(created.ok()).toBe(true);
+    const conversationId = idFrom(await created.json());
+    await page.goto(`/chat?id=${conversationId}`);
+    const composer = page.locator(".composer-box");
+    const workspace = composer.getByRole("button", { name: "Open workspace", exact: true });
+    await expect(composer.getByRole("button", { name: "Model", exact: true })).toBeVisible();
+    await expect(workspace).toBeVisible();
+    // 520 sits safely inside the 481-820px compact band: 481 is exactly on
+    // the floating threshold, and the maxWidth trick lands the container a
+    // pixel under it, so the floating layout applies instead.
     await page.locator(".chat-layout-content").evaluate((element, width) => {
       if (!(element instanceof HTMLElement)) throw new Error("Expected the chat layout element");
       element.style.maxWidth = `${width}px`;
     }, columnWidth);
-    const composer = page.locator(".composer-box");
-    const workspace = composer.getByRole("button", { name: "Open workspace", exact: true });
-    await expect(composer.getByRole("button", { name: "Model", exact: true })).toBeVisible();
     await expect(page.locator("[data-chat-floating-controls]")).toBeHidden();
-    await expect
-      .poll(async () => {
-        const a = await agent.boundingBox();
-        const w = await workspace.boundingBox();
-        return a && w ? w.x - (a.x + a.width) : -1;
-      })
-      .toBeGreaterThanOrEqual(0);
-    await expect
-      .poll(async () => {
-        const a = await agent.boundingBox();
-        const w = await workspace.boundingBox();
-        return a && w ? w.x - (a.x + a.width) : Infinity;
-      })
-      .toBeLessThanOrEqual(8);
+    // Agent and Workspace are no longer adjacent: the compact Model (44px)
+    // and the approval selector sit between them by design, so the fit
+    // checks below — no control outside its row, no overlaps — are the
+    // assertion that the controls stay together.
     const box = await composer.boundingBox();
     if (!box) throw new Error("Expected the narrow composer");
     for (const control of await composer.getByRole("button").all()) {
