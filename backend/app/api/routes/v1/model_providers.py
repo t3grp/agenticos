@@ -15,6 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, status
 
 from app.agents.model_resolver import PROVIDERS, ModelApi, is_decision_api
+from app.agents.profile_pricing import catalog_token_pricing
 from app.api.deps import (
     Auth,
     ModelProfileSvc,
@@ -29,6 +30,7 @@ from app.core.claude_subscription import CLAUDE_SUBSCRIPTION_PROVIDER
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.field_errors import refused_field
 from app.core.permissions import Perm
+from app.schemas.currency import CurrencyContext
 from app.schemas.model_profile import (
     ImageModelRead,
     ImageProviderList,
@@ -71,6 +73,14 @@ from app.services.video_models import providers as video_providers
 from app.services.workflow_media_catalog import video_support
 
 router = APIRouter()
+
+
+@router.get(
+    "/currencies", response_model=CurrencyContext, dependencies=[Depends(require(Perm.AGENTS_VIEW))]
+)
+async def currency_context(service: ModelProfileSvc, ctx: Auth) -> Any:
+    """Effective organization currency and manual rates; never provider credentials."""
+    return await service.currency_context(ctx)
 
 
 @router.get(
@@ -132,7 +142,8 @@ async def list_model_profiles(service: ModelProfileSvc, ctx: Auth) -> Any:
 async def create_model_profile(
     data: ModelProfileCreate, service: ModelProfileSvc, ctx: Auth
 ) -> Any:
-    """Define a selectable model backed by one of the organization's keys."""
+    """Define a selectable model backed by one of the organization's keys,
+    with optional custom USD token prices."""
     profile = await service.create_profile(
         ctx,
         label=data.label,
@@ -144,6 +155,7 @@ async def create_model_profile(
         region=data.region,
         params=data.params,
         fallback_profile_ids=data.fallback_profile_ids,
+        custom_pricing=data.custom_pricing,
     )
     return await service.profile_view(ctx, profile)
 
@@ -156,7 +168,7 @@ async def create_model_profile(
 async def update_model_profile(
     profile_id: UUID, data: ModelProfileUpdate, service: ModelProfileSvc, ctx: Auth
 ) -> Any:
-    """Change a model's key, endpoint, API, settings or name in place.
+    """Change a model's key, endpoint, API, prices, settings or name in place.
 
     The profile keeps its id, so every agent on it uses the change from its next
     run - rotating a key is one call rather than a new model and a republish of
@@ -430,7 +442,11 @@ async def list_provider_models(
     api: ModelApi | None = None,
     refresh: bool = False,
 ) -> Any:
-    """List models; `refresh` bypasses this API replica's cache, preserving key and endpoint checks."""
+    """List models; `refresh` rereads metadata while preserving key and endpoint checks.
+
+    Bedrock uses catalog/account availability metadata and never tests inference
+    from this read route. Invocation permissions still belong to an explicit run.
+    """
     if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
         if secret_id is not None:
             raise refused_field(
@@ -499,6 +515,24 @@ async def list_provider_models(
             total=len(choices),
             source="live" if secret_id is not None else "unlisted",
         )
+    if provider == "bedrock" and base_url is None and secret_id is not None:
+        # An AWS key pair, not an API key: listed from Bedrock itself.
+        choices = await secrets.bedrock_models(ctx, secret_id, refresh=refresh)
+        return ProviderModelList(
+            items=[
+                ProviderModelRead(
+                    id=model.id,
+                    name=model.name,
+                    context_length=None,
+                    output_modalities=list(model.output_modalities),
+                    apis=[],
+                    chat_capable=stated_outputs(provider, model.id, model.output_modalities).chat,
+                )
+                for model in choices
+            ],
+            total=len(choices),
+            source="live",
+        )
     if (
         base_url is None
         and (spec := PROVIDERS.get(provider)) is not None
@@ -543,6 +577,7 @@ async def list_provider_models(
             ProviderModelRead(
                 id=entry.id,
                 name=entry.name,
+                automatic_pricing=catalog_token_pricing(provider, entry.id),
                 context_length=entry.context_length,
                 output_modalities=list(entry.output_modalities),
                 apis=[api for api in ("chat", "responses") if api in entry.surfaces],

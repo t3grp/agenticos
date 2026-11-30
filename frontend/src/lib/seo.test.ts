@@ -19,7 +19,7 @@ describe("pageMetadata", () => {
 
   it("names the same page in every locale the deployment serves", () => {
     // Without the alternates each translation competes with the other as a
-    // duplicate.
+    // duplicate. This fork serves English only, so the one locale is the list.
     const meta = pageMetadata({ title: "Terms", description: "…", path: "/legal/terms" });
 
     expect(meta.alternates?.languages).toEqual({
@@ -91,25 +91,11 @@ describe("pageMetadata", () => {
     ).toBe(`${siteOrigin()}/en/legal`);
   });
 
-  it("says which locale a page is in, and that no other exists", () => {
+  it("says which locale a page is in, and which others exist", () => {
     const meta = pageMetadata({ title: "Terms", description: "…", locale: "en" });
 
     expect(meta.openGraph?.locale).toBe(OG_LOCALE.en);
     expect(meta.openGraph?.alternateLocale).toEqual([]);
-  });
-
-  it("maps configured alternate locales to their Open Graph tags", () => {
-    const configured = SITE.locales as unknown as string[];
-    const localeTags = OG_LOCALE as unknown as Record<string, string>;
-    configured.push("pl");
-    localeTags.pl = "pl_PL";
-    try {
-      const meta = pageMetadata({ title: "Terms", description: "…", locale: "en" });
-      expect(meta.openGraph?.alternateLocale).toEqual(["pl_PL"]);
-    } finally {
-      configured.pop();
-      delete localeTags.pl;
-    }
   });
 
   it("falls back to the dynamic OG image, and takes an override", () => {

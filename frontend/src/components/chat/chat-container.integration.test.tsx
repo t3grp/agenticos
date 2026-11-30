@@ -4,14 +4,15 @@ import {
   act,
   configure,
   fireEvent,
-  render,
+  render as renderView,
   renderHook,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextIntlClientProvider } from "next-intl";
+import type { ReactNode } from "react";
 
 import { announceChange } from "@/lib/live-updates";
 import type { ChangeEvent } from "@/types/change-events";
@@ -200,6 +201,17 @@ vi.mock("@/hooks/use-websocket", () => ({
     };
   },
 }));
+
+// The current-browser admission clock uses the real locale context.
+function render(ui: ReactNode) {
+  return renderView(ui, {
+    wrapper: ({ children }) => (
+      <NextIntlClientProvider locale="en" messages={{}}>
+        {children}
+      </NextIntlClientProvider>
+    ),
+  });
+}
 
 /** Replay one server frame onto the mounted chat, the way the socket would. */
 function receive(type: string, data: Record<string, unknown>): void {
@@ -1240,8 +1252,14 @@ describe("the chat container - answering a durable question", () => {
       await waitFor(() => expect(screen.getByText("report.md")).toBeVisible());
       expect(composer).toHaveValue("An unsent room draft");
 
-      await userEvent.click(screen.getByRole("button", { name: "Close the file panel" }));
-      await waitFor(() => expect(screen.queryByText("report.md")).toBeNull());
+      // The shared workspace has no in-panel close button; the toggle that
+      // opened the panel closes it, and focus stays on it. The panel stays
+      // mounted once opened (its reader is kept) but hidden, so it leaves
+      // the accessibility tree when closed.
+      await userEvent.click(files);
+      await waitFor(() => expect(files).toHaveAttribute("aria-expanded", "false"));
+      // A closed shared panel leaves the accessibility tree entirely.
+      expect(screen.queryByRole("tabpanel", { name: "Files" })).toBeNull();
       expect(files).toHaveFocus();
       expect(composer).toHaveValue("An unsent room draft");
       expect(composer).toBeEnabled();
@@ -1312,7 +1330,7 @@ describe("the chat container - answering a durable question", () => {
               : "Mention the agent you want in the room composer and ask them to open the browser or computer.",
           ),
         ).toBeNull();
-        await userEvent.click(screen.getByRole("button", { name: "Close workspace panel" }));
+        await userEvent.click(screen.getByRole("button", { name: "Close workspace" }));
       },
     );
 
@@ -1323,10 +1341,17 @@ describe("the chat container - answering a durable question", () => {
         "You can read this room. Posting requires permission to use its project.",
       );
       expect(screen.queryByRole("textbox", { name: "Message to the team" })).toBeNull();
-      await userEvent.click(await screen.findByRole("button", { name: /^Show the files/ }));
+      const files = await screen.findByRole("button", { name: /^Show the files/ });
+      await userEvent.click(files);
       await waitFor(() => expect(screen.getByText("report.md")).toBeVisible());
-      await userEvent.click(screen.getByRole("button", { name: "Close the file panel" }));
-      await waitFor(() => expect(screen.queryByText("report.md")).toBeNull());
+      // The shared workspace has no in-panel close button; the toggle that
+      // opened the panel closes it. The panel stays mounted once opened
+      // (its reader is kept) but hidden, so it leaves the accessibility
+      // tree when closed.
+      await userEvent.click(files);
+      await waitFor(() => expect(files).toHaveAttribute("aria-expanded", "false"));
+      // A closed shared panel leaves the accessibility tree entirely.
+      expect(screen.queryByRole("tabpanel", { name: "Files" })).toBeNull();
     });
 
     it("joins an empty room only after its successful history load and displays colleague presence", async () => {
@@ -1616,7 +1641,7 @@ describe("the chat container - hosted workspace with a restored decision", () =>
       const promptsBefore = socket.send.mock.calls.filter(([frame]) => frame.message).length;
       fireEvent.submit(start.closest("form")!);
       expect(socket.send.mock.calls.filter(([frame]) => frame.message)).toHaveLength(promptsBefore);
-      await userEvent.click(screen.getByRole("button", { name: "Close workspace panel" }));
+      await userEvent.click(screen.getByRole("button", { name: "Close workspace" }));
     },
   );
 });
@@ -3953,4 +3978,72 @@ it("starts with an empty composer after leaving a first-created chat for New cha
   expect(messageOf(freshComposer)).toBe("");
   conversations.unmount();
   client.clear();
+});
+
+// The live environment is a private main-chat control, not a Builder/test tool.
+it.each([
+  { main: true, canRun: true, shown: true },
+  { main: true, canRun: false, shown: false },
+  { main: false, canRun: true, shown: false },
+])(
+  "gates manual environments for main=$main and can_run=$canRun",
+  async ({ main, canRun, shown }) => {
+    const base = get.getMockImplementation()!;
+    get.mockImplementation((url: string) =>
+      url === "/agents"
+        ? Promise.resolve({
+            items: [
+              {
+                id: "environment-agent",
+                slug: "environment-agent",
+                name: "Environment agent",
+                status: "published",
+                can_run: canRun,
+                published_capabilities: ["browser_use", "computer_use"],
+              },
+            ],
+            total: 1,
+          })
+        : base(url),
+    );
+    useAgentSelectionStore.setState({ selectedAgentId: "environment-agent" });
+    mount(undefined, undefined, undefined, undefined, main);
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/agents", expect.anything()));
+    if (shown) {
+      expect(await screen.findByRole("button", { name: "Open workspace" })).toBeInTheDocument();
+    } else {
+      await waitFor(() => expect(screen.getByRole("textbox")).toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: "Open workspace" })).not.toBeInTheDocument();
+    }
+    expect(vi.mocked(apiClient.post)).not.toHaveBeenCalled();
+    expect(
+      get.mock.calls.some(([url]) => typeof url === "string" && url.includes("/environments?")),
+    ).toBe(false);
+  },
+);
+
+it("opens only the rendered chat settings entry point from the slash command", async () => {
+  mount();
+  const hiddenTrigger = document.createElement("button");
+  hiddenTrigger.setAttribute("data-chat-settings-trigger", "");
+  const hiddenClick = vi.fn();
+  hiddenTrigger.addEventListener("click", hiddenClick);
+  document.body.prepend(hiddenTrigger);
+  try {
+    const triggers = document.querySelectorAll<HTMLButtonElement>("[data-chat-settings-trigger]");
+    const visible = [...triggers].find((trigger) => trigger !== hiddenTrigger);
+    if (!visible) throw new Error("Missing chat settings trigger");
+    const rect = new DOMRect(100, 10, 44, 44);
+    vi.spyOn(visible, "getClientRects").mockReturnValue(
+      Object.assign([rect], { item: (index: number) => (index === 0 ? rect : null) }),
+    );
+    const editor = screen.getByRole("textbox", { name: "Type a message..." });
+    await userEvent.type(editor, "/settings");
+    await userEvent.keyboard("{Enter}");
+    expect(visible).toHaveAttribute("data-state", "open");
+    expect(hiddenClick).not.toHaveBeenCalled();
+    expect(socket.send).not.toHaveBeenCalled();
+  } finally {
+    hiddenTrigger.remove();
+  }
 });
