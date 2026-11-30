@@ -279,7 +279,7 @@ async def test_custom_rates_reach_creation_and_an_explicit_null_restores_automat
     stored = _stored("gpt-4.1")
     update = AsyncMock(return_value=stored)
     app.dependency_overrides[deps.get_model_profile_service] = lambda: MagicMock(
-        update_profile=update
+        update_profile=update, profile_view=AsyncMock(return_value=stored)
     )
     response = await client.patch(
         f"{_V1}/providers/model-profiles/{stored.id}", json={"custom_pricing": None}

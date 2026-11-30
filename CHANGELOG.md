@@ -22,6 +22,7 @@ Two things are versioned separately from this file and worth knowing about:
 ### Fixed
 
 - A status read of an eval run no longer returns 429 while the run's own comparison holds the organization comparison claim; only another comparison refuses it.
+- The authoring assistant no longer adds `babysit_pr`, `burst`, `council`, `harness` or `sol_loop` by proposal: their tools reach GitHub, a sandbox session or another agent, so their limits are set in the Builder like the other reaches-outside capabilities. New `agent_messages`, `eval_tool_tuning`, `proof_scenario` and `secret_request` stay inside the deployment.
 
 ### Upstream sync
 

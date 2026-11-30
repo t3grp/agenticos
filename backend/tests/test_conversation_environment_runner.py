@@ -34,6 +34,12 @@ def case(runner_with_mocks, monkeypatch):
         "app.services.agent_runner.conversation_share_repo.has_edit_share",
         AsyncMock(return_value=False),
     )
+    # Upstream 1.96/1.97/1.98 narrows the audience for explicit rooms in
+    # `_assemble`; these are private chats, so the check answers False.
+    monkeypatch.setattr(
+        "app.services.agent_runner.conversation_repo.is_explicit_room",
+        AsyncMock(return_value=False),
+    )
     return runner_with_mocks
 
 

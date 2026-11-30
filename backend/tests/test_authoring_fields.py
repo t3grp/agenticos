@@ -546,6 +546,7 @@ def test_a_change_is_taken_as_accepted_only_where_it_adds_a_capability():
 
 STAYS_INSIDE = frozenset(
     {
+        "agent_messages",
         "artifacts",
         "ask_user",
         "background_tools",
@@ -556,6 +557,7 @@ STAYS_INSIDE = frozenset(
         "context",
         "conversation_search",
         "drafts",
+        "eval_tool_tuning",
         "follow_ups",
         "guardrails",
         "image_generation",
@@ -564,6 +566,8 @@ STAYS_INSIDE = frozenset(
         "memory_files",
         "planning",
         "projects",
+        "proof_scenario",
+        "secret_request",
         "skills",
         "system_reminders",
         "text_to_speech",
@@ -585,16 +589,21 @@ class TestNothingThatReachesOutIsAdded:
 
         assert {
             "background_tasks",
+            "babysit_pr",
             "browser_use",
+            "burst",
             "channel_actions",
             "channel_tools",
             "coding_agent",
             "computer_use",
+            "council",
             "external_acp",
+            "harness",
             "mirage",
             "monitor",
             "phone_calls",
             "sandbox",
+            "sol_loop",
             "subagents",
             "web_fetch",
             "web_research",
