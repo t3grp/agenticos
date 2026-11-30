@@ -26,6 +26,8 @@ Two things are versioned separately from this file and worth knowing about:
 - A browse restored under the output guard stays at that sign-in's origin again: the sync had dropped the protected-origin pin from the request interceptor.
 - A live approval card is no longer answerable by any holder of `approvals:decide`: a member or builder holds it at `OWN` for runs they started, which is the approvals queue's own-run exception, not a live-card authority. The live path admits only a privileged decider, or the run's own person answering their own platform call that always asks.
 - Isolated eval runs execute the new read-only tools that stay inside the deployment (`agent_messages`, `harness_sessions`, `proof_scenario_verdict`) and hold the ones that reach GitHub (`babysit_pr` checks and rate limit).
+- A protected browser sign-in is restored again: the sync had dropped the restore from `open_page`, so its cookies were never written and the output guard was never installed, and a malformed context id could fall back to the default context. The restore, the guard, and the malformed-context refusal are back.
+- The Files panel opens from the workspace tabs again: the tabs drive only the workspace host, and the panel answered only to the panel store, so a tab-opened panel stayed empty. Either owner opening now shows it, and a host close also clears the store.
 
 ### Upstream sync
 

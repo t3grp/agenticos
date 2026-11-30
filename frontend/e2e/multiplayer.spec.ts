@@ -486,9 +486,7 @@ test.describe("multiplayer project rooms", () => {
     expect(workspace.ok(), `reading the room workspace: ${workspace.status()}`).toBe(true);
     const files = page.getByRole("button", { name: /^Show the files/ });
     await files.click();
-    const filePanel = page
-      .getByRole("complementary")
-      .filter({ has: page.getByRole("button", { name: "Close the file panel" }) });
+    const filePanel = page.getByRole("tabpanel", { name: "Files", exact: true });
     await expect(filePanel).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Message to the team" })).toBeInViewport();
     await filePanel.getByRole("button", { name: "Close the file panel" }).click();

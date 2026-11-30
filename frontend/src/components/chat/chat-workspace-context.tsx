@@ -99,6 +99,13 @@ export function ChatWorkspaceProvider({
   const [lastPanel, setLastPanel] = useState<WorkspacePanel | null>(null);
   const close = useCallback(() => {
     setActivePanel(null);
+    // The Files panel also answers to the browser-panel store (WorkspacePanels
+    // passes `open={surface === "files"}`). A host close that left the store
+    // saying files would make the toggle's next click close an already-closed
+    // panel instead of opening it. Read through getState so this callback
+    // keeps its identity.
+    if (useBrowserPanelStore.getState().surface === "files")
+      useBrowserPanelStore.getState().close();
     requestAnimationFrame(() => {
       if (opener.current?.isConnected) opener.current.focus();
     });

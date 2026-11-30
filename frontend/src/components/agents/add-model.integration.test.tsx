@@ -2701,6 +2701,12 @@ it("discovers Bedrock metadata with the selected AWS credential and updates it o
   ];
   state.models = [{ id: "amazon.nova-pro-v1:0", name: "Nova Pro" }];
   mount();
+  // The fork never auto-picks a key when several exist: a personal key must
+  // not silently become the org-wide choice, so the first listing goes out
+  // with no credential and follows the key once one is picked.
+  expect(listingRequests).toHaveBeenLastCalledWith("bedrock", undefined, undefined, false);
+  await userEvent.click(screen.getByLabelText("Key"));
+  await userEvent.click(screen.getByRole("option", { name: /AWS A/ }));
   expect(listingRequests).toHaveBeenLastCalledWith("bedrock", undefined, "aws-a", false);
   await userEvent.click(screen.getByLabelText("Model"));
   expect(screen.getByRole("option", { name: /Nova Pro/ })).toBeVisible();

@@ -128,8 +128,12 @@ function Files({
   const closeAttachment = useFilePreviewStore((state) => state.close);
   const selectAttachment = useFilePreviewStore((state) => state.select);
   const sourcesOpen = useSourcesPanelStore((state) => state.isOpen);
+  // The panel answers to two owners: the workspace host (tabs, Escape,
+  // attachment requests) and the panel store, which WorkspacePanels reads as
+  // `open`. Either owner opening shows the panel; the tabs drive only the
+  // host, so `??` here left a tab-opened panel invisible.
   const visible =
-    (controlledOpen ?? host.activePanel === "files") && !sourcesOpen && !beforeFirstMessage;
+    (controlledOpen || host.activePanel === "files") && !sourcesOpen && !beforeFirstMessage;
   const [opened, setOpened] = useState(visible);
   if (visible && !opened) setOpened(true);
   useEffect(() => {

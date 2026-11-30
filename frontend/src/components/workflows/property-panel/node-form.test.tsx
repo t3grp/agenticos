@@ -451,7 +451,9 @@ describe("NodeForm sections", () => {
       expect(screen.queryByLabelText("Provider")).toBeNull();
       expect(screen.queryByText("secret-kind:api_key")).toBeNull();
       expect(screen.getByLabelText("Filename")).toBeVisible();
-      expect(screen.getByLabelText("Budget ceiling")).toBeVisible();
+      // Upstream renders a top-level `max_cost_usd` as a monetary input,
+      // labelled by currency rather than by the schema title.
+      expect(screen.getByLabelText("Limit (USD)")).toBeVisible();
       expect(screen.getByText("Reference image")).toBeVisible();
       fireEvent.click(screen.getByRole("button", { name: "Choose media model" }));
       expect(updateNodeConfig).toHaveBeenCalledWith("N", {

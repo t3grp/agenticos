@@ -21,7 +21,7 @@ import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
 import anyio
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from cdp_use import CDPClient
     from cdp_use.cdp.emulation.commands import SetUserAgentOverrideParameters
     from cdp_use.cdp.emulation.types import UserAgentBrandVersion
+    from cdp_use.cdp.network.types import CookieParam
     from cdp_use.cdp.storage.commands import SetCookiesParameters
 
 from app.agents.browser_sign_ins import (
@@ -80,6 +81,7 @@ from app.core.browser_fill import BrowserFillReason, BrowserFillRefused
 from app.core.browser_session import (
     CredentialGeneration,
     ProtectedSignIn,
+    protected_cookie_params,
     request_at_origin,
 )
 from app.core.config import settings
@@ -1768,7 +1770,17 @@ async def open_page(  # pragma: no cover - needs a live browser
                         "disposeOnDetach": True,
                     }
                 )
-                context_id = context["browserContextId"]
+                # A malformed context id must never fall back to the default
+                # context: that is exactly the leak an isolated context exists
+                # to prevent.
+                created_context = context.get("browserContextId")
+                if not isinstance(created_context, str) or not created_context:
+                    if protected_sign_in is not None:
+                        raise BrowserContinuationRefused(
+                            BrowserContinuationReason.PROTECTION_UNAVAILABLE
+                        )
+                    raise EndpointError("The browser did not allocate an isolated context.")
+                context_id = created_context
                 # The tab is created empty and navigated afterwards, which is not a
                 # detail: `createTarget` with a URL starts navigating before there is a
                 # session to attach, so the first command lands in an execution context
@@ -1860,26 +1872,48 @@ async def open_page(  # pragma: no cover - needs a live browser
                     },
                     session_id=session,
                 )
-            if retained is None:
-                cookies = [cookie for sign_in in sign_ins for cookie in sign_in.cookies]
-                if cookies:
-                    await client.send.Storage.setCookies(
-                        params=restored_cookie_parameters(cookies, context_id)
-                    )
-                if any(sign_in.local_storage for sign_in in sign_ins):
-                    await client.send.Page.addScriptToEvaluateOnNewDocument(
-                        params={"source": restore_script(list(sign_ins))}, session_id=session
-                    )
             page = CdpPage(
                 client,
                 session,
                 replace(policy, allow_blank=retained is not None or keep is not None),
                 context_id=context_id or "",
             )
+            if retained is None:
+                if protected_sign_in is not None:
+                    # Sticky taint is installed before any cookie or navigation
+                    # reaches this context; the sync dropped this restore.
+                    page.inherited_credentials = protected_sign_in.provenance.credential_generations
+                    page.protect_credentials(protected_sign_in.provenance.origin)
+                if protected_sign_in is not None:
+                    # Protected cookies carry a `url` scope, not a `domain`, so
+                    # they must not go through `restored_cookie_parameters` (its
+                    # projection drops `url`). They were strictly validated by
+                    # `protected_cookie_params` before this SDK-only bridge.
+                    protected_cookies = protected_cookie_params(protected_sign_in)
+                    if protected_cookies:
+                        params: SetCookiesParameters = {
+                            "cookies": cast(list[CookieParam], protected_cookies),
+                        }
+                        if context_id is not None:
+                            params["browserContextId"] = context_id
+                        await client.send.Storage.setCookies(params=params)
+                else:
+                    cookies = [cookie for sign_in in sign_ins for cookie in sign_in.cookies]
+                    if cookies:
+                        await client.send.Storage.setCookies(
+                            params=restored_cookie_parameters(cookies, context_id)
+                        )
+                if any(sign_in.local_storage for sign_in in sign_ins):
+                    await client.send.Page.addScriptToEvaluateOnNewDocument(
+                        params={"source": restore_script(list(sign_ins))}, session_id=session
+                    )
             if retained is not None:
                 await page._read_viewport()
             if retained is None and start_url is not None:
-                await page.navigate(start_url)
+                if protected_sign_in is None:
+                    await page.navigate(start_url)
+                else:
+                    await page.navigate_protected(protected_sign_in.provenance.origin)
             if keep is not None:
                 if context_id is None or target is None:
                     raise EndpointError("The browser did not create an owned tab.")
