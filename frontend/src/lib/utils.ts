@@ -177,15 +177,6 @@ export function formatCostUsd(amount: number): string {
 }
 
 /**
- * A run's cost, with "+" when some of its steps could not be priced. Below the
- * display floor "<$0.0001" already reads as a bound, so it takes no "+".
- */
-export function formatRunCostUsd(amount: number, partial: boolean): string {
-  const cost = formatCostUsd(amount);
-  return partial && !cost.startsWith("<") ? `${cost}+` : cost;
-}
-
-/**
  * How long until an instant, human-readable, or null when it is past or not
  * an instant. A parked question's expiry reads as the time left to answer it,
  * never as a negative span - the sweep ends it, and until then the number only
