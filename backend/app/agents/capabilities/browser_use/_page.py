@@ -1827,7 +1827,15 @@ async def open_page(  # pragma: no cover - needs a live browser
                         params={"timezoneId": route.timezone}, session_id=session
                     )
             if route is None or not route.managed_proxy_enforced:
-                await _intercept(client, session, route, policy.allowed_domains)
+                await _intercept(
+                    client,
+                    session,
+                    route,
+                    policy.allowed_domains,
+                    protected_origin=None
+                    if protected_sign_in is None
+                    else protected_sign_in.provenance.origin,
+                )
             await client.send.Page.addScriptToEvaluateOnNewDocument(
                 params={"source": _STEALTH_JS}, session_id=session
             )

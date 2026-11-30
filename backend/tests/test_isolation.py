@@ -781,6 +781,8 @@ class TestTheListOfLiveReads:
     HELD_READS = frozenset(
         {
             "capability:artifacts.preview_artifact",
+            "capability:babysit_pr.babysit_pr_check",
+            "capability:babysit_pr.babysit_pr_rate_limit",
             "capability:visuals.preview_visual",
             "capability:channel_actions.find_chat_channels",
             "capability:channel_actions.list_chat_connections",

@@ -23,6 +23,9 @@ Two things are versioned separately from this file and worth knowing about:
 
 - A status read of an eval run no longer returns 429 while the run's own comparison holds the organization comparison claim; only another comparison refuses it.
 - The authoring assistant no longer adds `babysit_pr`, `burst`, `council`, `harness` or `sol_loop` by proposal: their tools reach GitHub, a sandbox session or another agent, so their limits are set in the Builder like the other reaches-outside capabilities. New `agent_messages`, `eval_tool_tuning`, `proof_scenario` and `secret_request` stay inside the deployment.
+- A browse restored under the output guard stays at that sign-in's origin again: the sync had dropped the protected-origin pin from the request interceptor.
+- A live approval card is no longer answerable by any holder of `approvals:decide`: a member or builder holds it at `OWN` for runs they started, which is the approvals queue's own-run exception, not a live-card authority. The live path admits only a privileged decider, or the run's own person answering their own platform call that always asks.
+- Isolated eval runs execute the new read-only tools that stay inside the deployment (`agent_messages`, `harness_sessions`, `proof_scenario_verdict`) and hold the ones that reach GitHub (`babysit_pr` checks and rate limit).
 
 ### Upstream sync
 

@@ -20,7 +20,7 @@ from app.agents.runtime_questions import (
     RuntimeQuestionsCallback,
 )
 from app.core.exceptions import AuthorizationError
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import AuthContext, Perm, Scope
 from app.db.session import get_db_context
 from app.repositories import agent_run_repo
 from app.services.access import member_context
@@ -43,10 +43,18 @@ of that window is left for the approved action itself to run and answer.
 async def _decider(
     db: AsyncSession, channel: ApprovalChannel, user_id: UUID, request: ApprovalRequest
 ) -> AuthContext:
-    """The member deciding this action: `approvals:decide`, or the run's own person
-    answering their own platform call, as the approvals queue decides it."""
+    """The member deciding this action: `approvals:decide` at `ALL`, or the run's own person
+    answering their own platform call, as the approvals queue decides it.
+
+    A bare `has()` cannot tell `OWN` from `ALL`: a member or builder holds the
+    permission at `OWN` for runs they started, which is the queue's own-run
+    exception, not a live-card authority - it would let them answer another
+    person's call, or a non-platform call on their own run. The live path
+    admits only a privileged decider, or the run's own person on their own
+    platform call that always asks.
+    """
     ctx = await member_context(db, organization_id=channel.organization_id, user_id=user_id)
-    if ctx is not None and ctx.has(Perm.APPROVALS_DECIDE):
+    if ctx is not None and ctx.has_at(Perm.APPROVALS_DECIDE, Scope.ALL):
         return ctx
     if ctx is not None and runs_as_its_person(
         always_asks=request.always_asks, platform_call=request.platform_call

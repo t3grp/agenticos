@@ -131,7 +131,12 @@ async def test_a_streamed_script_keeps_its_calls_however_the_run_ended(failure) 
     )
 
     if failure is None:
-        await frames.drive(_Ended(deps))
+        # Upstream's no-output guard: a stream that closes with zero model
+        # events fails loudly rather than completing as an empty answer, so
+        # even the clean end raises here - and the calls are still kept,
+        # because `drive` preserves them in its `finally`.
+        with pytest.raises(RuntimeError, match="without producing any output"):
+            await frames.drive(_Ended(deps))
     else:
         with pytest.raises(RuntimeError):
             await frames.drive(_Ended(deps, failure=failure))

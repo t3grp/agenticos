@@ -88,6 +88,8 @@ _FRAMEWORK_READS = frozenset({LOAD_CAPABILITY, "search_tools"})
 
 LIVE_IN_ISOLATION: frozenset[str] = frozenset(
     {
+        "capability:agent_messages.agent_list_threads",
+        "capability:agent_messages.agent_read_messages",
         "capability:artifacts.list_artifacts",
         "capability:artifacts.read_artifact",
         "capability:charts.create_chart",
@@ -96,6 +98,7 @@ LIVE_IN_ISOLATION: frozenset[str] = frozenset(
         "capability:context.read_context",
         "capability:conversation_search.read_conversation",
         "capability:conversation_search.search_conversations",
+        "capability:harness.harness_sessions",
         "capability:knowledge.search_documents",
         "capability:memory_files.list_memory",
         "capability:memory_files.read_memory",
@@ -113,6 +116,7 @@ LIVE_IN_ISOLATION: frozenset[str] = frozenset(
         "capability:projects.select_project_context",
         "capability:projects.list_project_files",
         "capability:projects.read_project_file",
+        "capability:proof_scenario.proof_scenario_verdict",
         "capability:sandbox.select_project_workspace",
         "capability:sandbox.select_execution_target",
         "capability:sandbox.glob",

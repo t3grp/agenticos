@@ -270,15 +270,14 @@ async def test_recognition_reaches_the_ocr_parser_for_a_docx() -> None:
     """`.docx` goes to the chosen parser like every other format, so a scan inside it is read."""
     built: list[object] = []
 
-    class _Recording:
-        def __init__(self, settings: object) -> None:
-            built.append(settings)
+    async def record(settings: object, path: Path) -> Document:
+        built.append(settings)
+        assert path.suffix == ".docx"
+        return _parsed()
 
-        async def process_file(self, path: Path) -> Document:
-            assert path.suffix == ".docx"
-            return _parsed()
-
-    with patch("app.services.ml.parsing.DocumentProcessor", _Recording):
+    # `DocumentProcessor` is gone: parsing now runs in a child process, and
+    # the settings it is handed are observed at the `_parse_in_child` seam.
+    with patch(_PARSE, new=record):
         await parsing.recognise(b"PK", "scan.docx")
 
     assert built[0].pdf_parser.method == parsing.OCR_PARSER
