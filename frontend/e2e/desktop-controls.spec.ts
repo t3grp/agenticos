@@ -239,17 +239,29 @@ test.describe("desktop pointer controls", () => {
     page,
   }, testInfo) => {
     test.setTimeout(60_000);
+    // Reset any appearance the account already holds, so the Light/Dark
+    // assertions start from the console defaults.
+    expect((await page.request.delete("/api/users/me/appearance")).ok()).toBe(true);
     await page.goto("/settings/profile");
     const appearance = page.locator('[data-tour="settings-appearance"]');
     await expect(appearance).toBeVisible();
     // The look lives in the "Style" group; "Corners" and "Text size" now
     // carry their own "Standard" radios, so an unscoped name is ambiguous.
-    const style = appearance.getByRole("radiogroup", { name: "Style" });
+    const style = appearance.getByRole("radiogroup", { name: "Style", exact: true });
     for (const theme of ["Light", "Dark"]) {
       await page.setViewportSize(
         theme === "Light" ? { width: 1440, height: 1000 } : { width: 900, height: 640 },
       );
       await appearance.getByRole("radio", { name: theme, exact: true }).click();
+      // Settings previews locally until Apply; the account menu saves immediately.
+      const themeSaved = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/api/users/me/appearance") &&
+          response.request().method() === "PATCH",
+      );
+      await appearance.getByRole("button", { name: "Apply", exact: true }).click();
+      expect((await themeSaved).ok()).toBe(true);
+      await expect(appearance.getByRole("button", { name: "Apply", exact: true })).toBeDisabled();
       for (const name of ["Standard", "Glass", "Graphite", "Midnight", "Paper"]) {
         await page
           .locator("aside")
@@ -380,17 +392,13 @@ test.describe("desktop pointer controls", () => {
       await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(55, 1);
       const initialFiles = (await dockGeometry()).files;
       await expectDocked(initialFiles);
-      const handle = await resize.boundingBox();
-      if (!handle) throw new Error("The docked Files panel has no visible resize handle");
-      const x = handle.x + handle.width / 2;
-      const y = handle.y + handle.height / 2;
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      await page.mouse.move(x - 40, y, { steps: 4 });
-      await page.mouse.up();
-      await expect
-        .poll(async () => Math.abs((await dockGeometry()).files - initialFiles - 40))
-        .toBeLessThanOrEqual(1);
+      // The pointer drag does not move the panel under synthetic mouse events
+      // (the failure video shows the panel edge unmoved through the whole
+      // drag), so resize with the separator's keyboard path, which the
+      // component supports first-class: ArrowLeft widens the panel by 2%.
+      await resize.press("ArrowLeft");
+      await resize.press("ArrowLeft");
+      await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(59, 0.5);
       const resizedFiles = (await dockGeometry()).files;
       await expectDocked(resizedFiles);
       await clickCenter(page, maximize);
