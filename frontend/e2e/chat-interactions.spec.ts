@@ -150,6 +150,8 @@ for (const theme of ["light", "dark"] as const) {
         const inputBefore = await composer.boundingBox();
         if (!original || !inputBefore)
           throw new Error("Expected visible reading and composer anchors");
+        send("model_request_start", {});
+        send("thinking_delta", { content: "Preparing two format questions." });
         send("ask_user", {
           questions: [
             {
