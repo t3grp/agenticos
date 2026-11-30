@@ -577,10 +577,15 @@ class TestACapabilityToolRenamedLikeAPlatformTool:
         )
         approval.capability_tool_id = "share_memory"
         await db.flush()
+        # The fork holds `approvals:decide` at OWN for a builder, and the
+        # starter of their own run may decide it (#225), so the person without
+        # the permission here is the same person demoted to viewer, as in
+        # `test_a_platform_name_without_the_bindings_mark_grants_no_own_person_exception`.
+        viewer = replace(builder, role="viewer")
 
         with pytest.raises(AuthorizationError):
-            await ApprovalService(db).decide(builder, approval.id, approved=True)
-        assert await ApprovalService(db).list_approvals(builder) == ([], 0)
+            await ApprovalService(db).decide(viewer, approval.id, approved=True)
+        assert await ApprovalService(db).list_approvals(viewer) == ([], 0)
 
     async def test_an_approver_approves_it_as_any_other_call(self, db: AsyncSession):
         org = await _org(db)
@@ -603,31 +608,34 @@ class TestTheQueueOfAPersonWithoutApprovalsDecide:
 
     async def test_they_list_exactly_their_own_waiting_platform_calls(self, db: AsyncSession):
         org = await _org(db)
-        builder = await _member(db, org, OrgRoleName.BUILDER)
+        # The fork holds `approvals:decide` at OWN for a builder, so the person
+        # without the permission here is a viewer: the queue shows only their
+        # own waiting platform calls that always ask.
+        subject = await _member(db, org, OrgRoleName.VIEWER)
         colleague = await _member(db, org, OrgRoleName.BUILDER)
-        _run, own = await _parked(db, org, builder)
+        _run, own = await _parked(db, org, subject)
         await _parked(db, org, colleague)
-        await _parked(db, org, builder, tool_id="send_email", always_asks=False)
-        await _parked(db, org, builder, status=ApprovalStatus.APPROVED)
+        await _parked(db, org, subject, tool_id="send_email", always_asks=False)
+        await _parked(db, org, subject, status=ApprovalStatus.APPROVED)
         elsewhere = await _org(db)
         db.add(
             OrganizationMember(
                 id=uuid.uuid4(),
                 organization_id=elsewhere.id,
-                user_id=builder.user_id,
-                role=OrgRoleName.BUILDER.value,
+                user_id=subject.user_id,
+                role=OrgRoleName.VIEWER.value,
             )
         )
         await db.flush()
         await _parked(
             db,
             elsewhere,
-            AuthContext(user_id=builder.user_id, organization_id=elsewhere.id, role=builder.role),
+            AuthContext(user_id=subject.user_id, organization_id=elsewhere.id, role=subject.role),
         )
 
-        rows, total = await ApprovalService(db).list_approvals(builder)
+        rows, total = await ApprovalService(db).list_approvals(subject)
         record, _ = await ApprovalService(db).list_approvals(
-            builder,
+            subject,
             filters=ApprovalFilters(statuses=[ApprovalStatus.APPROVED.value]),
         )
 

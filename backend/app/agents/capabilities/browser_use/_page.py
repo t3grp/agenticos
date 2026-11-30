@@ -31,7 +31,6 @@ if TYPE_CHECKING:
     from cdp_use import CDPClient
     from cdp_use.cdp.emulation.commands import SetUserAgentOverrideParameters
     from cdp_use.cdp.emulation.types import UserAgentBrandVersion
-    from cdp_use.cdp.network.types import CookieParam
     from cdp_use.cdp.storage.commands import SetCookiesParameters
 
 from app.agents.browser_sign_ins import (
@@ -1889,6 +1888,11 @@ async def open_page(  # pragma: no cover - needs a live browser
                     # they must not go through `restored_cookie_parameters` (its
                     # projection drops `url`). They were strictly validated by
                     # `protected_cookie_params` before this SDK-only bridge.
+                    # Local import, as in `restored_cookie_parameters`: the
+                    # browser extra is optional at runtime, and `cast` reads
+                    # the name at runtime, so a type-checking import is not enough.
+                    from cdp_use.cdp.network.types import CookieParam
+
                     protected_cookies = protected_cookie_params(protected_sign_in)
                     if protected_cookies:
                         params: SetCookiesParameters = {

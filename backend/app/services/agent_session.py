@@ -1873,6 +1873,7 @@ class AgentSession:
                                     platform_call=parked.platform_call,
                                     person_id=self.user.id,
                                     content_hidden=False,
+                                    capability_tool_id=parked.capability_tool_id,
                                 ),
                             }
                             for parked in turn.parked

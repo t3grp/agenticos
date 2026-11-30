@@ -357,6 +357,27 @@ def test_provider_account_migration_preserves_existing_grant_and_refuses_lossy_d
         engine.dispose()
 
 
+def _legacy_user(db: DatabaseSession, email: str) -> UUID:
+    """Insert a user with only the columns every old revision has.
+
+    The ORM model is at head, so `User(...)` names columns, such as
+    `desktop_install_snoozed_until`, that an older schema does not have yet.
+    The flags and the credential version have Python-side defaults only, so
+    the statement sets them to the model's defaults.
+    """
+    user_id = uuid4()
+    db.execute(
+        text(
+            "INSERT INTO users (id, email, hashed_password, credential_version, "
+            "is_active, is_app_admin, totp_enabled, notify_budget_alerts, "
+            "notify_approval_requests, notify_usage_reports) "
+            "VALUES (:id, :email, :hashed, 0, true, false, false, true, true, true)"
+        ),
+        {"id": user_id, "email": email, "hashed": "<redacted>"},
+    )
+    return user_id
+
+
 def _legacy_conversation(
     db: DatabaseSession, organization_id: UUID, user_id: UUID, title: str
 ) -> UUID:
@@ -483,10 +504,8 @@ def test_delete_crosslink_migration_preserves_rows_and_defers_only_checks() -> N
     engine = create_engine(_url(MIGRATION_DATABASE))
     try:
         with DatabaseSession(engine, expire_on_commit=False) as db:
-            creator = User(email=f"{uuid4()}@example.com", hashed_password="x")
-            owner = User(email=f"{uuid4()}@example.com", hashed_password="x")
-            db.add_all([creator, owner])
-            db.flush()
+            creator_id = _legacy_user(db, f"{uuid4()}@example.com")
+            owner_id = _legacy_user(db, f"{uuid4()}@example.com")
             # This is the 0304 schema, before columns added by later migrations.
             org_id = uuid4()
             db.execute(
@@ -494,12 +513,12 @@ def test_delete_crosslink_migration_preserves_rows_and_defers_only_checks() -> N
                     "INSERT INTO organizations (id, name, slug, is_personal, created_by_user_id) "
                     "VALUES (:id, 'Crosslinks', :slug, false, :creator)"
                 ),
-                {"id": org_id, "slug": f"crosslinks-{org_id}", "creator": creator.id},
+                {"id": org_id, "slug": f"crosslinks-{org_id}", "creator": creator_id},
             )
             agent = Agent(organization_id=org_id, name="Reporter", slug=f"reporter-{uuid4()}")
             db.add(agent)
             db.flush()
-            chat_id = _legacy_conversation(db, org_id, owner.id, "Private")
+            chat_id = _legacy_conversation(db, org_id, owner_id, "Private")
             version = AgentVersion(organization_id=org_id, agent_id=agent.id, version=1, spec={})
             db.add(version)
             db.flush()
@@ -530,13 +549,13 @@ def test_delete_crosslink_migration_preserves_rows_and_defers_only_checks() -> N
                     "id": routine_id,
                     "organization": org_id,
                     "agent": agent.id,
-                    "creator": owner.id,
+                    "creator": owner_id,
                     "next_fire": datetime.now(UTC),
                     "chat": chat_id,
                 },
             )
             db.commit()
-            owner_id, agent_id = owner.id, agent.id
+            agent_id = agent.id
             page_id = page.id
             environment_id = environment.id
 
@@ -719,22 +738,20 @@ def test_run_conversation_check_waits_for_every_account_delete_cascade() -> None
     engine = create_engine(_url(MIGRATION_DATABASE))
     try:
         with DatabaseSession(engine, expire_on_commit=False) as db:
-            creator = User(email=f"{uuid4()}@example.com", hashed_password="x")
-            owner = User(email=f"{uuid4()}@example.com", hashed_password="x")
-            db.add_all([creator, owner])
-            db.flush()
+            creator_id = _legacy_user(db, f"{uuid4()}@example.com")
+            owner_id = _legacy_user(db, f"{uuid4()}@example.com")
             org_id = uuid4()
             db.execute(
                 text(
                     "INSERT INTO organizations (id, name, slug, is_personal, created_by_user_id) "
                     "VALUES (:id, 'Erasure', :slug, false, :creator)"
                 ),
-                {"id": org_id, "slug": f"erasure-{org_id}", "creator": creator.id},
+                {"id": org_id, "slug": f"erasure-{org_id}", "creator": creator_id},
             )
             agent = Agent(organization_id=org_id, name="Helper", slug=f"helper-{uuid4()}")
             db.add(agent)
             db.flush()
-            chat_id = _legacy_conversation(db, org_id, owner.id, "Private")
+            chat_id = _legacy_conversation(db, org_id, owner_id, "Private")
             # Core inserts still apply current Python defaults to later columns;
             # historical SQL must stay independent of the model at head.
             run_id = uuid4()
@@ -751,13 +768,12 @@ def test_run_conversation_check_waits_for_every_account_delete_cascade() -> None
                     "id": run_id,
                     "org": org_id,
                     "agent": agent.id,
-                    "owner": owner.id,
+                    "owner": owner_id,
                     "chat": chat_id,
                     "started": datetime.now(UTC),
                 },
             )
             db.commit()
-            owner_id = owner.id
 
         # Re-creating a constraint gives its RI triggers a newer OID, so its action
         # fires after the other one. Each statement forces one of the two orders.

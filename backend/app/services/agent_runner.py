@@ -9282,6 +9282,7 @@ class AgentRunnerService:
                         platform_call=approval.platform_call,
                         person_id=run.user_id,
                         content_hidden=bool(hidden),
+                        capability_tool_id=approval.capability_tool_id,
                     ),
                 )
             )

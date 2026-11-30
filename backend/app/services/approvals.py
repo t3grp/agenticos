@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.capabilities.approval import private_approval_fields
 from app.agents.capabilities.channel_tools._directory import ChannelDestination
+from app.agents.mcp import PLATFORM_MCP_NAME
 from app.core.audit import current_impersonator, record_audit
 from app.core.background import spawn_after_commit
 from app.core.config import settings
@@ -48,7 +49,11 @@ from app.repositories import (
 from app.repositories import workflow_run as workflow_run_repo
 from app.repositories.agent_run import ApprovalFilters, ApprovalRow
 from app.schemas.agent_run import ToolConsentRead
-from app.services.approval_authority import decides_as_starter, may_decide_approval
+from app.services.approval_authority import (
+    decides_as_starter,
+    may_decide_approval,
+    signed_in_person,
+)
 from app.services.channels.handback import (
     EXPIRED_NOTICE,
     STRANDED_NOTICE,
@@ -111,6 +116,29 @@ def runs_as_its_person(*, always_asks: bool, platform_call: bool) -> bool:
     return always_asks and platform_call
 
 
+def _platform_call_by_name_or_mark(
+    *,
+    tool_id: str,
+    always_asks: bool,
+    platform_call: bool,
+    capability_tool_id: str | None,
+) -> bool:
+    """Whether an approval is a platform call for the approve-only restriction.
+
+    The conservative person-only release rule, including legacy platform names:
+    a call whose tool is named `agenticos_*` was the platform's own before the
+    binding marked it, and a missing mark never relaxes the restriction - unless
+    the call parks with a capability's stable id, which says what it is whatever
+    a binding renamed it to. This classification restricts an existing approval;
+    it grants no authority, so it is used only where an approval is granted -
+    never to open the own-person exception, which needs the binding's mark.
+    """
+    return always_asks and (
+        platform_call
+        or (capability_tool_id is None and tool_id.startswith(f"{PLATFORM_MCP_NAME}_"))
+    )
+
+
 def answers_for(ctx: AuthContext, person_id: UUID | None) -> bool:
     """Whether `ctx` is `person_id`, signed in as themselves.
 
@@ -152,14 +180,24 @@ def may_approve(
     platform_call: bool,
     person_id: UUID | None,
     content_hidden: bool,
+    capability_tool_id: str | None = None,
 ) -> bool:
     """Whether an approval from `ctx` would be accepted, so a surface offers Approve."""
     if always_asks and content_hidden:
         return False
     if tool_id == "agenticos_change_deployment" and not ctx.is_app_admin:
         return False
-    if runs_as_its_person(always_asks=always_asks, platform_call=platform_call):
-        return answers_for(ctx, person_id)
+    if _platform_call_by_name_or_mark(
+        tool_id=tool_id,
+        always_asks=always_asks,
+        platform_call=platform_call,
+        capability_tool_id=capability_tool_id,
+    ):
+        return answers_for(ctx, person_id) and (
+            ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL
+            or decides_as_starter(ctx, person_id)
+            or runs_as_its_person(always_asks=always_asks, platform_call=platform_call)
+        )
     return ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL or decides_as_starter(ctx, person_id)
 
 
@@ -345,6 +383,12 @@ class ApprovalService:
         no other place to show them.
         """
         if ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.OWN:
+            if not signed_in_person(ctx):
+                # A key, an impersonated session, a publisher fallback or a
+                # fired routine is not the person at the keyboard, so it reads
+                # nobody's queue rather than its issuer's: a script deciding
+                # its own approval is the agent approving itself.
+                return [], 0
             filters = replace(
                 filters or ApprovalFilters(), triggered_by_user_id=None, own_user_id=ctx.user_id
             )
@@ -376,6 +420,7 @@ class ApprovalService:
                     platform_call=row.platform_call,
                     person_id=row.acts_for_user_id,
                     content_hidden=row.content_hidden,
+                    capability_tool_id=row.capability_tool_id,
                 ),
             )
             for row in await self.as_read_by(ctx, rows)
@@ -566,8 +611,11 @@ class ApprovalService:
             )
         if (
             approved
-            and runs_as_its_person(
-                always_asks=approval.always_asks, platform_call=approval.platform_call
+            and _platform_call_by_name_or_mark(
+                tool_id=approval.tool_id,
+                always_asks=approval.always_asks,
+                platform_call=approval.platform_call,
+                capability_tool_id=approval.capability_tool_id,
             )
             and not answers_for(ctx, person_id)
         ):
