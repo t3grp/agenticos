@@ -5049,7 +5049,15 @@ def test_code_mode_calls_upgrade_from_the_released_history_and_downgrade_without
             assert "holdout_share" in {
                 col["name"] for col in inspect(connection).get_columns("improvement_runs")
             }
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == released
+            # The fork's t3-only 0376_invitation_received branch is not a
+            # descendant of the released revision, so it survives the
+            # downgrade, and other migration tests leave their own branch
+            # heads applied: the released revision is one of the applied
+            # versions, not the only one.
+            assert (
+                released
+                in connection.scalars(text("SELECT version_num FROM alembic_version")).all()
+            )
         upgraded_again = _alembic("upgrade", "head")
         assert upgraded_again.returncode == 0, upgraded_again.stderr
     finally:
