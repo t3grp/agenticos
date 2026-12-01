@@ -18,7 +18,8 @@ Changes in client.go:
   serialize it with all handle operations. The broker has one request owner.
 - readOnlyNoFollowRequest exposes the request construction to package tests.
 - VerifyRootReadOnly opens the existing root for reading first, then probes
-  each independent mutation right on `.` with FILE_OPEN only. It sends no writes,
+  each independent mutation right on the empty SMB2 share-root filename (the
+  library normalizes `.` to empty) with FILE_OPEN only. It sends no writes,
   creates, truncation, delete-on-close, or metadata changes. STATUS_ACCESS_DENIED
   and STATUS_CANNOT_DELETE (normalized by the connection layer), plus
   STATUS_NETWORK_ACCESS_DENIED and STATUS_MEDIA_WRITE_PROTECTED, count as

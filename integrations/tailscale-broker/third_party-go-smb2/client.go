@@ -342,13 +342,18 @@ func (fs *Share) VerifyRootReadOnly() (bool, error) {
 		return false, err
 	}
 	return verifyRootWriteDenied(func(req *CreateRequest) (io.Closer, error) {
-		return fs.createFile(".", req, false)
+		return fs.createFile(req.Name, req, false)
 	})
 }
 
 func verifyRootWriteDenied(open func(*CreateRequest) (io.Closer, error)) (bool, error) {
 	for _, access := range []uint32{FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_WRITE_EA, FILE_WRITE_ATTRIBUTES, FILE_DELETE_CHILD, DELETE, WRITE_DAC, WRITE_OWNER} {
 		req := readOnlyNoFollowRequest(true)
+		// SMB2 represents the share root with an empty filename. Callers of
+		// createFile normally normalize paths before invoking it; this probe
+		// sets Name directly, so normalize "." here instead of sending a
+		// literal dot component (which Samba rejects as OBJECT_NAME_INVALID).
+		req.Name = normPath(".")
 		req.DesiredAccess = access
 		req.ShareAccess = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
 		// No synchronous I/O flag: these probes do not request SYNCHRONIZE.

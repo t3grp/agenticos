@@ -52,7 +52,7 @@ func TestRootWriteDeniedUsesOnlyExistingRootRequests(t *testing.T) {
 	want := []uint32{FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_WRITE_EA, FILE_WRITE_ATTRIBUTES, FILE_DELETE_CHILD, DELETE, WRITE_DAC, WRITE_OWNER}
 	calls := 0
 	denied, err := verifyRootWriteDenied(func(req *CreateRequest) (io.Closer, error) {
-		if calls >= len(want) || req.DesiredAccess != want[calls] || req.CreateDisposition != FILE_OPEN || req.CreateOptions != FILE_DIRECTORY_FILE|FILE_OPEN_REPARSE_POINT || req.ShareAccess != FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE {
+		if calls >= len(want) || req.Name != "" || req.DesiredAccess != want[calls] || req.CreateDisposition != FILE_OPEN || req.CreateOptions != FILE_DIRECTORY_FILE|FILE_OPEN_REPARSE_POINT || req.ShareAccess != FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE {
 			t.Fatalf("unsafe or incorrect probe: %+v", req)
 		}
 		calls++
