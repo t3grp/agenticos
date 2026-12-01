@@ -23,6 +23,7 @@ from app.repositories import agent_run_repo
 from app.repositories import conversation as conversation_repo
 from app.schemas.mcp_app import McpAppApprovalRead
 from app.services.access import decider_context
+from app.services.approval_authority import may_decide_approval
 from app.services.approvals import ApprovalService
 
 APP_APPROVAL_LIFETIME = timedelta(hours=settings.APPROVAL_EXPIRY_HOURS)
@@ -134,7 +135,19 @@ async def authorize_app_action(
             decider = await decider_context(
                 db, organization_id=ctx.organization_id, user_id=approval.decided_by_user_id
             )
-            if decider is None or not decider.has(Perm.APPROVALS_DECIDE):
+            if decider is None:
+                raise AuthorizationError(
+                    message="The member who approved this action may no longer decide approvals"
+                )
+            # A member or builder holds `approvals:decide` at OWN, so a bare
+            # `has()` cannot tell them from a privileged decider: a demoted
+            # approver would otherwise keep consuming page actions. Ask the
+            # same question the queue's decide path asks - privileged, or the
+            # run's own starter from a signed-in session.
+            run = await agent_run_repo.get_run(
+                db, approval.run_id, organization_id=ctx.organization_id
+            )
+            if not may_decide_approval(decider, run):
                 raise AuthorizationError(
                     message="The member who approved this action may no longer decide approvals"
                 )

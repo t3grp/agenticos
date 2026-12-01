@@ -301,6 +301,22 @@ async def test_additional_approval_boundaries(
         approval.decided_by_user_id = None
     if cause == "json_types":
         approval.tool_args = {"to": True}
+    if cause == "demoted":
+        # The fork holds `approvals:decide` at OWN for members, so the demoted
+        # approver keeps the permission but not this run: it was started by
+        # somebody else, on the web console, and the own-run exception does
+        # not reach them.
+        monkeypatch.setattr(
+            module.agent_run_repo,
+            "get_run",
+            AsyncMock(
+                return_value=AgentRun(
+                    id=approval.run_id,
+                    agent_id=approval.agent_id,
+                    user_id=uuid4(),
+                )
+            ),
+        )
     monkeypatch.setattr(
         module.agent_run_repo,
         "get_approval",
