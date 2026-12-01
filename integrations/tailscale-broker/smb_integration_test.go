@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -11,7 +13,32 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hirochachacha/go-smb2"
 )
+
+func mountFailureDetails(err error) string {
+	parts := []string{
+		fmt.Sprintf("code=%s", mountFailureCode(err)),
+		fmt.Sprintf("type=%T", err),
+		fmt.Sprintf("permission=%t", errors.Is(err, os.ErrPermission)),
+		fmt.Sprintf("chain=%+v", err),
+	}
+	var responseErr *smb2.ResponseError
+	if errors.As(err, &responseErr) {
+		parts = append(parts, fmt.Sprintf("ntstatus=0x%08x", responseErr.Code))
+	}
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		parts = append(parts, fmt.Sprintf("path-error=%s %q cause=%T", pathErr.Op, pathErr.Path, pathErr.Err))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func failSMBMount(t *testing.T, err error) {
+	t.Helper()
+	t.Fatalf("SMB mount failed: %s", mountFailureDetails(err))
+}
 
 // Runs the real go-smb2 adapter against the throwaway Samba container that
 // testdata/samba/run.sh starts on loopback with synthetic files.
@@ -27,7 +54,7 @@ func TestSambaShareThroughTheReadOnlyAdapter(t *testing.T) {
 		Share: "team", Username: "reader", Password: "synthetic-password", Domain: "WORKGROUP",
 	})
 	if err != nil {
-		t.Fatal(err)
+		failSMBMount(t, err)
 	}
 	defer share.Close()
 
@@ -80,7 +107,7 @@ func fixtureShare(t *testing.T) (*smbShare, context.Context) {
 	if err != nil {
 		conn.Close()
 		cancel()
-		t.Fatal(err)
+		failSMBMount(t, err)
 	}
 	t.Cleanup(func() { share.Close(); conn.Close(); cancel() })
 	return share.(*smbShare), ctx
