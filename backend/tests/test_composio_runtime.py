@@ -712,6 +712,9 @@ async def test_managed_preflight_and_execution_keep_the_credential_bound_to_its_
                     description="Read email",
                     input_schema={"type": "object"},
                     annotations=SimpleNamespace(read_only_hint=True),
+                    # No `_meta`: a plain model-visible tool, as the MCP SDK's
+                    # `Tool` defaults it and `visible_to_model(None)` is True.
+                    meta=None,
                 )
             ]
         )
