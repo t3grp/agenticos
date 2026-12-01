@@ -5192,6 +5192,6 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         result = _alembic("check")
         assert result.returncode == 0, result.stderr
         config = Config("alembic.ini")
-        assert ScriptDirectory.from_config(config).get_heads() == ["0391_merge_t3_v1980"]
+        assert ScriptDirectory.from_config(config).get_heads() == ["0392_smb_source_binding"]
     finally:
         engine.dispose()
