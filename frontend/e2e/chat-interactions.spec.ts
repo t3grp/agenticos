@@ -335,6 +335,7 @@ for (const theme of ["light", "dark"] as const) {
     const inbox = page.locator(".chat-home-inbox");
     await expect(inbox).toHaveAttribute("aria-busy", "false");
     await expect(inbox.locator("li")).toHaveCount(2);
+    const populatedInboxHeight = (await inbox.boundingBox())?.height;
     const controls = page
       .locator("[data-chat-floating-controls]")
       .getByRole("button", { name: "Chat controls", exact: true });
@@ -360,6 +361,8 @@ for (const theme of ["light", "dark"] as const) {
     await expect(inbox).toHaveAttribute("aria-hidden", "true");
     await expect(inbox).toBeEmpty();
     await expect(page.getByRole("link", { name: "Open inbox", exact: true })).toHaveCount(0);
+    const emptyInboxHeight = (await inbox.boundingBox())?.height;
+    expect(emptyInboxHeight).toBeCloseTo(populatedInboxHeight ?? -1, 0);
     await expect
       .poll(async () => (await composer.boundingBox())?.y)
       .toBeCloseTo(populated?.y ?? -1, 0);
