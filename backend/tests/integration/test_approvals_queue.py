@@ -671,6 +671,26 @@ class TestWhatTheQueueSays:
             assert [by_run[run.id] for run in runs] == expected
             assert all(by_run[run.id] == continues_in_chat(run, ctx) for run in runs)
 
+    async def test_a_key_with_no_decide_permission_lists_nothing(self, db) -> None:
+        """A script holding a key is not the person at the keyboard.
+
+        Without `approvals:decide` it reads nobody's own-person queue rather
+        than its issuer's, even when the queue is not empty.
+        """
+        org, owner = await _org(db)
+        agent = await _agent(db, org)
+        await _approval(db, org, await _run(db, org, agent, started_by=owner))
+        key = AuthContext(
+            user_id=owner.id,
+            organization_id=org.id,
+            role=OrgRoleName.VIEWER,
+            api_key_id=uuid.uuid4(),
+        )
+
+        rows, total = await ApprovalService(db).list_approvals(key)
+
+        assert (rows, total) == ([], 0)
+
 
 class TestTheQueueAndTheRecordAreTheSameRows:
     async def test_pending_only_by_default(self, db) -> None:
@@ -907,6 +927,7 @@ class TestDecidingTwiceIsRefused:
         from sqlalchemy import func, select
         from sqlalchemy.ext.asyncio import async_sessionmaker
 
+        from app.core.background import discard_deferred
         from app.core.exceptions import BadRequestError
         from app.db.models.audit_log import AppAdminAuditLog
 
@@ -959,6 +980,9 @@ class TestDecidingTwiceIsRefused:
                 b_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await b_task
+            # This test owns a raw session rather than the request lifecycle that
+            # normally starts or discards its deferred work after the transaction.
+            discard_deferred(session_a)
             await session_a.close()
 
         async with factory() as session:
@@ -1323,8 +1347,7 @@ class TestWhatAQueueReaderMaySeeOfAFact:
         return org, owner, asker, reader
 
     async def _read_as(self, db: AsyncSession, org: Organization, user: User, role: str):
-        ctx = AuthContext(user_id=user.id, organization_id=org.id, role=role)
-        [row], _ = await ApprovalService(db).list_approvals(ctx)
+        [row], _ = await ApprovalService(db).list_approvals(_approver(org, user, role))
         return row
 
     async def test_a_member_who_did_not_start_the_run_does_not_see_its_row_at_all(self, db) -> None:

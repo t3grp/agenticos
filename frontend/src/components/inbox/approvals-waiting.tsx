@@ -5,7 +5,7 @@ import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { AnsweredRow, useAnswered } from "@/components/runs/answered-row";
+import { AnsweredRow, type Answered } from "@/components/runs/answered-row";
 import { PendingApproval } from "@/components/runs/approval-cards";
 import { useActionPhrase } from "@/components/runs/approval-request";
 import { StepApprovalRow } from "@/components/runs/workflow-approvals-card";
@@ -23,9 +23,18 @@ const SHOWN = 5;
 export function ApprovalsWaiting({
   tools,
   steps,
+  answered,
+  record,
+  dismiss,
+  decidesAll,
 }: {
   tools: ToolApproval[];
   steps: WorkflowApprovalRead[];
+  answered: Answered[];
+  record: (item: Answered) => void;
+  dismiss: (id: string) => void;
+  /** False for a reader whose only calls here are their own: the queue is not theirs. */
+  decidesAll: boolean;
 }) {
   const t = useTranslations("inbox.approvals");
   const runsT = useTranslations("pages.runs");
@@ -34,7 +43,6 @@ export function ApprovalsWaiting({
   const decideTool = useDecideApproval();
   const decideStep = useDecideWorkflowApproval();
   const deciding = decideTool.isPending || decideStep.isPending;
-  const { answered, record, dismiss } = useAnswered();
   const queue = `${ROUTES.RUNS}?tab=approvals`;
   const done = new Set(answered.map((item) => item.id));
   const shownSteps = steps.filter((step) => !done.has(`step:${step.id}`)).slice(0, SHOWN);
@@ -57,13 +65,15 @@ export function ApprovalsWaiting({
         <h2 id="inbox-approvals" className="text-muted-foreground text-xs font-medium">
           {t("title")}
         </h2>
-        <Link
-          href={queue}
-          className="text-muted-foreground hover:text-foreground touch:min-h-11 inline-flex min-h-6 items-center gap-1 rounded-sm text-xs focus-visible:outline-2 focus-visible:outline-offset-4"
-        >
-          {t("open")}
-          <ChevronRight className="size-3.5" aria-hidden />
-        </Link>
+        {decidesAll && (
+          <Link
+            href={queue}
+            className="text-muted-foreground hover:text-foreground touch:min-h-11 inline-flex min-h-6 items-center gap-1 rounded-sm text-xs focus-visible:outline-2 focus-visible:outline-offset-4"
+          >
+            {t("open")}
+            <ChevronRight className="size-3.5" aria-hidden />
+          </Link>
+        )}
       </div>
       <ul className="[&>li]:bg-card space-y-2 px-3 pb-3 sm:px-4 [&>li]:overflow-hidden [&>li]:rounded-xl [&>li]:border">
         {answered.map((item) => (
@@ -100,7 +110,11 @@ export function ApprovalsWaiting({
                 approved,
               )
             }
-            onOpenRun={() => router.push(`${queue}&run=${encodeURIComponent(approval.run_id)}`)}
+            onOpenRun={
+              decidesAll
+                ? () => router.push(`${queue}&run=${encodeURIComponent(approval.run_id)}`)
+                : undefined
+            }
           />
         ))}
       </ul>

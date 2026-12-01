@@ -712,7 +712,6 @@ async def decline_secret_request(
 @router.get(
     "/approvals",
     response_model=ApprovalList,
-    dependencies=[Depends(require(Perm.APPROVALS_DECIDE))],
 )
 async def list_approvals(
     service: ApprovalSvc,
@@ -744,7 +743,9 @@ async def list_approvals(
 
     A caller holding `approvals:decide` only at `OWN` sees their own runs'
     approvals here: the queue is the organization's, but the scope answers
-    which rows of it are theirs.
+    which rows of it are theirs. Without it, only the caller's own pending
+    platform calls that always ask, the ones only they may answer, signed in
+    as themselves; `status` does not widen that.
     """
     items, total = await service.list_approvals(
         ctx,
@@ -832,7 +833,11 @@ async def decide_approval(
         **({"remember_scope": data.remember_scope} if data.remember_scope else {}),
     )
     read = ApprovalRead.model_validate(decided.approval)
-    tool_args, context = withhold(decided.hidden, tool_args=read.tool_args, context=read.context)
+    tool_args, context = withhold(
+        decided.hidden,
+        tool_args=read.tool_args,
+        context=read.context if decided.described else None,
+    )
     return read.model_copy(
         update={
             "continues_in_chat": decided.continues_in_chat,

@@ -102,6 +102,11 @@ class BrowserEvent(BaseModel):
     )
     title: str | None = Field(default=None, description="The page's title, when it has one.")
 
+    environment_id: UUID | None = Field(
+        default=None,
+        description="The actual app-owned live environment adopted by this view; never inferred from the run or selected agent.",
+    )
+
     tab_id: str | None = None
     credential_plan_id: str | None = None
     credential_operation: Literal["fill", "submit"] | None = None
@@ -344,3 +349,28 @@ class BrowserControl(Protocol):
 
     async def wait(self, timeout: float) -> BrowserCommand | None:
         """The next command, waiting up to `timeout` seconds for one to arrive."""
+
+
+class OwnedEnvironmentView:
+    """Nominal provenance minted only by the app's successful owned-view adapters."""
+
+    def __init__(self, environment_id: UUID) -> None:
+        self._environment_id = environment_id
+
+    async def observe(self, event: BrowserEvent) -> None:
+        """Publish optional ephemeral telemetry without changing tool execution."""
+
+    @property
+    def environment_id(self) -> UUID:
+        return self._environment_id
+
+
+def with_environment(event: BrowserEvent, view: object) -> BrowserEvent:
+    """Stamp actual owned provenance and clear arbitrary legacy/vendor markers."""
+    return event.model_copy(
+        update={
+            "environment_id": view.environment_id
+            if isinstance(view, OwnedEnvironmentView)
+            else None
+        }
+    )

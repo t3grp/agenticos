@@ -68,6 +68,7 @@ SCHEDULES: tuple[Schedule, ...] = (
     Schedule("sweep-network-connections", jobs.SWEEP_NETWORK_CONNECTIONS, timedelta(seconds=15)),
     Schedule("sweep-browser-procedure-teachings", jobs.SWEEP_BROWSER_PROCEDURE_TEACHINGS, _MINUTE),
     Schedule("reconcile-room-requests", jobs.RECONCILE_ROOM_REQUESTS, timedelta(seconds=15)),
+    Schedule("sweep-conversation-environments", jobs.SWEEP_CONVERSATION_ENVIRONMENTS, _MINUTE),
     Schedule("sweep-portable-transfers", jobs.SWEEP_PORTABLE_TRANSFERS, _HOUR),
     Schedule(
         "reconcile-conversation-tasks", jobs.RECONCILE_CONVERSATION_TASKS, timedelta(seconds=15)

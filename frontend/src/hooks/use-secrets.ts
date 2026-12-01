@@ -18,6 +18,7 @@ import {
 } from "@/lib/browser-credentials-api";
 import { useAuthStore } from "@/stores/auth-store";
 import { useOrgStore } from "@/stores/org-store";
+import { resetCredentialCatalogs } from "@/lib/provider-catalog-cache";
 import type {
   NewSecret,
   Secret,
@@ -97,7 +98,10 @@ export function useSecrets() {
     onMutate: secretAudience,
     onSuccess: async (secret, _variables, audience) => {
       if (isBrowserSecretKind(secret.kind) && !isBrowserCredentialAudienceCurrent(audience)) return;
-      await invalidate();
+      await Promise.all([
+        resetCredentialCatalogs(queryClient, secret.id, secret.purpose),
+        invalidate(),
+      ]);
       if (isBrowserSecretKind(secret.kind) && !isBrowserCredentialAudienceCurrent(audience)) return;
       toast.success(
         isBrowserSecretKind(secret.kind)
@@ -121,7 +125,12 @@ export function useSecrets() {
     onMutate: secretAudience,
     onSuccess: async (secret, _variables, audience) => {
       if (isBrowserSecretKind(secret.kind) && !isBrowserCredentialAudienceCurrent(audience)) return;
-      await invalidate();
+      await Promise.all([
+        ...(_variables.value === undefined
+          ? []
+          : [resetCredentialCatalogs(queryClient, _variables.id, secret.purpose)]),
+        invalidate(),
+      ]);
       if (isBrowserSecretKind(secret.kind) && !isBrowserCredentialAudienceCurrent(audience)) return;
       // Said in full because rotation is the one operation here that destroys
       // something: the id survives, so every agent bound to it keeps working,
@@ -136,8 +145,8 @@ export function useSecrets() {
 
   const remove = useMutation({
     mutationFn: (id: string) => apiClient.delete<void>(`/secrets/${id}`),
-    onSuccess: async () => {
-      await invalidate();
+    onSuccess: async (_result, id) => {
+      await Promise.all([resetCredentialCatalogs(queryClient, id), invalidate()]);
       toast.success(t("secretDeleted"));
     },
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),

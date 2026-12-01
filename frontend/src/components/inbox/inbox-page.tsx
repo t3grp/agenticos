@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { YourSuggestions } from "@/components/assistant/your-suggestions";
+import { useAnswered } from "@/components/runs/answered-row";
 import { DIALOG_FORM } from "@/lib/dialog-sizes";
 import { ErrorState, LoadingState } from "@/components/states";
 import { useUrlState } from "@/hooks/use-url-state";
@@ -27,6 +28,7 @@ import {
   DialogTitle,
   DialogDescription,
   Badge,
+  ChoiceGroup,
   Button,
   ListCard,
   ListCardEmpty,
@@ -91,6 +93,7 @@ export function InboxPage() {
   // anything here, so it leads the list wherever urgent things are shown.
   const pending = usePendingApprovals();
   const questions = useWaitingChatQuestions();
+  const { answered, record, dismiss } = useAnswered();
   const approvals = pending.count;
   const isLoading = suggested.isLoading || pending.isLoading;
   const error = suggested.error ?? pending.error;
@@ -140,30 +143,17 @@ export function InboxPage() {
             <span id="inbox-filter-label" className="sr-only">
               {t("filterLabel")}
             </span>
-            <div
-              className="hidden flex-wrap items-center gap-1 sm:flex"
-              role="group"
-              aria-label={t("filterLabel")}
-            >
-              {FILTERS.map((value) => {
-                const Icon = FILTER_ICONS[value];
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={filter === value}
-                    onClick={() => setFilter(value === "all" ? null : value)}
-                    className={
-                      filter === value
-                        ? "bg-accent text-foreground inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium"
-                        : "text-muted-foreground hover:text-foreground inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm"
-                    }
-                  >
-                    <Icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-                    {t(`filter.${value}`)}
-                  </button>
-                );
-              })}
+            <div className="hidden sm:block">
+              <ChoiceGroup
+                labelledBy="inbox-filter-label"
+                value={filter}
+                options={FILTERS.map((value) => ({
+                  value,
+                  label: t(`filter.${value}`),
+                  icon: FILTER_ICONS[value],
+                }))}
+                onChange={(value) => setFilter(value === "all" ? null : value)}
+              />
             </div>
             <div className="sm:hidden">
               <Select
@@ -195,9 +185,15 @@ export function InboxPage() {
         }
       >
         {showsQuestions && <QuestionsWaiting questions={questions} />}
-        {/* Stays mounted while the queue is empty, so the last answer can confirm. */}
         {showsUrgent && !isLoading && !error && (
-          <ApprovalsWaiting tools={pending.tools} steps={pending.steps} />
+          <ApprovalsWaiting
+            tools={pending.tools}
+            steps={pending.steps}
+            answered={answered}
+            record={record}
+            dismiss={dismiss}
+            decidesAll={pending.decidesAll}
+          />
         )}
         {filter === "done" ? (
           <Decided />
@@ -210,7 +206,7 @@ export function InboxPage() {
             cta={{ label: ts("retry"), onClick: () => void refetch() }}
           />
         ) : open.length === 0 ? (
-          !showsApprovals && !showsQuestions && <Nothing filter={filter} />
+          !showsApprovals && !showsQuestions && answered.length === 0 && <Nothing filter={filter} />
         ) : (
           <SuggestionRows items={open} expandedDetails />
         )}

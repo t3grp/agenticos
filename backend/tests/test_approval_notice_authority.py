@@ -187,6 +187,13 @@ class TestWhatTheRequestStores:
         with (
             patch.object(service, "_audience_ids", new=AsyncMock(return_value={_STARTER})),
             patch.object(service, "_asked_by", new=AsyncMock(return_value=("", "Waiting"))),
+            # Upstream 1.97 tells the run's person about their own platform
+            # call whatever audience the alert names, so `approval_requested`
+            # reads whether the run's user is still an active member here.
+            patch(
+                f"{_MODULE}.member_repo.list_member_ids_for",
+                new=AsyncMock(return_value={_STARTER}),
+            ),
             patch(f"{_MODULE}.agent_face", return_value={}),
         ):
             await service.approval_requested(

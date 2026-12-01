@@ -53,7 +53,6 @@ from app.db.models.event_source import EventSource
 from app.db.models.failure_learning import AgentFailureLedger
 from app.db.models.group import Group, GroupMember
 from app.db.models.knowledge_base import KnowledgeBase
-from app.db.models.local_service import LocalService
 from app.db.models.mcp_connection import McpConnection
 from app.db.models.memory import AgentMemoryFile
 from app.db.models.nav_pins import NavPins
@@ -65,6 +64,7 @@ from app.db.models.project import Project
 from app.db.models.resource_grant import ResourceGrant
 from app.db.models.room_participant import RoomParticipant
 from app.db.models.sandbox_connection import SandboxConnection
+from app.db.models.service_connection import ServiceConnection
 from app.db.models.session import Session
 from app.db.models.skill import Skill, SkillResource
 from app.db.models.skill_version import SkillFork
@@ -108,7 +108,6 @@ from app.schemas.event_source import EventSourceUpdate
 from app.schemas.failure_learning import LedgerEntryUpdate
 from app.schemas.group import GroupLeadUpdate, GroupUpdate
 from app.schemas.knowledge_base import KnowledgeBaseUpdate
-from app.schemas.local_service import LocalServiceUpdate
 from app.schemas.mcp_connection import (
     McpConnectionUpdate,
     OrgMcpConnectionUpdate,
@@ -119,7 +118,7 @@ from app.schemas.model_profile import ModelProfileUpdate
 from app.schemas.nav_pins import NavPinsUpdate
 from app.schemas.notification import NotificationPreferenceUpdate
 from app.schemas.notification_route import NotificationRouteUpdate
-from app.schemas.onboarding import OnboardingUpdate
+from app.schemas.onboarding import OnboardingScopeUpdate, OnboardingUpdate
 from app.schemas.organization import OrganizationMemberUpdate, OrganizationUpdate
 from app.schemas.permissions import RoleNavigationUpdate
 from app.schemas.project import ProjectUpdate
@@ -132,6 +131,7 @@ from app.schemas.room_thread import RoomThreadContextUpdate
 from app.schemas.sandbox_connection import SandboxConnectionUpdate
 from app.schemas.scoring import DatasetScoringUpdate, JudgeScorerUpdate
 from app.schemas.secret import SecretUpdate
+from app.schemas.service_connection import ServiceConnectionUpdate
 from app.schemas.session import SessionAppUpdate
 from app.schemas.skill import SkillResourceUpdate, SkillUpdate
 from app.schemas.skill_version import SkillForkUpdate
@@ -210,7 +210,7 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     GroupLeadUpdate: GroupMember,
     KnowledgeBaseUpdate: KnowledgeBase,
     LedgerEntryUpdate: AgentFailureLedger,
-    LocalServiceUpdate: LocalService,
+    ServiceConnectionUpdate: ServiceConnection,
     SystemAgentUpdate: SystemAgentProfile,
     McpConnectionUpdate: McpConnection,
     MemoryNoteUpdate: AgentMemoryFile,
@@ -220,6 +220,9 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     OrganizationMemberUpdate: OrganizationMember,
     # Renames goal and maps dismissed to a timestamp; repository tests pin explicit-null behaviour.
     OnboardingUpdate: OrganizationMember,
+    # A scoped command maps completion to timestamps on deployment, organization,
+    # or member rows; it has no single column-patch target.
+    OnboardingScopeUpdate: None,
     OrganizationUpdate: Organization,
     PortalPollIntervalUpdate: McpConnection,
     ProjectUpdate: Project,
@@ -362,6 +365,7 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "CodingAccountUpdate",
             "TaskUpdate",
             "NotificationPreferenceUpdate",
+            "OnboardingScopeUpdate",
             "RecordUpdate",
             "RoleNavigationUpdate",
             "RoomThreadContextUpdate",

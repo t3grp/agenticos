@@ -269,7 +269,7 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0376_invitation_received"]
+    assert chain.get_heads() == ["0391_merge_t3_v1980"]
     queue = chain.get_revision("0357_accepted_queued_messages")
     assert queue is not None
     assert queue.down_revision == "0356_trigger_webhook_receipts"
@@ -284,6 +284,12 @@ def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> N
     assert sync_merge.down_revision == (
         "0374_case_from_conversation",
         "0367_merge_t3_chat_queue",
+    )
+    sync_merge_1980 = chain.get_revision("0391_merge_t3_v1980")
+    assert sync_merge_1980 is not None
+    assert sync_merge_1980.down_revision == (
+        "0390_event_delivery_history_idx",
+        "0376_invitation_received",
     )
     upstream_merge = chain.get_revision("0365_merge_t3_v1930")
     assert upstream_merge is not None

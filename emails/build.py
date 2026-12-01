@@ -145,7 +145,7 @@ def panel(design: Design) -> Section:
             )
         case "budget":
             return join_sections(
-                metric("Spend at stop", "[[spent]]"),
+                metric("Spend at stop", "[[reported_spent]]"),
                 Section(
                     paragraph(
                         "[[reason]]",
@@ -156,7 +156,7 @@ def panel(design: Design) -> Section:
             )
         case "usage":
             return join_sections(
-                metric("Total spend", "[[total]]"),
+                metric("Total spend", "[[reported_total]]"),
                 rows([("Agent runs", "[[runs]]", INK), ("Agents", "[[agents]]", INK)]),
             )
         case "notification":
