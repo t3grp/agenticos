@@ -298,5 +298,35 @@ describe("useNavPins", () => {
       await waitFor(() => expect(api.putNavPins).toHaveBeenCalledWith(["skills"]));
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["skills"]));
     });
+
+    it("keeps the first click when an in-flight read answers before the second click", async () => {
+      const late = deferred<api.NavPins>();
+      vi.mocked(api.putNavPins)
+        .mockResolvedValueOnce({ item_ids: ["agents"] })
+        .mockResolvedValueOnce({ item_ids: ["agents", "skills"] });
+      const result = await hook([]);
+      vi.mocked(api.getNavPins).mockReturnValueOnce(late.promise);
+      const read = client.refetchQueries({ queryKey: qk.nav.pins("org1") });
+      await waitFor(() => expect(api.getNavPins).toHaveBeenCalledTimes(2));
+
+      act(() => result.current.toggle("agents"));
+      await waitFor(() => expect(api.putNavPins).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents"]));
+      await waitFor(() =>
+        expect(client.getMutationCache().findAll()[0]?.state.status).toBe("success"),
+      );
+
+      await act(async () => {
+        late.resolve({ item_ids: [] });
+        await read;
+      });
+      expect(result.current.pinnedIds).toEqual(["agents"]);
+
+      act(() => result.current.toggle("skills"));
+
+      await waitFor(() => expect(api.putNavPins).toHaveBeenCalledTimes(2));
+      expect(api.putNavPins).toHaveBeenLastCalledWith(["agents", "skills"]);
+      await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents", "skills"]));
+    });
   });
 });
