@@ -451,7 +451,9 @@ describe("NodeForm sections", () => {
       expect(screen.queryByLabelText("Provider")).toBeNull();
       expect(screen.queryByText("secret-kind:api_key")).toBeNull();
       expect(screen.getByLabelText("Filename")).toBeVisible();
-      expect(screen.getByLabelText("Budget ceiling")).toBeVisible();
+      // Upstream renders a top-level `max_cost_usd` as a monetary input,
+      // labelled by currency rather than by the schema title.
+      expect(screen.getByLabelText("Limit (USD)")).toBeVisible();
       expect(screen.getByText("Reference image")).toBeVisible();
       fireEvent.click(screen.getByRole("button", { name: "Choose media model" }));
       expect(updateNodeConfig).toHaveBeenCalledWith("N", {
@@ -2210,4 +2212,57 @@ it("opens a saved condition and retains it when switching to its expression with
 it("explains the input contract of a workflow called by another workflow", () => {
   renderForm({ definition: makeDefinition({ id: "trigger.workflow_call" }) });
   expect(screen.getByText(/Another workflow's Run a workflow step starts this one/)).toBeVisible();
+});
+
+it("keeps monetary transport descriptors out of the rendered config controls", () => {
+  renderForm({
+    definition: makeDefinition({
+      id: "test.currency",
+      config_schema: {
+        type: "object",
+        properties: {
+          prompt: { type: "string", title: "Task instructions" },
+          monetary_inputs: { type: "object", title: "Monetary Inputs", "x-internal": true },
+          monetary_terms: { type: "object", title: "Monetary Terms", "x-internal": true },
+        },
+        required: ["prompt", "monetary_inputs"],
+      },
+    }),
+    config: { prompt: "Read the project", monetary_terms: { max_cost_usd: { currency: "PLN" } } },
+  });
+  expect(screen.getByLabelText(/Task instructions/)).toHaveValue("Read the project");
+  expect(screen.queryByText("Monetary Inputs")).toBeNull();
+  expect(screen.queryByText("Monetary Terms")).toBeNull();
+  expect(screen.queryByLabelText("Monetary Inputs")).toBeNull();
+  expect(screen.queryByLabelText("Monetary Terms")).toBeNull();
+});
+
+it("retains invalid monetary input and explicitly clears a valid optional node limit", () => {
+  const { updateNodeConfig } = renderForm({
+    definition: makeDefinition({
+      id: "agent.run",
+      config_schema: {
+        type: "object",
+        properties: { max_cost_usd: { type: ["number", "null"], maximum: 5 } },
+      },
+    }),
+    config: { max_cost_usd: 1 },
+  });
+  const input = screen.getByLabelText("Limit (USD)");
+  fireEvent.change(input, { target: { value: "bad" } });
+  expect(input).toBeInvalid();
+  expect(updateNodeConfig).toHaveBeenLastCalledWith("N", {
+    max_cost_usd: "bad",
+    monetary_inputs: { max_cost_usd: { amount: "bad", currency: "USD" } },
+  });
+  fireEvent.change(input, { target: { value: "2" } });
+  expect(updateNodeConfig).toHaveBeenLastCalledWith("N", {
+    max_cost_usd: "2",
+    monetary_inputs: { max_cost_usd: { amount: "2", currency: "USD" } },
+  });
+  fireEvent.change(input, { target: { value: "" } });
+  expect(updateNodeConfig).toHaveBeenLastCalledWith("N", {
+    max_cost_usd: null,
+    monetary_inputs: {},
+  });
 });

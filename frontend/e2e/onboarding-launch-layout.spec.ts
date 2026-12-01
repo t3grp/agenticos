@@ -1,6 +1,11 @@
 import { expect, test } from "./fixtures";
 import { AUTH_STATE, SEEDED_AGENT_NAME } from "./helpers";
 
+// Fork-owned: /onboarding serves the TeamBuilder, not upstream's start flow.
+// Upstream 1.98.0 replaced this file with a teammate-cards test for its own
+// onboarding; that flow is not served at this route on this fork, so the
+// upstream test cannot run here. This file keeps the TeamBuilder test.
+
 test.use({ storageState: AUTH_STATE });
 
 function proposalSummary(value: unknown): { leadName: string; specialistNames: string[] } {

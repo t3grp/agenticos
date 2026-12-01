@@ -57,10 +57,17 @@ import { ProjectChip } from "./project-chip";
 import { UsageMeter } from "./usage-meter";
 import { FilePreviewDialog } from "./file-preview-dialog";
 import type { Browse, BrowserProtection } from "@/lib/browse";
+import type { WorkspaceActivity } from "@/lib/workspace-activity";
 import { LiveBrowsesProvider } from "./browser-card";
+import { CurrentBrowserAdmissionProvider } from "./current-browser-admission";
 import { ConversationVisualsProvider } from "./visual-panel";
+import { ChatWorkspaceProvider, VisualWorkspaceSlot } from "./chat-workspace-context";
+import { ConversationEnvironments } from "./conversation-environments";
 import { WorkspacePanels } from "./workspace-panels";
 import { browseSurfaces } from "@/lib/workspace-panels";
+import { useWorkOnStore } from "@/stores/work-on-store";
+import type { WorkspaceEnvironment } from "./chat-workspace-context";
+import type { EnvironmentExecutionTarget } from "@/lib/conversation-environments-api";
 import { SourcesPanel } from "./sources-panel";
 import { MessageList, coalesceActivity, type MessagePinActions } from "./message-list";
 import { PinnedMessages, type PinnedMessageTarget } from "./pinned-messages";
@@ -310,6 +317,16 @@ export function ChatContainer({
     forkConversation,
   } = useConversations();
   const prevConversationIdRef = useRef<string | null | undefined>(undefined);
+  const mainChat = useMainChat();
+  const localBrowser = useWorkOnStore((state) => state.browserFor(currentConversationId));
+  const localDesktop = useWorkOnStore((state) => state.computerFor(currentConversationId));
+  const environmentPanels = useMemo<readonly WorkspaceEnvironment[]>(
+    () => [
+      ...(agentCapabilities?.includes("browser_use") && !localBrowser ? ["browser" as const] : []),
+      ...(agentCapabilities?.includes("computer_use") && !localDesktop ? ["desktop" as const] : []),
+    ],
+    [agentCapabilities, localBrowser, localDesktop],
+  );
 
   // Read access for non-owned threads even when channel participation lists them.
   const listed = conversations.find((conversation) => conversation.id === currentConversationId);
@@ -320,6 +337,10 @@ export function ChatContainer({
   // just confirmed creation, before its row reaches the sidebar's query.
   const newlyCreated = notListed && createdConversationId === currentConversationId;
   const tenantId = useTenantId();
+  const executionTarget = useWorkOnStore(
+    (state) =>
+      state.executionFor(currentConversationId, listed?.project_id ?? pendingProjectId) ?? "agent",
+  );
   const needsAccess =
     currentConversationId !== null && !newlyCreated && (notListed || listed?.user_id !== meId);
   const access = useConversationAccess(currentConversationId, needsAccess);
@@ -579,6 +600,7 @@ export function ChatContainer({
     delegations,
     browses,
     protectBrowser,
+    workspaceActivity,
     sendMessage: sendChatMessage,
     sendSteerMessage: sendSteerText,
     captureSubmission,
@@ -627,6 +649,7 @@ export function ChatContainer({
     testing,
     pageContext,
     requestedQuestionRunId,
+    workspaceTarget: executionTarget,
   });
   const runQueuedAsTaskAndOpen = useCallback(
     (id: string) => {
@@ -1226,7 +1249,9 @@ export function ChatContainer({
       }
     },
     openSettings: () => {
-      document.querySelector<HTMLButtonElement>("[data-chat-settings-trigger]")?.click();
+      [...document.querySelectorAll<HTMLButtonElement>("[data-chat-settings-trigger]")]
+        .find((trigger) => trigger.getClientRects().length > 0)
+        ?.click();
     },
   };
 
@@ -1358,6 +1383,20 @@ export function ChatContainer({
         agentUsesLocalTools={Boolean(
           selectedAgent?.local_workspace || selectedAgent?.local_coding_agent,
         )}
+        environmentControls={
+          mainChat &&
+          !testing &&
+          !readOnly &&
+          selectedAgent?.can_run &&
+          environmentPanels.length > 0 &&
+          (currentConversationId === null || newlyCreated || listed?.user_id === meId)
+            ? {
+                agentId: selectedAgent.id,
+                panels: environmentPanels,
+                target: executionTarget,
+              }
+            : undefined
+        }
         agentModel={agentModel}
         // Only for the thread that is actually open. The store keeps the transcript
         // it last loaded, so between clicking another conversation and its messages
@@ -1367,6 +1406,7 @@ export function ChatContainer({
         delegations={delegations}
         browses={browses}
         onBrowserProtected={protectBrowser}
+        workspaceActivity={workspaceActivity}
         conversationId={currentConversationId}
         turns={turns}
         attachments={attachments}
@@ -1487,6 +1527,12 @@ export function ChatContainer({
   );
 }
 
+interface EnvironmentControls {
+  agentId: string;
+  panels: readonly WorkspaceEnvironment[];
+  target: EnvironmentExecutionTarget;
+}
+
 interface ChatUIProps {
   manualCompaction?: {
     available: boolean;
@@ -1513,6 +1559,8 @@ interface ChatUIProps {
   actionThreadRoots: ReturnType<typeof useChat>["actionThreadRoots"];
   hasPendingComputerAccess: boolean;
   sendDisabled?: boolean;
+  environmentControls?: EnvironmentControls;
+  composerDraft?: ComposerDraft;
   hasEarlierMessages: boolean;
   isLoadingEarlier: boolean;
   loadEarlierMessages: () => Promise<void>;
@@ -1569,6 +1617,7 @@ interface ChatUIProps {
   /** The turn's browses, for the live preview panel. See `BrowserPanel`. */
   browses: Browse[];
   onBrowserProtected?: (protection: BrowserProtection) => void;
+  workspaceActivity?: WorkspaceActivity | null;
   /** The conversation the file panel reads, or null before one exists. */
   conversationId: string | null;
   /** Who has the conversation open, the reader included. */
@@ -1647,7 +1696,6 @@ interface ChatUIProps {
   mayRememberApproval?: boolean;
   pendingQuestions?: AskUserQuestion[] | null;
   onAnswerQuestions?: (answers: AskUserAnswer[]) => void;
-  composerDraft?: ComposerDraft;
   /** The secrets a parked run asked its person for. See `SecretRequestCard`. */
   pendingSecretRequests?: ParkedSecretRequest[] | null;
   onSubmitSecretRequest?: (requestId: string, value: string) => void;
@@ -1680,7 +1728,25 @@ interface CreatedRoomDraftHandoff {
   selectionVersion: number;
 }
 
-function ChatUI({
+function ChatUI(props: ChatUIProps) {
+  return (
+    <ChatWorkspaceProvider
+      shared
+      conversationId={props.conversationId}
+      environmentPanels={props.environmentControls?.panels}
+    >
+      <CurrentBrowserAdmissionProvider
+        conversationId={props.conversationId}
+        agentId={props.environmentControls?.agentId ?? null}
+        target={props.environmentControls?.target}
+      >
+        <ChatUIContent {...props} />
+      </CurrentBrowserAdmissionProvider>
+    </ChatWorkspaceProvider>
+  );
+}
+
+function ChatUIContent({
   manualCompaction,
   sideThreadActions,
   messagePinActions,
@@ -1699,6 +1765,7 @@ function ChatUI({
   activeThreadRootId,
   actionThreadRoots,
   hasPendingComputerAccess,
+  environmentControls,
   hasEarlierMessages,
   isLoadingEarlier,
   loadEarlierMessages,
@@ -1730,6 +1797,7 @@ function ChatUI({
   delegations,
   browses,
   onBrowserProtected,
+  workspaceActivity,
   conversationId,
   turns,
   attachments,
@@ -2293,13 +2361,17 @@ function ChatUI({
     !isLoadingConversation;
   const mainChat = useMainChat();
   const [composerFilesSlot, setComposerFilesSlot] = useState<HTMLSpanElement | null>(null);
+  const [filesSlot, setFilesSlot] = useState<HTMLSpanElement | null>(null);
   const configuredHome = useChatHomeOptions();
   const homeOptions = mainChat ? configuredHome : DEFAULT_CHAT_HOME;
   const showDailyBriefing = showWorkspaceHome && mainChat && !emptyState && !conversationId;
   const composeSuggestion = (text: string) => setIncoming({ id: Date.now(), files: [], text });
   return (
-    <div className="chat-surface @container/sources-layout relative flex h-full min-h-0 w-full min-w-0 overflow-hidden">
-      <div className="@container/browser-layout relative flex h-full min-h-0 min-w-0 flex-1">
+    <div className="chat-surface @container/sources-layout relative flex h-full min-h-0 w-full overflow-hidden">
+      <div
+        style={{ containerName: "browser-layout visual-layout" }}
+        className="@container/browser-layout relative flex h-full min-h-0 min-w-0 flex-1"
+      >
         {/* The column no longer carries the width. The scroller does, and the
           content is centred inside it - so the scrollbar sits at the edge of the
           pane where a scrollbar belongs, rather than a hundred pixels to the
@@ -2316,6 +2388,29 @@ function ChatUI({
             threadRootId !== null && "max-lg:invisible",
           )}
         >
+          {mainChat && !viewOnly && !accessState && (
+            <div className="chat-floating-controls" data-chat-floating-controls>
+              <ChatControls
+                floating
+                agentCapabilities={agentCapabilities}
+                agentModel={agentModel}
+                onModelProfileChange={onModelProfileChange}
+                onApprovalModeChange={onApprovalModeChange}
+                approvalDisabled={isProcessing || readOnly}
+                usageSlot={
+                  <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                    <span>{t("input.contextUsed")}</span>
+                    <UsageMeter
+                      usage={lastUsage}
+                      workspace={workspace}
+                      total={conversationCost}
+                      contextWindow={contextWindow}
+                    />
+                  </div>
+                }
+              />
+            </div>
+          )}
           {!compact && <TurnRail entries={railEntries} />}
           {!compact && !isRoom && hasAgent && (
             <ChatModelHeader
@@ -2777,6 +2872,7 @@ function ChatUI({
                         />
                         <div
                           data-tour="chat-composer"
+                          data-keyboard-anchor
                           className={cn(
                             "panel composer-box chat-composer-width focus-within:border-foreground/20 rounded-2xl transition-colors",
                             composerStrip !== null && !minimalComposer && "rounded-t-none",
@@ -2983,7 +3079,15 @@ function ChatUI({
                                 )
                               }
                               actionsSlot={
-                                <span className="contents max-md:hidden">
+                                <span className={mainChat ? "contents" : "contents max-md:hidden"}>
+                                  {/* Embedded panels keep their viewport-sized controls. */}
+                                  {!mainChat && (
+                                    <span
+                                      data-chat-files
+                                      ref={setFilesSlot}
+                                      className="hidden lg:contents"
+                                    />
+                                  )}
                                   <div data-chat-actions>
                                     {mainChat && (
                                       <ChatControls
@@ -3006,7 +3110,9 @@ function ChatUI({
                                             <UsageMeter
                                               key={`${conversationId ?? "new"}:${messages.length === 0}`}
                                               iconOnly={mainChat}
-                                              beforeFirstMessage={mainChat && messages.length === 0}
+                                              beforeFirstMessage={
+                                                mainChat && conversationId === null
+                                              }
                                               usage={lastUsage}
                                               workspace={workspace}
                                               total={conversationCost}
@@ -3091,6 +3197,24 @@ function ChatUI({
           }
           loading={Boolean(isLoadingConversation)}
         />
+        {environmentControls && (
+          <ConversationEnvironments
+            key={`${conversationId}:${environmentControls.agentId}:${environmentControls.target}`}
+            conversationId={conversationId}
+            hasMessages={messages.length > 0}
+            agentId={environmentControls.agentId}
+            panels={environmentControls.panels}
+            browses={browses}
+            activity={workspaceActivity}
+            target={environmentControls.target}
+            // The composer slot is composerFilesSlot in main chat (t3's
+            // WorkspacePanels files button uses it too) and filesSlot
+            // elsewhere; the environments toggle must target whichever slot
+            // the composer actually rendered, or it never appears.
+            buttonSlot={mainChat ? composerFilesSlot : filesSlot}
+          />
+        )}
+        <VisualWorkspaceSlot />
       </div>
       {/* Docked panels must be direct children of the chat row: both the percentage
           width and pointer resize measure that parent. Embedded Files stays contained. */}

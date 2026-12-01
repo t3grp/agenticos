@@ -4,7 +4,7 @@ Budget limit reached
 
 [[agent_name]] stopped at its budget limit in [[org_name]].
 
-Spend at stop: [[spent]]
+Spend at stop: [[reported_spent]]
 [[reason]]
 
 Review agent run:

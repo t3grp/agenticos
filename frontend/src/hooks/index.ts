@@ -36,6 +36,7 @@ export { useConversationWorkspace } from "./use-conversation-workspace";
 export { useConversationForks } from "./use-conversation-forks";
 export { useConversationMessageSearch } from "./use-conversation-message-search";
 export { useMessagePins } from "./use-message-pins";
+export { useConversationEnvironments } from "./use-conversation-environments";
 export { useConversationSearch, useConversations } from "./use-conversations";
 export { useWaitingChatQuestions } from "./use-waiting-chat-questions";
 export { useConversationShares } from "./use-conversation-shares";
@@ -63,7 +64,7 @@ export { useDashboardLayout } from "./use-dashboard-layout";
 export { useNavPins } from "./use-nav-pins";
 export { useDashboardPresets } from "./use-dashboard-presets";
 export { useReusableIntegrations } from "./use-reusable-integrations";
-export { useLocalServices } from "./use-local-services";
+export { useServiceConnections } from "./use-service-connections";
 export { useExternalAgents } from "./use-external-agents";
 export { useMcpConnections } from "./use-mcp-connections";
 export { useConnectionHealth } from "./use-connection-health";
@@ -189,6 +190,7 @@ export { useAllWorkspaceFiles, useWorkspaceFiles } from "./use-sandbox-workspace
 export { useFileActions, useFileBytes, useFileText } from "./use-file-content";
 export { useSkillChanges } from "./use-skill-changes";
 export { useSkill, useSkillResource, useSkills } from "./use-skills";
+export { useSkillSections } from "./use-skill-sections";
 export {
   useSkillAgents,
   useSkillForks,

@@ -384,7 +384,7 @@ async def test_failed_bootstrap_releases_the_claim(redis: _Redis) -> None:
     assert isinstance(toolset, _toolset.ComputerToolset)
     async with toolset:
         refused = await toolset.tools["computer_screenshot"].function(_ctx(workspace))
-        assert "no desktop installed" in refused
+        assert "no desktop programs installed" in refused
     assert redis.values == {}
 
 

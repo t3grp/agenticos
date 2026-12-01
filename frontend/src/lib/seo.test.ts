@@ -19,7 +19,7 @@ describe("pageMetadata", () => {
 
   it("names the same page in every locale the deployment serves", () => {
     // Without the alternates each translation competes with the other as a
-    // duplicate.
+    // duplicate. This fork serves English only, so the one locale is the list.
     const meta = pageMetadata({ title: "Terms", description: "…", path: "/legal/terms" });
 
     expect(meta.alternates?.languages).toEqual({
@@ -91,7 +91,7 @@ describe("pageMetadata", () => {
     ).toBe(`${siteOrigin()}/en/legal`);
   });
 
-  it("says which locale a page is in, and that no other exists", () => {
+  it("says which locale a page is in, and which others exist", () => {
     const meta = pageMetadata({ title: "Terms", description: "…", locale: "en" });
 
     expect(meta.openGraph?.locale).toBe(OG_LOCALE.en);

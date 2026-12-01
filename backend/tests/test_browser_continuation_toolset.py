@@ -18,6 +18,10 @@ from app.agents.browser_events import BrowserEvent
 from app.agents.capabilities.browser_use import _toolset as browser
 from app.agents.capabilities.browser_use._page import CdpPage, PagePolicy
 from app.agents.deps import AgentDeps
+from app.core.browser_continuation import (
+    BrowserContinuationReason,
+    BrowserContinuationRefused,
+)
 from app.services import live_browse
 from tests.test_browser_continuation_controller import ContinuationHarness
 from tests.test_browser_credential_native import ORIGIN
@@ -27,7 +31,7 @@ from tests.test_browser_use import DONE_ARGS, _browsing_model, _policy
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
 
-def wire(monkeypatch):
+def wire(monkeypatch, *, retained: bool = False):
     effect = ContinuationHarness(monkeypatch)
     pages, closed, controllers, options = [], [], [], []
     chat = AsyncMock(return_value=True)
@@ -94,6 +98,17 @@ def wire(monkeypatch):
         loop_policy=_policy(),
         page_factory=open_page,
         credential_ids=identity.credential_ids,
+        retained=(
+            browser.RetainedBrowser(
+                page_factory=open_page,
+                tabs=AsyncMock(return_value=None),
+                select=AsyncMock(),
+                close=AsyncMock(),
+                finish=AsyncMock(),
+            )
+            if retained
+            else None
+        ),
     )
 
     async def invoke(name, args):
@@ -173,3 +188,20 @@ async def test_real_callback_retains_or_unwinds_only_its_new_protected_tab(monke
             assert PRIVATE not in event.model_dump_json()
     assert h.closed == [h.pages[1], h.pages[0]]
     assert toolset.sessions() == {} and toolset.protected_views == {}
+
+
+async def test_retained_browser_refuses_a_fresh_protected_tab_for_continuation(monkeypatch):
+    """A retained browser only re-opens its owned live tabs.
+
+    It cannot open a fresh protected tab for a continued sign-in, so the
+    continuation is refused before any new tab opens.
+    """
+    h = wire(monkeypatch, retained=True)
+    effect = h.effect
+    async with h.toolset:
+        await h.invoke("browser_open", {"url": ORIGIN})
+        effect.writer._continuation_prepared = effect.plan_id
+        with pytest.raises(BrowserContinuationRefused) as excinfo:
+            await effect.writer._step_continuation(effect.plan())
+        assert excinfo.value.reason is BrowserContinuationReason.NOT_AVAILABLE
+        assert len(h.pages) == 1

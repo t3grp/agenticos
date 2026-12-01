@@ -86,7 +86,8 @@ export function PendingApproval({
   approval: ToolApproval;
   deciding: boolean;
   onDecide: (approved: boolean, note?: string) => void;
-  onOpenRun: () => void;
+  /** Absent where the reader may not open the run's page. */
+  onOpenRun?: () => void;
   onReviewCredential?: (selection: BrowserCredentialSelection) => void;
 }) {
   const t = useTranslations("pages.runs");
@@ -137,7 +138,7 @@ export function PendingApproval({
                       ? { continuationId: credential.continuationId }
                       : {}),
                   })
-                : onOpenRun()
+                : onOpenRun?.()
             }
           >
             {continuing
@@ -184,14 +185,16 @@ export function PendingApproval({
                 {ago !== null && (
                   <span title={formatDateTime(approval.created_at as string, locale)}>{ago}</span>
                 )}
-                <button
-                  type="button"
-                  onClick={onOpenRun}
-                  className="hover:text-foreground inline-flex items-center gap-1 underline underline-offset-4"
-                >
-                  {t("openTheRun")}
-                  <ExternalLink className="h-3 w-3" aria-hidden />
-                </button>
+                {onOpenRun && (
+                  <button
+                    type="button"
+                    onClick={onOpenRun}
+                    className="hover:text-foreground inline-flex items-center gap-1 underline underline-offset-4"
+                  >
+                    {t("openTheRun")}
+                    <ExternalLink className="h-3 w-3" aria-hidden />
+                  </button>
+                )}
               </p>
             </div>
             <ApprovalDelegate approval={approval} />
@@ -201,7 +204,7 @@ export function PendingApproval({
             <ApprovalDetails
               toolName={approval.tool_id}
               args={approval.tool_args}
-              context={approval.context}
+              platformCall={approval.platform_call}
               fallback={
                 tableLine !== null && (
                   <p className="text-foreground/80 truncate text-sm" title={tableLine}>
@@ -368,7 +371,7 @@ export function DecidedApproval({
           <ApprovalDetails
             toolName={approval.tool_id}
             args={approval.tool_args}
-            context={approval.context}
+            platformCall={approval.platform_call}
           />
         </div>
       </div>

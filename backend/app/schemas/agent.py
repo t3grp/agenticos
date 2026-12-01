@@ -1114,6 +1114,7 @@ class ParkedCall(BaseSchema):
             "would refuse."
         ),
     )
+    platform_call: bool = Field(default=False, description="As `ApprovalRead.platform_call`.")
     may_decide: bool = Field(
         default=False,
         description=(

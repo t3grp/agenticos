@@ -1103,7 +1103,11 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
   const [sourcesOverride, setSourcesOverride] = useState(false);
   const [tight, setTight] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
-  if (useChanged(panelOpen)) setSourcesOverride(false);
+  // A manual expand sticks while a panel is open: the override only clears
+  // once every panel is closed, so the next fresh open collapses again at
+  // tight widths. Clearing it on every change would undo the expand the
+  // moment a panel opened.
+  if (useChanged(panelOpen) && !panelOpen) setSourcesOverride(false);
   useLayoutEffect(() => {
     const container = sidebar.current?.parentElement;
     if (!container) return;

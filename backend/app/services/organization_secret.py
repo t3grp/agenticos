@@ -43,6 +43,7 @@ from app.core.permissions import AuthContext, Perm
 from app.core.secret_kinds import (
     BROWSER_SECRET_KINDS,
     ApiKeySecret,
+    AwsCredentialsSecret,
     BrowserLoginSecret,
     BrowserProfileSecret,
     GithubOAuthAppSecret,
@@ -61,14 +62,19 @@ from app.core.secret_kinds import (
     unseal_kind,
     unseal_secret,
 )
-from app.core.secret_purposes import CUSTOM
+from app.core.secret_purposes import CUSTOM, LOCAL_SANDBOX_TOKEN_NAME
 from app.core.secret_scopes import organization_secret_scope
 from app.core.vault import VaultScope
 from app.db.locks import LockScope, hold_subject
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.resource_grant import Visibility
 from app.repositories import browser_credential as browser_credential_repo
-from app.repositories import member_repo, organization_secret_repo, resource_grant_repo
+from app.repositories import (
+    credential_repo,
+    member_repo,
+    organization_secret_repo,
+    resource_grant_repo,
+)
 from app.schemas.resource_grant import as_visibility
 from app.schemas.secret import BrowserSecretMetadata, SecretSummary, SecretUsage
 from app.services.access import (
@@ -216,6 +222,13 @@ class OrganizationSecretService:
         editable = await accessible_ids(
             self.db, ctx, secrets, Perm.SECRETS_EDIT, resource_type=SECRET
         )
+        protected = (
+            set()
+            if ctx.has(Perm.BUDGETS_MANAGE)
+            else await credential_repo.custom_priced_secret_ids(
+                self.db, organization_id=ctx.organization_id, secret_ids=editable
+            )
+        )
         rows: list[SecretSummary] = []
         for secret in secrets:
             owner = people.get(secret.owner_user_id) if secret.owner_user_id else None
@@ -226,8 +239,11 @@ class OrganizationSecretService:
             rows.append(
                 SecretSummary(
                     id=secret.id,
-                    can_edit=secret.id in editable,
+                    can_edit=secret.id in editable and secret.name != LOCAL_SANDBOX_TOKEN_NAME,
                     can_delete=secret.id in editable or self._is_creator_of_org_key(ctx, secret),
+                    can_rotate=secret.id in editable
+                    and secret.id not in protected
+                    and secret.name != LOCAL_SANDBOX_TOKEN_NAME,
                     name=secret.name,
                     description=secret.description,
                     kind=SecretKind(secret.kind),
@@ -261,6 +277,7 @@ class OrganizationSecretService:
         purpose: str = CUSTOM,
         visibility: Visibility = Visibility.ORG,
         usage_scope: Literal["organization", "personal"] = "organization",
+        _deployment_managed: bool = False,
     ) -> OrganizationSecret:
         """Seal and store a secret.
 
@@ -289,6 +306,10 @@ class OrganizationSecretService:
             self._check_personal_connection(ctx, value, purpose=purpose, visibility=visibility)
         if isinstance(value, McpOAuthClientSecret) and visibility is Visibility.ORG:
             await self._refuse_duplicate_mcp_client(ctx.organization_id, value.server_url)
+        if name == LOCAL_SANDBOX_TOKEN_NAME and not _deployment_managed:
+            raise BadRequestError(
+                message="This Vault name is reserved for the deployment's automatic sandbox credential"
+            )
         self._check_purpose(purpose, value.kind)
         await self._refuse_duplicate_name(ctx, name)
         sealed = seal_secret(
@@ -435,6 +456,7 @@ class OrganizationSecretService:
         name: str | None = None,
         description: str | None = None,
         value: StorableSecret | None = None,
+        _deployment_managed: bool = False,
     ) -> OrganizationSecret:
         """Rename, re-describe or rotate a secret.
 
@@ -446,9 +468,21 @@ class OrganizationSecretService:
         Raises:
             NotFoundError: If no such secret exists in this organization.
             BadRequestError: If a rotation would change the secret's kind.
+            AuthorizationError: If a rotation would change the credential of a
+                custom-priced model without budget permission.
             AlreadyExistsError: If the new name is taken.
         """
         secret = await self._get(ctx, secret_id, perm=Perm.SECRETS_EDIT)
+        if not _deployment_managed and (
+            (
+                secret.name == LOCAL_SANDBOX_TOKEN_NAME
+                and (name not in (None, secret.name) or value is not None)
+            )
+            or (name == LOCAL_SANDBOX_TOKEN_NAME and secret.name != LOCAL_SANDBOX_TOKEN_NAME)
+        ):
+            raise BadRequestError(
+                message="The automatic deployment sandbox credential is managed by the deployment; create a separate Vault credential for another host"
+            )
         update_data: dict[str, object] = {}
         if secret.kind in BROWSER_SECRET_KINDS:
             locked = await browser_credential_repo.secret(
@@ -469,6 +503,17 @@ class OrganizationSecretService:
                 self._check_personal_connection(
                     ctx, value, purpose=secret.purpose, visibility=Visibility.PRIVATE
                 )
+            if not ctx.has(Perm.BUDGETS_MANAGE):
+                # A pricing approval on this key and a credential replacement
+                # must observe each other's committed state.
+                await hold_subject(self.db, LockScope.MODEL_PRICING_PER_SECRET, secret_id)
+                if await credential_repo.custom_priced_secret_ids(
+                    self.db, organization_id=ctx.organization_id, secret_ids=[secret_id]
+                ):
+                    raise AuthorizationError(
+                        message="Rotating a key used by a custom-priced model requires budgets:manage",
+                        details={"permission": Perm.BUDGETS_MANAGE.value},
+                    )
             if isinstance(value, McpOAuthClientSecret):
                 if secret.visibility == Visibility.ORG.value:
                     await self._refuse_duplicate_mcp_client(
@@ -612,6 +657,35 @@ class OrganizationSecretService:
         from app.services.chatgpt_plan import account_models
 
         return await account_models(self.db, ctx, secret_id)
+
+    async def bedrock_models(
+        self, ctx: AuthContext, secret_id: UUID, *, refresh: bool = False
+    ) -> list[CatalogModel]:
+        """List Bedrock catalog availability for an AWS key pair, without invoking a model.
+
+        `listing_key` opens API keys only; an AWS key pair is a different kind,
+        so Bedrock has its own reader with the same vault and visibility checks.
+        """
+        from app.services.bedrock_models import list_bedrock_models
+
+        secret = await organization_secret_repo.get(
+            self.db, secret_id, organization_id=ctx.organization_id
+        )
+        if secret is None or not await resolve_access(
+            self.db, ctx, secret, Perm.SECRETS_VIEW, resource_type=SECRET
+        ):
+            raise BadRequestError(message="That key is not in this organization's vault")
+        if secret.purpose != "bedrock" or secret.kind != SecretKind.AWS_CREDENTIALS.value:
+            raise BadRequestError(message="Choose AWS credentials for this provider")
+        value = unseal_kind(
+            secret.sealed_secret,
+            model=AwsCredentialsSecret,
+            scope=VaultScope.organization(ctx.organization_id),
+            key_version=secret.key_version,
+        )
+        return await list_bedrock_models(
+            value, organization_id=ctx.organization_id, refresh=refresh
+        )
 
     async def listing_key(
         self, ctx: AuthContext, provider: str, *, secret_id: UUID | None = None
