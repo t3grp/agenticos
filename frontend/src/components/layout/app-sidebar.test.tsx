@@ -131,7 +131,7 @@ describe("SidebarNav", () => {
     expect(screen.getByRole("button", { name: "more" })).toBeInTheDocument();
   });
 
-  it("shows the pinned entries in the order they were pinned, without headings", () => {
+  it("groups pinned entries under the More-panel headings", () => {
     pins.ids = ["workflows", "agents"];
     render(<SidebarNav />);
 
@@ -143,7 +143,10 @@ describe("SidebarNav", () => {
       "workflows",
       "agents",
     ]);
-    expect(screen.queryByText("build")).toBeNull();
+    expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["build"]);
+    expect(
+      within(screen.getByRole("heading", { name: "build" }).parentElement!).getAllByRole("link"),
+    ).toHaveLength(2);
   });
 
   it("ignores pins for entries the caller may not see, unknown ids and the fixed four", () => {
@@ -198,6 +201,7 @@ describe("SidebarNav", () => {
     expect(container.querySelector("[data-unpinned]")).toContainElement(
       screen.getByRole("link", { name: "skills" }),
     );
+    expect(screen.getByRole("heading", { name: "knowledge" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "pinItem" }));
     expect(pins.toggle).toHaveBeenCalledWith("skills");
   });
@@ -236,6 +240,7 @@ describe("SidebarNav", () => {
     const { container } = render(<SidebarNav />);
 
     expect(container.querySelector("[data-unpinned]")).toBeNull();
+    expect(screen.queryByRole("heading")).toBeNull();
   });
 
   it("draws the unpinned current page and its pin on the rail", () => {
@@ -244,6 +249,8 @@ describe("SidebarNav", () => {
 
     expect(screen.getByRole("link", { name: "skills" })).toHaveAttribute("title", "skills");
     expect(screen.getByRole("button", { name: "pinItem" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByText("knowledge")).toBeNull();
   });
 
   it("draws the rail as the same list without its words", () => {
