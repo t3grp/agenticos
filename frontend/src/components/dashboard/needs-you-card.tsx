@@ -45,7 +45,7 @@ export function NeedsYouCard({
   onDecide: (approved: boolean) => void;
 }) {
   const t = useTranslations("dashboard.widgets.approvals");
-  const tRuns = useTranslations("pages.runs");
+  const runsT = useTranslations("pages.runs");
   const tTools = useTranslations("chat.tools");
   const line = useCallLine(approval, true);
   const when = useWhoWhen(approval);
@@ -81,12 +81,12 @@ export function NeedsYouCard({
         </Button>
         {decidable && (
           <Button size="sm" variant="outline" disabled={deciding} onClick={() => onDecide(false)}>
-            {tRuns("reject")}
+            {runsT("reject")}
           </Button>
         )}
         {decidable && mayApproveCall(approval) && (
           <Button size="sm" disabled={deciding} onClick={() => onDecide(true)}>
-            {tRuns("approve")}
+            {runsT("approve")}
           </Button>
         )}
       </div>
