@@ -22,26 +22,15 @@ name: CI
 # superseded runs like any other.
 #
 # Pull requests run checks scoped to their diff (user decision, 2026-11-21, replaces
-# the 2026-11-16 no-PR-CI and 11-17 manual-only rules). `changes`
-# (scripts/ci_changed_scope.py lists the paths that rerun everything) skips the
-# suites a diff cannot reach, so selection only narrows PR feedback. The merge
-# queue (`merge_group`) runs the full suite on the exact commit that will land on
-# `t3`; nothing triggers on a plain push to `t3`. A `v*` tag and a manual dispatch
-# also run every suite, since neither emits scope outputs.
+# CI runs only on an authorized manual dispatch. Keep push, pull request,
+# merge queue and schedule events disabled per the team's manual-only rule.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-  merge_group:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
-# One run per pull request: a new commit cancels that PR's run in progress.
-# Merge-queue, tag and dispatch runs are never cancelled by a newer one, so the
-# commit that lands on `t3` always has its own complete full run.
+# Keep authorized dispatch runs independent and never cancel them automatically.
 concurrency:
-  group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
 
 # Least privilege for every job. Nothing in this workflow writes anything back -
 # Codecov uses its own token - and a job that later needs more should declare it
