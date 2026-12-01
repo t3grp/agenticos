@@ -269,7 +269,9 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0393_merge_t3_v11000"]
+    assert chain.get_heads() == ["0394_merge_t3_v11000_smb"]
+    smb_source = chain.get_revision("0392_smb_source_binding")
+    assert smb_source is not None and smb_source.down_revision == "0391_merge_t3_v1980"
     queue = chain.get_revision("0357_accepted_queued_messages")
     assert queue is not None
     assert queue.down_revision == "0356_trigger_webhook_receipts"
@@ -296,6 +298,12 @@ def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> N
     assert sync_merge_11000.down_revision == (
         "0392_mcp_app_approvals",
         "0391_merge_t3_v1980",
+    )
+    sync_merge_11000_smb = chain.get_revision("0394_merge_t3_v11000_smb")
+    assert sync_merge_11000_smb is not None
+    assert sync_merge_11000_smb.down_revision == (
+        "0393_merge_t3_v11000",
+        "0392_smb_source_binding",
     )
     upstream_merge = chain.get_revision("0365_merge_t3_v1930")
     assert upstream_merge is not None

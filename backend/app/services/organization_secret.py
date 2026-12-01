@@ -619,7 +619,9 @@ class OrganizationSecretService:
                 key_version=row.key_version,
             )
             for secret_id, row in rows.items()
-            if row.usage_scope != "personal" and row.kind not in BROWSER_SECRET_KINDS
+            if row.usage_scope != "personal"
+            and row.kind not in BROWSER_SECRET_KINDS
+            and row.kind != SecretKind.SMB_ACCOUNT.value
         }
 
     async def require_view(self, ctx: AuthContext, secret_id: UUID) -> OrganizationSecret:

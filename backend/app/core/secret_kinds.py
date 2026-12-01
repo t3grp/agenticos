@@ -118,6 +118,7 @@ class SecretKind(StrEnum):
     BROWSER_LOGIN = "browser_login"
     BROWSER_PROFILE = "browser_profile"
     OPENAI_CHATGPT = "openai_chatgpt"
+    SMB_ACCOUNT = "smb_account"
 
 
 BROWSER_SECRET_KINDS = frozenset({SecretKind.BROWSER_LOGIN, SecretKind.BROWSER_PROFILE})
@@ -510,6 +511,25 @@ class SmtpAccountSecret(_SecretBase):
         return ""
 
 
+class SmbAccountSecret(_SecretBase):
+    """A file server account that a network share source signs in with.
+
+    Use an account that can only read the share: the server, not this
+    application, is what finally decides what the account may do.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    kind: Literal[SecretKind.SMB_ACCOUNT] = SecretKind.SMB_ACCOUNT
+    username: str = Field(min_length=1, max_length=255, title="Username", repr=False)
+    password: CredentialStr = Field(title="Password")
+    domain: str = Field(default="", max_length=255, title="Domain", repr=False)
+
+    @property
+    def hint(self) -> str:
+        return ""
+
+
 class HttpCredentialSecret(_SecretBase):
     """A token a workflow's HTTP step may send, and the only origins it may go to.
 
@@ -812,6 +832,7 @@ StorableSecret = Annotated[
     | SmtpAccountSecret
     | WebhookCredentialsSecret
     | HttpCredentialSecret
+    | SmbAccountSecret
     | MicrosoftOAuthAppSecret
     | OpenAICodexSecret
     | BrowserLoginSecret
@@ -834,6 +855,7 @@ TypedSecret = Annotated[
     | EntraAppSecret
     | SmtpAccountSecret
     | HttpCredentialSecret
+    | SmbAccountSecret
     | BrowserLoginSecret
     | BrowserProfileSecret
     | WebhookCredentialsSecret,
@@ -861,6 +883,7 @@ TechnicalSecret = Annotated[
     | SmtpAccountSecret
     | WebhookCredentialsSecret
     | HttpCredentialSecret
+    | SmbAccountSecret
     | MicrosoftOAuthAppSecret
     | OpenAICodexSecret
     | OpenAIChatGPTSecret,
@@ -1012,6 +1035,7 @@ _KIND_MODELS: dict[SecretKind, type[BaseModel]] = {
     SecretKind.GIT_TOKEN: GitTokenSecret,
     SecretKind.ENTRA_APP: EntraAppSecret,
     SecretKind.HTTP_CREDENTIAL: HttpCredentialSecret,
+    SecretKind.SMB_ACCOUNT: SmbAccountSecret,
     SecretKind.SMTP_ACCOUNT: SmtpAccountSecret,
     SecretKind.MICROSOFT_OAUTH_APP: MicrosoftOAuthAppSecret,
     SecretKind.OPENAI_CODEX: OpenAICodexSecret,
@@ -1081,6 +1105,10 @@ _KIND_LABELS: dict[SecretKind, tuple[str, str]] = {
         "Microsoft Entra app",
         "An app registration's tenant, client id and client secret - for reading "
         "SharePoint sites and OneDrive folders through Microsoft Graph.",
+    ),
+    SecretKind.SMB_ACCOUNT: (
+        "File share account",
+        "A username and password that a network share source signs in to a file server with.",
     ),
     SecretKind.HTTP_CREDENTIAL: (
         "HTTP credential",

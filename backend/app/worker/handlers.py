@@ -25,7 +25,7 @@ def _each_tick(sweep: Callable[[], Awaitable[object]]) -> Callable[[Tick], Await
 
 
 def ingest() -> Handlers:
-    """What an ingest child loads: its pool's three kinds, and nothing that runs an agent.
+    """What an ingest child loads: its pool's handlers and nothing that runs an agent.
 
     A child holds its imports for its whole life, once per child, so loading
     only the parsing and embedding stack - not the agent runtime the other pools
@@ -40,6 +40,19 @@ def ingest() -> Handlers:
             Handler(jobs.INGEST_DOCUMENT, rag_tasks.ingest_document),
             Handler(jobs.SYNC_COLLECTION, rag_tasks.sync_collection),
             Handler(jobs.SYNC_SOURCE, rag_tasks.sync_source),
+            Handler(jobs.SYNC_SMB_SOURCE, rag_tasks.sync_source),
+        ]
+    )
+
+
+def network() -> Handlers:
+    """Keep enrollment/status and network cleanup in-process; SMB parsing is a child job."""
+    from app.worker.tasks import network_tasks
+
+    return by_kind(
+        [
+            Handler(jobs.RUN_NETWORK_CONNECTION, network_tasks.run_connection),
+            Handler(jobs.SWEEP_NETWORK_CONNECTIONS, _each_tick(network_tasks.sweep_connections)),
         ]
     )
 
@@ -98,7 +111,6 @@ def production() -> Handlers:
     return by_kind(
         [
             *ingest().values(),
-            Handler(jobs.RUN_NETWORK_CONNECTION, network_tasks.run_connection),
             Handler(jobs.SWEEP_NETWORK_CONNECTIONS, _each_tick(network_tasks.sweep_connections)),
             Handler(jobs.PROCESS_CHANNEL_CONTROL, channel_tasks.process_channel_message),
             Handler(jobs.PROCESS_CHANNEL_MESSAGE, channel_tasks.process_channel_message),
@@ -301,6 +313,9 @@ def _settlers() -> dict[str, Settler]:
             jobs.SYNC_COLLECTION, rag_tasks.settle_lost_collection_sync
         ),
         jobs.SYNC_SOURCE.kind: _settler(jobs.SYNC_SOURCE, rag_tasks.settle_lost_source_sync),
+        jobs.SYNC_SMB_SOURCE.kind: _settler(
+            jobs.SYNC_SMB_SOURCE, rag_tasks.settle_lost_source_sync
+        ),
         jobs.RUN_EVAL.kind: _settler(jobs.RUN_EVAL, eval_tasks.settle_lost_eval),
         jobs.RUN_AUTHORING.kind: _settler(
             jobs.RUN_AUTHORING, authoring_tasks.settle_lost_authoring

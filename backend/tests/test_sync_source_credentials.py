@@ -176,6 +176,7 @@ class TestTheCredentialIsReferencedNotCarried:
             )
         elif operation == "update":
             existing = SimpleNamespace(
+                organization_id=_ORG,
                 connector_type="gdrive",
                 collection_name="legal",
                 secret_id=None,
@@ -402,6 +403,7 @@ class TestACredentialInTheConfigIsRefused:
         applies to a credential."""
         service = _service(monkeypatch)
         existing = SimpleNamespace(
+            organization_id=_ORG,
             connector_type="gdrive",
             collection_name="handbook",
             ctx=_ctx(_ORG),
@@ -425,6 +427,7 @@ class TestACredentialInTheConfigIsRefused:
         stored config, anything else would keep the value the editor cleared."""
         service = _service(monkeypatch)
         existing = SimpleNamespace(
+            organization_id=_ORG,
             connector_type="s3",
             ctx=_ctx(_ORG),
             config={"bucket": "docs", "prefix": "marketing/"},
@@ -481,6 +484,7 @@ class TestWhatTheConnectorsDeclare:
             "web": "none",
             "git": "git_token",
             "sharepoint": "entra_app",
+            "smb": "smb_account",
         }
 
     def test_no_connector_config_schema_carries_a_credential_field(self):

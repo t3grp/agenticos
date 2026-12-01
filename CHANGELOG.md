@@ -19,6 +19,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- Read-only Network share (Tailscale) knowledge sources use organization connections, Vault-held SMB accounts, incremental daily sync and manual Sync now. Network workers supervise parsing with the ingestion memory limit.
+
+### Upgrading
+
+- Apply `0377_smb_source_binding.py` before using SMB sources. Enable the existing Tailscale broker on API and network workers, retain a system worker for scheduling and cleanup, and include `network` in explicit worker pool configurations. Keep the feature disabled until controlled test acceptance passes.
+
 ### Fixed
 
 - A status read of an eval run no longer returns 429 while the run's own comparison holds the organization comparison claim; only another comparison refuses it.

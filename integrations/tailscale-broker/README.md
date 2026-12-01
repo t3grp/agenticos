@@ -63,6 +63,61 @@ logout, but a successful local logout is not evidence that the remote device
 was deleted from the tailnet. The product must retain manual/provider-side
 cleanup state where removal is required.
 
+## SMB mode
+
+`mode` `smb` restores an enrolled node and reads one SMB share for a knowledge
+source. The start frame adds `smb` with `peer_id`, `share`,
+`username`, `password` and `domain`; credentials travel only on stdin. The broker
+dials port 445 on a Tailscale address that the live netmap gives that peer, and
+no frame can name another destination.
+
+After `smb_ready` the parent sends one request at a time:
+
+~~~json
+{"type":"list","id":1,"path":"folder"}
+{"type":"read","id":2,"path":"folder/file.pdf","max_bytes":52428800}
+~~~
+
+Answers are `entries` or `data` frames followed by `done`, or one `failed` frame
+with `refused`, `not_found`, `too_large` or `io_failed`. A `done` with
+`truncated` means the listing is partial. Session errors are
+`peer_unavailable`, `smb_unreachable`, `smb_refused`, `smb_multiple_shares`,
+`smb_share_boundary_unverified`, `smb_writable_account` and `smb_write_check_failed`.
+
+The share adapter has only list, stat and read operations. Every path component
+is checked and a reported reparse point (symlink, junction, DFS link) is refused.
+These link checks are best effort; the server can omit reparse attributes. DFS
+referrals are not followed.
+
+SMB2 CREATE has no parent-directory handle field, so child opens remain
+share-relative wire paths. The broker retains each checked ancestor handle and
+opens it and the final file with `FILE_OPEN_REPARSE_POINT`, read-only access,
+and `FILE_SHARE_READ` only. It checks the final file's attributes and file ID
+around each read. Directory names are reopened and matched to retained
+baselines at open, after each 8 MiB read interval and at EOF. Listings recheck
+before returning entries. Handles are bounded and released at the end of each
+request, including failed resolution.
+
+The whole share is the confinement unit. Prefix configuration is rejected.
+Use a dedicated NAS account with read-only ACLs throughout that share and no
+access to other shares. Samba must use `wide links = no`. The server/account
+boundary provides confinement; client-side link checks cannot guarantee it.
+The adversarial Samba fixture previously resolved links without reporting them
+despite `FILE_OPEN_REPARSE_POINT`. See `third_party-go-smb2/PATCHES.md`.
+
+Connect admission lists browseable shares and refuses unless the configured
+share is the sole result. This check cannot see hidden shares; the dedicated
+account's ACLs must allow only this share and provide the real confinement
+boundary. It first verifies root read access, then probes
+mutation rights on the existing root with `FILE_OPEN` only, never creating or
+writing a file. Available write rights or inconclusive checks fail closed.
+Hidden-share access and descendant read-only ACLs still require operator setup;
+root denial and enumeration cannot prove those server properties.
+
+`testdata/samba/run.sh` runs the adapter against a disposable Samba container;
+it needs Docker and is not part of `go test ./...`. CI runs it as a separate,
+10-minute-limited job on broker-path changes.
+
 ## Local checks
 
 Tests use fake node implementations and protocol pipes; they do not enroll a

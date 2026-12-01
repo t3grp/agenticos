@@ -83,6 +83,22 @@ export function ConfigureStep({
       {connector.type === "gdrive" && (
         <p className="text-muted-foreground text-sm">{t("driveFolderIdHint")}</p>
       )}
+      {connector.type === "smb" && (
+        <section
+          aria-labelledby="smb-setup-title"
+          className="border-foreground/10 rounded-xl border p-4 text-sm"
+        >
+          <h3 id="smb-setup-title" className="font-medium">
+            {t("smbSetupTitle")}
+          </h3>
+          <ul className="mt-2 list-disc space-y-2 pl-5">
+            <li>{t("smbDedicatedAccount")}</li>
+            <li>{t("smbServerLinks")}</li>
+            <li>{t("smbWholeShare")}</li>
+            <li>{t("smbConnectChecks")}</li>
+          </ul>
+        </section>
+      )}
       <SchemaForm
         schema={connector.config_schema}
         value={form.config}

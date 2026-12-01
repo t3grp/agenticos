@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -301,6 +302,14 @@ type fakeNode struct {
 	logoutRequested bool
 	closed          bool
 	err             error
+	dial            func(address string) (net.Conn, error)
+}
+
+func (n *fakeNode) Dial(_ context.Context, network, address string) (net.Conn, error) {
+	if network != "tcp" || n.dial == nil {
+		return nil, errors.New("unexpected dial")
+	}
+	return n.dial(address)
 }
 
 func (n *fakeNode) Status(context.Context) (*ipnstate.Status, error) {
