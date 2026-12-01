@@ -469,7 +469,7 @@ describe("approvals waiting on the reader", () => {
     pending.count = 1;
     render(<InboxPage />);
 
-    const section = screen.getByRole("region", { name: "Approval requests" });
+    const section = screen.getByRole("region", { name: "Needs you" });
     expect(screen.queryByRole("link", { name: "Open approvals" })).toBeNull();
     const [own] = section.querySelectorAll("li");
     expect(within(own as HTMLElement).queryByRole("button", { name: "Open the run" })).toBeNull();
