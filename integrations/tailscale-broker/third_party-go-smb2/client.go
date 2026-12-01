@@ -250,7 +250,7 @@ func (fs *Share) WithContext(ctx context.Context) *Share {
 	}
 }
 
-// Umount disconects the current SMB tree.
+// Umount disconnects the current SMB tree.
 func (fs *Share) Umount() error {
 	return fs.treeConn.disconnect(fs.ctx)
 }

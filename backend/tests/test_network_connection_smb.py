@@ -138,7 +138,7 @@ async def test_a_session_lists_reads_and_releases_its_lease(env):
     share, node = env.start(
         scripted(
             [{"type": "entries", "id": 1, "entries": [entry]}, done(1, truncated=True)],
-            [data(2, b"hel"), data(2, b"lo"), done(2)],
+            [data(2, b"he"), data(2, b"llo"), done(2)],
         )
     )
     await share.open()

@@ -59,12 +59,12 @@ func TestCMAC(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ciph, err := aes.NewCipher(k)
+	blockCipher, err := aes.NewCipher(k)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	h := New(ciph).(*cmac)
+	h := New(blockCipher).(*cmac)
 
 	if !bytes.Equal(h.k1, k1) {
 		t.Error("fail")

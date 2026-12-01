@@ -29,11 +29,11 @@ func TestSign(t *testing.T) {
 	}
 
 	signingKey := kdf(sessionKey, []byte("SMB2AESCMAC\x00"), []byte("SmbSign\x00"))
-	ciph, err := aes.NewCipher(signingKey)
+	blockCipher, err := aes.NewCipher(signingKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer := cmac.New(ciph)
+	signer := cmac.New(blockCipher)
 
 	p := PacketCodec(pkt)
 

@@ -169,7 +169,7 @@ func (r *NetShareEnumAllRequest) Encode(b []byte) {
 	le.PutUint16(b[20:22], 0)                 // context id
 	le.PutUint16(b[22:24], OP_NET_SHARE_ENUM) // opnum
 
-	// follwing parts will change if we use NDR64 instead of NDR
+	// following parts will change if we use NDR64 instead of NDR
 
 	// pointer to server unc
 
@@ -331,8 +331,8 @@ func (c NetShareEnumAllResponseDecoder) IsIncomplete() bool {
 				}
 
 				coff := int(le.Uint32(c[offset+4 : offset+8]))    // offset
-				clen := int(le.Uint32(c[offset+8:offset+12])) * 2 // actual count
-				offset = roundup(offset+12+coff+clen, 4)
+				charLen := int(le.Uint32(c[offset+8:offset+12])) * 2 // actual UTF-16 count
+				offset = roundup(offset+12+coff+charLen, 4)
 
 				if len(c) < offset {
 					return true
@@ -383,8 +383,8 @@ func (c NetShareEnumAllResponseDecoder) ShareNameList() []string {
 
 			{ // comment
 				coff := int(le.Uint32(c[offset+4 : offset+8]))    // offset
-				clen := int(le.Uint32(c[offset+8:offset+12])) * 2 // actual count
-				offset = roundup(offset+12+coff+clen, 4)
+				charLen := int(le.Uint32(c[offset+8:offset+12])) * 2 // actual UTF-16 count
+				offset = roundup(offset+12+coff+charLen, 4)
 			}
 		}
 	default:

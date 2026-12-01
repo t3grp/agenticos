@@ -3052,7 +3052,7 @@ var ntStatusStrings = map[NtStatus]string{
 	STATUS_ACPI_REG_HANDLER_FAILED:                                     "The registration of an ACPI event failed.",
 	STATUS_ACPI_POWER_REQUEST_FAILED:                                   "An ACPI power object failed to transition state.",
 	STATUS_SXS_SECTION_NOT_FOUND:                                       "The requested section is not present in the activation context.",
-	STATUS_SXS_CANT_GEN_ACTCTX:                                         "Windows was unble to process the application binding information. Refer to the system event log for further information.",
+	STATUS_SXS_CANT_GEN_ACTCTX:                                         "Windows was unable to process the application binding information. Refer to the system event log for further information.",
 	STATUS_SXS_INVALID_ACTCTXDATA_FORMAT:                               "The application binding data format is invalid.",
 	STATUS_SXS_ASSEMBLY_NOT_FOUND:                                      "The referenced assembly is not installed on the system.",
 	STATUS_SXS_MANIFEST_FORMAT_ERROR:                                   "The manifest file does not begin with the required tag and format information.",

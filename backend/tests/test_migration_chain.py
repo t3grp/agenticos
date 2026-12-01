@@ -269,7 +269,9 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0376_invitation_received"]
+    assert chain.get_heads() == ["0377_smb_source_binding"]
+    smb_source = chain.get_revision("0377_smb_source_binding")
+    assert smb_source is not None and smb_source.down_revision == "0376_invitation_received"
     queue = chain.get_revision("0357_accepted_queued_messages")
     assert queue is not None
     assert queue.down_revision == "0356_trigger_webhook_receipts"

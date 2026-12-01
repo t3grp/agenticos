@@ -133,32 +133,32 @@ func sessionSetup(conn *conn, i Initiator, ctx context.Context) (*session, error
 			s.verifier = hmac.New(sha256.New, sessionKey)
 		case SMB300, SMB302:
 			signingKey := kdf(sessionKey, []byte("SMB2AESCMAC\x00"), []byte("SmbSign\x00"))
-			ciph, err := aes.NewCipher(signingKey)
+			blockCipher, err := aes.NewCipher(signingKey)
 			if err != nil {
 				return nil, &InternalError{err.Error()}
 			}
-			s.signer = cmac.New(ciph)
-			s.verifier = cmac.New(ciph)
+			s.signer = cmac.New(blockCipher)
+			s.verifier = cmac.New(blockCipher)
 
 			// s.applicationKey = kdf(sessionKey, []byte("SMB2APP\x00"), []byte("SmbRpc\x00"))
 
 			encryptionKey := kdf(sessionKey, []byte("SMB2AESCCM\x00"), []byte("ServerIn \x00"))
 			decryptionKey := kdf(sessionKey, []byte("SMB2AESCCM\x00"), []byte("ServerOut\x00"))
 
-			ciph, err = aes.NewCipher(encryptionKey)
+			blockCipher, err = aes.NewCipher(encryptionKey)
 			if err != nil {
 				return nil, &InternalError{err.Error()}
 			}
-			s.encrypter, err = ccm.NewCCMWithNonceAndTagSizes(ciph, 11, 16)
+			s.encrypter, err = ccm.NewCCMWithNonceAndTagSizes(blockCipher, 11, 16)
 			if err != nil {
 				return nil, &InternalError{err.Error()}
 			}
 
-			ciph, err = aes.NewCipher(decryptionKey)
+			blockCipher, err = aes.NewCipher(decryptionKey)
 			if err != nil {
 				return nil, &InternalError{err.Error()}
 			}
-			s.decrypter, err = ccm.NewCCMWithNonceAndTagSizes(ciph, 11, 16)
+			s.decrypter, err = ccm.NewCCMWithNonceAndTagSizes(blockCipher, 11, 16)
 			if err != nil {
 				return nil, &InternalError{err.Error()}
 			}
@@ -172,12 +172,12 @@ func sessionSetup(conn *conn, i Initiator, ctx context.Context) (*session, error
 			}
 
 			signingKey := kdf(sessionKey, []byte("SMBSigningKey\x00"), s.preauthIntegrityHashValue[:])
-			ciph, err := aes.NewCipher(signingKey)
+			blockCipher, err := aes.NewCipher(signingKey)
 			if err != nil {
 				return nil, &InternalError{err.Error()}
 			}
-			s.signer = cmac.New(ciph)
-			s.verifier = cmac.New(ciph)
+			s.signer = cmac.New(blockCipher)
+			s.verifier = cmac.New(blockCipher)
 
 			// s.applicationKey = kdf(sessionKey, []byte("SMBAppKey\x00"), preauthIntegrityHashValue)
 
@@ -186,38 +186,38 @@ func sessionSetup(conn *conn, i Initiator, ctx context.Context) (*session, error
 
 			switch s.cipherId {
 			case AES128CCM:
-				ciph, err := aes.NewCipher(encryptionKey)
+				blockCipher, err := aes.NewCipher(encryptionKey)
 				if err != nil {
 					return nil, &InternalError{err.Error()}
 				}
-				s.encrypter, err = ccm.NewCCMWithNonceAndTagSizes(ciph, 11, 16)
+				s.encrypter, err = ccm.NewCCMWithNonceAndTagSizes(blockCipher, 11, 16)
 				if err != nil {
 					return nil, &InternalError{err.Error()}
 				}
 
-				ciph, err = aes.NewCipher(decryptionKey)
+				blockCipher, err = aes.NewCipher(decryptionKey)
 				if err != nil {
 					return nil, &InternalError{err.Error()}
 				}
-				s.decrypter, err = ccm.NewCCMWithNonceAndTagSizes(ciph, 11, 16)
+				s.decrypter, err = ccm.NewCCMWithNonceAndTagSizes(blockCipher, 11, 16)
 				if err != nil {
 					return nil, &InternalError{err.Error()}
 				}
 			case AES128GCM:
-				ciph, err := aes.NewCipher(encryptionKey)
+				blockCipher, err := aes.NewCipher(encryptionKey)
 				if err != nil {
 					return nil, &InternalError{err.Error()}
 				}
-				s.encrypter, err = cipher.NewGCMWithNonceSize(ciph, 12)
+				s.encrypter, err = cipher.NewGCMWithNonceSize(blockCipher, 12)
 				if err != nil {
 					return nil, &InternalError{err.Error()}
 				}
 
-				ciph, err = aes.NewCipher(decryptionKey)
+				blockCipher, err = aes.NewCipher(decryptionKey)
 				if err != nil {
 					return nil, &InternalError{err.Error()}
 				}
-				s.decrypter, err = cipher.NewGCMWithNonceSize(ciph, 12)
+				s.decrypter, err = cipher.NewGCMWithNonceSize(blockCipher, 12)
 				if err != nil {
 					return nil, &InternalError{err.Error()}
 				}

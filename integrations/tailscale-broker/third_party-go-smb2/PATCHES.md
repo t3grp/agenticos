@@ -24,6 +24,11 @@ Changes in client.go:
   including ERROR_MORE_DATA and nonzero NetShareEnumAll results. It retains all enumerated names; no hidden/admin/IPC exception
   is filtered by the broker.
 
+Upstream lint corrections: comments and the generated NTSTATUS description
+correct upstream typos, and crypto/NDR local variable names are expanded
+without changing values. The SPNEGO ASN.1 tags use the BER parser's recognized
+`explicit` option.
+
 SMB2 CREATE names remain share-relative. There is no parent-directory handle
 field. FILE_OPEN_REPARSE_POINT and retained directory identity checks are best
 effort only: servers may hide or follow symlinks despite the flag. Checks are

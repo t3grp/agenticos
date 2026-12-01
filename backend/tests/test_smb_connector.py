@@ -253,6 +253,26 @@ async def test_download_refuses_a_file_from_another_source(
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.security
+async def test_download_refuses_a_traversing_id_without_writing_outside_sync_dir(
+    config: dict[str, object], share: FakeShare, tmp_path: Path
+) -> None:
+    sync_dir = tmp_path / "sync"
+    sync_dir.mkdir()
+    connector = await bound(config)
+    file = RemoteFile(
+        id="../outside.txt",
+        name="../outside.txt",
+        source_path=f"smb://{config['connection_id']}/node123/Public/../outside.txt",
+    )
+
+    with pytest.raises(BadRequestError, match="path is not allowed"):
+        await connector.download_file(file, sync_dir, config)
+
+    assert list(sync_dir.iterdir()) == []
+    assert not (tmp_path / "outside.txt").exists()
+
+
 async def test_failed_open_releases_the_share(config: dict[str, object], share: FakeShare) -> None:
     share.fail_open = True
     with pytest.raises(BadRequestError, match="unavailable"):
