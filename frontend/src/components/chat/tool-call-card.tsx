@@ -6,6 +6,7 @@ import { toolIcon } from "@/lib/step-icons";
 import type { ToolCall } from "@/types";
 import { toolStep } from "@/lib/tool-steps";
 import { toolEntry } from "@/lib/tool-catalog";
+import { formatElapsed } from "@/lib/elapsed";
 import { RawToolView } from "./tool-results/generic";
 import { AgentStep } from "./agent-step";
 import {
@@ -48,6 +49,7 @@ export const ToolCallCard = memo(function ToolCallCard({
   agents = [],
 }: ToolCallCardProps) {
   const t = useTranslations("chat.tools");
+  const tSteps = useTranslations("chat.steps");
   const renderer = toolEntry(toolLookupName(toolCall))?.render;
   const [expanded, setExpanded] = useState(false);
   // The secret a `request_secret` call asked for, beside what happened to it.
@@ -86,6 +88,10 @@ export const ToolCallCard = memo(function ToolCallCard({
       : null;
   return (
     <AgentStep
+      card
+      duration={
+        toolCall.durationMs === undefined ? null : formatElapsed(toolCall.durationMs, tSteps)
+      }
       label={
         delegate === null
           ? step.label
@@ -114,7 +120,17 @@ export const ToolCallCard = memo(function ToolCallCard({
           />
         )
       }
-      state={isParked ? "parked" : isRunning ? "running" : isError ? "error" : "done"}
+      state={
+        isParked
+          ? "parked"
+          : isRunning
+            ? "running"
+            : isError
+              ? "error"
+              : toolCall.status === "unfinished"
+                ? "idle"
+                : "done"
+      }
       parkedOn={toolCall.status === "awaiting_answer" ? "answer" : "approval"}
       expanded={expanded}
       onToggle={() => setExpanded((previous) => !previous)}
@@ -126,7 +142,10 @@ export const ToolCallCard = memo(function ToolCallCard({
           declined={secretRequestDeclined(toolCall)}
         />
       ) : (
-        <RawToolView toolCall={toolCall} resultText={resultText} />
+        <>
+          <p className="text-muted-foreground mb-2 truncate font-mono text-xs">{toolCall.name}</p>
+          <RawToolView toolCall={toolCall} resultText={resultText} />
+        </>
       )}
     </AgentStep>
   );
