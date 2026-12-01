@@ -1,3 +1,4 @@
+/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 "use client";
 
 import { Children, useId, useState, type ReactNode } from "react";
@@ -114,6 +115,14 @@ interface AgentStepProps {
   children?: ReactNode;
 }
 
+const STEP_ORB: Record<AgentStepProps["state"], OrbState> = {
+  running: "working",
+  parked: "waiting",
+  error: "failed",
+  done: "done",
+  idle: "idle",
+};
+
 /**
  * One step of a turn: an icon, a line, and whatever it opens.
  *
@@ -148,13 +157,7 @@ export function AgentStep({
   const t = useTranslations("chat.steps");
   const Icon = icon ?? STEP_ICONS[kind];
   const detailsId = useId();
-  const orbState: OrbState = {
-    running: "working",
-    parked: "waiting",
-    error: "failed",
-    done: "done",
-    idle: "idle",
-  }[state];
+  const orbState = STEP_ORB[state];
   const openable = onToggle !== undefined;
   // The server's brand, where there is one, and the generic plug where there is not.
   // A step that says "Linear · Create issue" beside Linear's mark is legible at a
