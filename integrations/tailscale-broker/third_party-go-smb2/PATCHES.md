@@ -49,3 +49,5 @@ do not establish confinement on other server configurations.
 
 Upstream follow-up: propose the no-follow open and exclusive-owner context API,
 with protocol tests and the explicit share-relative limitation. Not submitted.
+
+- SPNEGO CHOICE fields use implicit context tags on the single-item slices; explicit tags added an extra SEQUENCE and broke the existing wire-format vectors.

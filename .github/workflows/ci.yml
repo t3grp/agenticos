@@ -293,7 +293,7 @@ jobs:
           go-version-file: integrations/tailscale-broker/go.mod
           cache-dependency-path: integrations/tailscale-broker/go.sum
       - name: Run the disposable Samba share fixture
-        run: integrations/tailscale-broker/testdata/samba/run.sh
+        run: bash integrations/tailscale-broker/testdata/samba/run.sh
 
   test-shard:
     needs: changes

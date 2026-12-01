@@ -185,7 +185,9 @@ class TestWhatMayBeSkipped:
         assert ci_changed_scope.scope(["frontend/src/app/page.tsx"])["e2e"] is True
 
     def test_smb_broker_suite_runs_only_for_broker_paths(self) -> None:
-        assert ci_changed_scope.scope(["integrations/tailscale-broker/smb.go"])["smb_broker"] is True
+        assert (
+            ci_changed_scope.scope(["integrations/tailscale-broker/smb.go"])["smb_broker"] is True
+        )
         assert ci_changed_scope.scope(["backend/app/services/smb_source.py"])["smb_broker"] is False
 
     def test_a_release_bump_with_no_patches_still_runs_everything(self) -> None:

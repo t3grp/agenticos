@@ -13,15 +13,19 @@ var (
 	NlmpOid       = asn1.ObjectIdentifier([]int{1, 3, 6, 1, 4, 1, 311, 2, 2, 10})
 )
 
+// The single-item slices below represent one selected CHOICE alternative. Their
+// context tags replace the slice's SEQUENCE OF tag; explicit tags add an invalid
+// second SEQUENCE layer.
+
 type initialContextToken struct { // `asn1:"application,tag:0"`
 	ThisMech asn1.ObjectIdentifier `asn1:"optional"`
-	Init     []NegTokenInit        `asn1:"optional,explicit,tag:0"`
-	Resp     []NegTokenResp        `asn1:"optional,explicit,tag:1"`
+	Init     []NegTokenInit        `asn1:"optional,tag:0"`
+	Resp     []NegTokenResp        `asn1:"optional,tag:1"`
 }
 
 type initialContextToken2 struct { // `asn1:"application,tag:0"`
 	ThisMech asn1.ObjectIdentifier `asn1:"optional"`
-	Init2    []NegTokenInit2       `asn1:"optional,explicit,tag:0"`
+	Init2    []NegTokenInit2       `asn1:"optional,tag:0"`
 	Resp     []NegTokenResp        `asn1:"optional,explicit,tag:1"`
 }
 

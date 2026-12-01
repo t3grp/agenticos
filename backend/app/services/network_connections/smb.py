@@ -190,7 +190,7 @@ class SmbShare(TailscaleBroker):
             self._pump = asyncio.create_task(self._consume(self._process))
             async with asyncio.timeout(CONNECT_SECONDS):
                 await self._ready
-        except (BrokerFailure, TimeoutError):
+        except BrokerFailure, TimeoutError:
             await self.close()
             raise ShareUnavailableError from None
         except BaseException:
@@ -360,7 +360,7 @@ class SmbShare(TailscaleBroker):
                 await self._send({**frame, "id": pending.id})
                 async with asyncio.timeout(REQUEST_SECONDS):
                     truncated = await asyncio.shield(pending.done)
-            except (BrokerFailure, TimeoutError):
+            except BrokerFailure, TimeoutError:
                 self._failure = ShareUnavailableError()
                 raise self._failure from None
             finally:
