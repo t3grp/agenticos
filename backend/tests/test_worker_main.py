@@ -92,6 +92,16 @@ def test_a_worker_serving_only_ingestion_loads_no_handler_itself() -> None:
     assert list(executors) == [Pool.INGEST]
 
 
+def test_network_sync_parsing_has_the_ingestion_memory_watchdog() -> None:
+    with patch.object(worker_main, "production") as production:
+        executors = worker_main.executors_for([Pool.NETWORK])
+    production.assert_not_called()
+    network = executors[Pool.NETWORK]
+    assert isinstance(network, ChildPool)
+    assert network.handlers == "app.worker.handlers:production"
+    assert network.memory_limit_bytes == worker_main.settings.WORKER_INGEST_MEMORY_MB * 2**20
+
+
 def test_the_ingest_handlers_are_exactly_the_ingest_pools_kinds() -> None:
     from app.worker import handlers, jobs
 

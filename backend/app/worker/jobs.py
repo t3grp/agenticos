@@ -649,6 +649,15 @@ SYNC_SOURCE = Task(
     priority=Priority.BULK,
     cancellable=False,
 )
+SYNC_SMB_SOURCE = Task(
+    kind="sync-smb-source",
+    payload_type=SyncConnectorSource,
+    pool=Pool.NETWORK,
+    max_attempts=1,
+    timeout=timedelta(hours=4),
+    priority=Priority.BULK,
+    cancellable=False,
+)
 # One attempt, for the reason `RUN_AGENT` below has one: a fire is an agent run,
 # and a worker that died under it may already have paid for its model calls and
 # made its tools' side effects. The dead job waits on Admin -> Background jobs,
@@ -1206,6 +1215,7 @@ TASKS: dict[str, TaskKind] = {
         INGEST_DOCUMENT,
         SYNC_COLLECTION,
         SYNC_SOURCE,
+        SYNC_SMB_SOURCE,
         FIRE_TRIGGER,
         DISPATCH_SOURCE_EVENT,
         WAKE_TASK,

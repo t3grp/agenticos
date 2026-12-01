@@ -98,6 +98,7 @@ def production() -> Handlers:
         [
             *ingest().values(),
             Handler(jobs.RUN_NETWORK_CONNECTION, network_tasks.run_connection),
+            Handler(jobs.SYNC_SMB_SOURCE, rag_tasks.sync_source),
             Handler(jobs.SWEEP_NETWORK_CONNECTIONS, _each_tick(network_tasks.sweep_connections)),
             Handler(jobs.PROCESS_CHANNEL_CONTROL, channel_tasks.process_channel_message),
             Handler(jobs.PROCESS_CHANNEL_MESSAGE, channel_tasks.process_channel_message),
@@ -279,6 +280,9 @@ def _settlers() -> dict[str, Settler]:
             jobs.SYNC_COLLECTION, rag_tasks.settle_lost_collection_sync
         ),
         jobs.SYNC_SOURCE.kind: _settler(jobs.SYNC_SOURCE, rag_tasks.settle_lost_source_sync),
+        jobs.SYNC_SMB_SOURCE.kind: _settler(
+            jobs.SYNC_SMB_SOURCE, rag_tasks.settle_lost_source_sync
+        ),
         jobs.RUN_EVAL.kind: _settler(jobs.RUN_EVAL, eval_tasks.settle_lost_eval),
         jobs.RUN_AUTHORING.kind: _settler(
             jobs.RUN_AUTHORING, authoring_tasks.settle_lost_authoring

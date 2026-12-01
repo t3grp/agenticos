@@ -30,6 +30,7 @@ from app.db.models.sync_source import SyncSource
 from app.db.vector_tables import validate_collection_name
 from app.services.access import SECRET, resolve_access
 from app.services.background_jobs import enqueue
+from app.services.smb_source import authorize_smb_binding, authorize_smb_source
 from app.services.rag.connectors import CONNECTOR_REGISTRY
 from app.repositories import background_job as background_job_repo
 from app.repositories import knowledge_base_repo
@@ -47,7 +48,13 @@ from app.schemas.sync_source import (
     SyncSourceRead,
     SyncSourceUpdate,
 )
-from app.worker.jobs import SYNC_SOURCE, Priority, SyncConnectorSource, sync_source_key
+from app.worker.jobs import (
+    SYNC_SOURCE,
+    SYNC_SMB_SOURCE,
+    Priority,
+    SyncConnectorSource,
+    sync_source_key,
+)
 
 # `is_active` is how an operator pauses a source; a run refuses a paused one
 # whoever asked for it, and the scheduler already never selects one.
@@ -327,6 +334,8 @@ class SyncSourceService:
             raise refused_field("connected_account_id", "Choose one Google Drive credential")
         hint = await self._checked_secret(data.secret_id, data.connector_type, ctx)
         await self._checked_google_account(data.connected_account_id, data.connector_type, ctx)
+        if data.connector_type == "smb":
+            await authorize_smb_binding(self.db, data.config, ctx)
         knowledge_base_id = await self._target(data.collection_name, knowledge_base, ctx)
 
         source = await sync_source_repo.create(
@@ -339,9 +348,14 @@ class SyncSourceService:
             config=data.config,
             secret_id=data.secret_id,
             connected_account_id=data.connected_account_id,
+            network_binding_user_id=ctx.user_id if data.connector_type == "smb" else None,
             organizational_unit=data.organizational_unit,
             sync_mode=data.sync_mode,
-            schedule_minutes=data.schedule_minutes,
+            schedule_minutes=(
+                1440
+                if data.connector_type == "smb" and data.schedule_minutes is None
+                else data.schedule_minutes
+            ),
         )
         await self._record(source, "created", ctx=ctx)
         return self._to_read(source, secret_hint=hint)
@@ -588,6 +602,8 @@ class SyncSourceService:
         await self._checked_google_account(
             getattr(existing, "connected_account_id", None), existing.connector_type, ctx
         )
+        if existing.connector_type == "smb":
+            await authorize_smb_binding(self.db, raw, ctx)
         knowledge_base_id = await self._target(data.collection_name, knowledge_base, ctx)
 
         source = await sync_source_repo.create(
@@ -600,6 +616,7 @@ class SyncSourceService:
             config=raw,
             secret_id=existing.secret_id,
             connected_account_id=getattr(existing, "connected_account_id", None),
+            network_binding_user_id=ctx.user_id if existing.connector_type == "smb" else None,
             organizational_unit=existing.organizational_unit,
             sync_mode=existing.sync_mode,
             schedule_minutes=existing.schedule_minutes,
@@ -691,6 +708,8 @@ class SyncSourceService:
                 not the kind the connector needs.
         """
         existing = await self.get_source(source_id)
+        if existing.organization_id != ctx.organization_id:
+            raise NotFoundError(message="Sync source not found", details={"source_id": source_id})
         if prepared is None:
             checked, hint = await self._checked_update(existing, data, ctx)
         else:
@@ -709,6 +728,12 @@ class SyncSourceService:
                 )
             checked, hint = prepared.data, prepared.secret_hint
         updates = writable(checked, over=SyncSource)
+        if existing.connector_type == "smb" and updates != {"is_active": False}:
+            config = updates.get("config", _raw_config(existing))
+            assert isinstance(config, dict)
+            # Even a prepared write must recheck access after validation and locks.
+            await authorize_smb_binding(self.db, config, ctx)
+            updates["network_binding_user_id"] = ctx.user_id
         if "collection_name" in updates:
             await self._repoint(existing, updates, knowledge_base, ctx)
 
@@ -804,7 +829,9 @@ class SyncSourceService:
         if not source.is_active:
             raise BadRequestError(message=PAUSED_SOURCE, details={"source_id": str(source.id)})
 
-    async def trigger_sync(self, source_id: str, *, user_id: UUID | None = None) -> SyncLog:
+    async def trigger_sync(
+        self, source_id: str, *, user_id: UUID | None = None, ctx: AuthContext | None = None
+    ) -> SyncLog:
         """Trigger a manual sync - persists a SyncLog and dispatches the task.
 
         `user_id` is who to notify about this sync's outcome (#1598) - every
@@ -826,6 +853,10 @@ class SyncSourceService:
                 message="Cannot sync a source without an assigned knowledge base collection.",
                 details={"source_id": source_id},
             )
+        if source.connector_type == "smb":
+            if ctx is not None:
+                await authorize_smb_binding(self.db, _raw_config(source), ctx)
+            await authorize_smb_source(self.db, source)
         # The log and its job in one savepoint: the job reads this log by id on its
         # own session, and commits with it (#417). One sync of a source waits
         # behind another rather than racing it, and a second click while one is
@@ -846,7 +877,7 @@ class SyncSourceService:
         for _ in range(2):
             job_id = await enqueue(
                 self.db,
-                SYNC_SOURCE,
+                SYNC_SMB_SOURCE if source.connector_type == "smb" else SYNC_SOURCE,
                 payload,
                 organization_id=source.organization_id,
                 priority=Priority.INTERACTIVE,

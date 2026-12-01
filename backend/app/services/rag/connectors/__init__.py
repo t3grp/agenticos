@@ -45,6 +45,8 @@ class RemoteFile(BaseModel):
     mime_type: str | None = None
     size: int | None = None
     modified_at: datetime | None = None
+    # Exact provider precision when datetime cannot retain it (SMB uses 100ns).
+    revision: str | None = None
     source_path: str  # Dedup key: "gdrive://file_id", "s3://bucket/key"
 
 
@@ -283,3 +285,6 @@ CONNECTOR_REGISTRY["git"] = GitConnector
 from app.services.rag.connectors.sharepoint import SharePointConnector
 
 CONNECTOR_REGISTRY["sharepoint"] = SharePointConnector
+from app.services.rag.connectors.smb import SmbConnector
+
+CONNECTOR_REGISTRY["smb"] = SmbConnector

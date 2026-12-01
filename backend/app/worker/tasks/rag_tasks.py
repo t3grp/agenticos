@@ -5,7 +5,7 @@ import hashlib
 import json
 import logging
 import tempfile
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -16,6 +16,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.agents.capabilities.budget import BudgetExceeded, SpendLedger, metered_by
+from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.exceptions import NotFoundError
 from app.core.secret_kinds import SecretKind, StorableSecret, unseal_secret
@@ -50,10 +51,12 @@ from app.services.ingestion_config import (
     deployment_defaults,
 )
 from app.services.mcp_connection import McpConnectionService
+from app.services.network_connections.smb import ShareUnavailableError
 from app.services.notifications import NotificationService
 from app.services.portals.google_oauth import DRIVE_GRANT_SCOPES as GOOGLE_DRIVE_SCOPES
 from app.services.rag.config import DocumentExtensions
 from app.services.rag.connectors import CONNECTOR_REGISTRY, RemoteListing, WithdrawnFile
+from app.services.rag.connectors.smb import SmbConnector
 from app.services.rag.documents import DocumentProcessor
 from app.services.rag.drive_api import GoogleDriveOAuthGrant
 from app.services.rag.embeddings import EmbeddingService
@@ -62,8 +65,10 @@ from app.services.rag.filters import Source
 from app.services.rag.ingestion import IngestionService
 from app.services.rag.models import IngestionResult, IngestionStatus
 from app.services.rag.provenance import iso_doc_date
+from app.services.rag.smb_sync import SmbManifest
 from app.services.rag.vectorstore import EmbeddingResolver
 from app.services.rag.vectorstore import PgVectorStore as VectorStore
+from app.services.smb_source import authorize_smb_source
 from app.services.spend import assert_organization_within_budget
 from app.services.sync_source import PAUSED_SOURCE, SyncSourceService, SyncState, sync_fingerprint
 from app.worker.attempt import is_final_attempt
@@ -379,7 +384,7 @@ async def dispatch_due_syncs() -> int:
     same files again for nothing.
     """
     from app.services.background_jobs import enqueue
-    from app.worker.jobs import SYNC_SOURCE
+    from app.worker.jobs import SYNC_SMB_SOURCE, SYNC_SOURCE
 
     queued = 0
     async with get_worker_db_context() as db:
@@ -401,7 +406,7 @@ async def dispatch_due_syncs() -> int:
                 log_id = log.id
             job_id = await enqueue(
                 db,
-                SYNC_SOURCE,
+                SYNC_SMB_SOURCE if source.connector_type == "smb" else SYNC_SOURCE,
                 SyncConnectorSource(source_id=source.id, sync_log_id=log_id),
                 organization_id=source.organization_id,
                 dedupe_key=key,
@@ -1137,6 +1142,7 @@ async def _remove_unlisted(
     source_id: UUID,
     scope: CollectionScope,
     notes: list[str],
+    check_authority: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[int, int]:
     """Remove what this source brought in earlier and no longer lists.
 
@@ -1182,6 +1188,8 @@ async def _remove_unlisted(
         row_ids = [str(row.id) for row in unlisted]
     removed = unremoved = 0
     for row_id in row_ids:
+        if check_authority is not None:
+            await check_authority()
         async with get_worker_db_context() as db:
             documents = RAGDocumentService(db)
             doc = await documents.release_claim(row_id, sync_source_id=source_id)
@@ -1578,6 +1586,31 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
 
     connector = connector_cls()
 
+    async def check_smb_authority() -> None:
+        async with get_worker_db_context() as db:
+            current = await sync_source_repo.get_by_id(db, UUID(source_id))
+            if (
+                current is None
+                or not current.is_active
+                or current.organization_id != organization_id
+                or current.knowledge_base_id != knowledge_base_id
+                or current.secret_id != source.secret_id
+                or current.network_binding_user_id != source.network_binding_user_id
+                or sync_fingerprint(
+                    current.config,
+                    collection_name=current.collection_name or "",
+                    sync_mode=current.sync_mode,
+                )
+                != fingerprint
+            ):
+                raise ShareUnavailableError(
+                    message="The network share source changed or was removed. Run the sync again."
+                )
+            await authorize_smb_source(db, current)
+
+    previous_manifest = SmbManifest()
+    next_manifest = SmbManifest()
+
     ingested = updated = skipped = failed = removed = 0
     total = 0
     # What the sync log says beyond its counts: the pages a listing could not
@@ -1599,6 +1632,12 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
         processor=processor, organization_id=organization_id, scope=scope
     ) as ingester:
         try:
+            if isinstance(connector, SmbConnector):
+                await connector.bind(
+                    organization_id, config, credential, authorize=check_smb_authority
+                )
+                if stored_state and stored_state.get("fingerprint") == fingerprint:
+                    previous_manifest = SmbManifest.model_validate_json(stored_state["version"])
             # Asked before anything is listed: the same version under the same
             # configuration as the last clean run means nothing upstream moved,
             # and for a repository that is one `ls-remote` in place of a clone.
@@ -1671,9 +1710,29 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                             skipped += 1
                             continue
 
+                        if (
+                            isinstance(connector, SmbConnector)
+                            and sync_mode != "full"
+                            and existing.document_id
+                            and previous_manifest.unchanged(
+                                remote_file, stored_hash=existing.content_hash
+                            )
+                        ):
+                            await connector.check_authority()
+                            # unchanged only accepts a nonempty stored hash.
+                            assert existing.content_hash is not None
+                            next_manifest.record(remote_file, existing.content_hash)
+                            skipped += 1
+                            continue
+
                         local_path = await connector.download_file(
                             remote_file, Path(tmp_dir), config=config, credential=credential
                         )
+
+                        if isinstance(connector, SmbConnector):
+                            next_manifest.record(
+                                remote_file, await asyncio.to_thread(_hash_file, local_path)
+                            )
 
                         # After it, because a hash needs the bytes and no remote
                         # system on this list offers one. A stored document with no
@@ -1717,13 +1776,17 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                         )
 
                         with metered_by(ledger):
+
+                            async def still_wanted(rid: str = row_id) -> bool:
+                                if isinstance(connector, SmbConnector):
+                                    await connector.check_authority()
+                                return await _still_ingestable(rid, collection_name)
+
                             result = await ingester.ingest_file(
                                 filepath=local_path,
                                 rag_document_id=UUID(row_id),
                                 collection_name=collection_name,
-                                still_wanted=lambda rid=row_id: _still_ingestable(
-                                    rid, collection_name
-                                ),
+                                still_wanted=still_wanted,
                                 # Unconditional, as in `sync_local_flow`: once this
                                 # has decided to ingest, whatever it matched has to
                                 # go, or the collection grows a copy.
@@ -1766,6 +1829,8 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                                 ingested += 1
                         else:
                             failed += 1
+                    except ShareUnavailableError:
+                        raise
                     except WithdrawnFile as e:
                         logger.info("Not syncing %s: %s", remote_file.name, e.message)
                         withdrawn.add(remote_file.source_path)
@@ -1808,6 +1873,8 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                     )
             # An early stop listed nothing, which is no evidence anything went.
             if not unchanged:
+                if isinstance(connector, SmbConnector):
+                    await connector.check_authority()
                 removed, unremoved = await _remove_unlisted(
                     ingester,
                     listing=listing,
@@ -1815,8 +1882,13 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                     source_id=UUID(source_id),
                     scope=document_scope,
                     notes=notes,
+                    check_authority=connector.check_authority
+                    if isinstance(connector, SmbConnector)
+                    else None,
                 )
                 failed += unremoved
+            if isinstance(connector, SmbConnector):
+                version = next_manifest.model_dump_json()
         except Exception as e:
             logger.exception("Source sync failed for %s", source_id)
             failed = max(failed, 1)
@@ -1835,6 +1907,28 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
         try:
             status = "done" if not failed else "error"
             summary = _sync_summary(failed, notes)
+            if isinstance(connector, SmbConnector):
+                await record_audit(
+                    db,
+                    actor_user_id=source.network_binding_user_id,
+                    organization_id=organization_id,
+                    action="sync_source.smb_synced",
+                    target_type="sync_source",
+                    target_id=source_id,
+                    details={
+                        "status": status,
+                        "files": total,
+                        "ingested": ingested,
+                        "updated": updated,
+                        "skipped": skipped,
+                        "removed": removed,
+                        "failed": failed,
+                        "bytes": connector._downloads().used_bytes,
+                        "duration_seconds": (
+                            datetime.now(UTC) - attempt_started_at
+                        ).total_seconds(),
+                    },
+                )
             # The source before its log: deleting a source holds it and then
             # reaches its logs through their foreign key, and the other order
             # deadlocks with that, recording a finished run as stopped (#2745).

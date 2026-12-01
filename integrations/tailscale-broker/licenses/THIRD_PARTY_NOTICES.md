@@ -69,6 +69,8 @@ Built with go1.27.4. The Go runtime and standard-library code are linked into th
 
 ### github.com/hirochachacha/go-smb2@v1.1.0
 
+Source replacement: ./third_party-go-smb2.
+
 - LICENSE (SHA-256 8b532d93b35ab59ae9b9ccc08aae66f003c1449b1f7a2d12f5900b008dda1415; bundled as dependency_licenses/github.com_hirochachacha_go-smb2_v1.1.0/LICENSE)
 
 ### github.com/huin/goupnp@v1.3.0

@@ -7,4 +7,4 @@ container=$(docker run -d --rm -p 127.0.0.1:14450:445 t3os-broker-samba-test)
 trap 'docker stop "$container" >/dev/null' EXIT
 sleep 3
 cd ../..
-go test -tags 'ts_omit_webclient smbintegration' -count=1 -run TestSamba .
+SMB_TEST_CONTAINER="$container" go test -tags 'ts_omit_webclient smbintegration' -count=1 -run TestSamba .

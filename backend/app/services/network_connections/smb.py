@@ -10,8 +10,9 @@ renewal. The session holds the connection's writer lease and never changes its
 import asyncio
 import base64
 import binascii
+import builtins
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
@@ -56,6 +57,14 @@ _CODES = {
     "peer_unavailable": "The selected device is not available on this network connection.",
     "smb_unreachable": "The selected device did not answer on the file sharing port.",
     "smb_refused": "The file server refused the sign-in or the share. Check the credential and share name.",
+    "smb_multiple_shares": "This account can read other shares; use a dedicated account.",
+    "smb_share_boundary_unverified": (
+        "The configured share must be the sole visible share. Check the dedicated account and server settings."
+    ),
+    "smb_writable_account": "This account has write access. Use a dedicated read-only account.",
+    "smb_write_check_failed": (
+        "The server did not confirm write denial. Check the dedicated read-only account and server settings."
+    ),
 }
 _ENTRY_REASONS = {
     "refused": "the path is a link or is not an allowed name",
@@ -101,10 +110,9 @@ def connection_problem(row: NetworkConnection | None, peer_id: str) -> str | Non
 class SmbTarget:
     peer_id: str
     share: str
-    prefix: str
-    username: str
+    username: str = field(repr=False)
     password: SecretStr
-    domain: str
+    domain: str = field(repr=False)
 
 
 @dataclass
@@ -125,11 +133,19 @@ class SmbShare(TailscaleBroker):
     caller spends minutes parsing and embedding between two requests.
     """
 
-    def __init__(self, *, organization_id: UUID, connection_id: UUID, target: SmbTarget) -> None:
+    def __init__(
+        self,
+        *,
+        organization_id: UUID,
+        connection_id: UUID,
+        target: SmbTarget,
+        authorize: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         super().__init__(settings.TAILSCALE_BROKER_PATH)
         self.organization_id = organization_id
         self.connection_id = connection_id
         self.target = target
+        self._authorize = authorize
         self.lease_id = uuid4()
         self._generation: int | None = None
         self._node_id: str | None = None
@@ -162,7 +178,6 @@ class SmbShare(TailscaleBroker):
                     "smb": {
                         "peer_id": self.target.peer_id,
                         "share": self.target.share,
-                        "prefix": self.target.prefix,
                         "username": self.target.username,
                         "password": self.target.password.get_secret_value(),
                         "domain": self.target.domain,
@@ -180,7 +195,7 @@ class SmbShare(TailscaleBroker):
             await self.close()
             raise
 
-    async def list(self, path: str) -> tuple[list[SmbEntry], bool]:
+    async def list(self, path: str) -> tuple[builtins.list[SmbEntry], bool]:
         """The entries of one directory, and whether the broker left any out."""
         pending, truncated = await self._request({"type": "list", "path": path})
         return pending.entries, truncated
@@ -213,6 +228,8 @@ class SmbShare(TailscaleBroker):
             self._generation = None
 
     async def _claim(self) -> NodeState:
+        if self._authorize is not None:
+            await self._authorize()
         async with get_worker_db_context() as db:
             row = await network_connection_repo.get_by_id(
                 db,
@@ -223,6 +240,9 @@ class SmbShare(TailscaleBroker):
             problem = connection_problem(row, self.target.peer_id)
             if row is None or problem is not None:
                 raise ShareUnavailableError(message=problem or _UNAVAILABLE)
+            # connection_problem refuses an absent payload before lease admission.
+            payload = row.state_payload
+            assert payload is not None
             if row.runtime_state != "stopped" or (
                 await network_connection_repo.claim_lease(
                     db,
@@ -238,7 +258,7 @@ class SmbShare(TailscaleBroker):
                 raise ShareUnavailableError(message=_BUSY)
             state = NodeState.model_validate_json(
                 unseal(
-                    row.state_payload,
+                    payload,
                     scope=connection_scope(row),
                     key_version=row.secret_key_version,
                 )
@@ -249,6 +269,10 @@ class SmbShare(TailscaleBroker):
         return state
 
     async def _renew(self) -> None:
+        if not settings.TAILSCALE_ENABLED:
+            raise ShareUnavailableError(message="Network connections are disabled on this worker.")
+        if self._authorize is not None:
+            await self._authorize()
         async with get_worker_db_context() as db:
             row = await network_connection_repo.get_by_id(
                 db, organization_id=self.organization_id, connection_id=self.connection_id
@@ -321,6 +345,7 @@ class SmbShare(TailscaleBroker):
         async with self._lock:
             if self._failure is not None:
                 raise self._failure
+            await self.check_authority()
             self._next_id += 1
             pending = _Pending(
                 id=self._next_id,
@@ -339,6 +364,12 @@ class SmbShare(TailscaleBroker):
             finally:
                 self._pending = None
             return pending, truncated
+
+    async def check_authority(self) -> None:
+        """Fence reads and downstream writes on the current binding and lease."""
+        if self._failure is not None:
+            raise self._failure
+        await self._bounded(self._renew)
 
     async def _consume(self, process: asyncio.subprocess.Process) -> None:
         try:

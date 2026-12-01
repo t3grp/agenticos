@@ -19,7 +19,7 @@ from app.services.network_connections.protocol import SmbDoneFrame, StateFrame
 from app.services.network_connections.secrets import connection_scope
 from tests.network_connection_fixtures import network_row
 
-pytestmark = pytest.mark.anyio
+pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
 PASSWORD = "synthetic-password"
 
@@ -123,7 +123,6 @@ def env(monkeypatch):
             target=smb.SmbTarget(
                 peer_id="peer-1",
                 share="team",
-                prefix="docs",
                 username="reader",
                 password=SecretStr(PASSWORD),
                 domain="",
@@ -200,6 +199,37 @@ async def test_a_disabled_deployment_is_refused(env, monkeypatch):
         await share.open()
 
 
+async def test_a_source_authorizer_runs_before_claim_and_each_renewal(env):
+    authorize = AsyncMock()
+    share, _ = env.start(scripted())
+    share._authorize = authorize
+
+    await share.open()
+    before = authorize.await_count
+    assert before >= 2  # admission and renewal before ready
+    await share._renew()
+    assert authorize.await_count == before + 1
+    await share.close()
+
+
+async def test_a_disabled_worker_is_rejected_on_renewal_even_with_an_open_lease(env, monkeypatch):
+    share, _ = env.start(scripted())
+    await share.open()
+    monkeypatch.setattr(settings, "TAILSCALE_ENABLED", False)
+
+    with pytest.raises(smb.ShareUnavailableError, match="disabled"):
+        await share._renew()
+    await share.close()
+
+
+async def test_a_failed_session_cannot_authorize_downstream_writes(env):
+    share, _ = env.start(scripted())
+    share._failure = smb.ShareUnavailableError(message="revoked")
+    with pytest.raises(smb.ShareUnavailableError, match="revoked"):
+        await share.check_authority()
+    env.repo.renew_lease.assert_not_awaited()
+
+
 @pytest.mark.parametrize("runtime_state, claimed", [("running", True), ("stopped", False)])
 async def test_a_connection_held_by_another_task_is_busy(env, runtime_state, claimed):
     env.repo.get_by_id.return_value = share_row(runtime_state=runtime_state)
@@ -218,6 +248,10 @@ async def test_a_connection_held_by_another_task_is_busy(env, runtime_state, cla
     [
         ({"type": "error", "code": "peer_unavailable"}, "not available"),
         ({"type": "error", "code": "smb_refused"}, "refused the sign-in"),
+        ({"type": "error", "code": "smb_multiple_shares"}, "dedicated account"),
+        ({"type": "error", "code": "smb_share_boundary_unverified"}, "sole visible share"),
+        ({"type": "error", "code": "smb_writable_account"}, "write access"),
+        ({"type": "error", "code": "smb_write_check_failed"}, "did not confirm write denial"),
         ({"type": "error", "code": "something_new"}, "could not be read"),
         ({"type": "complete", "reason": "stopped"}, "could not be read"),
         ({"type": "unknown"}, "could not be read"),
@@ -257,8 +291,7 @@ async def test_a_revocation_during_the_session_fails_the_next_request(env):
     env.row.desired_state = "revoked"
 
     async with asyncio.timeout(10):
-        while share._failure is None:
-            await asyncio.sleep(0.05)
+        await share._pump
     with pytest.raises(smb.ShareUnavailableError, match="revoked"):
         await share.list("")
     await share.close()

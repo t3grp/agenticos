@@ -54,10 +54,20 @@ func (f *fakeShare) ReadDir(_ context.Context, path string, limit int) ([]smbEnt
 	return entries[:min(limit, len(entries))], nil
 }
 
+func (f *fakeShare) ReadDirChecked(ctx context.Context, path string, limit int, _ smbEntry) ([]smbEntry, error) {
+	return f.ReadDir(ctx, path, limit)
+}
+
 func (f *fakeShare) Open(_ context.Context, path string) (io.ReadCloser, error) {
 	f.opened = append(f.opened, path)
 	return io.NopCloser(strings.NewReader(f.files[path])), nil
 }
+
+func (f *fakeShare) OpenChecked(ctx context.Context, path string, _ smbEntry) (io.ReadCloser, error) {
+	return f.Open(ctx, path)
+}
+
+func (f *fakeShare) ReleaseDirectories() {}
 
 func (f *fakeShare) Close() error {
 	f.closed = true
@@ -67,6 +77,7 @@ func (f *fakeShare) Close() error {
 func newFakeShare() *fakeShare {
 	return &fakeShare{
 		entries: map[string]smbEntry{
+			"":                     {Dir: true},
 			"docs":                 {Name: "docs", Dir: true},
 			`docs\Zażółć 文件.txt`:   {Name: "Zażółć 文件.txt", Size: 5},
 			`docs\link`:            {Name: "link", Dir: true, Reparse: true},
@@ -114,7 +125,7 @@ func startSMB(t *testing.T, share *fakeShare, status *ipnstate.Status) *smbRun {
 	start, err := json.Marshal(startFrame{
 		Version: protocolVersion, Type: "start", ConnectionID: "123e4567-e89b-12d3-a456-426614174000",
 		Hostname: "broker-1", Mode: modeSMB, State: map[string]string{"_machinekey": "a2V5"},
-		SMB: &smbTarget{PeerID: "nas", Share: "team", Prefix: "docs", Username: "reader", Password: "pw-value"},
+		SMB: &smbTarget{PeerID: "nas", Share: "team", Username: "reader", Password: "pw-value"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -168,12 +179,12 @@ func TestSMBDialsOnlyTheSelectedPeerOnPort445(t *testing.T) {
 	}
 }
 
-func TestSMBListsAndReadsInsideThePrefix(t *testing.T) {
+func TestSMBListsAndReadsFromTheShareRoot(t *testing.T) {
 	share := newFakeShare()
 	run := startSMB(t, share, peerStatus("100.64.0.2"))
 	run.ready()
 
-	run.send(`{"type":"list","id":1,"path":""}`)
+	run.send(`{"type":"list","id":1,"path":"docs"}`)
 	entries := run.next()
 	if names := entries["entries"].([]any); len(names) != 2 {
 		t.Fatalf("entries %v", names)
@@ -183,7 +194,7 @@ func TestSMBListsAndReadsInsideThePrefix(t *testing.T) {
 		t.Fatalf("done %v", done)
 	}
 
-	run.send(`{"type":"read","id":2,"path":"Zażółć 文件.txt","max_bytes":100}`)
+	run.send(`{"type":"read","id":2,"path":"docs/Zażółć 文件.txt","max_bytes":100}`)
 	data := run.next()
 	decoded, err := base64.StdEncoding.DecodeString(data["data"].(string))
 	if err != nil || string(decoded) != "hello" {
@@ -211,12 +222,12 @@ func TestSMBRefusesTraversalReparsePointsAndOversizedFiles(t *testing.T) {
 		{`{"type":"list","id":3,"path":"/abs"}`, "refused"},
 		{`{"type":"list","id":4,"path":"a\\b"}`, "refused"},
 		{`{"type":"read","id":5,"path":"x:stream","max_bytes":9}`, "refused"},
-		{`{"type":"list","id":6,"path":"link"}`, "refused"},
-		{`{"type":"read","id":7,"path":"link/secret.txt","max_bytes":99}`, "refused"},
-		{`{"type":"read","id":8,"path":"shortcut.txt","max_bytes":99}`, "refused"},
-		{`{"type":"read","id":9,"path":"huge.bin","max_bytes":99}`, "too_large"},
-		{`{"type":"read","id":10,"path":"missing","max_bytes":99}`, "not_found"},
-		{`{"type":"list","id":11,"path":"Zażółć 文件.txt"}`, "refused"},
+		{`{"type":"list","id":6,"path":"docs/link"}`, "refused"},
+		{`{"type":"read","id":7,"path":"docs/link/secret.txt","max_bytes":99}`, "refused"},
+		{`{"type":"read","id":8,"path":"docs/shortcut.txt","max_bytes":99}`, "refused"},
+		{`{"type":"read","id":9,"path":"docs/huge.bin","max_bytes":99}`, "too_large"},
+		{`{"type":"read","id":10,"path":"docs/missing","max_bytes":99}`, "not_found"},
+		{`{"type":"list","id":11,"path":"docs/Zażółć 文件.txt"}`, "refused"},
 	}
 	for _, c := range cases {
 		run.send(c.frame)
@@ -228,7 +239,7 @@ func TestSMBRefusesTraversalReparsePointsAndOversizedFiles(t *testing.T) {
 		t.Fatalf("opened %v", share.opened)
 	}
 	// A file that grows past the limit while being read is cut off.
-	run.send(`{"type":"read","id":12,"path":"grew.bin","max_bytes":4}`)
+	run.send(`{"type":"read","id":12,"path":"docs/grew.bin","max_bytes":4}`)
 	if event := run.next(); event["code"] != "too_large" {
 		t.Fatalf("got %v", event)
 	}
@@ -292,7 +303,6 @@ func TestStartFrameBindsSMBTargetToSMBMode(t *testing.T) {
 		{Share: "team", Username: "reader"},
 		{PeerID: "nas", Share: `team\other`, Username: "reader"},
 		{PeerID: "nas", Share: "..", Username: "reader"},
-		{PeerID: "nas", Share: "team", Username: "reader", Prefix: "../up"},
 		{PeerID: "nas", Share: "team"},
 	} {
 		if bad.valid() {
@@ -309,7 +319,67 @@ func TestShareReaderExposesNoMutation(t *testing.T) {
 	for index := range adapter.NumMethod() {
 		methods = append(methods, adapter.Method(index).Name)
 	}
-	if !slices.Equal(methods, []string{"Close", "Lstat", "Open", "ReadDir"}) {
+	if !slices.Equal(methods, []string{"Close", "Lstat", "Open", "OpenChecked", "ReadDir", "ReadDirChecked", "ReleaseDirectories"}) {
 		t.Fatalf("share methods %v", methods)
+	}
+}
+
+func TestSMBSoleVisibleShare(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		shares []string
+		err    error
+		want   error
+	}{
+		{"sole", []string{"team"}, nil, nil},
+		{"case insensitive", []string{"TEAM"}, nil, nil},
+		{"zero", nil, nil, errShareBoundaryUnverified},
+		{"missing", []string{"other"}, nil, errShareBoundaryUnverified},
+		{"multiple", []string{"team", "other"}, nil, errMultipleShares},
+		{"admin share", []string{"team", "ADMIN$"}, nil, errMultipleShares},
+		{"rpc share", []string{"team", "IPC$"}, nil, errMultipleShares},
+		{"enumeration failed", []string{"team"}, errors.New("private server detail"), errShareBoundaryUnverified},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := requireSoleShare(func() ([]string, error) { return test.shares, test.err }, "team")
+			if !errors.Is(got, test.want) {
+				t.Fatalf("got %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestSMBMountFailureCodes(t *testing.T) {
+	for _, err := range []error{errMultipleShares, errShareBoundaryUnverified, errWritableAccount, errWriteCheckFailed} {
+		if got := mountFailureCode(err); got != err.Error() {
+			t.Fatalf("got %q for %v", got, err)
+		}
+	}
+	if got := mountFailureCode(errors.New("private server detail")); got != "smb_refused" {
+		t.Fatal(got)
+	}
+}
+
+func TestSMBRejectsPrefixConfiguration(t *testing.T) {
+	var target smbTarget
+	decoder := json.NewDecoder(strings.NewReader(`{"peer_id":"nas","share":"team","username":"reader","prefix":"docs"}`))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&target); err == nil {
+		t.Fatal("prefix accepted")
+	}
+}
+
+func TestSMBListsWholeShareRoot(t *testing.T) {
+	share := newFakeShare()
+	share.listing[""] = []smbEntry{{Name: "docs", Dir: true}, {Name: "another-root-directory", Dir: true}}
+	run := startSMB(t, share, peerStatus("100.64.0.2"))
+	run.ready()
+	run.send(`{"type":"list","id":1,"path":""}`)
+	entries := run.next()
+	if entries["type"] != "entries" || len(entries["entries"].([]any)) != 2 {
+		t.Fatalf("root entries %v", entries)
+	}
+	if done := run.next(); done["type"] != "done" || done["truncated"] != false {
+		t.Fatalf("root done %v", done)
 	}
 }

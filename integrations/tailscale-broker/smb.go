@@ -38,11 +38,10 @@ var (
 )
 
 // smbTarget is fixed by the start frame. Requests afterwards carry only a path
-// relative to share/prefix.
+// relative to the whole share root.
 type smbTarget struct {
 	PeerID   string `json:"peer_id"`
 	Share    string `json:"share"`
-	Prefix   string `json:"prefix"`
 	Username string `json:"username"`
 	Password string `json:"password"`
 	Domain   string `json:"domain"`
@@ -54,6 +53,8 @@ type smbEntry struct {
 	Reparse  bool   `json:"reparse"`
 	Size     int64  `json:"size"`
 	Modified int64  `json:"modified_ns"`
+	fileID   int64
+	attrs    uint32
 }
 
 // shareReader is the whole of what this process can ask a file server for. It has
@@ -61,7 +62,10 @@ type smbEntry struct {
 type shareReader interface {
 	Lstat(ctx context.Context, path string) (smbEntry, error)
 	ReadDir(ctx context.Context, path string, limit int) ([]smbEntry, error)
+	ReadDirChecked(ctx context.Context, path string, limit int, expected smbEntry) ([]smbEntry, error)
 	Open(ctx context.Context, path string) (io.ReadCloser, error)
+	OpenChecked(ctx context.Context, path string, expected smbEntry) (io.ReadCloser, error)
+	ReleaseDirectories()
 	Close() error
 }
 
@@ -145,8 +149,7 @@ func (target smbTarget) valid() bool {
 	if len(target.Username) > maxLoginBytes || len(target.Password) > maxLoginBytes || len(target.Domain) > maxLoginBytes {
 		return false
 	}
-	_, err := splitPath(target.Prefix)
-	return err == nil
+	return true
 }
 
 // peerAddress is the only source of a dial destination: a Tailscale address that
@@ -176,23 +179,27 @@ func peerAddress(status *ipnstate.Status, peerID string) (netip.Addr, bool) {
 type smbSession struct {
 	node    tailnetNode
 	share   shareReader
-	prefix  []string
 	peerID  string
 	address netip.Addr
 	writer  *eventWriter
 	config  brokerConfig
 }
 
-// resolve walks every component from the share root and refuses any reparse
-// point, so a link or junction is never opened by name.
+// resolve rejects reported reparse points and unsafe path segments. SMB servers
+// can hide links; these checks do not guarantee client-side link confinement.
 func (s *smbSession) resolve(ctx context.Context, path string) (string, smbEntry, error) {
-	relative, err := splitPath(path)
+	segments, err := splitPath(path)
 	if err != nil {
 		return "", smbEntry{}, err
 	}
-	segments := append(append([]string{}, s.prefix...), relative...)
 	current := ""
-	entry := smbEntry{Dir: true}
+	entry, err := s.share.Lstat(ctx, "")
+	if err != nil {
+		return "", smbEntry{}, err
+	}
+	if entry.Reparse || !entry.Dir {
+		return "", smbEntry{}, errPathRefused
+	}
 	for _, segment := range segments {
 		if !entry.Dir {
 			return "", smbEntry{}, errPathRefused
@@ -222,6 +229,7 @@ func (s *smbSession) stillPinned() bool {
 }
 
 func (s *smbSession) list(ctx context.Context, request smbRequest) error {
+	defer s.share.ReleaseDirectories()
 	path, entry, err := s.resolve(ctx, request.path)
 	if err != nil {
 		return s.fail(request, err)
@@ -229,7 +237,7 @@ func (s *smbSession) list(ctx context.Context, request smbRequest) error {
 	if !entry.Dir {
 		return s.fail(request, errPathRefused)
 	}
-	entries, err := s.share.ReadDir(ctx, path, maxDirEntries+1)
+	entries, err := s.share.ReadDirChecked(ctx, path, maxDirEntries+1, entry)
 	if err != nil {
 		return s.fail(request, err)
 	}
@@ -259,6 +267,7 @@ func (s *smbSession) list(ctx context.Context, request smbRequest) error {
 }
 
 func (s *smbSession) read(ctx context.Context, request smbRequest) error {
+	defer s.share.ReleaseDirectories()
 	path, entry, err := s.resolve(ctx, request.path)
 	if err != nil {
 		return s.fail(request, err)
@@ -269,7 +278,7 @@ func (s *smbSession) read(ctx context.Context, request smbRequest) error {
 	if entry.Size > request.maxBytes {
 		return s.fail(request, errTooLarge)
 	}
-	file, err := s.share.Open(ctx, path)
+	file, err := s.share.OpenChecked(ctx, path, entry)
 	if err != nil {
 		return s.fail(request, err)
 	}
@@ -368,16 +377,12 @@ func serveSMB(
 	defer conn.Close()
 	share, err := mount(connectCtx, conn, target)
 	if err != nil {
-		return "", "smb_refused"
+		return "", mountFailureCode(err)
 	}
 	defer share.Close()
 
-	prefix, err := splitPath(target.Prefix)
-	if err != nil {
-		return "", "smb_refused"
-	}
 	session := &smbSession{
-		node: node, share: share, prefix: prefix, peerID: target.PeerID,
+		node: node, share: share, peerID: target.PeerID,
 		address: address, writer: writer, config: config,
 	}
 	if err := writer.emit(smbReadyEvent{Type: "smb_ready"}); err != nil {

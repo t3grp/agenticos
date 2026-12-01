@@ -47,9 +47,11 @@ def pools_from(value: str) -> list[Pool]:
 
 
 def executors_for(pools: list[Pool]) -> dict[Pool, Executor]:
-    # A worker serving only ingestion runs no handler itself; its children load
+    # Ingestion and network workers run no handler themselves; their children load
     # their own, so the parent does not import the agent runtime for nothing.
-    handlers = production() if any(pool is not Pool.INGEST for pool in pools) else {}
+    handlers = (
+        production() if any(pool not in (Pool.INGEST, Pool.NETWORK) for pool in pools) else {}
+    )
     executors: dict[Pool, Executor] = {}
     for pool in pools:
         if pool is Pool.INGEST:
@@ -72,8 +74,13 @@ def executors_for(pools: list[Pool]) -> dict[Pool, Executor]:
                 handlers, concurrency=settings.WORKER_WORKFLOW_CONCURRENCY
             )
         elif pool is Pool.NETWORK:
-            executors[pool] = InProcessExecutor(
-                handlers, concurrency=settings.WORKER_NETWORK_CONCURRENCY
+            # SMB sync also parses remote files. Keep the existing ingestion
+            # memory watchdog around it and the private broker it owns.
+            executors[pool] = ChildPool(
+                size=settings.WORKER_NETWORK_CONCURRENCY,
+                handlers="app.worker.handlers:production",
+                memory_limit_bytes=settings.WORKER_INGEST_MEMORY_MB * 2**20,
+                max_jobs=settings.WORKER_INGEST_MAX_JOBS,
             )
         else:
             executors[pool] = InProcessExecutor(

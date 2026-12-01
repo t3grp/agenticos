@@ -1,5 +1,7 @@
 module github.com/t3grp/agenticos/integrations/tailscale-broker
 
+replace github.com/hirochachacha/go-smb2 => ./third_party-go-smb2
+
 go 1.27.4
 
 require (

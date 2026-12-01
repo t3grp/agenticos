@@ -457,7 +457,7 @@ async def trigger_kb_sync_source(
     kb = await service.get_for_write(kb_id, ctx=ctx)
     source = await access.kb_sync_source(ctx, kb, str(source_id), for_update=True)
     sync_source_svc.refuse_paused(source)
-    sync_log = await sync_source_svc.trigger_sync(str(source_id), user_id=ctx.user_id)
+    sync_log = await sync_source_svc.trigger_sync(str(source_id), user_id=ctx.user_id, ctx=ctx)
     return RAGSyncResponse(
         id=str(sync_log.id),
         status="running",

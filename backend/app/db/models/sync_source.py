@@ -78,6 +78,14 @@ class SyncSource(TimestampMixin, Base):
         ForeignKey("mcp_connections.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # The member who authorized this SMB binding. Never taken from config;
+    # scheduled runs recheck their current membership and network access.
+    network_binding_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     # Which part of the organization the documents this source brings in belong
     # to, stamped on every chunk it ingests. Free text, and per source rather
     # than per document, because that is how a deployment actually carries it: a

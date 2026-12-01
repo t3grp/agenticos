@@ -28,7 +28,8 @@ export type SecretKind =
   | "openai_codex"
   | "browser_login"
   | "browser_profile"
-  | "openai_chatgpt";
+  | "openai_chatgpt"
+  | "smb_account";
 
 /**
  * Every kind a person can save. `none` is not one of them: it says "there is no
