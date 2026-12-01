@@ -4,11 +4,10 @@
 file asks a different question about the same file: whether CI *runs at all*, and
 whether it is bounded when it does.
 
-  - `pull_request: branches: [main, master]` matches on the **base**, so a pull
-    request stacked on a feature branch matched no trigger and executed nothing.
-    The checks list was then empty rather than red - "no checks reported", which
-    reads as *starting* rather than *absent* - and four pull requests merged that
-    way in one day (#359).
+  - The active events are explicit: merge-queue candidates keep their required
+    checks, while authorized manual dispatches are the only other CI entry point.
+    Pull-request, push and schedule events would duplicate runs or bypass the
+    team's authorization rule.
   - `changes` was the only job declaring `timeout-minutes`, so every other job
     inherited GitHub's default of 360 minutes, and a stalled required check would
     have been held for six hours with nothing in this repository ending it sooner
@@ -57,30 +56,17 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
     return block
 
 
-class TestPullRequestsAndMergeQueue:
-    """PRs get scoped feedback; the merge queue runs everything before `t3` (2026-11-21)."""
+class TestManualOnlyWorkflow:
+    """Only merge-queue candidates and authorized manual dispatches run CI."""
 
-    def test_pull_requests_and_the_merge_queue_trigger_ci(self, triggers: dict[str, Any]) -> None:
-        assert set(triggers) == {"pull_request", "merge_group", "push", "workflow_dispatch"}
-        assert triggers["push"] == {"tags": ["v*"]}, (
-            "Pushes to `t3` arrive through the merge queue."
-        )
+    def test_only_merge_queue_and_dispatch_trigger_ci(self, triggers: dict[str, Any]) -> None:
+        assert set(triggers) == {"merge_group", "workflow_dispatch"}
 
-    def test_only_a_pull_request_run_is_cancelled_by_a_newer_commit(
-        self, workflow: dict[str, Any]
-    ) -> None:
-        assert (
-            workflow["concurrency"]["cancel-in-progress"]
-            == "${{ github.event_name == 'pull_request' }}"
-        )
+    def test_ci_runs_are_never_cancelled(self, workflow: dict[str, Any]) -> None:
+        assert workflow["concurrency"]["cancel-in-progress"] is False
 
     def test_no_trigger_is_filtered_by_path(self, triggers: dict[str, Any]) -> None:
-        """No trigger may carry a path filter.
-
-        A path filter on pull requests hides their required contexts, including stacked
-        PRs. On pushes, docs-only merges are classified by the `changes` job instead,
-        against the last successful `t3` run, so a cancelled run's commits stay covered.
-        """
+        """Neither active event may hide required checks behind a path filter."""
         filtered = {
             event: config
             for event, config in triggers.items()
@@ -89,11 +75,11 @@ class TestPullRequestsAndMergeQueue:
         assert not filtered, f"path filters appear on {sorted(filtered)}."
 
     def test_every_suite_is_gated_by_scope_alone(self, workflow: dict[str, Any]) -> None:
-        """A merge-queue, tag or dispatch run emits no scope outputs, so it runs every suite."""
+        """Merge-queue and dispatch runs emit no scope outputs, so every suite runs."""
         assert workflow["jobs"]["changes"]["outputs"]["full"] == "true"
 
     def test_no_step_classifies_a_push_to_t3(self, workflow: dict[str, Any]) -> None:
-        """Only the merge queue lands on `t3`, and it runs every suite."""
+        """The workflow has no push trigger and never classifies a push to `t3`."""
         steps = workflow["jobs"]["changes"]["steps"]
         assert "pushed" not in {step.get("id") for step in steps}
         outputs = workflow["jobs"]["changes"]["outputs"]

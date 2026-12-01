@@ -9,10 +9,9 @@ quietly rather than loudly:
     is a green one with a gate missing from it. That is #143 and #165 exactly, and
     the reason the script is written to skip only what it can prove irrelevant.
   - **The concurrency group.** Nothing checks that it exists, so deleting it costs
-    ~1,800 billed minutes per six days and produces no signal at all. Since
-    2026-11-16 it cancels on `t3` too; that is safe only because a push classifies
-    its changes against the last successful `t3` run, so a cancelled run's commits
-    are tested by the run that replaced it.
+    ~1,800 billed minutes per six days and produces no signal at all. It isolates
+    merge-queue and dispatch runs by event, ref and SHA; active checks are never
+    cancelled automatically.
 
 Three of the assertions here are about the *shape* of `ci.yml` rather than about the
 classifier, and they are the ones that matter most: a perfect classifier wired to a
@@ -331,13 +330,11 @@ class TestTheConcurrencyGroup:
         """A shared group would have one branch cancelling another's run."""
         assert "github.ref" in workflow["concurrency"]["group"]
 
-    def test_only_superseded_pr_runs_are_cancelled(self, workflow: dict[str, Any]) -> None:
-        """PR feedback is deduplicated while merge-queue and release runs finish."""
+    def test_manual_and_merge_queue_runs_are_isolated_and_not_cancelled(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        """Each active run has a distinct event, ref and SHA; none is cancelled."""
         assert workflow["concurrency"]["group"] == (
-            "ci-${{ github.event.pull_request.number && "
-            "format('pr-{0}', github.event.pull_request.number) || github.ref }}"
+            "ci-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}"
         )
-        assert (
-            workflow["concurrency"]["cancel-in-progress"]
-            == "${{ github.event_name == 'pull_request' }}"
-        )
+        assert workflow["concurrency"]["cancel-in-progress"] is False
