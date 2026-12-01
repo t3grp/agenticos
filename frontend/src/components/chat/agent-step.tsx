@@ -1,4 +1,3 @@
-/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 "use client";
 
 import { Children, useId, useState, type ReactNode } from "react";
