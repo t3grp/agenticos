@@ -671,6 +671,26 @@ class TestWhatTheQueueSays:
             assert [by_run[run.id] for run in runs] == expected
             assert all(by_run[run.id] == continues_in_chat(run, ctx) for run in runs)
 
+    async def test_a_key_with_no_decide_permission_lists_nothing(self, db) -> None:
+        """A script holding a key is not the person at the keyboard.
+
+        Without `approvals:decide` it reads nobody's own-person queue rather
+        than its issuer's, even when the queue is not empty.
+        """
+        org, owner = await _org(db)
+        agent = await _agent(db, org)
+        await _approval(db, org, await _run(db, org, agent, started_by=owner))
+        key = AuthContext(
+            user_id=owner.id,
+            organization_id=org.id,
+            role=OrgRoleName.VIEWER,
+            api_key_id=uuid.uuid4(),
+        )
+
+        rows, total = await ApprovalService(db).list_approvals(key)
+
+        assert (rows, total) == ([], 0)
+
 
 class TestTheQueueAndTheRecordAreTheSameRows:
     async def test_pending_only_by_default(self, db) -> None:
