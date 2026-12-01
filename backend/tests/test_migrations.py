@@ -5196,8 +5196,7 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         assert heads == ["0393_merge_t3_v11000"]
         with engine.connect() as db:
             assert (
-                db.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
-                == heads
+                db.execute(text("SELECT version_num FROM alembic_version")).scalars().all() == heads
             )
     finally:
         engine.dispose()

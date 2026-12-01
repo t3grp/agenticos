@@ -592,7 +592,9 @@ def _make_toolset(spec: McpServerSpec) -> Any:
                 if infer_transport_type_from_url(spec.url) == "sse"
                 else StreamableHttpTransport
             )
-            remote = transport(url=spec.url, headers=spec.headers or None, httpx_client_factory=factory)
+            remote = transport(
+                url=spec.url, headers=spec.headers or None, httpx_client_factory=factory
+            )
         server = MCPToolset(
             remote,
             http_client=http_client,
