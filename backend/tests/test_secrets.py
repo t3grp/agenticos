@@ -34,6 +34,7 @@ from app.core.secret_kinds import (
     MicrosoftOAuthAppSecret,
     NoSecret,
     SecretKind,
+    SmbAccountSecret,
     SecretRequirement,
     describe_kinds,
     seal_secret,
@@ -605,6 +606,22 @@ class TestResolvingForARun:
             resolved = await OrganizationSecretService(_db()).resolve_for_bindings(ctx, [row.id])
 
         assert resolved[row.id].api_key.get_secret_value() == "wx-live-abcd4242"
+
+    @pytest.mark.anyio
+    async def test_a_file_share_account_is_never_resolved_for_an_agent_run(self):
+        ctx = _ctx()
+        row = _row(
+            ctx,
+            SmbAccountSecret(username="reader", password="synthetic-password", domain=""),
+        )
+
+        with patch(
+            "app.services.organization_secret.organization_secret_repo.get_many",
+            new=AsyncMock(return_value={row.id: row}),
+        ):
+            resolved = await OrganizationSecretService(_db()).resolve_for_bindings(ctx, [row.id])
+
+        assert resolved == {}
 
     @pytest.mark.anyio
     async def test_a_secret_sealed_for_another_organization_cannot_be_opened(self):

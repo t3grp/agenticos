@@ -47,6 +47,8 @@ GATED_JOBS = {
     "test": "backend",
     "test-frontend": "frontend",
     "e2e": "e2e",
+    "test-smb-broker": "smb_broker",
+    "smb-samba-integration": "smb_broker",
 }
 
 
@@ -90,20 +92,32 @@ class TestNothingUnrecognisedIsEverSkipped:
         ],
     )
     def test_an_unclassified_path_requires_every_suite(self, path: str) -> None:
-        assert ci_changed_scope.scope([path]) == {"backend": True, "frontend": True, "e2e": True}
+        assert ci_changed_scope.scope([path]) == {
+            "backend": True,
+            "frontend": True,
+            "e2e": True,
+            "smb_broker": True,
+        }
 
     def test_one_unclassified_path_among_documentation_is_enough(self) -> None:
         """All of them have to be irrelevant, not most of them."""
         decided = ci_changed_scope.scope(["docs/testing.md", "README.md", "Makefile"])
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": True}
 
     def test_an_empty_change_set_requires_every_suite(self) -> None:
         """`all()` over nothing is `True`, which would have skipped all three."""
-        assert ci_changed_scope.scope([]) == {"backend": True, "frontend": True, "e2e": True}
+        assert ci_changed_scope.scope([]) == {
+            "backend": True,
+            "frontend": True,
+            "e2e": True,
+            "smb_broker": True,
+        }
 
     def test_a_workflow_edit_is_not_documentation(self) -> None:
         """`tests/test_ci_parity.py` reads `ci.yml`, so the backend suite cares."""
-        assert ci_changed_scope.scope([".github/workflows/ci.yml"])["backend"] is True
+        decided = ci_changed_scope.scope([".github/workflows/ci.yml"])
+        assert decided["backend"] is True
+        assert decided["smb_broker"] is True
 
     def test_a_rename_across_the_halves_requires_both_suites(self) -> None:
         """Given both ends of a rename, neither half is skipped.
@@ -115,7 +129,7 @@ class TestNothingUnrecognisedIsEverSkipped:
         decided = ci_changed_scope.scope(
             ["frontend/src/lib/moved.ts", "backend/app/services/moved.py"]
         )
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
 
 class TestWhatMayBeSkipped:
@@ -123,15 +137,15 @@ class TestWhatMayBeSkipped:
         decided = ci_changed_scope.scope(
             ["docs/testing.md", "docs/reference/spec.md", "mkdocs.yml", "CHANGELOG.md"]
         )
-        assert decided == {"backend": False, "frontend": False, "e2e": False}
+        assert decided == {"backend": False, "frontend": False, "e2e": False, "smb_broker": False}
 
     def test_a_backend_only_change_skips_the_frontend_suite_and_nothing_else(self) -> None:
         decided = ci_changed_scope.scope(["backend/app/services/access.py"])
-        assert decided == {"backend": True, "frontend": False, "e2e": True}
+        assert decided == {"backend": True, "frontend": False, "e2e": True, "smb_broker": False}
 
     def test_a_frontend_only_change_skips_the_backend_suite_and_nothing_else(self) -> None:
         decided = ci_changed_scope.scope(["frontend/src/lib/api-client.ts"])
-        assert decided == {"backend": False, "frontend": True, "e2e": True}
+        assert decided == {"backend": False, "frontend": True, "e2e": True, "smb_broker": False}
 
     def test_a_change_to_a_bff_proxy_runs_the_backend_suite(self) -> None:
         """`frontend/src/app/api/**` is the one directory both suites read.
@@ -141,7 +155,7 @@ class TestWhatMayBeSkipped:
         to a handler would be a gate that never runs when it matters.
         """
         decided = ci_changed_scope.scope(["frontend/src/app/api/admin/users/route.ts"])
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
     @pytest.mark.parametrize(
         "path",
@@ -163,12 +177,16 @@ class TestWhatMayBeSkipped:
         decided = ci_changed_scope.scope(
             ["backend/app/api/routes/v1/agents.py", "frontend/src/hooks/use-agents.ts"]
         )
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
     def test_e2e_is_exempted_from_neither_half(self) -> None:
         """It drives the frontend against the backend, so either half affects it."""
         assert ci_changed_scope.scope(["backend/app/main.py"])["e2e"] is True
         assert ci_changed_scope.scope(["frontend/src/app/page.tsx"])["e2e"] is True
+
+    def test_smb_broker_suite_runs_only_for_broker_paths(self) -> None:
+        assert ci_changed_scope.scope(["integrations/tailscale-broker/smb.go"])["smb_broker"] is True
+        assert ci_changed_scope.scope(["backend/app/services/smb_source.py"])["smb_broker"] is False
 
     def test_a_release_bump_with_no_patches_still_runs_everything(self) -> None:
         """The paths alone prove nothing, and this is the direction that is safe.
@@ -181,7 +199,7 @@ class TestWhatMayBeSkipped:
         """
         decided = ci_changed_scope.scope(_CUT_PATHS)
 
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
     def test_a_release_bump_whose_diff_is_only_the_version_skips_all_three(self) -> None:
         """What #317 claimed a release pull request would do, and did not.
@@ -192,7 +210,7 @@ class TestWhatMayBeSkipped:
         """
         decided = ci_changed_scope.scope(_CUT_PATHS, _CUT_PATCHES)
 
-        assert decided == {"backend": False, "frontend": False, "e2e": False}
+        assert decided == {"backend": False, "frontend": False, "e2e": False, "smb_broker": False}
 
     def test_a_dependency_added_beside_the_bump_runs_everything(self) -> None:
         """One unrecognised line in the diff is enough, which is the whole point:
@@ -240,7 +258,7 @@ class TestWhatMayBeSkipped:
             [*_CUT_PATHS, "backend/app/services/agent_runner.py"], _CUT_PATCHES
         )
 
-        assert decided == {"backend": True, "frontend": False, "e2e": True}
+        assert decided == {"backend": True, "frontend": False, "e2e": True, "smb_broker": False}
 
     def test_a_dependency_pinned_to_a_version_is_not_a_version_line(self) -> None:
         """`_VERSION_LINE` is anchored end to end, so a lockfile entry naming some

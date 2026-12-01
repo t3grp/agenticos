@@ -259,33 +259,40 @@ func (s *smbShare) OpenChecked(ctx context.Context, path string, expected smbEnt
 		_ = file.Close()
 		return nil, err
 	}
-	return &checkedReader{file: file, share: s, ctx: ctx, baseline: expected}, nil
+	return &checkedReader{
+		read:               file.Read,
+		close:              file.Close,
+		checkFile:          func() error { return checkHandle(ctx, file, expected) },
+		checkDirectories:   func() error { return s.checkDirectories(ctx) },
+	}, nil
 }
 
 type checkedReader struct {
-	file     *smb2.File
-	share    *smbShare
-	ctx      context.Context
-	baseline smbEntry
+	read                  func([]byte) (int, error)
+	close                 func() error
+	checkFile             func() error
+	checkDirectories      func() error
+	bytesSinceDirCheck    int64
 }
 
 func (r *checkedReader) Read(p []byte) (int, error) {
-	if err := r.share.checkDirectories(r.ctx); err != nil {
+	if err := r.checkFile(); err != nil {
 		return 0, err
 	}
-	if err := checkHandle(r.ctx, r.file, r.baseline); err != nil {
-		return 0, err
-	}
-	n, err := r.file.Read(p)
-	if checkErr := checkHandle(r.ctx, r.file, r.baseline); checkErr != nil {
+	n, err := r.read(p)
+	if checkErr := r.checkFile(); checkErr != nil {
 		return 0, checkErr
 	}
-	if checkErr := r.share.checkDirectories(r.ctx); checkErr != nil {
-		return 0, checkErr
+	r.bytesSinceDirCheck += int64(n)
+	if err == io.EOF || r.bytesSinceDirCheck >= 8<<20 {
+		if checkErr := r.checkDirectories(); checkErr != nil {
+			return 0, checkErr
+		}
+		r.bytesSinceDirCheck = 0
 	}
 	return n, err
 }
-func (r *checkedReader) Close() error { return r.file.Close() }
+func (r *checkedReader) Close() error { return r.close() }
 
 // ReleaseDirectories ends request ownership, including on resolve failure.
 // A fresh bounded cleanup context avoids retaining canceled request contexts.

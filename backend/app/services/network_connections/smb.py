@@ -57,9 +57,11 @@ _CODES = {
     "peer_unavailable": "The selected device is not available on this network connection.",
     "smb_unreachable": "The selected device did not answer on the file sharing port.",
     "smb_refused": "The file server refused the sign-in or the share. Check the credential and share name.",
-    "smb_multiple_shares": "This account can read other shares; use a dedicated account.",
+    "smb_multiple_shares": (
+        "This account can see other browseable shares; use a dedicated account whose ACLs allow only this share."
+    ),
     "smb_share_boundary_unverified": (
-        "The configured share must be the sole visible share. Check the dedicated account and server settings."
+        "The configured share could not be verified among browseable shares. This check cannot see hidden shares; confirm the dedicated account ACLs allow only this share."
     ),
     "smb_writable_account": "This account has write access. Use a dedicated read-only account.",
     "smb_write_check_failed": (
@@ -188,7 +190,7 @@ class SmbShare(TailscaleBroker):
             self._pump = asyncio.create_task(self._consume(self._process))
             async with asyncio.timeout(CONNECT_SECONDS):
                 await self._ready
-        except BrokerFailure, TimeoutError:
+        except (BrokerFailure, TimeoutError):
             await self.close()
             raise ShareUnavailableError from None
         except BaseException:
@@ -358,7 +360,7 @@ class SmbShare(TailscaleBroker):
                 await self._send({**frame, "id": pending.id})
                 async with asyncio.timeout(REQUEST_SECONDS):
                     truncated = await asyncio.shield(pending.done)
-            except BrokerFailure, TimeoutError:
+            except (BrokerFailure, TimeoutError):
                 self._failure = ShareUnavailableError()
                 raise self._failure from None
             finally:

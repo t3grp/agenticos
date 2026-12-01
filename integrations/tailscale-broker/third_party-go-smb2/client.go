@@ -21,6 +21,8 @@ import (
 	"github.com/hirochachacha/go-smb2/internal/msrpc"
 )
 
+var errReadOnly = errors.New("SMB share is read-only")
+
 // Dialer contains options for func (*Dialer) Dial.
 type Dialer struct {
 	MaxCreditBalance uint16 // if it's zero, clientMaxCreditBalance is used. (See feature.go for more details)
@@ -127,7 +129,7 @@ func (c *Session) ListSharenames() ([]string, error) {
 
 	fs = fs.WithContext(c.ctx)
 
-	f, err := fs.OpenFile("srvsvc", os.O_RDWR, 0666)
+	f, err := fs.openSRVSVC()
 	if err != nil {
 		return nil, err
 	}
@@ -184,6 +186,26 @@ func (c *Session) ListSharenames() ([]string, error) {
 		return nil, &InvalidResponseError{"broken net share enum response format"}
 	}
 	return completeShareEnumeration(output, response)
+}
+
+// openSRVSVC opens the IPC$ RPC pipe used only by ListSharenames. This private
+// exception needs bidirectional I/O for RPC and cannot open a share file.
+func (fs *Share) openSRVSVC() (*File, error) {
+	const name = "srvsvc"
+	req := &CreateRequest{
+		RequestedOplockLevel: SMB2_OPLOCK_LEVEL_NONE,
+		ImpersonationLevel:   Impersonation,
+		DesiredAccess:        GENERIC_READ | GENERIC_WRITE,
+		FileAttributes:       FILE_ATTRIBUTE_NORMAL,
+		ShareAccess:          FILE_SHARE_READ | FILE_SHARE_WRITE,
+		CreateDisposition:    FILE_OPEN,
+		CreateOptions:        FILE_SYNCHRONOUS_IO_NONALERT,
+	}
+	f, err := fs.createFile(name, req, true)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: name, Err: err}
+	}
+	return f, nil
 }
 
 // Validate a complete single RPC PDU and its NDR trailer before accepting names.
@@ -360,6 +382,9 @@ func readOnlyNoFollowRequest(directory bool) *CreateRequest {
 }
 
 func (fs *Share) OpenFile(name string, flag int, perm os.FileMode) (*File, error) {
+	if flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_EXCL|os.O_APPEND|os.O_TRUNC) != 0 {
+		return nil, &os.PathError{Op: "open", Path: name, Err: errReadOnly}
+	}
 	name = normPath(name)
 
 	if err := validatePath("open", name, false); err != nil {
@@ -427,34 +452,7 @@ func (fs *Share) OpenFile(name string, flag int, perm os.FileMode) (*File, error
 }
 
 func (fs *Share) Mkdir(name string, perm os.FileMode) error {
-	name = normPath(name)
-
-	if err := validatePath("mkdir", name, false); err != nil {
-		return err
-	}
-
-	req := &CreateRequest{
-		SecurityFlags:        0,
-		RequestedOplockLevel: SMB2_OPLOCK_LEVEL_NONE,
-		ImpersonationLevel:   Impersonation,
-		SmbCreateFlags:       0,
-		DesiredAccess:        FILE_WRITE_ATTRIBUTES,
-		FileAttributes:       FILE_ATTRIBUTE_NORMAL,
-		ShareAccess:          FILE_SHARE_READ | FILE_SHARE_WRITE,
-		CreateDisposition:    FILE_CREATE,
-		CreateOptions:        FILE_DIRECTORY_FILE,
-	}
-
-	f, err := fs.createFile(name, req, false)
-	if err != nil {
-		return &os.PathError{Op: "mkdir", Path: name, Err: err}
-	}
-
-	err = f.close()
-	if err != nil {
-		return &os.PathError{Op: "mkdir", Path: name, Err: err}
-	}
-	return nil
+	return errReadOnly
 }
 
 func (fs *Share) Readlink(name string) (string, error) {
@@ -517,14 +515,7 @@ func (fs *Share) Readlink(name string) (string, error) {
 }
 
 func (fs *Share) Remove(name string) error {
-	err := fs.remove(name)
-	if os.IsPermission(err) {
-		if e := fs.Chmod(name, 0666); e != nil {
-			return err
-		}
-		return fs.remove(name)
-	}
-	return err
+	return errReadOnly
 }
 
 func (fs *Share) remove(name string) error {
@@ -565,52 +556,7 @@ func (fs *Share) remove(name string) error {
 }
 
 func (fs *Share) Rename(oldpath, newpath string) error {
-	oldpath = normPath(oldpath)
-	newpath = normPath(newpath)
-
-	if err := validatePath("rename from", oldpath, false); err != nil {
-		return err
-	}
-
-	if err := validatePath("rename to", newpath, false); err != nil {
-		return err
-	}
-
-	create := &CreateRequest{
-		SecurityFlags:        0,
-		RequestedOplockLevel: SMB2_OPLOCK_LEVEL_NONE,
-		ImpersonationLevel:   Impersonation,
-		SmbCreateFlags:       0,
-		DesiredAccess:        DELETE,
-		FileAttributes:       FILE_ATTRIBUTE_NORMAL,
-		ShareAccess:          FILE_SHARE_DELETE,
-		CreateDisposition:    FILE_OPEN,
-		CreateOptions:        FILE_OPEN_REPARSE_POINT,
-	}
-
-	f, err := fs.createFile(oldpath, create, false)
-	if err != nil {
-		return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: err}
-	}
-
-	info := &SetInfoRequest{
-		FileInfoClass:         FileRenameInformation,
-		AdditionalInformation: 0,
-		Input: &FileRenameInformationType2Encoder{
-			ReplaceIfExists: 0,
-			RootDirectory:   0,
-			FileName:        newpath,
-		},
-	}
-
-	err = f.setInfo(info)
-	if e := f.close(); err == nil {
-		err = e
-	}
-	if err != nil {
-		return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: err}
-	}
-	return nil
+	return errReadOnly
 }
 
 // Symlink mimics os.Symlink.
@@ -623,78 +569,7 @@ func (fs *Share) Rename(oldpath, newpath string) error {
 // So, if you know the target server is Windows, you should avoid that format.
 // If you want to use an absolute target path on windows, you can use // `C:\dir\name` format instead.
 func (fs *Share) Symlink(target, linkpath string) error {
-	target = normPath(target)
-	linkpath = normPath(linkpath)
-
-	if err := validatePath("symlink target", target, true); err != nil {
-		return err
-	}
-
-	if err := validatePath("symlink linkpath", linkpath, false); err != nil {
-		return err
-	}
-
-	rdbuf := new(SymbolicLinkReparseDataBuffer)
-
-	if len(target) >= 2 && target[1] == ':' {
-		if len(target) == 2 {
-			return os.ErrInvalid
-		}
-
-		if target[2] != '\\' {
-			rdbuf.Flags = SYMLINK_FLAG_RELATIVE
-		}
-		rdbuf.SubstituteName = `\??\` + target
-		rdbuf.PrintName = rdbuf.SubstituteName[4:]
-	} else {
-		if target[0] != '\\' {
-			rdbuf.Flags = SYMLINK_FLAG_RELATIVE // It's not true on window server.
-		}
-		rdbuf.SubstituteName = target
-		rdbuf.PrintName = rdbuf.SubstituteName
-	}
-
-	create := &CreateRequest{
-		SecurityFlags:        0,
-		RequestedOplockLevel: SMB2_OPLOCK_LEVEL_NONE,
-		ImpersonationLevel:   Impersonation,
-		SmbCreateFlags:       0,
-		DesiredAccess:        FILE_WRITE_ATTRIBUTES | DELETE,
-		FileAttributes:       FILE_ATTRIBUTE_REPARSE_POINT,
-		ShareAccess:          FILE_SHARE_READ | FILE_SHARE_WRITE,
-		CreateDisposition:    FILE_CREATE,
-		CreateOptions:        FILE_OPEN_REPARSE_POINT,
-	}
-
-	f, err := fs.createFile(linkpath, create, false)
-	if err != nil {
-		return &os.LinkError{Op: "symlink", Old: target, New: linkpath, Err: err}
-	}
-
-	req := &IoctlRequest{
-		CtlCode:           FSCTL_SET_REPARSE_POINT,
-		OutputOffset:      0,
-		OutputCount:       0,
-		MaxInputResponse:  0,
-		MaxOutputResponse: 0,
-		Flags:             SMB2_0_IOCTL_IS_FSCTL,
-		Input:             rdbuf,
-	}
-
-	_, err = f.ioctl(req)
-	if err != nil {
-		f.remove()
-		f.close()
-
-		return &os.PathError{Op: "symlink", Path: f.name, Err: err}
-	}
-
-	err = f.close()
-	if err != nil {
-		return &os.PathError{Op: "symlink", Path: f.name, Err: err}
-	}
-
-	return nil
+	return errReadOnly
 }
 
 func (fs *Share) Lstat(name string) (os.FileInfo, error) {
@@ -766,118 +641,15 @@ func (fs *Share) Stat(name string) (os.FileInfo, error) {
 }
 
 func (fs *Share) Truncate(name string, size int64) error {
-	name = normPath(name)
-
-	if err := validatePath("truncate", name, false); err != nil {
-		return err
-	}
-
-	if size < 0 {
-		return os.ErrInvalid
-	}
-
-	create := &CreateRequest{
-		SecurityFlags:        0,
-		RequestedOplockLevel: SMB2_OPLOCK_LEVEL_NONE,
-		ImpersonationLevel:   Impersonation,
-		SmbCreateFlags:       0,
-		DesiredAccess:        FILE_WRITE_DATA,
-		FileAttributes:       FILE_ATTRIBUTE_NORMAL,
-		ShareAccess:          FILE_SHARE_READ | FILE_SHARE_WRITE,
-		CreateDisposition:    FILE_OPEN,
-		CreateOptions:        FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
-	}
-
-	f, err := fs.createFile(name, create, true)
-	if err != nil {
-		return &os.PathError{Op: "truncate", Path: name, Err: err}
-	}
-
-	err = f.truncate(size)
-	if e := f.close(); err == nil {
-		err = e
-	}
-	if err != nil {
-		return &os.PathError{Op: "truncate", Path: name, Err: err}
-	}
-	return nil
+	return errReadOnly
 }
 
 func (fs *Share) Chtimes(name string, atime time.Time, mtime time.Time) error {
-	name = normPath(name)
-
-	if err := validatePath("chtimes", name, false); err != nil {
-		return err
-	}
-
-	create := &CreateRequest{
-		SecurityFlags:        0,
-		RequestedOplockLevel: SMB2_OPLOCK_LEVEL_NONE,
-		ImpersonationLevel:   Impersonation,
-		SmbCreateFlags:       0,
-		DesiredAccess:        FILE_WRITE_ATTRIBUTES,
-		FileAttributes:       FILE_ATTRIBUTE_NORMAL,
-		ShareAccess:          FILE_SHARE_READ | FILE_SHARE_WRITE,
-		CreateDisposition:    FILE_OPEN,
-		CreateOptions:        0,
-	}
-
-	f, err := fs.createFile(name, create, true)
-	if err != nil {
-		return &os.PathError{Op: "chtimes", Path: name, Err: err}
-	}
-
-	info := &SetInfoRequest{
-		FileInfoClass:         FileBasicInformation,
-		AdditionalInformation: 0,
-		Input: &FileBasicInformationEncoder{
-			LastAccessTime: NsecToFiletime(atime.UnixNano()),
-			LastWriteTime:  NsecToFiletime(mtime.UnixNano()),
-		},
-	}
-
-	err = f.setInfo(info)
-	if e := f.close(); err == nil {
-		err = e
-	}
-	if err != nil {
-		return &os.PathError{Op: "chtimes", Path: name, Err: err}
-	}
-	return nil
+	return errReadOnly
 }
 
 func (fs *Share) Chmod(name string, mode os.FileMode) error {
-	name = normPath(name)
-
-	if err := validatePath("chmod", name, false); err != nil {
-		return err
-	}
-
-	create := &CreateRequest{
-		SecurityFlags:        0,
-		RequestedOplockLevel: SMB2_OPLOCK_LEVEL_NONE,
-		ImpersonationLevel:   Impersonation,
-		SmbCreateFlags:       0,
-		DesiredAccess:        FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES,
-		FileAttributes:       FILE_ATTRIBUTE_NORMAL,
-		ShareAccess:          FILE_SHARE_READ | FILE_SHARE_WRITE,
-		CreateDisposition:    FILE_OPEN,
-		CreateOptions:        0,
-	}
-
-	f, err := fs.createFile(name, create, true)
-	if err != nil {
-		return &os.PathError{Op: "chmod", Path: name, Err: err}
-	}
-
-	err = f.chmod(mode)
-	if e := f.close(); err == nil {
-		err = e
-	}
-	if err != nil {
-		return &os.PathError{Op: "chmod", Path: name, Err: err}
-	}
-	return nil
+	return errReadOnly
 }
 
 func (fs *Share) ReadDir(dirname string) ([]os.FileInfo, error) {
@@ -945,17 +717,7 @@ func (fs *Share) ReadFile(filename string) ([]byte, error) {
 }
 
 func (fs *Share) WriteFile(filename string, data []byte, perm os.FileMode) error {
-	f, err := fs.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
-	if err != nil {
-		return err
-	}
-
-	_, err = f.Write(data)
-	if err1 := f.Close(); err == nil {
-		err = err1
-	}
-
-	return err
+	return errReadOnly
 }
 
 func (fs *Share) Statfs(name string) (FileFsInfo, error) {
@@ -1608,15 +1370,7 @@ func (f *File) Sync() (err error) {
 }
 
 func (f *File) Truncate(size int64) error {
-	if size < 0 {
-		return os.ErrInvalid
-	}
-
-	err := f.truncate(size)
-	if err != nil {
-		return &os.PathError{Op: "truncate", Path: f.name, Err: err}
-	}
-	return nil
+	return errReadOnly
 }
 
 func (f *File) truncate(size int64) error {
@@ -1636,11 +1390,7 @@ func (f *File) truncate(size int64) error {
 }
 
 func (f *File) Chmod(mode os.FileMode) error {
-	err := f.chmod(mode)
-	if err != nil {
-		return &os.PathError{Op: "chmod", Path: f.name, Err: err}
-	}
-	return nil
+	return errReadOnly
 }
 
 func (f *File) chmod(mode os.FileMode) error {
@@ -1686,34 +1436,12 @@ func (f *File) chmod(mode os.FileMode) error {
 }
 
 func (f *File) Write(b []byte) (n int, err error) {
-	f.m.Lock()
-	defer f.m.Unlock()
-
-	off, err := f.seek(0, io.SeekCurrent)
-	if err != nil {
-		return -1, &os.PathError{Op: "write", Path: f.name, Err: err}
-	}
-
-	n, err = f.writeAt(b, off)
-	if n != 0 {
-		if _, e := f.seek(off+int64(n), io.SeekStart); err == nil {
-			err = e
-		}
-	}
-	if err != nil {
-		return n, &os.PathError{Op: "write", Path: f.name, Err: err}
-	}
-
-	return n, nil
+	return 0, errReadOnly
 }
 
 // WriteAt implements io.WriterAt.
 func (f *File) WriteAt(b []byte, off int64) (n int, err error) {
-	n, err = f.writeAt(b, off)
-	if err != nil {
-		return n, &os.PathError{Op: "write", Path: f.name, Err: err}
-	}
-	return n, nil
+	return 0, errReadOnly
 }
 
 func (f *File) writeAt(b []byte, off int64) (n int, err error) {
@@ -1937,38 +1665,14 @@ func (f *File) copyTo(wf *File) (supported bool, n int64, err error) {
 // ReadFrom implements io.ReadFrom.
 // If r is *File on the same *Share as f, it invokes server-side copy.
 func (f *File) ReadFrom(r io.Reader) (n int64, err error) {
-	rf, ok := r.(*File)
-	if ok && rf.fs == f.fs {
-		if supported, n, err := rf.copyTo(f); supported {
-			return n, err
-		}
-
-		maxBufferSize := f.maxReadSize()
-		if maxWriteSize := f.maxWriteSize(); maxWriteSize < maxBufferSize {
-			maxBufferSize = maxWriteSize
-		}
-
-		return copyBuffer(r, f, make([]byte, maxBufferSize))
-	}
-
-	return copyBuffer(r, f, make([]byte, f.maxWriteSize()))
+	return 0, errReadOnly
 }
 
-// WriteTo implements io.WriteTo.
-// If w is *File on the same *Share as f, it invokes server-side copy.
+// WriteTo implements io.WriteTo. Copies into an SMB file are refused because
+// they would bypass the read-only destination handle.
 func (f *File) WriteTo(w io.Writer) (n int64, err error) {
-	wf, ok := w.(*File)
-	if ok && wf.fs == f.fs {
-		if supported, n, err := f.copyTo(wf); supported {
-			return n, err
-		}
-
-		maxBufferSize := f.maxReadSize()
-		if maxWriteSize := f.maxWriteSize(); maxWriteSize < maxBufferSize {
-			maxBufferSize = maxWriteSize
-		}
-
-		return copyBuffer(f, w, make([]byte, maxBufferSize))
+	if _, ok := w.(*File); ok {
+		return 0, errReadOnly
 	}
 
 	return copyBuffer(f, w, make([]byte, f.maxReadSize()))

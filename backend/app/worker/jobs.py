@@ -652,7 +652,7 @@ SYNC_SOURCE = Task(
 SYNC_SMB_SOURCE = Task(
     kind="sync-smb-source",
     payload_type=SyncConnectorSource,
-    pool=Pool.NETWORK,
+    pool=Pool.INGEST,
     max_attempts=1,
     timeout=timedelta(hours=4),
     priority=Priority.BULK,

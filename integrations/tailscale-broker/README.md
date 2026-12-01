@@ -92,11 +92,11 @@ referrals are not followed.
 SMB2 CREATE has no parent-directory handle field, so child opens remain
 share-relative wire paths. The broker retains each checked ancestor handle and
 opens it and the final file with `FILE_OPEN_REPARSE_POINT`, read-only access,
-and `FILE_SHARE_READ` only. It rechecks every retained handle and the final
-file's attributes and file ID before use. Directory names are reopened and
-matched to their retained baselines. Reads recheck before returning each chunk;
-listings recheck before returning entries. Handles are bounded and released at
-the end of each request, including failed resolution.
+and `FILE_SHARE_READ` only. It checks the final file's attributes and file ID
+around each read. Directory names are reopened and matched to retained
+baselines at open, after each 8 MiB read interval and at EOF. Listings recheck
+before returning entries. Handles are bounded and released at the end of each
+request, including failed resolution.
 
 The whole share is the confinement unit. Prefix configuration is rejected.
 Use a dedicated NAS account with read-only ACLs throughout that share and no
@@ -105,15 +105,18 @@ boundary provides confinement; client-side link checks cannot guarantee it.
 The adversarial Samba fixture previously resolved links without reporting them
 despite `FILE_OPEN_REPARSE_POINT`. See `third_party-go-smb2/PATCHES.md`.
 
-Connect admission lists all visible shares and refuses unless the configured
-share is the sole result. It first verifies root read access, then probes
+Connect admission lists browseable shares and refuses unless the configured
+share is the sole result. This check cannot see hidden shares; the dedicated
+account's ACLs must allow only this share and provide the real confinement
+boundary. It first verifies root read access, then probes
 mutation rights on the existing root with `FILE_OPEN` only, never creating or
 writing a file. Available write rights or inconclusive checks fail closed.
-Hidden-share ACLs and descendant read-only ACLs still require operator setup;
+Hidden-share access and descendant read-only ACLs still require operator setup;
 root denial and enumeration cannot prove those server properties.
 
 `testdata/samba/run.sh` runs the adapter against a disposable Samba container;
-it needs Docker and is not part of `go test ./...`.
+it needs Docker and is not part of `go test ./...`. CI runs it as a separate,
+10-minute-limited job on broker-path changes.
 
 ## Local checks
 

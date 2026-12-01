@@ -115,11 +115,11 @@ func validSegment(segment string) bool {
 		return false
 	}
 	for _, r := range segment {
-		if r < 0x20 || r == 0x7f || r == '/' || r == '\\' || r == ':' {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`/\\:*?"<>|`, r) {
 			return false
 		}
 	}
-	return true
+	return !strings.HasSuffix(segment, ".") && !strings.HasSuffix(segment, " ")
 }
 
 // splitPath accepts "" as the root and otherwise "/"-separated safe segments.

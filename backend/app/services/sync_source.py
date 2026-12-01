@@ -30,7 +30,11 @@ from app.db.models.sync_source import SyncSource
 from app.db.vector_tables import validate_collection_name
 from app.services.access import SECRET, resolve_access
 from app.services.background_jobs import enqueue
-from app.services.smb_source import authorize_smb_binding, authorize_smb_source
+from app.services.smb_source import (
+    authorize_smb_binding,
+    authorize_smb_source,
+    require_smb_source_management,
+)
 from app.services.rag.connectors import CONNECTOR_REGISTRY
 from app.repositories import background_job as background_job_repo
 from app.repositories import knowledge_base_repo
@@ -324,6 +328,8 @@ class SyncSourceService:
                 message=f"Unknown connector type: {data.connector_type}",
                 details={"connector_type": data.connector_type},
             )
+        if data.connector_type == "smb":
+            require_smb_source_management(ctx)
 
         if data.collection_name is not None:
             validate_collection_name(data.collection_name, metadata=Base.metadata)
@@ -590,6 +596,8 @@ class SyncSourceService:
         credential does. The entry says which row it was cloned from.
         """
         existing = await self.get_source(source_id)
+        if existing.connector_type == "smb":
+            require_smb_source_management(ctx)
         raw = _raw_config(existing)
         # A clone copies a config somebody else's row already holds, and rows
         # predating this check exist. Judged again rather than trusted.
@@ -676,6 +684,8 @@ class SyncSourceService:
         source = await self.get_source(source_id)
         if source.organization_id != ctx.organization_id:
             raise NotFoundError(message="Sync source not found", details={"source_id": source_id})
+        if source.connector_type == "smb":
+            require_smb_source_management(ctx)
         revision = source.updated_at
         fingerprint = sync_fingerprint(
             _raw_config(source),
@@ -710,6 +720,8 @@ class SyncSourceService:
         existing = await self.get_source(source_id)
         if existing.organization_id != ctx.organization_id:
             raise NotFoundError(message="Sync source not found", details={"source_id": source_id})
+        if existing.connector_type == "smb":
+            require_smb_source_management(ctx)
         if prepared is None:
             checked, hint = await self._checked_update(existing, data, ctx)
         else:
@@ -855,6 +867,7 @@ class SyncSourceService:
             )
         if source.connector_type == "smb":
             if ctx is not None:
+                require_smb_source_management(ctx)
                 await authorize_smb_binding(self.db, _raw_config(source), ctx)
             await authorize_smb_source(self.db, source)
         # The log and its job in one savepoint: the job reads this log by id on its

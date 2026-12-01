@@ -30,7 +30,7 @@ from app.db.session import claim_pooled_engines, close_db, get_db_context
 from app.services.background_jobs import tell_owners_paused
 from app.worker import jobs, schedules
 from app.worker.executors import ChildPool, Executor, InProcessExecutor
-from app.worker.handlers import production, settle_ended
+from app.worker.handlers import network, production, settle_ended
 from app.worker.jobs import Pool
 from app.worker.listener import asyncpg_dsn, listener
 from app.worker.runtime import Worker, WorkerSettings
@@ -47,8 +47,8 @@ def pools_from(value: str) -> list[Pool]:
 
 
 def executors_for(pools: list[Pool]) -> dict[Pool, Executor]:
-    # Ingestion and network workers run no handler themselves; their children load
-    # their own, so the parent does not import the agent runtime for nothing.
+    # Ingestion runs handlers in child processes. Network enrollment and status
+    # use a separate small in-process handler map.
     handlers = (
         production() if any(pool not in (Pool.INGEST, Pool.NETWORK) for pool in pools) else {}
     )
@@ -74,13 +74,8 @@ def executors_for(pools: list[Pool]) -> dict[Pool, Executor]:
                 handlers, concurrency=settings.WORKER_WORKFLOW_CONCURRENCY
             )
         elif pool is Pool.NETWORK:
-            # SMB sync also parses remote files. Keep the existing ingestion
-            # memory watchdog around it and the private broker it owns.
-            executors[pool] = ChildPool(
-                size=settings.WORKER_NETWORK_CONCURRENCY,
-                handlers="app.worker.handlers:production",
-                memory_limit_bytes=settings.WORKER_INGEST_MEMORY_MB * 2**20,
-                max_jobs=settings.WORKER_INGEST_MAX_JOBS,
+            executors[pool] = InProcessExecutor(
+                network(), concurrency=settings.WORKER_NETWORK_CONCURRENCY
             )
         else:
             executors[pool] = InProcessExecutor(

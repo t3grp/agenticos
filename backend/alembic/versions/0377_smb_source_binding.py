@@ -18,6 +18,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.add_column(
         "sync_sources", sa.Column("network_binding_user_id", postgresql.UUID(), nullable=True)
     )
@@ -37,6 +38,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.drop_index(op.f("sync_sources_network_binding_user_id_idx"), table_name="sync_sources")
     op.drop_constraint(
         op.f("sync_sources_network_binding_user_id_fkey"), "sync_sources", type_="foreignkey"

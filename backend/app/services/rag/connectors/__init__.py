@@ -197,6 +197,11 @@ class BaseSyncConnector(ABC):
             self._download_budget = budget
         return budget
 
+    @property
+    def download_bytes_used(self) -> int:
+        """Actual bytes downloaded through the public connector interface."""
+        return self._downloads().used_bytes
+
     def _allowance(self, file: RemoteFile) -> DownloadAllowance:
         """The base call's allowance, or a safe one for a direct internal fetch."""
         allowance = self._download_allowances().get()

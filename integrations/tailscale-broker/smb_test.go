@@ -383,3 +383,16 @@ func TestSMBListsWholeShareRoot(t *testing.T) {
 		t.Fatalf("root done %v", done)
 	}
 }
+
+func TestSMBPathSegmentsMatchThePythonComponentRules(t *testing.T) {
+	for _, invalid := range []string{"star*", "question?", `quote"`, "less<", "greater>", "pipe|", "trailing.", "trailing ", "slash/name", `back\slash`, "colon:"} {
+		if validSegment(invalid) {
+			t.Errorf("validSegment(%q) = true; want false", invalid)
+		}
+	}
+	for _, valid := range []string{"plain", "two words", "café", "文件.txt"} {
+		if !validSegment(valid) {
+			t.Errorf("validSegment(%q) = false; want true", valid)
+		}
+	}
+}

@@ -7,13 +7,18 @@ from uuid import uuid4
 import pytest
 
 from app.core.exceptions import AuthorizationError, BadRequestError
-from app.core.permissions import AuthContext, Perm
+from app.core import permissions
+from app.core.permissions import AuthContext, Perm, Scope
 from app.db.models.network_connection import NetworkConnection
 from app.db.models.sync_source import SyncSource
 from app.schemas.sync_source import SyncSourceClone, SyncSourceCreate, SyncSourceUpdate
 from app.services import smb_source, sync_source
 from app.services.access import NETWORK_CONNECTION
-from app.services.smb_source import authorize_smb_binding, authorize_smb_source
+from app.services.smb_source import (
+    authorize_smb_binding,
+    authorize_smb_source,
+    require_smb_source_management,
+)
 from app.services.sync_source import SyncSourceService
 from app.worker import jobs
 
@@ -61,9 +66,13 @@ def binding(monkeypatch):
     db = AsyncMock()
     lookup = AsyncMock(return_value=connection)
     access = AsyncMock(return_value=True)
+    secret_lookup = AsyncMock(
+        return_value=SimpleNamespace(kind="smb_account", usage_scope="organization")
+    )
     member = AsyncMock(return_value=ctx)
     monkeypatch.setattr(smb_source.network_connection_repo, "get_by_id", lookup)
     monkeypatch.setattr(smb_source, "resolve_access", access)
+    monkeypatch.setattr(smb_source.organization_secret_repo, "get", secret_lookup)
     monkeypatch.setattr(smb_source, "member_context", member)
     return SimpleNamespace(
         ctx=ctx,
@@ -73,6 +82,7 @@ def binding(monkeypatch):
         db=db,
         lookup=lookup,
         access=access,
+        secret_lookup=secret_lookup,
         member=member,
     )
 
@@ -161,6 +171,32 @@ async def test_runtime_stops_when_the_original_member_loses_authority(binding, r
         binding.member.assert_not_awaited()
     if refusal != "removed_permission":
         binding.lookup.assert_not_awaited()
+
+
+@pytest.mark.parametrize("refusal", ["missing", "wrong_kind", "personal", "permission_removed"])
+async def test_runtime_rechecks_the_original_binders_vault_secret_access(binding, refusal):
+    if refusal == "missing":
+        binding.secret_lookup.return_value = None
+    elif refusal == "wrong_kind":
+        binding.secret_lookup.return_value.kind = "api_key"
+    elif refusal == "personal":
+        binding.secret_lookup.return_value.usage_scope = "personal"
+    else:
+        binding.access.side_effect = lambda _db, _ctx, _secret, permission, **_kwargs: (
+            permission is not Perm.SECRETS_VIEW
+        )
+
+    with pytest.raises(AuthorizationError, match="Vault credential"):
+        await authorize_smb_source(binding.db, binding.source)
+    binding.lookup.assert_not_awaited()
+
+
+async def test_runtime_refuses_a_source_without_a_vault_secret(binding):
+    binding.source.secret_id = None
+    with pytest.raises(AuthorizationError, match="Vault credential"):
+        await authorize_smb_source(binding.db, binding.source)
+    binding.secret_lookup.assert_not_awaited()
+    binding.lookup.assert_not_awaited()
 
 
 @pytest.fixture
@@ -294,6 +330,120 @@ async def test_all_mutations_and_manual_runs_refuse_network_permission_removal(
     binding.enqueue.assert_not_awaited()
 
 
+@pytest.mark.parametrize("role", ["member", "builder", "operator"])
+@pytest.mark.parametrize("operation", ["create", "clone", "update", "trigger"])
+async def test_smb_source_management_refuses_roles_without_org_wide_secret_management(
+    binding, service, role, operation
+):
+    binding.ctx = AuthContext(
+        user_id=binding.ctx.user_id,
+        organization_id=binding.ctx.organization_id,
+        role=role,
+    )
+    with pytest.raises(AuthorizationError, match="organization-wide Vault secret management"):
+        if operation == "create":
+            await service.create_source(
+                SyncSourceCreate(name="Finance", connector_type="smb", config=binding.config),
+                ctx=binding.ctx,
+            )
+        elif operation == "clone":
+            await service.clone_source(
+                str(binding.source.id),
+                SyncSourceClone(collection_name="finance_copy"),
+                ctx=binding.ctx,
+                knowledge_base=SimpleNamespace(),
+            )
+        elif operation == "update":
+            await service.update_source(
+                str(binding.source.id), SyncSourceUpdate(name="Renamed"), ctx=binding.ctx
+            )
+        else:
+            await service.trigger_sync(
+                str(binding.source.id), user_id=binding.ctx.user_id, ctx=binding.ctx
+            )
+    binding.create.assert_not_awaited()
+    binding.update.assert_not_awaited()
+    binding.create_log.assert_not_awaited()
+    binding.enqueue.assert_not_awaited()
+
+
+@pytest.mark.parametrize("role", ["owner", "admin"])
+@pytest.mark.parametrize("operation", ["create", "clone", "update", "trigger"])
+async def test_owner_and_admin_can_manage_smb_sources(binding, service, role, operation):
+    binding.ctx = AuthContext(
+        user_id=binding.ctx.user_id,
+        organization_id=binding.ctx.organization_id,
+        role=role,
+    )
+    if operation == "create":
+        await service.create_source(
+            SyncSourceCreate(name="Finance", connector_type="smb", config=binding.config),
+            ctx=binding.ctx,
+        )
+        binding.create.assert_awaited_once()
+    elif operation == "clone":
+        await service.clone_source(
+            str(binding.source.id),
+            SyncSourceClone(collection_name="finance_copy"),
+            ctx=binding.ctx,
+            knowledge_base=SimpleNamespace(),
+        )
+        binding.create.assert_awaited_once()
+    elif operation == "update":
+        await service.update_source(
+            str(binding.source.id), SyncSourceUpdate(name="Renamed"), ctx=binding.ctx
+        )
+        binding.update.assert_awaited_once()
+    else:
+        await service.trigger_sync(
+            str(binding.source.id), user_id=binding.ctx.user_id, ctx=binding.ctx
+        )
+        binding.create_log.assert_awaited_once()
+        binding.enqueue.assert_awaited_once()
+
+
+def test_smb_source_management_requires_org_wide_secret_management(monkeypatch):
+    for role in ("member", "builder", "operator"):
+        with pytest.raises(AuthorizationError):
+            require_smb_source_management(
+                AuthContext(user_id=uuid4(), organization_id=uuid4(), role=role)
+            )
+    for role in ("owner", "admin"):
+        require_smb_source_management(
+            AuthContext(user_id=uuid4(), organization_id=uuid4(), role=role)
+        )
+
+    monkeypatch.setitem(permissions.ROLE_PERMS, "custom", {Perm.SECRETS_EDIT: Scope.ALL})
+    require_smb_source_management(
+        AuthContext(user_id=uuid4(), organization_id=uuid4(), role="custom")
+    )
+
+
+async def test_custom_role_with_org_wide_secret_management_can_create_smb_source(
+    binding, service, monkeypatch
+):
+    monkeypatch.setitem(
+        permissions.ROLE_PERMS,
+        "custom",
+        {
+            Perm.SECRETS_VIEW: Scope.ALL,
+            Perm.SECRETS_EDIT: Scope.ALL,
+            Perm.COLLECTIONS_EDIT: Scope.ALL,
+            Perm.NETWORKS_USE: Scope.ALL,
+        },
+    )
+    binding.ctx = AuthContext(
+        user_id=binding.ctx.user_id,
+        organization_id=binding.ctx.organization_id,
+        role="custom",
+    )
+    await service.create_source(
+        SyncSourceCreate(name="Finance", connector_type="smb", config=binding.config),
+        ctx=binding.ctx,
+    )
+    binding.create.assert_awaited_once()
+
+
 async def test_manual_run_checks_both_request_scopes_and_the_stored_binder(binding, service):
     limited = AuthContext(
         user_id=binding.ctx.user_id,
@@ -353,7 +503,7 @@ async def test_manual_smb_sync_is_queued_in_the_network_pool_without_automatic_r
     assert args[2] == jobs.SyncConnectorSource(
         source_id=binding.source.id, sync_log_id=binding.log.id
     )
-    assert jobs.SYNC_SMB_SOURCE.pool is jobs.Pool.NETWORK
+    assert jobs.SYNC_SMB_SOURCE.pool is jobs.Pool.INGEST
     assert jobs.SYNC_SMB_SOURCE.max_attempts == 1
     assert (
         options["dedupe_key"]

@@ -6,6 +6,10 @@ The broker go.mod retains v1.1.0 and uses this directory through a local replace
 
 Changes in client.go:
 
+- Public share and file mutation methods return `errReadOnly`; `OpenFile` rejects
+  every write/create flag before issuing SMB requests. `srvsvc` opens `IPC$` with
+  `O_RDWR` through a private helper only to perform share-enumeration RPCs; it
+  does not write share files. Same-share server-side `WriteTo` copies are refused.
 - OpenReadOnlyNoFollow uses FILE_OPEN, GENERIC_READ, FILE_SHARE_READ and
   FILE_OPEN_REPARSE_POINT, optionally FILE_DIRECTORY_FILE. It disables the
   library's symlink retry loop. No create, write or delete access is requested.

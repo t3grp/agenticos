@@ -249,7 +249,7 @@ async def test_a_connection_held_by_another_task_is_busy(env, runtime_state, cla
         ({"type": "error", "code": "peer_unavailable"}, "not available"),
         ({"type": "error", "code": "smb_refused"}, "refused the sign-in"),
         ({"type": "error", "code": "smb_multiple_shares"}, "dedicated account"),
-        ({"type": "error", "code": "smb_share_boundary_unverified"}, "sole visible share"),
+        ({"type": "error", "code": "smb_share_boundary_unverified"}, "browseable shares"),
         ({"type": "error", "code": "smb_writable_account"}, "write access"),
         ({"type": "error", "code": "smb_write_check_failed"}, "did not confirm write denial"),
         ({"type": "error", "code": "something_new"}, "could not be read"),
