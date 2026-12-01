@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { YourSuggestions } from "@/components/assistant/your-suggestions";
+import { useAnswered } from "@/components/runs/answered-row";
 import { DIALOG_FORM } from "@/lib/dialog-sizes";
 import { ErrorState, LoadingState } from "@/components/states";
 import { useUrlState } from "@/hooks/use-url-state";
@@ -92,6 +93,7 @@ export function InboxPage() {
   // anything here, so it leads the list wherever urgent things are shown.
   const pending = usePendingApprovals();
   const questions = useWaitingChatQuestions();
+  const { answered, record, dismiss } = useAnswered();
   const approvals = pending.count;
   const isLoading = suggested.isLoading || pending.isLoading;
   const error = suggested.error ?? pending.error;
@@ -183,10 +185,13 @@ export function InboxPage() {
         }
       >
         {showsQuestions && <QuestionsWaiting questions={questions} />}
-        {showsApprovals && (
+        {showsUrgent && !isLoading && !error && (
           <ApprovalsWaiting
             tools={pending.tools}
             steps={pending.steps}
+            answered={answered}
+            record={record}
+            dismiss={dismiss}
             decidesAll={pending.decidesAll}
           />
         )}
@@ -201,7 +206,7 @@ export function InboxPage() {
             cta={{ label: ts("retry"), onClick: () => void refetch() }}
           />
         ) : open.length === 0 ? (
-          !showsApprovals && !showsQuestions && <Nothing filter={filter} />
+          !showsApprovals && !showsQuestions && answered.length === 0 && <Nothing filter={filter} />
         ) : (
           <SuggestionRows items={open} expandedDetails />
         )}

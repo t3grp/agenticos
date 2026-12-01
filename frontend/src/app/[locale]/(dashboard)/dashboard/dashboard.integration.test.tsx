@@ -44,6 +44,7 @@ const auth = {
   role: "owner",
   isAppAdmin: false,
   isLoading: false,
+  isLoaded: false,
   error: null,
 };
 vi.mock("@/hooks/use-permissions", () => ({
@@ -394,6 +395,7 @@ beforeEach(() => {
   auth.role = "owner";
   auth.isAppAdmin = false;
   auth.isLoading = false;
+  auth.isLoaded = false;
   useOnboardingStore.setState({ isOpen: false, mode: "tour", index: 0 });
 });
 
@@ -447,6 +449,8 @@ describe("the steward's dashboard", () => {
   });
 
   it("a 502 on the stats endpoint costs the usage cards, not the page", async () => {
+    // The pending-approvals card reads /approvals only after permissions load.
+    auth.isLoaded = true;
     vi.mocked(apiClient.get).mockImplementation((path: string, options?: unknown) =>
       path === "/stats/usage"
         ? Promise.reject(new Error("502"))
