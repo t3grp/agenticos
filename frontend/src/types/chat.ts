@@ -1,6 +1,8 @@
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
 import type { ChatPerson, RoomMessageMention, RoomThreadSummary } from "./conversation";
 import type { RoomMessageReactionSummary } from "./room-message-reaction";
+import type { McpAppData } from "@/lib/mcp-apps-api";
+import type { ChatPerson } from "./conversation";
 import type { Mentionable } from "./mention";
 import type { ApprovalMode } from "@/stores/chat-controls-store";
 
@@ -243,6 +245,8 @@ export interface ToolCall {
   name: string;
   args: Record<string, unknown>;
   result?: unknown;
+  /** The page its MCP server shows with the result, where the connection shows pages (#3450). */
+  mcp_app?: McpAppData | null;
   status:
     | "pending"
     | "running"

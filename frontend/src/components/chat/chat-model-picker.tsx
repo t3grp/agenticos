@@ -224,6 +224,13 @@ export function ChatModelPicker({
   const requiresEndpoint = catalog.some(
     (entry) => entry.id === providerId && entry.requires_base_url,
   );
+  // A provider that takes a region (Stav.ai) keeps the current model's, else
+  // its default: the list offers only what a run there may use (#3526), and the
+  // profile created or reused for a pick runs in that same region.
+  const regions = catalog.find((entry) => entry.id === providerId)?.regions ?? [];
+  const region = regions.length > 0 ? (inheritedProfile?.region ?? regions[0]) : null;
+  const matchesRegion = (profile: Pick<ModelProfile, "region">) =>
+    region === null || (profile.region ?? regions[0]) === region;
   const {
     models: suggestions,
     refused,
@@ -237,6 +244,8 @@ export function ChatModelPicker({
     subscription || (personal && endpoint) ? "" : providerId,
     providerId === "openrouter" ? (endpoint ?? undefined) : undefined,
     effectiveKey?.id,
+    false,
+    region,
   );
   // An override profile and the agent's published model both carry
   // provider/model/label, so one summary renders whichever is current.
@@ -282,7 +291,8 @@ export function ChatModelPicker({
         profile.provider === providerId &&
         profile.model === modelId &&
         matchesKey(profile) &&
-        matchesEndpoint(profile),
+        matchesEndpoint(profile) &&
+        matchesRegion(profile),
     );
     if (
       loadingModels &&
@@ -366,6 +376,7 @@ export function ChatModelPicker({
         ...(inheritedProfile?.api && (!personal || chosenSecretId === inheritedProfile.secret_id)
           ? { api: inheritedProfile.api }
           : {}),
+        ...(region !== null ? { region } : {}),
       });
       // An id the listing did not classify still reaches here: the server
       // classifies the new profile, and a conversation cannot run on it either.

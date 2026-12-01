@@ -33,9 +33,57 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Upstream sync
 
-- Sync to upstream v1.98.0 (`581cb9236`, 2026-11-29), including v1.96.0 and v1.97.0. Applies migrations through `0390_event_delivery_history_idx`, joined to the t3 chain by merge revision `0391_merge_t3_v1980` (parents `0390_event_delivery_history_idx` and `0376_invitation_received`); the chain has a single head. Version files stay at 1.95.0 until the next release cut.
+- Sync to upstream v1.100.0 (`6644f74fe`, 2026-11-30), including v1.99.0. Applies migrations through `0392_mcp_app_approvals`, joined to the t3 chain by merge revision `0393_merge_t3_v11000` (parents `0392_mcp_app_approvals` and `0391_merge_t3_v1980`); the chain has a single head. Version files stay at 1.95.0 until the next release cut.
 - English-only fork: no new translations are taken; non-English catalogs and translated docs stay retired as before.
 - **Breaking: reusable Event Source webhook URLs** (upstream 1.98.0). `POST /api/v1/webhooks/{source_id}` replaces `POST /api/v1/webhooks/sources/{source_id}` with no alias or redirect; update sender URLs and path-based ingress rules together at cutover. The old path now returns 404. All in-repo senders already use the new URL builder.
+## [1.100.0] - 2026-11-30
+
+### Added
+
+- Call available workflow actions and MCP tools directly by namespace in Python with actions. Publishing freezes the callable toolset. Calls retain the workflow's permission, approval, budget, and retry checks.
+- Pass resource references and other action settings as keyword arguments to direct Python calls, including tables and published agents. The code editor offers these calls with their argument names.
+- Make workflow tools available automatically in Python with actions. Insert calls at the cursor and manage existing function bindings without an extra setup form.
+
+### Changed
+
+- Update Pydantic AI and its graph runtime to 2.76.0, with the declared SDK minimum matching the installed runtime.
+
+- Update Pydantic AI Harness to 0.76.0 and LiteParse to 2.21.3. Declare the code-mode extra and retain the exact Monty pin so the resolver enforces their runtime compatibility.
+
+- Upgrade the pinned Monty runtime to 1.7.0, including its statistics module. Retain the complete bundled licence and CPython change notices in the dependency inventory.
+
+- An exact version change of the backend's `sandboxd` service (`ghcr.io/vstorm-co/sandboxd:x.y.z`) no longer makes the host Compose updater refuse a release with `infrastructure_change_requires_pipeline`.
+
+### Fixed
+
+- Renew workflow dispatch leases after acquiring their row lock, so a slow attempt setup does not consume the new lease and have its live result reclaimed as uncertain. Renewals still refuse a claim that another worker reclaimed or closed while they waited.
+
+- Recover the desktop console's live connection without a restart. The chat and events sockets keep retrying at the capped backoff instead of giving up after a fixed number of attempts, and reconnect immediately when the browser comes back online or the window is refocused. A handshake refused for any reason reaches the browser as a generic 1006, so a server that briefly restarted or a laptop waking from sleep no longer strands the app on "reconnecting" until a full reload.
+
+- The Stav.ai model list in the Add model form follows the profile's region: EU only and EEA only list only the models a run there may use, and changing the region lists again. The chat's model picker lists, creates and reuses Stav.ai profiles in the current model's region, else the default one. Before, an EU only profile could be saved on a model with no EU endpoint and its first run was refused with HTTP 403. (#3526)
+
+### Upgrading
+
+- Finish paused Python workflow nodes and agent Code Mode approval executions before upgrading. Saved continuations include exact interpreter and harness versions; checkpoints from the old runtime are deliberately rejected without executing pending calls. Inspect already completed effects before starting replacement work manually.
+- The installed updater is a copy. To get this change, run `deploy/updater/install.py` again as root with the same arguments from a checkout that has it, then `systemctl restart agenticos-updater` while no update is in progress.
+
+## [1.99.0] - 2026-11-29
+
+### Added
+
+- Show the interactive page an MCP server returns with a tool result ([MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)) under the answer in web chat, live and after a reload. Switch it on per connection in its Edit dialog; it is off by default. The page runs in an opaque sandbox without native dialogs; external access is off unless the connection explicitly approves origins declared by that page. Relayed calls keep the recorded and current tool policies. Actions needing approval wait in the existing queue, bind the exact arguments, requester and connection, and permit one dispatch without resuming the source run. Unknown remote outcomes are never automatically replayed. Channels, the API, the embed and voice keep the text result. (#3450)
+
+- Document the existing Excalidraw and Figma catalog connections with official setup links. Verify Excalidraw MCP Apps inline preview and checkpoint handling; keep fullscreen editing and model-context updates explicitly unsupported. Figma setup is documentation-only and requires an approved OAuth client and account.
+
+- Allow same-server app-only MCP helpers that omit a page URI when both the source page tool and helper are allowed by every recorded/current binding and connection allowlist. Keep writes behind one-use approval, reject mismatched page associations, and preserve revocation before dispatch. This enables Excalidraw checkpoint and export helpers without granting unlisted tools.
+
+### Fixed
+
+- Bound MCP Apps approval polling and page requests, require conversation participation and source-agent run permission for resource relays, and aggregate page-load budgets across signed URL rotation. Keep local limits during Redis outages, cap decoded page HTML, and release concurrency claims on cancellation.
+
+### Upgrading
+
+- Stop old API processes and workers before applying `0391_mcp_apps.py`, then `0392_mcp_app_approvals.py`, after `0390_event_delivery_history_idx.py`. Existing connections keep MCP Apps off and external origins denied. The migrations add stored page records, per-connection origin approval and one-use page-action approvals. Back up the database first: downgrade refuses while page-action approval history exists, because older code would treat it as ordinary run approvals. Restore a pre-MCP-Apps backup to roll back; a code-only rollback is unsupported. Approval tool names longer than 64 characters also refuse downgrade instead of being truncated.
 
 ## [1.98.0] - 2026-11-29
 
@@ -23467,6 +23515,8 @@ installed hook did nothing.
   helps.
 
 [Unreleased]: https://github.com/t3grp/agenticos/compare/v1.95.0-t3.3...HEAD
+[1.100.0]: https://github.com/vstorm-co/agenticos/compare/v1.99.0...v1.100.0
+[1.99.0]: https://github.com/vstorm-co/agenticos/compare/v1.98.0...v1.99.0
 [1.98.0]: https://github.com/vstorm-co/agenticos/compare/v1.97.0...v1.98.0
 [1.97.0]: https://github.com/vstorm-co/agenticos/compare/v1.96.0...v1.97.0
 [1.96.0]: https://github.com/vstorm-co/agenticos/compare/v1.95.0...v1.96.0
