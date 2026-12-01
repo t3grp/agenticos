@@ -1,3 +1,4 @@
+/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 import { ChatCostContext } from "@/components/settings/console-experience-provider";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -238,7 +239,7 @@ describe("DelegationPanels - the delegate's own work", () => {
     expect(screen.getByText("Knowledge Base Search")).toBeInTheDocument();
     expect(screen.getByText("Searching the documents")).toBeInTheDocument();
     expect(screen.getByText("Running")).toBeInTheDocument();
-    expect(screen.getByLabelText("Failed")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
   });
 
   it("shows the delegate's reasoning apart from its answer", () => {

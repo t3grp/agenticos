@@ -1,3 +1,4 @@
+/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -142,7 +143,7 @@ describe("the team at work", () => {
     const sheet = screen.getByRole("dialog");
     expect(within(sheet).getByText("Actions")).toBeInTheDocument();
     expect(within(sheet).getByText("Knowledge Base Search")).toBeInTheDocument();
-    expect(within(sheet).getByLabelText("Failed")).toBeInTheDocument();
+    expect(within(sheet).getByText("Failed")).toBeInTheDocument();
 
     await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
