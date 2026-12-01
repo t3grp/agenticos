@@ -110,8 +110,9 @@ func controlled(err error) error {
 
 // smbShare is owned by the serial request loop. No handle operation overlaps
 // SetContext. SMB2 paths are share-relative, not relative to a held directory.
-// Deny-write/delete sharing protects against SMB clients; namespace reopens
-// also detect replacements made locally on the server before each use.
+// Deny-write/delete sharing protects against SMB clients; no-follow path checks
+// are best-effort defense in depth. Server ACLs and wide-links policy enforce
+// the share boundary.
 type checkedDirectory struct {
 	file     *smb2.File
 	baseline smbEntry
@@ -158,6 +159,51 @@ func (s *smbShare) checkDirectories(ctx context.Context) error {
 		if closeErr != nil {
 			return controlled(closeErr)
 		}
+	}
+	return nil
+}
+
+// checkReadPath verifies that the held file remains reachable at its requested
+// share-relative path. A directory can be replaced safely when the same file
+// remains reachable inside the share (for example through an in-share hard
+// link); a reparse point or different final file is refused. This is best-effort
+// defense in depth; server ACLs and wide-links policy enforce confinement.
+func (s *smbShare) checkReadPath(ctx context.Context, path string, expected smbEntry) error {
+	segments, err := splitPath(strings.ReplaceAll(path, `\`, "/"))
+	if err != nil || len(segments) == 0 {
+		return errPathRefused
+	}
+	for i := 1; i < len(segments); i++ {
+		name := strings.Join(segments[:i], `\`)
+		directory, err := s.share.WithContext(ctx).OpenReadOnlyNoFollow(name, true)
+		if err != nil {
+			return controlled(err)
+		}
+		info, err := directory.Stat()
+		if err != nil {
+			_ = directory.Close()
+			return controlled(err)
+		}
+		entry := toEntry(info)
+		if entry.Reparse || !entry.Dir || entry.fileID == 0 {
+			_ = directory.Close()
+			return errPathRefused
+		}
+		if err := directory.Close(); err != nil {
+			return controlled(err)
+		}
+	}
+	file, err := s.share.WithContext(ctx).OpenReadOnlyNoFollow(path, false)
+	if err != nil {
+		return controlled(err)
+	}
+	checkErr := checkHandle(ctx, file, expected)
+	closeErr := file.Close()
+	if checkErr != nil {
+		return checkErr
+	}
+	if closeErr != nil {
+		return controlled(closeErr)
 	}
 	return nil
 }
@@ -263,19 +309,19 @@ func (s *smbShare) OpenChecked(ctx context.Context, path string, expected smbEnt
 		return nil, err
 	}
 	return &checkedReader{
-		read:               file.Read,
-		close:              file.Close,
-		checkFile:          func() error { return checkHandle(ctx, file, expected) },
-		checkDirectories:   func() error { return s.checkDirectories(ctx) },
+		read:          file.Read,
+		close:         file.Close,
+		checkFile:     func() error { return checkHandle(ctx, file, expected) },
+		checkLocation: func() error { return s.checkReadPath(ctx, path, expected) },
 	}, nil
 }
 
 type checkedReader struct {
-	read                  func([]byte) (int, error)
-	close                 func() error
-	checkFile             func() error
-	checkDirectories      func() error
-	bytesSinceDirCheck    int64
+	read               func([]byte) (int, error)
+	close              func() error
+	checkFile          func() error
+	checkLocation      func() error
+	bytesSinceDirCheck int64
 }
 
 func (r *checkedReader) Read(p []byte) (int, error) {
@@ -288,7 +334,7 @@ func (r *checkedReader) Read(p []byte) (int, error) {
 	}
 	r.bytesSinceDirCheck += int64(n)
 	if err == io.EOF || r.bytesSinceDirCheck >= 8<<20 {
-		if checkErr := r.checkDirectories(); checkErr != nil {
+		if checkErr := r.checkLocation(); checkErr != nil {
 			return 0, checkErr
 		}
 		r.bytesSinceDirCheck = 0

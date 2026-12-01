@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -100,7 +101,7 @@ func TestSambaRejectsLinksOutsideTheShare(t *testing.T) {
 }
 
 func TestSambaDirectorySwapAfterCheck(t *testing.T) {
-	for _, operation := range []string{"read", "list", "link", "during-read", "final-link", "final-replace"} {
+	for _, operation := range []string{"read", "list", "link", "during-read", "during-read-outside", "final-link", "final-replace"} {
 		t.Run(operation, func(t *testing.T) {
 			fixtureMutation(t, "rm -rf /srv/team/race /srv/team/race-old; mkdir -p /srv/team/race; printf safe > /srv/team/race/file.txt")
 			share, ctx := fixtureShare(t)
@@ -114,7 +115,7 @@ func TestSambaDirectorySwapAfterCheck(t *testing.T) {
 				t.Fatal(err)
 			}
 			var reader io.ReadCloser
-			if operation == "during-read" {
+			if operation == "during-read" || operation == "during-read-outside" {
 				reader, err = share.OpenChecked(ctx, wire, baseline)
 				if err != nil {
 					t.Fatal(err)
@@ -125,10 +126,12 @@ func TestSambaDirectorySwapAfterCheck(t *testing.T) {
 				fixtureMutation(t, "mv /srv/team/race/file.txt /srv/team/race/old.txt; ln -s /srv/outside/secret.txt /srv/team/race/file.txt")
 			} else if operation == "final-replace" {
 				fixtureMutation(t, "mv /srv/team/race/file.txt /srv/team/race/old.txt; printf changed > /srv/team/race/file.txt")
+			} else if operation == "during-read-outside" {
+				fixtureMutation(t, "mv /srv/team/race /srv/team/race-old; ln -s /srv/outside /srv/team/race")
 			} else if operation == "link" {
 				fixtureMutation(t, "mv /srv/team/race /srv/team/race-old; ln -s /srv/outside /srv/team/race")
 			} else {
-				// Same final inode: the refusal must come from ancestor identity checks.
+				// Recreate the parent with a hard link to the same in-share file.
 				fixtureMutation(t, "mv /srv/team/race /srv/team/race-old; mkdir /srv/team/race; ln /srv/team/race-old/file.txt /srv/team/race/file.txt")
 			}
 			if operation == "list" {
@@ -138,8 +141,13 @@ func TestSambaDirectorySwapAfterCheck(t *testing.T) {
 				}
 			} else if operation == "during-read" {
 				content, err := io.ReadAll(reader)
-				if err == nil || len(content) != 0 {
-					t.Fatalf("replacement read: %q %v", content, err)
+				if err != nil || string(content) != "safe" {
+					t.Fatalf("safe in-share replacement read: %q %v", content, err)
+				}
+			} else if operation == "during-read-outside" {
+				content, err := io.ReadAll(reader)
+				if err == nil || strings.Contains(string(content), "outside") {
+					t.Fatalf("outside-share replacement read: %q %v", content, err)
 				}
 			} else {
 				file, err := share.OpenChecked(ctx, wire, baseline)
