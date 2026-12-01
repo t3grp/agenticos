@@ -51,7 +51,9 @@ describe("buildNavLayout", () => {
     expect(withPin.sidebarSections.map((section) => section.labelKey)).toContain("knowledge");
 
     const withoutPin = layout({ pinnedIds: toggledPins(["skills"], "skills") });
-    expect(withoutPin.sidebarSections.map((section) => section.labelKey)).not.toContain("knowledge");
+    expect(withoutPin.sidebarSections.map((section) => section.labelKey)).not.toContain(
+      "knowledge",
+    );
   });
 
   it("ignores unknown ids, fixed ids and entries the caller may not see", () => {

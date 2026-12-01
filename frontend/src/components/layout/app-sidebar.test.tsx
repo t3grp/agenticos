@@ -143,9 +143,7 @@ describe("SidebarNav", () => {
       "workflows",
       "agents",
     ]);
-    expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
-      "build",
-    ]);
+    expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["build"]);
     expect(
       within(screen.getByRole("heading", { name: "build" }).parentElement!).getAllByRole("link"),
     ).toHaveLength(2);
