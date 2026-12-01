@@ -67,9 +67,7 @@ class TestManualOnlyWorkflow:
     def test_only_authorized_manual_dispatch_triggers_ci(self, triggers: dict[str, Any]) -> None:
         assert set(triggers) == {"workflow_dispatch"}
 
-    def test_manual_dispatch_runs_are_never_cancelled(
-        self, workflow: dict[str, Any]
-    ) -> None:
+    def test_manual_dispatch_runs_are_never_cancelled(self, workflow: dict[str, Any]) -> None:
         assert workflow["concurrency"]["group"] == "ci-${{ github.ref }}"
         assert workflow["concurrency"]["cancel-in-progress"] is False
 
