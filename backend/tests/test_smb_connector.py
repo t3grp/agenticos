@@ -98,6 +98,13 @@ async def bound(config: dict[str, object]) -> SmbConnector:
     return connector
 
 
+def test_source_path_for_share_root_omits_file_component(config: dict[str, object]) -> None:
+    parsed = SmbConfig.model_validate(config)
+    assert SmbConnector._source_path(parsed, "") == (
+        f"smb://{parsed.connection_id}/node123/Public"
+    )
+
+
 async def test_listing_starts_at_share_root_and_skips_reported_reparse_points_and_backups(
     config: dict[str, object], share: FakeShare
 ) -> None:
