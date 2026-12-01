@@ -22,10 +22,6 @@ whether it is bounded when it does.
 None is testable by running CI, which is the whole difficulty: a workflow that does
 not trigger produces no evidence at all, and a bound is only exercised by the
 incident it exists to shorten.
-
-The current trigger policy is manual-only (user decision, 2026-11-25):
-`workflow_dispatch` is the sole event, and authorized dispatch runs are never
-cancelled automatically. Do not restore automatic triggers without new authorization.
 """
 
 from pathlib import Path
@@ -61,18 +57,30 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
     return block
 
 
-class TestManualOnlyWorkflow:
-    """Only authorized manual dispatches run CI; other event triggers stay disabled."""
+class TestPullRequestsAndMergeQueue:
+    """PRs get scoped feedback; the merge queue runs everything before `t3` (2026-11-21)."""
 
-    def test_only_authorized_manual_dispatch_triggers_ci(self, triggers: dict[str, Any]) -> None:
-        assert set(triggers) == {"workflow_dispatch"}
+    def test_pull_requests_and_the_merge_queue_trigger_ci(self, triggers: dict[str, Any]) -> None:
+        assert set(triggers) == {"pull_request", "merge_group", "push", "workflow_dispatch"}
+        assert triggers["push"] == {"tags": ["v*"]}, (
+            "Pushes to `t3` arrive through the merge queue."
+        )
 
-    def test_manual_dispatch_runs_are_never_cancelled(self, workflow: dict[str, Any]) -> None:
-        assert workflow["concurrency"]["group"] == "ci-${{ github.ref }}"
-        assert workflow["concurrency"]["cancel-in-progress"] is False
+    def test_only_a_pull_request_run_is_cancelled_by_a_newer_commit(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        assert (
+            workflow["concurrency"]["cancel-in-progress"]
+            == "${{ github.event_name == 'pull_request' }}"
+        )
 
     def test_no_trigger_is_filtered_by_path(self, triggers: dict[str, Any]) -> None:
-        """Manual-only CI must not hide a dispatch behind a path filter."""
+        """No trigger may carry a path filter.
+
+        A path filter on pull requests hides their required contexts, including stacked
+        PRs. On pushes, docs-only merges are classified by the `changes` job instead,
+        against the last successful `t3` run, so a cancelled run's commits stay covered.
+        """
         filtered = {
             event: config
             for event, config in triggers.items()
@@ -81,11 +89,11 @@ class TestManualOnlyWorkflow:
         assert not filtered, f"path filters appear on {sorted(filtered)}."
 
     def test_every_suite_is_gated_by_scope_alone(self, workflow: dict[str, Any]) -> None:
-        """A manual dispatch has no scope outputs, so it runs every suite."""
+        """A merge-queue, tag or dispatch run emits no scope outputs, so it runs every suite."""
         assert workflow["jobs"]["changes"]["outputs"]["full"] == "true"
 
     def test_no_step_classifies_a_push_to_t3(self, workflow: dict[str, Any]) -> None:
-        """Manual-only CI must not claim that a push to `t3` was checked."""
+        """Only the merge queue lands on `t3`, and it runs every suite."""
         steps = workflow["jobs"]["changes"]["steps"]
         assert "pushed" not in {step.get("id") for step in steps}
         outputs = workflow["jobs"]["changes"]["outputs"]

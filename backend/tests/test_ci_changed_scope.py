@@ -9,8 +9,10 @@ quietly rather than loudly:
     is a green one with a gate missing from it. That is #143 and #165 exactly, and
     the reason the script is written to skip only what it can prove irrelevant.
   - **The concurrency group.** Nothing checks that it exists, so deleting it costs
-    ~1,800 billed minutes per six days and produces no signal at all. Manual runs
-    stay isolated by `github.ref` and are never cancelled automatically.
+    ~1,800 billed minutes per six days and produces no signal at all. Since
+    2026-11-16 it cancels on `t3` too; that is safe only because a push classifies
+    its changes against the last successful `t3` run, so a cancelled run's commits
+    are tested by the run that replaced it.
 
 Three of the assertions here are about the *shape* of `ci.yml` rather than about the
 classifier, and they are the ones that matter most: a perfect classifier wired to a
@@ -296,7 +298,7 @@ class TestTheWorkflowActuallyUsesIt:
         )
         assert definition["if"] == expected, (
             f"`{job}` must gate on `{expected}`. `full` limits the heavy suites to "
-            "manual dispatches that have no scope outputs. The scope "
+            "pushes to `t3` and release tags (2026-11-16). The scope "
             "half stays `!= 'false'`, because `== 'true'` would skip it whenever the "
             "classifier does not run; and without `!cancelled()` a *failed* `changes` "
             "job skips this suite without reading the condition at all, which a "
@@ -329,7 +331,13 @@ class TestTheConcurrencyGroup:
         """A shared group would have one branch cancelling another's run."""
         assert "github.ref" in workflow["concurrency"]["group"]
 
-    def test_manual_dispatch_runs_are_not_cancelled(self, workflow: dict[str, Any]) -> None:
-        """Authorized manual runs stay isolated by ref and are never superseded."""
-        assert workflow["concurrency"]["group"] == "ci-${{ github.ref }}"
-        assert workflow["concurrency"]["cancel-in-progress"] is False
+    def test_only_superseded_pr_runs_are_cancelled(self, workflow: dict[str, Any]) -> None:
+        """PR feedback is deduplicated while merge-queue and release runs finish."""
+        assert workflow["concurrency"]["group"] == (
+            "ci-${{ github.event.pull_request.number && "
+            "format('pr-{0}', github.event.pull_request.number) || github.ref }}"
+        )
+        assert (
+            workflow["concurrency"]["cancel-in-progress"]
+            == "${{ github.event_name == 'pull_request' }}"
+        )

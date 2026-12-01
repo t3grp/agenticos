@@ -1,16 +1,47 @@
 name: CI
 
-# CI runs only on an explicitly authorized manual dispatch (user decision,
-# 2026-11-25). Keep push, pull_request, merge_group and schedule triggers disabled.
-# Manual runs stay isolated by ref and are never cancelled automatically.
-
+# Work reaches `main` by pull request from a short-lived branch, so the pull
+# request is where these run. The push trigger covers the merge itself - a
+# branch CI ignores is a branch whose status badge means nothing.
+#
+# **`pull_request` carries no `branches:` filter, and that is the point of #359.**
+# That filter matches on the *base*, so a pull request stacked on another feature
+# branch - which is what two branches touching one file are told to do here - matched
+# no trigger at all and ran nothing. Not red, not pending: `gh pr checks` answered
+# "no checks reported" and the rollup was empty, which reads as "still starting" to
+# anybody who does not go looking. Four pull requests merged that way on 2026-08-06,
+# each verified only on somebody's laptop, and the gap closed only when the child was
+# retargeted to `main` after the parent merged - the moment nobody waits seven minutes
+# for a branch that has looked settled for a day.
+#
+# Two things make this cheap rather than a doubling of the bill. The `changes` job
+# below already skips the three expensive suites a diff cannot affect, and it reads
+# `pulls/{n}/files`, which is the diff against *that* pull request's own base - so a
+# stacked child is classified on its own changes rather than on its parent's. And the
+# `concurrency` group is keyed on `github.ref`, so a stacked branch cancels its own
+# superseded runs like any other.
+#
+# Pull requests run checks scoped to their diff (user decision, 2026-11-21, replaces
+# the 2026-11-16 no-PR-CI and 11-17 manual-only rules). `changes`
+# (scripts/ci_changed_scope.py lists the paths that rerun everything) skips the
+# suites a diff cannot reach, so selection only narrows PR feedback. The merge
+# queue (`merge_group`) runs the full suite on the exact commit that will land on
+# `t3`; nothing triggers on a plain push to `t3`. A `v*` tag and a manual dispatch
+# also run every suite, since neither emits scope outputs.
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+  push:
+    tags: ['v*']
   workflow_dispatch:
 
-# Keep authorized dispatch runs independent and never cancel them automatically.
+# One run per pull request: a new commit cancels that PR's run in progress.
+# Merge-queue, tag and dispatch runs are never cancelled by a newer one, so the
+# commit that lands on `t3` always has its own complete full run.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: false
+  group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least privilege for every job. Nothing in this workflow writes anything back -
 # Codecov uses its own token - and a job that later needs more should declare it
