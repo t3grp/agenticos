@@ -246,6 +246,8 @@ export interface ToolCall {
   result?: unknown;
   /** The page its MCP server shows with the result, where the connection shows pages (#3450). */
   mcp_app?: McpAppData | null;
+  /** How long the call took, once the stored transcript has recorded it. */
+  durationMs?: number;
   status:
     | "pending"
     | "running"

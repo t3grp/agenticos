@@ -27,6 +27,7 @@ export interface RawToolCall {
   result?: unknown;
   status: string;
   mcp_app?: McpAppData | null;
+  duration_ms?: number | null;
 }
 
 /** One entry of a stored timeline - see `MessagePart` in the backend schemas. */
@@ -250,6 +251,7 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     result: tc.result,
     status: replayedStatus(tc.status),
     mcp_app: tc.mcp_app ?? null,
+    durationMs: tc.duration_ms ?? undefined,
   }));
 
   const parts: MessagePart[] | undefined =

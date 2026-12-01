@@ -70,7 +70,7 @@ describe("a run of steps", () => {
   it("closes a finished run of several with Done", () => {
     render(<AgentSteps done>{["Read a.md", "Wrote b.md"].map(step)}</AgentSteps>);
 
-    expect(screen.getByText("Done")).toBeVisible();
+    expect(screen.getByText("Done", { selector: ".text-muted-foreground" })).toBeVisible();
   });
 });
 
@@ -102,23 +102,38 @@ describe("one step", () => {
     );
   });
 
-  it("marks a failure and a call parked for approval, and nothing else", () => {
-    const { unmount } = render(
+  it("shows a status orb and status text for running, parked, done and failed steps", () => {
+    const { container, unmount } = render(
       <AgentStep label="Ran pytest" kind="shell" state="error" expanded={false} />,
     );
-    expect(screen.getByLabelText("Failed")).toBeInTheDocument();
+    expect(container.querySelector('[data-state="failed"]')).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
     unmount();
 
-    const parked = render(
+    const { container: parkedContainer, unmount: unmountParked } = render(
       <AgentStep label="Ran pytest" kind="shell" state="parked" expanded={false} />,
     );
+    expect(parkedContainer.querySelector('[data-state="waiting"]')).toBeInTheDocument();
     expect(screen.getByText("waiting for approval")).toBeVisible();
-    expect(screen.queryByText("Running")).toBeNull();
-    parked.unmount();
+    unmountParked();
 
-    render(<AgentStep label="Ran pytest" kind="shell" state="done" expanded={false} />);
-    expect(screen.queryByLabelText("Failed")).toBeNull();
-    expect(screen.queryByText("Running")).toBeNull();
+    const waitingForAnswer = render(
+      <AgentStep
+        label="Answer the agent's question"
+        kind="tool"
+        state="parked"
+        parkedOn="answer"
+        expanded={false}
+      />,
+    );
+    expect(screen.getByText("waiting for your answer")).toBeVisible();
+    waitingForAnswer.unmount();
+
+    const { container: doneContainer } = render(
+      <AgentStep label="Ran pytest" kind="shell" state="done" expanded={false} />,
+    );
+    expect(doneContainer.querySelector('[data-state="done"]')).toBeInTheDocument();
+    expect(screen.getByText("Done")).toBeInTheDocument();
   });
 
   it("wears an MCP server's own logo instead of a generic icon", () => {
@@ -138,19 +153,20 @@ describe("one step", () => {
   });
 });
 
-it("shows a loading icon while running and the operation icon when settled", () => {
+it("keeps the operation icon beside an activity orb", () => {
   const { container, rerender } = render(
     <AgentStep label="Read report" kind="read" state="running" expanded={false} />,
   );
-  expect(container.querySelector(".lucide-loader-circle")).not.toBeNull();
-  expect(container.querySelector(".lucide-file-text")).toBeNull();
+  expect(container.querySelector('[data-state="working"]')).not.toBeNull();
+  expect(container.querySelector(".lucide-file-text")).not.toBeNull();
   expect(screen.getByText("Running")).toBeInTheDocument();
   rerender(<AgentStep label="Read report" kind="read" state="done" expanded={false} />);
+  expect(container.querySelector('[data-state="done"]')).not.toBeNull();
   expect(container.querySelector(".lucide-file-text")).not.toBeNull();
   expect(screen.queryByText("Running")).toBeNull();
 });
 
-it("replaces the tool mark with a spinner only while it executes", () => {
+it("keeps the tool mark over its activity orb", () => {
   const view = render(
     <AgentStep
       label="Create task"
@@ -160,8 +176,8 @@ it("replaces the tool mark with a spinner only while it executes", () => {
       mark={<span>Tool logo</span>}
     />,
   );
-  expect(view.container.querySelector(".lucide-loader-circle")).toBeInTheDocument();
-  expect(screen.queryByText("Tool logo")).toBeNull();
+  expect(view.container.querySelector('[data-state="working"]')).toBeInTheDocument();
+  expect(screen.getByText("Tool logo")).toBeVisible();
   view.rerender(
     <AgentStep
       label="Create task"
@@ -171,6 +187,6 @@ it("replaces the tool mark with a spinner only while it executes", () => {
       mark={<span>Tool logo</span>}
     />,
   );
-  expect(view.container.querySelector(".lucide-loader-circle")).toBeNull();
+  expect(view.container.querySelector('[data-state="done"]')).toBeInTheDocument();
   expect(screen.getByText("Tool logo")).toBeVisible();
 });
