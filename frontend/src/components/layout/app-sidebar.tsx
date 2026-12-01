@@ -136,8 +136,8 @@ function NavIcon({ icon: Icon }: { icon: NavItem["icon"] }) {
  * The link list on its own, so the desktop column and the mobile slide-over
  * cannot drift into offering different destinations.
  *
- * Four fixed entries, then what the person pinned, then the page they are on
- * when it is neither (marked, with a quick pin, until they leave it), then More.
+ * Four fixed entries, then pins and the current page grouped by the More-panel
+ * sections, then More.
  */
 export function SidebarNav({
   onNavigate,
@@ -173,7 +173,7 @@ export function SidebarNav({
   // presentation narrows the group list upstream: an entry the role may not
   // see is not pinnable, not current, and not in More.
   const allowed = navigation === null ? null : new Set(navigation);
-  const { fixed, pinned, current, more } = buildNavLayout({
+  const { fixed, pinned, current, sidebarSections, more } = buildNavLayout({
     pinnedIds,
     pathname,
     isAdmin: isAppAdmin(user),
@@ -188,30 +188,70 @@ export function SidebarNav({
       aria-label={t("primary")}
       className={cn("flex flex-col gap-0.5 py-3", collapsed ? "items-center px-2" : "px-3")}
     >
-      {[...fixed, ...pinned].map((item) => (
+      {fixed.map((item) => (
         <NavLink key={item.href} item={item} onNavigate={onNavigate} collapsed={collapsed} />
       ))}
-      {current && (
+      {sidebarSections.map((section, sectionIndex) => (
         <div
-          data-unpinned
-          className={cn("relative flex items-center", collapsed ? "w-9" : "w-full")}
+          key={section.labelKey ?? "admin"}
+          data-nav-section={section.labelKey ?? "admin"}
+          className={cn(
+            "flex flex-col gap-0.5",
+            section.labelKey === null && !collapsed && "mt-1 border-t pt-1",
+          )}
         >
-          <NavLink item={current} onNavigate={onNavigate} collapsed={collapsed} />
-          <button
-            type="button"
-            onClick={() => toggle(navItemId(current))}
-            disabled={!ready}
-            aria-label={t("pinItem", { item: t(current.labelKey) })}
-            title={t("pinItem", { item: t(current.labelKey) })}
-            className={cn(
-              "text-muted-foreground hover:text-foreground focus-visible:ring-ring touch:min-h-11 touch:min-w-11 absolute flex items-center justify-center rounded-md outline-none focus-visible:ring-2",
-              collapsed ? "-top-1 -right-1 size-4" : "right-1 size-7",
-            )}
-          >
-            <Pin className={collapsed ? "size-3" : "size-4"} aria-hidden />
-          </button>
+          {collapsed ? (
+            (sectionIndex > 0 || section.labelKey === null) && (
+              <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
+            )
+          ) : (
+            section.labelKey && (
+              <div
+                role="heading"
+                aria-level={2}
+                className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium"
+              >
+                {t(section.labelKey)}
+              </div>
+            )
+          )}
+          {section.items.map((item) => {
+            const isCurrent = current && navItemId(item) === navItemId(current);
+            if (!isCurrent) {
+              return (
+                <NavLink
+                  key={item.href}
+                  item={item}
+                  onNavigate={onNavigate}
+                  collapsed={collapsed}
+                />
+              );
+            }
+            return (
+              <div
+                key={item.href}
+                data-unpinned
+                className={cn("relative flex items-center", collapsed ? "w-9" : "w-full")}
+              >
+                <NavLink item={item} onNavigate={onNavigate} collapsed={collapsed} />
+                <button
+                  type="button"
+                  onClick={() => toggle(navItemId(item))}
+                  disabled={!ready}
+                  aria-label={t("pinItem", { item: t(item.labelKey) })}
+                  title={t("pinItem", { item: t(item.labelKey) })}
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground focus-visible:ring-ring touch:min-h-11 touch:min-w-11 absolute flex items-center justify-center rounded-md outline-none focus-visible:ring-2",
+                    collapsed ? "-top-1 -right-1 size-4" : "right-1 size-7",
+                  )}
+                >
+                  <Pin className={collapsed ? "size-3" : "size-4"} aria-hidden />
+                </button>
+              </div>
+            );
+          })}
         </div>
-      )}
+      ))}
       <NavMore
         sections={more}
         pinnedIds={pinned.map(navItemId)}
