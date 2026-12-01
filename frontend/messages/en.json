@@ -1179,6 +1179,7 @@
     "testedSpecUnread": "The version this run tested could not be read. {reason}"
   },
   "auth": {
+    "orbReady": "Ready to sign in",
     "agreeToTerms": "By creating an account, you agree to our <terms>Terms</terms> and <privacy>Privacy Policy</privacy>.",
     "atLeast8Characters": "At least 8 characters",
     "backSign": "Back to sign in",
@@ -1879,6 +1880,7 @@
     "steps": {
       "activityCount": "{count, plural, one {# action} other {# actions}}",
       "awaitingApproval": "waiting for approval",
+      "waitingForAnswer": "waiting for your answer",
       "done": "Done",
       "earlierSteps": "{count} earlier steps",
       "elapsedMinutes": "{minutes}m{seconds, plural, =0 {} other { #s}}",
@@ -1987,6 +1989,8 @@
       "messageDelegate": "Message Delegate",
       "moreEntries": "and {count, plural, =1 {1 more} other {# more}} - open the raw view for all of them",
       "noArguments": "No arguments",
+      "copyArguments": "Copy arguments",
+      "copyResult": "Copy result",
       "noContext": "No context files are attached to this agent.",
       "noSkills": "No skills are attached to this agent.",
       "noRelevantDocuments": "No relevant documents found",
@@ -3576,7 +3580,7 @@
         },
         "more": "{count} more in the queue",
         "review": "Review",
-        "title": "Waiting on a decision",
+        "title": "Needs you",
         "waiting": "waiting {ago}",
         "description": "Runs paused on a tool call, waiting for a decision.",
         "someAgent": "An agent",
@@ -12032,7 +12036,7 @@
     "bodyReached": "This deployment allows {limit, plural, =1 {1 agent} other {# agents}} per organization, and this one has reached it. Archive an agent you no longer run to make room for a new one, or ask an administrator to raise the limit.",
     "emptyGallery": "None of this organization's agents are shared with you, and it already holds as many as this deployment allows."
   },
-  "desktop":   {
+  "desktop": {
     "server": {
       "change": "Change server…",
       "changeFailed": "The server picker could not be opened."
@@ -16869,7 +16873,7 @@
       "loadMore": "Show more questions"
     },
     "approvals": {
-      "title": "Approval requests",
+      "title": "Needs you",
       "open": "Open approvals"
     }
   },
