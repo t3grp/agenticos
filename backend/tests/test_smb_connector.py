@@ -103,6 +103,7 @@ def test_source_path_for_share_root_omits_file_component(config: dict[str, objec
     assert SmbConnector._source_path(parsed, "") == f"smb://{parsed.connection_id}/node123/Public"
 
 
+@pytest.mark.security
 def test_smb_account_secret_hint_does_not_expose_credentials() -> None:
     secret = SmbAccountSecret(username="reader", password=SecretStr("test-only"))
 
