@@ -20,7 +20,8 @@ Changes in client.go:
 - VerifyRootReadOnly opens the existing root for reading first, then probes
   each independent mutation right on `.` with FILE_OPEN only. It sends no writes,
   creates, truncation, delete-on-close, or metadata changes. Exact ACCESS_DENIED
-  is required for every probe. Other errors fail closed. Successful opens are
+  (normalized by the connection layer to `os.ErrPermission`) is required for
+  every probe. Other errors fail closed. Successful opens are
   closed and reject admission. Probe share flags allow read/write/delete sharing
   to avoid mistaking a sharing conflict for access denial.
 - ListSharenames validates a complete single RPC PDU and the full level-1 NDR

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"os"
 	"testing"
 
 	. "github.com/hirochachacha/go-smb2/internal/erref"
@@ -55,7 +56,7 @@ func TestRootWriteDeniedUsesOnlyExistingRootRequests(t *testing.T) {
 			t.Fatalf("unsafe or incorrect probe: %+v", req)
 		}
 		calls++
-		return nil, &ResponseError{Code: uint32(STATUS_ACCESS_DENIED)}
+		return nil, os.ErrPermission
 	})
 	if !denied || err != nil || calls != len(want) {
 		t.Fatalf("denied=%v err=%v calls=%d", denied, err, calls)

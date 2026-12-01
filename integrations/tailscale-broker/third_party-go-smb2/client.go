@@ -330,8 +330,10 @@ func (fs *Share) OpenReadOnlyNoFollow(name string, directory bool) (*File, error
 
 // VerifyRootReadOnly first opens the existing root for reading, then requests
 // each mutation right separately on that same root. FILE_OPEN cannot create or
-// truncate; no writes or metadata changes are sent. Only ACCESS_DENIED proves a
-// refused right. This does not prove ACLs on descendants or hidden shares.
+// truncate; no writes or metadata changes are sent. The connection layer
+// normalizes SMB permission-denied statuses to os.ErrPermission, so that
+// sentinel proves a requested right was refused. This does not prove ACLs on
+// descendants or hidden shares.
 func (fs *Share) VerifyRootReadOnly() (bool, error) {
 	root, err := fs.OpenReadOnlyNoFollow(".", true)
 	if err != nil {
@@ -355,6 +357,12 @@ func verifyRootWriteDenied(open func(*CreateRequest) (io.Closer, error)) (bool, 
 		file, err := open(req)
 		if err == nil {
 			return false, file.Close()
+		}
+		// accept() maps STATUS_ACCESS_DENIED to os.ErrPermission before it
+		// reaches this caller. Keep the typed check for statuses not normalized
+		// by the connection layer.
+		if errors.Is(err, os.ErrPermission) {
+			continue
 		}
 		var response *ResponseError
 		if !errors.As(err, &response) || NtStatus(response.Code) != STATUS_ACCESS_DENIED {
