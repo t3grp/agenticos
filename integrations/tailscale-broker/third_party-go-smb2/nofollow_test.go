@@ -63,6 +63,27 @@ func TestRootWriteDeniedUsesOnlyExistingRootRequests(t *testing.T) {
 	}
 }
 
+func TestRootWriteDeniedAcceptsExplicitReadOnlyStatuses(t *testing.T) {
+	for _, denial := range []error{
+		os.ErrPermission,
+		&ResponseError{Code: uint32(STATUS_ACCESS_DENIED)},
+		&ResponseError{Code: uint32(STATUS_CANNOT_DELETE)},
+		&ResponseError{Code: uint32(STATUS_MEDIA_WRITE_PROTECTED)},
+		&ResponseError{Code: uint32(STATUS_NETWORK_ACCESS_DENIED)},
+	} {
+		t.Run(denial.Error(), func(t *testing.T) {
+			calls := 0
+			denied, err := verifyRootWriteDenied(func(*CreateRequest) (io.Closer, error) {
+				calls++
+				return nil, denial
+			})
+			if !denied || err != nil || calls != 8 {
+				t.Fatalf("denied=%v err=%v calls=%d", denied, err, calls)
+			}
+		})
+	}
+}
+
 func TestRootWriteProbeFailsClosed(t *testing.T) {
 	for _, test := range []struct {
 		name     string
@@ -75,7 +96,7 @@ func TestRootWriteProbeFailsClosed(t *testing.T) {
 		{"transport failed", errors.New("connection lost"), nil, true},
 		{"sharing conflict", &ResponseError{Code: uint32(STATUS_SHARING_VIOLATION)}, nil, true},
 		{"missing root", &ResponseError{Code: uint32(STATUS_OBJECT_NAME_NOT_FOUND)}, nil, true},
-		{"write protected", &ResponseError{Code: uint32(STATUS_MEDIA_WRITE_PROTECTED)}, nil, true},
+		{"unsupported", &ResponseError{Code: uint32(STATUS_NOT_SUPPORTED)}, nil, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			closer := &probeCloser{err: test.closeErr}

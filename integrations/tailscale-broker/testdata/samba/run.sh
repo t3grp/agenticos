@@ -16,4 +16,4 @@ cleanup() {
 trap cleanup EXIT
 sleep 3
 cd ../..
-SMB_TEST_CONTAINER="$container" go test -tags 'ts_omit_webclient smbintegration' -count=1 -run TestSamba .
+DEBUG=1 SMB_TEST_CONTAINER="$container" go test -tags 'ts_omit_webclient smbintegration' -count=1 -run TestSamba .

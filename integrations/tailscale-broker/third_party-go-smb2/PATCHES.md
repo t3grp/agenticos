@@ -19,11 +19,12 @@ Changes in client.go:
 - readOnlyNoFollowRequest exposes the request construction to package tests.
 - VerifyRootReadOnly opens the existing root for reading first, then probes
   each independent mutation right on `.` with FILE_OPEN only. It sends no writes,
-  creates, truncation, delete-on-close, or metadata changes. Exact ACCESS_DENIED
-  (normalized by the connection layer to `os.ErrPermission`) is required for
-  every probe. Other errors fail closed. Successful opens are
-  closed and reject admission. Probe share flags allow read/write/delete sharing
-  to avoid mistaking a sharing conflict for access denial.
+  creates, truncation, delete-on-close, or metadata changes. STATUS_ACCESS_DENIED
+  and STATUS_CANNOT_DELETE (normalized by the connection layer), plus
+  STATUS_NETWORK_ACCESS_DENIED and STATUS_MEDIA_WRITE_PROTECTED, count as
+  explicit denials. Other errors fail closed. Successful opens are closed and
+  reject admission. Probe share flags allow read/write/delete sharing to avoid
+  mistaking a sharing conflict for access denial.
 - ListSharenames validates a complete single RPC PDU and the full level-1 NDR
   trailer. Fragmented, truncated, authenticated or paginated responses fail closed,
   including ERROR_MORE_DATA and nonzero NetShareEnumAll results. It retains all enumerated names; no hidden/admin/IPC exception

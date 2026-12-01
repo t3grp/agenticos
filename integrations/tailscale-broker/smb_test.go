@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -357,6 +358,9 @@ func TestSMBMountFailureCodes(t *testing.T) {
 	}
 	if got := mountFailureCode(errors.New("private server detail")); got != "smb_refused" {
 		t.Fatal(got)
+	}
+	if got := mountFailureCode(fmt.Errorf("%w: private server detail", errWriteCheckFailed)); got != errWriteCheckFailed.Error() {
+		t.Fatalf("exposed internal write-check detail: %q", got)
 	}
 }
 

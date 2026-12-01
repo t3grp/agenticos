@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -70,7 +71,9 @@ func mountShare(ctx context.Context, conn net.Conn, target smbTarget) (shareRead
 		_ = share.WithContext(ctx).Umount()
 		_ = session.WithContext(ctx).Logoff()
 		if err != nil {
-			return nil, errWriteCheckFailed
+			// The broker exposes only mountFailureCode's fixed code. Preserve the
+			// cause here so the synthetic Samba test can diagnose server statuses.
+			return nil, fmt.Errorf("%w: %w", errWriteCheckFailed, err)
 		}
 		return nil, errWritableAccount
 	}

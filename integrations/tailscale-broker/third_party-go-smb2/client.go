@@ -330,10 +330,9 @@ func (fs *Share) OpenReadOnlyNoFollow(name string, directory bool) (*File, error
 
 // VerifyRootReadOnly first opens the existing root for reading, then requests
 // each mutation right separately on that same root. FILE_OPEN cannot create or
-// truncate; no writes or metadata changes are sent. The connection layer
-// normalizes SMB permission-denied statuses to os.ErrPermission, so that
-// sentinel proves a requested right was refused. This does not prove ACLs on
-// descendants or hidden shares.
+// truncate; no writes or metadata changes are sent. Explicit SMB permission
+// and read-only statuses prove each requested right was refused. This does not
+// prove ACLs on descendants or hidden shares.
 func (fs *Share) VerifyRootReadOnly() (bool, error) {
 	root, err := fs.OpenReadOnlyNoFollow(".", true)
 	if err != nil {
@@ -358,18 +357,34 @@ func verifyRootWriteDenied(open func(*CreateRequest) (io.Closer, error)) (bool, 
 		if err == nil {
 			return false, file.Close()
 		}
-		// accept() maps STATUS_ACCESS_DENIED to os.ErrPermission before it
-		// reaches this caller. Keep the typed check for statuses not normalized
-		// by the connection layer.
-		if errors.Is(err, os.ErrPermission) {
+		// Samba and NAS servers use different explicit statuses for a denied
+		// write probe. Accept only permission/read-only statuses; transport,
+		// protocol, and unrelated failures still fail closed.
+		if isWriteAccessRefusal(err) {
+			if debug {
+				logger.Printf("root write probe denied: %v", err)
+			}
 			continue
 		}
-		var response *ResponseError
-		if !errors.As(err, &response) || NtStatus(response.Code) != STATUS_ACCESS_DENIED {
-			return false, err
-		}
+		return false, err
 	}
 	return true, nil
+}
+
+func isWriteAccessRefusal(err error) bool {
+	if errors.Is(err, os.ErrPermission) {
+		return true
+	}
+	var response *ResponseError
+	if !errors.As(err, &response) {
+		return false
+	}
+	switch NtStatus(response.Code) {
+	case STATUS_ACCESS_DENIED, STATUS_CANNOT_DELETE, STATUS_MEDIA_WRITE_PROTECTED, STATUS_NETWORK_ACCESS_DENIED:
+		return true
+	default:
+		return false
+	}
 }
 
 func readOnlyNoFollowRequest(directory bool) *CreateRequest {
