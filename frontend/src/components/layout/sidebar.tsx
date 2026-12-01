@@ -39,7 +39,7 @@ export function Sidebar() {
           <SheetClose onClick={close} />
         </SheetHeader>
         <SidebarShell onNavigate={close}>
-          <SidebarNav onNavigate={close} />
+          <SidebarNav onNavigate={close} mobileDrawer />
         </SidebarShell>
       </SheetContent>
     </Sheet>

@@ -141,9 +141,11 @@ function NavIcon({ icon: Icon }: { icon: NavItem["icon"] }) {
  */
 export function SidebarNav({
   onNavigate,
+  mobileDrawer = false,
   collapsed = false,
 }: {
   onNavigate?: () => void;
+  mobileDrawer?: boolean;
   collapsed?: boolean;
 }) {
   const nav = useRef<HTMLElement>(null);
@@ -257,6 +259,7 @@ export function SidebarNav({
         pinsReady={ready}
         onToggle={toggle}
         onNavigate={onNavigate}
+        mobileDrawer={mobileDrawer}
         collapsed={collapsed}
       />
     </nav>

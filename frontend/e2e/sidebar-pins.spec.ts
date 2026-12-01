@@ -42,6 +42,7 @@ test.describe("Sidebar pins", () => {
 
     // Pinning does not navigate and does not close the panel.
     await openMore();
+    await expect(more).toBeInViewport({ ratio: 1 });
     await more.getByRole("button", { name: "Pin Skills" }).click();
     await expect(pin()).toHaveAttribute("aria-pressed", "true");
     await expect(more).toBeVisible();
