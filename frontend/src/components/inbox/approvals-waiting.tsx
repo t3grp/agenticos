@@ -28,7 +28,7 @@ export function ApprovalsWaiting({
   steps: WorkflowApprovalRead[];
 }) {
   const t = useTranslations("inbox.approvals");
-  const tRuns = useTranslations("pages.runs");
+  const runsT = useTranslations("pages.runs");
   const phrase = useActionPhrase();
   const router = useRouter();
   const decideTool = useDecideApproval();
@@ -96,7 +96,7 @@ export function ApprovalsWaiting({
               settle(
                 decideTool.mutateAsync({ id: approval.id, approved, note }),
                 `tool:${approval.id}`,
-                `${approval.subagent_name ?? approval.agent_name ?? tRuns("anAgent")} · ${phrase(approval.tool_id)}`,
+                `${approval.subagent_name ?? approval.agent_name ?? runsT("anAgent")} · ${phrase(approval.tool_id)}`,
                 approved,
               )
             }
