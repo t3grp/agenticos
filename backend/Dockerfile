@@ -16,6 +16,7 @@ ARG TARGETARCH
 ENV CGO_ENABLED=0
 WORKDIR /src
 COPY integrations/tailscale-broker/go.mod integrations/tailscale-broker/go.sum ./
+COPY integrations/tailscale-broker/third_party-go-smb2/ ./third_party-go-smb2/
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY integrations/tailscale-broker/ ./
 RUN --mount=type=cache,target=/go/pkg/mod \

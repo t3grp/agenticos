@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Which expensive CI jobs a pull request's changed paths cannot possibly affect.
+"""Which CI jobs a pull request's changed paths cannot possibly affect.
 
 `test`, `test-frontend` and `e2e` are 8.2, 5.3 and 5.1 billed minutes of every CI
 run, and a backend-only pull request pays all three. This decides which of them
@@ -73,7 +73,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 # The jobs this decides for, in the order the workflow declares them.
-JOBS = ("backend", "frontend", "e2e")
+JOBS = ("backend", "frontend", "e2e", "smb_broker")
 
 VERSIONED = ("backend/pyproject.toml", "backend/uv.lock", "frontend/package.json")
 """The three files a release cut edits besides the CHANGELOG."""
@@ -137,6 +137,11 @@ def _irrelevant_to(job: str, path: str, patches: Mapping[str, str]) -> bool:
         return path.startswith("frontend/") and not path.startswith("frontend/src/app/api/")
     if job == "frontend":
         return path.startswith("backend/") and path not in FRONTEND_READS
+    if job == "smb_broker":
+        # Only known application trees are proven not to affect the broker.
+        # Shared workflow/config paths and new paths remain unclassified, so they
+        # keep this suite enabled until their impact is reviewed.
+        return path.startswith(("backend/", "frontend/"))
     # `e2e` drives the frontend against the backend, so either half affects it.
     return False
 
