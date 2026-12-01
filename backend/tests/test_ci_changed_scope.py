@@ -1,22 +1,19 @@
-"""The two things about `ci.yml` whose failure mode is a build that reads green.
+"""Workflow shape and classifier properties that could otherwise read green.
 
-Both were added by #317, both to spend fewer Actions minutes, and both fail
-quietly rather than loudly:
+The PR placeholder policy and the retained scope classifier fail quietly if they
+drift:
 
-  - **The path gate.** `scripts/ci_changed_scope.py` decides which of `test`,
-    `test-frontend` and `e2e` a pull request can skip. Get it wrong in the
-    permissive direction and a suite stops running - which is not a red build, it
-    is a green one with a gate missing from it. That is #143 and #165 exactly, and
-    the reason the script is written to skip only what it can prove irrelevant.
-  - **The concurrency group.** Nothing checks that it exists, so deleting it costs
-    ~1,800 billed minutes per six days and produces no signal at all. It isolates
-    merge-queue and dispatch runs by event, ref and SHA; active checks are never
-    cancelled automatically.
+  - **The PR placeholder gate.** Every job must skip before a runner starts, while
+    merge-queue and dispatch events still run their full suite.
+  - **The retained scope classifier.** `scripts/ci_changed_scope.py` remains
+    tested so it can only skip suites it proves irrelevant if its workflow use is
+    restored later.
+  - **The concurrency group.** PR placeholders may supersede one another, while
+    merge-queue and dispatch runs stay isolated and are never cancelled.
 
-Three of the assertions here are about the *shape* of `ci.yml` rather than about the
-classifier, and they are the ones that matter most: a perfect classifier wired to a
-gate that skips on failure, or fed only half of a rename, saves minutes by not
-testing things.
+The classifier checks remain useful even while PR suites are placeholders; the
+workflow-shape checks make sure those placeholders do not consume runners and that
+active events keep their existing output gates.
 
 The same shape as `test_ci_parity.py` and `test_coverage_gate.py` - a gate whose
 failure mode is a green build needs something checking the checker.
@@ -38,9 +35,8 @@ assert _spec is not None and _spec.loader is not None
 ci_changed_scope = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci_changed_scope)
 
-# Job name in the workflow -> the `changes` output that gates it.
-# `test-shard` runs the backend suite and `test` is its aggregate, the required
-# context; both carry the same gate, so a skipped backend skips the pair (#119).
+# Job name in the workflow -> the `changes` output used by its active-run condition.
+# An unset output on merge_group and workflow_dispatch means the suite runs.
 GATED_JOBS = {
     "test-shard": "backend",
     "test": "backend",
@@ -261,15 +257,12 @@ class TestWhatMayBeSkipped:
         assert ci_changed_scope.scope(["backend/app/agents/NOTES.md"])["backend"] is True
 
 
-class TestTheWorkflowActuallyUsesIt:
-    """A perfect classifier wired to nothing skips nothing, and saves nothing."""
+class TestTheRetainedClassifierContract:
+    """The retained classifier and rename handling stay covered if reused later."""
 
     def test_the_changes_job_runs_the_script(self, workflow: dict[str, Any]) -> None:
         commands = [step.get("run", "") for step in workflow["jobs"]["changes"]["steps"]]
-        assert any("scripts/ci_changed_scope.py" in command for command in commands), (
-            "the `changes` job no longer runs the classifier, so its outputs are empty "
-            "and every gated job runs - expensive, but at least not silent"
-        )
+        assert any("scripts/ci_changed_scope.py" in command for command in commands)
 
     def test_a_rename_is_fed_in_from_both_ends(self, workflow: dict[str, Any]) -> None:
         """`filename` is the new path, so a rename hides the path it left.
@@ -292,12 +285,13 @@ class TestTheWorkflowActuallyUsesIt:
         definition = workflow["jobs"][job]
         assert "changes" in definition["needs"], f"`{job}` does not depend on `changes`"
         expected = (
-            "${{ !cancelled() && needs.changes.outputs.full == 'true' && "
+            "${{ github.event_name != 'pull_request' && !cancelled() && "
+            "needs.changes.outputs.full == 'true' && "
             f"needs.changes.outputs.{output} != 'false' }}}}"
         )
         assert definition["if"] == expected, (
-            f"`{job}` must gate on `{expected}`. `full` limits the heavy suites to "
-            "pushes to `t3` and release tags (2026-11-16). The scope "
+            f"`{job}` must gate on `{expected}`. The PR exclusion leaves placeholders "
+            "runner-free. On active events, `full` and the scope "
             "half stays `!= 'false'`, because `== 'true'` would skip it whenever the "
             "classifier does not run; and without `!cancelled()` a *failed* `changes` "
             "job skips this suite without reading the condition at all, which a "
@@ -310,13 +304,8 @@ class TestTheWorkflowActuallyUsesIt:
         # `full` is set by the workflow itself, not by the script (#120).
         assert declared == set(ci_changed_scope.JOBS) | {"full"}
 
-    def test_lint_is_never_gated(self, workflow: dict[str, Any]) -> None:
-        """`make lint-spelling` reads every tracked file, so something must always.
-
-        It is also one billed minute, so gating it would buy nothing worth the
-        argument.
-        """
-        assert "if" not in workflow["jobs"]["lint"]
+    def test_lint_skips_only_pr_placeholders(self, workflow: dict[str, Any]) -> None:
+        assert workflow["jobs"]["lint"]["if"] == "github.event_name != 'pull_request'"
 
 
 class TestTheConcurrencyGroup:
@@ -330,11 +319,14 @@ class TestTheConcurrencyGroup:
         """A shared group would have one branch cancelling another's run."""
         assert "github.ref" in workflow["concurrency"]["group"]
 
-    def test_manual_and_merge_queue_runs_are_isolated_and_not_cancelled(
+    def test_pr_placeholders_cancel_only_superseded_pr_events(
         self, workflow: dict[str, Any]
     ) -> None:
-        """Each active run has a distinct event, ref and SHA; none is cancelled."""
+        """PR updates share a ref group; active runs retain a SHA-specific group."""
         assert workflow["concurrency"]["group"] == (
-            "ci-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}"
+            "ci-${{ github.event_name }}-${{ github.ref }}-"
+            "${{ github.event_name == 'pull_request' && 'pr' || github.sha }}"
         )
-        assert workflow["concurrency"]["cancel-in-progress"] is False
+        assert workflow["concurrency"]["cancel-in-progress"] == (
+            "${{ github.event_name == 'pull_request' }}"
+        )
