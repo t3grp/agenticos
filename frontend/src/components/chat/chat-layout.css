@@ -681,7 +681,7 @@
     -webkit-line-clamp: 1;
   }
   .chat-layout .chat-home-column .chat-home-inbox {
-    /* Two 48px rows with 16px block padding, plus the 36px Inbox link. */
+    /* Reserve the populated two-row height so clearing the preview does not move the composer. */
     min-block-size: 10.25rem;
     margin-block-end: 8px;
   }
