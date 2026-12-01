@@ -100,9 +100,13 @@ async def bound(config: dict[str, object]) -> SmbConnector:
 
 def test_source_path_for_share_root_omits_file_component(config: dict[str, object]) -> None:
     parsed = SmbConfig.model_validate(config)
-    assert SmbConnector._source_path(parsed, "") == (
-        f"smb://{parsed.connection_id}/node123/Public"
-    )
+    assert SmbConnector._source_path(parsed, "") == f"smb://{parsed.connection_id}/node123/Public"
+
+
+def test_smb_account_secret_hint_does_not_expose_credentials() -> None:
+    secret = SmbAccountSecret(username="reader", password=SecretStr("test-only"))
+
+    assert secret.hint == ""
 
 
 async def test_listing_starts_at_share_root_and_skips_reported_reparse_points_and_backups(
