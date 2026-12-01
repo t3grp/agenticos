@@ -424,6 +424,6 @@ class TestPublishedImageSignatures:
 def test_security_and_publishing_changes_have_explicit_team_owners() -> None:
     owners = (REPO_ROOT / ".github" / "CODEOWNERS").read_text().splitlines()
     entries = [line.split() for line in owners if line.strip() and not line.startswith("#")]
-    assert entries[0] == ["*", "@vstorm-co/engineers"]
+    assert entries[0] == ["*", "@shermzy"]
     for pattern in ("/.github/CODEOWNERS", "/.github/workflows/", "/SECURITY*", "/docs/security*"):
-        assert [pattern, "@vstorm-co/tech-leads"] in entries
+        assert [pattern, "@shermzy"] in entries

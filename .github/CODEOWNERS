@@ -1,0 +1,6 @@
+# Fork ownership: @shermzy owns security and publishing review in t3grp/agenticos.
+* @shermzy
+/.github/CODEOWNERS @shermzy
+/.github/workflows/ @shermzy
+/SECURITY* @shermzy
+/docs/security* @shermzy
