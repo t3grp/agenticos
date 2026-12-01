@@ -22,7 +22,9 @@ func TestSambaShareThroughTheReadOnlyAdapter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	share, err := mountShare(ctx, conn, smbTarget{Share: "team", Username: "reader", Password: "synthetic-password"})
+	share, err := mountShare(ctx, conn, smbTarget{
+		Share: "team", Username: "reader", Password: "synthetic-password", Domain: "WORKGROUP",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +73,9 @@ func fixtureShare(t *testing.T) (*smbShare, context.Context) {
 		cancel()
 		t.Fatal(err)
 	}
-	share, err := mountShare(ctx, conn, smbTarget{Share: "team", Username: "reader", Password: "synthetic-password"})
+	share, err := mountShare(ctx, conn, smbTarget{
+		Share: "team", Username: "reader", Password: "synthetic-password", Domain: "WORKGROUP",
+	})
 	if err != nil {
 		conn.Close()
 		cancel()

@@ -8,6 +8,7 @@ RUN apk add --no-cache samba \
  && ln -s ../private/secret.txt /srv/team/docs/prefix-link \
  && ln -s /srv/outside /srv/team/docs/link \
  && ln -s /srv/outside/secret.txt /srv/team/docs/file-link \
- && printf 'synthetic-password\nsynthetic-password\n' | smbpasswd -s -a reader
 COPY smb.conf /etc/samba/smb.conf
+RUN printf 'synthetic-password\nsynthetic-password\n' | smbpasswd -s -a reader \
+ && pdbedit -L | grep -q '^reader:'
 CMD ["smbd", "--foreground", "--no-process-group", "--debug-stdout"]

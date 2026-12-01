@@ -138,9 +138,10 @@ def _irrelevant_to(job: str, path: str, patches: Mapping[str, str]) -> bool:
     if job == "frontend":
         return path.startswith("backend/") and path not in FRONTEND_READS
     if job == "smb_broker":
-        return not (
-            path.startswith("integrations/tailscale-broker/") or path.startswith(".github/")
-        )
+        # Only known application trees are proven not to affect the broker.
+        # Shared workflow/config paths and new paths remain unclassified, so they
+        # keep this suite enabled until their impact is reviewed.
+        return path.startswith(("backend/", "frontend/"))
     # `e2e` drives the frontend against the backend, so either half affects it.
     return False
 

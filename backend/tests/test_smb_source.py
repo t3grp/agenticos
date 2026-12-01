@@ -6,8 +6,8 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core import permissions
+from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.permissions import AuthContext, Perm, Scope
 from app.db.models.network_connection import NetworkConnection
 from app.db.models.sync_source import SyncSource
@@ -438,7 +438,12 @@ async def test_custom_role_with_org_wide_secret_management_can_create_smb_source
         role="custom",
     )
     await service.create_source(
-        SyncSourceCreate(name="Finance", connector_type="smb", config=binding.config),
+        SyncSourceCreate(
+            name="Finance",
+            connector_type="smb",
+            config=binding.config,
+            collection_name="finance",
+        ),
         ctx=binding.ctx,
     )
     binding.create.assert_awaited_once()
@@ -511,4 +516,8 @@ async def test_manual_smb_sync_is_queued_in_the_network_pool_without_automatic_r
         == jobs.sync_source_key(binding.source.id)
     )
     assert options["organization_id"] == binding.source.organization_id
-    assert binding.access.await_count == 2
+    assert [call.args[3] for call in binding.access.await_args_list] == [
+        Perm.NETWORKS_USE,
+        Perm.SECRETS_VIEW,
+        Perm.NETWORKS_USE,
+    ]

@@ -319,10 +319,6 @@ class SyncSourceService:
                 without its knowledge base or with another organization's.
             NotFoundError: The knowledge base was deleted meanwhile.
         """
-        if data.collection_name is None and not ctx.has(Perm.CONNECTIONS_MANAGE):
-            raise AuthorizationError(
-                message="Creating an unassigned connection template requires Manage connections"
-            )
         if data.connector_type not in CONNECTOR_REGISTRY:
             raise BadRequestError(
                 message=f"Unknown connector type: {data.connector_type}",
@@ -330,6 +326,10 @@ class SyncSourceService:
             )
         if data.connector_type == "smb":
             require_smb_source_management(ctx)
+        if data.collection_name is None and not ctx.has(Perm.CONNECTIONS_MANAGE):
+            raise AuthorizationError(
+                message="Creating an unassigned connection template requires Manage connections"
+            )
 
         if data.collection_name is not None:
             validate_collection_name(data.collection_name, metadata=Base.metadata)
