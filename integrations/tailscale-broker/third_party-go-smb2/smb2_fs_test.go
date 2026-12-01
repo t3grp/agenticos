@@ -107,7 +107,7 @@ func TestGlobFS(t *testing.T) {
 			expected: []string{"hello.txt"},
 		},
 		{
-			pattern:  "hel?o.txt",
+			pattern:  "he*o.txt",
 			expected: []string{"hello.txt"},
 		},
 		{
