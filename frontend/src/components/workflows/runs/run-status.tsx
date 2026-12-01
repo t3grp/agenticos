@@ -1,20 +1,20 @@
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui";
-import { cn } from "@/lib/utils";
+import { StatusOrb, type OrbState } from "@/components/ui/status-orb";
 import type { NodeRunStatus, WorkflowRunStatus } from "@/lib/workflows/types";
 
 /**
- * A run's and a step's status as a dot beside quiet text - the console's
+ * A run's and a step's status as an orb beside quiet text - the console's
  * status idiom (`AgentStatusBadge`, `RunStatusBadge`), in the platform's status
  * tones. A pause a person has to act on is a warning, not a failure.
  */
 export const RUN_DOT: Record<WorkflowRunStatus, string> = {
   queued: "bg-muted-foreground/50",
-  running: "bg-brand animate-pulse",
+  running: "bg-brand",
   waiting_approval: "bg-warning",
   waiting_for_user: "bg-warning",
-  waiting_retry: "bg-warning animate-pulse",
+  waiting_retry: "bg-warning",
   needs_attention: "bg-warning",
   budget_exceeded: "bg-warning",
   failed: "bg-destructive",
@@ -24,7 +24,7 @@ export const RUN_DOT: Record<WorkflowRunStatus, string> = {
 
 export const NODE_DOT: Record<NodeRunStatus, string> = {
   pending: "bg-muted-foreground/50",
-  running: "bg-brand animate-pulse",
+  running: "bg-brand",
   waiting: "bg-warning",
   needs_attention: "bg-warning",
   succeeded: "bg-success",
@@ -33,15 +33,35 @@ export const NODE_DOT: Record<NodeRunStatus, string> = {
   cancelled: "bg-muted-foreground/50",
 };
 
-function Dot({ className }: { className: string }) {
-  return <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", className)} />;
-}
+const RUN_ORB: Record<WorkflowRunStatus, OrbState> = {
+  queued: "idle",
+  running: "working",
+  waiting_approval: "waiting",
+  waiting_for_user: "waiting",
+  waiting_retry: "waiting",
+  needs_attention: "waiting",
+  budget_exceeded: "idle",
+  failed: "failed",
+  cancelled: "idle",
+  succeeded: "done",
+};
+
+const NODE_ORB: Record<NodeRunStatus, OrbState> = {
+  pending: "idle",
+  running: "working",
+  waiting: "waiting",
+  needs_attention: "waiting",
+  succeeded: "done",
+  failed: "failed",
+  skipped: "idle",
+  cancelled: "idle",
+};
 
 export function WorkflowRunStatusBadge({ status }: { status: WorkflowRunStatus }) {
   const t = useTranslations("pages.workflows.runStatus");
   return (
     <Badge variant="outline" className="text-muted-foreground">
-      <Dot className={RUN_DOT[status]} />
+      <StatusOrb state={RUN_ORB[status]} className={RUN_DOT[status]} />
       {t(status)}
     </Badge>
   );
@@ -58,7 +78,10 @@ export function NodeRunStatusLabel({
   const t = useTranslations("pages.workflows.nodeStatus");
   return (
     <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
-      <Dot className={switchedOff ? NODE_DOT.skipped : NODE_DOT[status]} />
+      <StatusOrb
+        state={switchedOff ? "idle" : NODE_ORB[status]}
+        className={switchedOff ? NODE_DOT.skipped : NODE_DOT[status]}
+      />
       {switchedOff ? t("switchedOff") : t(status)}
     </span>
   );

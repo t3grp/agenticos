@@ -5,8 +5,11 @@ import { AgentStatusBadge, RunStatusBadge } from "./status-badge";
 
 describe("AgentStatusBadge", () => {
   it.each(["draft", "published", "archived"] as const)("renders %s", (status) => {
-    render(<AgentStatusBadge status={status} />);
+    const { container } = render(<AgentStatusBadge status={status} />);
     expect(screen.getByText(status)).toBeInTheDocument();
+    expect(
+      container.querySelector(`[data-state="${status === "published" ? "done" : "idle"}"]`),
+    ).toBeInTheDocument();
   });
 });
 

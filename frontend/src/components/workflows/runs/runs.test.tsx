@@ -18,12 +18,21 @@ describe("run status", () => {
     );
     expect(screen.getByText("Waiting for approval")).toBeTruthy();
     expect(screen.getByText("Skipped")).toBeTruthy();
+    expect(document.querySelector('[data-state="waiting"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-state="idle"]')).toBeInTheDocument();
   });
 
   it("names a step switched off so, whatever its row says", () => {
     render(<NodeRunStatusLabel status="pending" switchedOff />);
     expect(screen.getByText("Switched off")).toBeTruthy();
     expect(screen.queryByText("Pending")).toBeNull();
+  });
+
+  it("maps active and terminal workflow statuses to the matching orb states", () => {
+    const { rerender } = render(<WorkflowRunStatusBadge status="running" />);
+    expect(document.querySelector('[data-state="working"]')).toBeInTheDocument();
+    rerender(<WorkflowRunStatusBadge status="failed" />);
+    expect(document.querySelector('[data-state="failed"]')).toBeInTheDocument();
   });
 });
 
