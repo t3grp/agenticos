@@ -50,9 +50,13 @@ func (p *probeCloser) Close() error { p.closed = true; return p.err }
 
 func TestRootWriteDeniedUsesOnlyExistingRootRequests(t *testing.T) {
 	want := []uint32{FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_WRITE_EA, FILE_WRITE_ATTRIBUTES, FILE_DELETE_CHILD, DELETE, WRITE_DAC, WRITE_OWNER}
+	readRootName := normPath(".")
+	if readRootName != "" {
+		t.Fatalf("SMB share root normalized to %q, want empty name", readRootName)
+	}
 	calls := 0
-	denied, err := verifyRootWriteDenied(func(req *CreateRequest) (io.Closer, error) {
-		if calls >= len(want) || req.Name != "" || req.DesiredAccess != want[calls] || req.CreateDisposition != FILE_OPEN || req.CreateOptions != FILE_DIRECTORY_FILE|FILE_OPEN_REPARSE_POINT || req.ShareAccess != FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE {
+	denied, err := verifyRootWriteDenied(readRootName, func(req *CreateRequest) (io.Closer, error) {
+		if calls >= len(want) || req.Name != readRootName || req.DesiredAccess != want[calls] || req.CreateDisposition != FILE_OPEN || req.CreateOptions != FILE_DIRECTORY_FILE|FILE_OPEN_REPARSE_POINT || req.ShareAccess != FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE {
 			t.Fatalf("unsafe or incorrect probe: %+v", req)
 		}
 		calls++
@@ -73,7 +77,7 @@ func TestRootWriteDeniedAcceptsExplicitReadOnlyStatuses(t *testing.T) {
 	} {
 		t.Run(denial.Error(), func(t *testing.T) {
 			calls := 0
-			denied, err := verifyRootWriteDenied(func(*CreateRequest) (io.Closer, error) {
+			denied, err := verifyRootWriteDenied(normPath("."), func(*CreateRequest) (io.Closer, error) {
 				calls++
 				return nil, denial
 			})
@@ -100,7 +104,7 @@ func TestRootWriteProbeFailsClosed(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			closer := &probeCloser{err: test.closeErr}
-			denied, err := verifyRootWriteDenied(func(*CreateRequest) (io.Closer, error) { return closer, test.probeErr })
+			denied, err := verifyRootWriteDenied(normPath("."), func(*CreateRequest) (io.Closer, error) { return closer, test.probeErr })
 			if denied || (err != nil) != test.wantErr || closer.closed != (test.probeErr == nil) {
 				t.Fatalf("denied=%v err=%v closed=%v", denied, err, closer.closed)
 			}
@@ -122,7 +126,7 @@ func TestRootWriteProbeRejectsEachIndependentlyGrantedRight(t *testing.T) {
 	for granted := 0; granted < 8; granted++ {
 		calls := 0
 		closer := &probeCloser{}
-		denied, err := verifyRootWriteDenied(func(*CreateRequest) (io.Closer, error) {
+		denied, err := verifyRootWriteDenied(normPath("."), func(*CreateRequest) (io.Closer, error) {
 			calls++
 			if calls-1 == granted {
 				return closer, nil
