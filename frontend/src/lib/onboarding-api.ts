@@ -10,8 +10,26 @@ export type StartStep =
   | `member.${"welcome" | "profile" | "context" | "subscriptions" | "models" | "tools" | "task"}`;
 
 const agent = z.object({ id: z.uuid(), name: z.string() });
-const onboarding = z.object({
+export const START_SCOPES = ["deployment", "organization", "personal"] as const;
+export type StartScope = (typeof START_SCOPES)[number];
+const scope = z.object({
+  scope: z.enum(START_SCOPES),
+  applicable: z.boolean(),
+  completed: z.boolean(),
+  completed_at: z.iso.datetime({ offset: true }).nullable(),
+  current_step: z.string().nullable(),
+  updated_at: z.iso.datetime({ offset: true }).nullable(),
+});
+export type StartScopeState = z.infer<typeof scope>;
+const scopes = z
+  .array(scope)
+  .length(3)
+  .refine((items) => items.every((item, index) => item.scope === START_SCOPES[index]));
+const onboardingBody = z.object({
   server_time: z.iso.datetime({ offset: true }).optional(),
+  // Absent only while an older API process serves a rolling upgrade.
+  scopes: scopes.optional(),
+  active_scope: z.enum(START_SCOPES).nullable().optional(),
   organization_id: z.uuid(),
   organization_name: z.string(),
   goal: z.enum(START_GOALS).nullable(),
@@ -32,7 +50,39 @@ const onboarding = z.object({
   // Older API processes during a rolling upgrade have no activity signal yet.
   has_activity: z.boolean().default(false),
 });
+function validScopeEnvelope(data: {
+  scopes?: StartScopeState[];
+  active_scope?: StartScope | null;
+}): boolean {
+  if (data.scopes === undefined) return data.active_scope === undefined;
+  if (data.active_scope === undefined) return false;
+  if (data.active_scope === null)
+    return !data.scopes.some(
+      (scope) => scope.applicable && !scope.completed && scope.scope !== "personal",
+    );
+  const index = data.scopes.findIndex((scope) => scope.scope === data.active_scope);
+  const active = data.scopes[index];
+  return (
+    active !== undefined &&
+    active.applicable &&
+    !active.completed &&
+    data.scopes.slice(0, index).every((scope) => !scope.applicable || scope.completed)
+  );
+}
+const onboarding = onboardingBody.refine(validScopeEnvelope);
+const deploymentOnboarding = onboardingBody
+  .extend({
+    organization_id: z.null(),
+    organization_name: z.null(),
+  })
+  .refine(validScopeEnvelope);
 export type Onboarding = z.infer<typeof onboarding>;
+export type DeploymentOnboarding = z.infer<typeof deploymentOnboarding>;
+export type StartRead = Onboarding | DeploymentOnboarding;
+export interface StartScopeUpdate {
+  current_step?: StartStep | null;
+  completed?: true;
+}
 export const parseOnboarding = (value: unknown): Onboarding => onboarding.parse(value);
 export interface StartUpdate {
   current_step?: StartStep | null;
@@ -40,13 +90,40 @@ export interface StartUpdate {
   dismissed?: boolean;
   completed?: true;
 }
+export const readDeploymentOnboarding = async () =>
+  deploymentOnboarding.parse(await apiClient.get<unknown>("/me/onboarding/deployment"));
+export const saveDeploymentOnboarding = async (data: StartScopeUpdate) =>
+  deploymentOnboarding.parse(await apiClient.patch<unknown>("/me/onboarding/deployment", data));
+export const saveOnboardingScope = async (
+  scope: StartScope,
+  data: StartScopeUpdate,
+  organizationId: string,
+) =>
+  onboarding.parse(
+    await apiClient.patch<unknown>(`/me/onboarding/scopes/${scope}`, data, {
+      headers: { "X-Organization-Id": organizationId },
+    }),
+  );
+
 export const readOnboarding = async () =>
   onboarding.parse(await apiClient.get<unknown>("/me/onboarding"));
-export const saveOnboarding = async (data: StartUpdate) =>
-  onboarding.parse(await apiClient.patch<unknown>("/me/onboarding", data));
-export const prepareStarter = async (modelId: string) =>
+export const saveOnboarding = async (data: StartUpdate, organizationId?: string) =>
+  onboarding.parse(
+    organizationId
+      ? await apiClient.patch<unknown>("/me/onboarding", data, {
+          headers: { "X-Organization-Id": organizationId },
+        })
+      : await apiClient.patch<unknown>("/me/onboarding", data),
+  );
+export const prepareStarter = async (modelId: string, organizationId?: string) =>
   agent.parse(
-    await apiClient.post<unknown>("/me/onboarding/starter", { model_profile_id: modelId }),
+    organizationId
+      ? await apiClient.post<unknown>(
+          "/me/onboarding/starter",
+          { model_profile_id: modelId },
+          { headers: { "X-Organization-Id": organizationId } },
+        )
+      : await apiClient.post<unknown>("/me/onboarding/starter", { model_profile_id: modelId }),
   );
 
 export function exampleChat(agentId: string, goal: StartGoal): string {
@@ -63,19 +140,21 @@ export async function previewMemberStart(userId: string): Promise<{ has_common_a
     .parse(await apiClient.get<unknown>(`/me/onboarding/members/${encodeURIComponent(userId)}`));
 }
 
-/**
- * The offer is for an organization that has not started yet.
- *
- * Bootstrap always installs and publishes the Architect and AgenticOS starter
- * agents, so "no runnable agent yet" could never pass on a bootstrapped org —
- * the start offer never appeared anywhere: not on the dashboard, not in chat,
- * and the welcome redirect bounced straight to /chat. The agent list therefore
- * plays no part. Earlier activity (`has_activity`) or a completed run
- * (`has_result`) means the organization has started, and completion or an
- * active 24-hour snooze hides the offer too.
- */
+/** An unfinished scope, or no completed work yet, keeps the start on offer.
+ * Fork: the agent list is not part of the decision - Bootstrap publishes
+ * starter agents into every new organization, so "no runnable agent yet"
+ * could never pass there (see onboarding-api.test.ts). */
 export function shouldOfferStart(
-  data: Pick<Onboarding, "dismissed" | "completed" | "has_result" | "has_activity">,
+  data: Pick<
+    Onboarding,
+    "dismissed" | "completed" | "has_result" | "has_activity" | "agents" | "scopes"
+  >,
 ): boolean {
-  return !data.dismissed && !data.completed && !data.has_result && !data.has_activity;
+  return (
+    (data.scopes?.some(
+      (scope) => scope.applicable && !scope.completed && scope.scope !== "personal",
+    ) ??
+      false) ||
+    (!data.dismissed && !data.completed && !data.has_result && !data.has_activity)
+  );
 }

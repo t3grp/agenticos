@@ -12,7 +12,7 @@ the model cannot change its mind between asking and acting.
 """
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
@@ -49,7 +49,11 @@ from app.repositories import (
 from app.repositories import workflow_run as workflow_run_repo
 from app.repositories.agent_run import ApprovalFilters, ApprovalRow
 from app.schemas.agent_run import ToolConsentRead
-from app.services.approval_authority import decides_as_starter, may_decide_approval
+from app.services.approval_authority import (
+    decides_as_starter,
+    may_decide_approval,
+    signed_in_person,
+)
 from app.services.channels.handback import (
     EXPIRED_NOTICE,
     STRANDED_NOTICE,
@@ -91,25 +95,47 @@ def _own_run(ctx: AuthContext, run_user_id: UUID | None) -> bool:
     return ctx.user_id is not None and ctx.api_key_id is None and run_user_id == ctx.user_id
 
 
-def runs_as_its_person(tool_id: str, *, always_asks: bool) -> bool:
-    """The conservative person-only release rule, including legacy platform names.
+def described_for(ctx: AuthContext, person_id: UUID | None, *, platform_call: bool) -> bool:
+    """Whether `ctx` may read the stored description of a parked call.
 
-    This classification restricts an existing approval; it grants no authority.
-    Permission exceptions additionally require `bound_platform_call` provenance.
+    A platform call is described with the names its run's person may read - an
+    agent, a skill, a dataset - so only that person reads them; everyone else
+    decides from its arguments. Any other call's description has its own rule.
     """
-    return always_asks and tool_id.startswith(f"{PLATFORM_MCP_NAME}_")
+    return not platform_call or _own_run(ctx, person_id)
 
 
-def bound_platform_call(
-    tool_id: str, *, always_asks: bool, context: Mapping[str, str] | None
+def runs_as_its_person(*, always_asks: bool, platform_call: bool) -> bool:
+    """Whether this is a call of the platform's own tools that always asks.
+
+    Such a call runs with the platform authority of the person its run acts for,
+    so only that person's answer may release it. `platform_call` is the mark the
+    platform binding put on the tool and the call recorded when it parked, never
+    a reading of its name, which a binding may rename to anything.
+    """
+    return always_asks and platform_call
+
+
+def _platform_call_by_name_or_mark(
+    *,
+    tool_id: str,
+    always_asks: bool,
+    platform_call: bool,
+    capability_tool_id: str | None,
 ) -> bool:
-    """A bound platform call, proven by the trusted gate rather than its name alone.
+    """Whether an approval is a platform call for the approve-only restriction.
 
-    Older approvals retain their restrictive person-only release rule. They do not
-    gain the permission exception without provenance recorded when the tool parked.
+    The conservative person-only release rule, including legacy platform names:
+    a call whose tool is named `agenticos_*` was the platform's own before the
+    binding marked it, and a missing mark never relaxes the restriction - unless
+    the call parks with a capability's stable id, which says what it is whatever
+    a binding renamed it to. This classification restricts an existing approval;
+    it grants no authority, so it is used only where an approval is granted -
+    never to open the own-person exception, which needs the binding's mark.
     """
-    return runs_as_its_person(tool_id, always_asks=always_asks) and (
-        context is not None and context.get("platform_tool") == "true"
+    return always_asks and (
+        platform_call
+        or (capability_tool_id is None and tool_id.startswith(f"{PLATFORM_MCP_NAME}_"))
     )
 
 
@@ -127,12 +153,7 @@ def answers_for(ctx: AuthContext, person_id: UUID | None) -> bool:
 
 
 def may_decide(
-    ctx: AuthContext,
-    *,
-    tool_id: str,
-    always_asks: bool,
-    person_id: UUID | None,
-    context: Mapping[str, str] | None,
+    ctx: AuthContext, *, always_asks: bool, platform_call: bool, person_id: UUID | None
 ) -> bool:
     """Whether `ctx` may answer this parked call at all.
 
@@ -145,7 +166,7 @@ def may_decide(
         ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL
         or decides_as_starter(ctx, person_id)
         or (
-            bound_platform_call(tool_id, always_asks=always_asks, context=context)
+            runs_as_its_person(always_asks=always_asks, platform_call=platform_call)
             and answers_for(ctx, person_id)
         )
     )
@@ -156,20 +177,26 @@ def may_approve(
     *,
     tool_id: str,
     always_asks: bool,
+    platform_call: bool,
     person_id: UUID | None,
     content_hidden: bool,
-    context: Mapping[str, str] | None,
+    capability_tool_id: str | None = None,
 ) -> bool:
     """Whether an approval from `ctx` would be accepted, so a surface offers Approve."""
     if always_asks and content_hidden:
         return False
     if tool_id == "agenticos_change_deployment" and not ctx.is_app_admin:
         return False
-    if runs_as_its_person(tool_id, always_asks=always_asks):
+    if _platform_call_by_name_or_mark(
+        tool_id=tool_id,
+        always_asks=always_asks,
+        platform_call=platform_call,
+        capability_tool_id=capability_tool_id,
+    ):
         return answers_for(ctx, person_id) and (
             ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL
             or decides_as_starter(ctx, person_id)
-            or bound_platform_call(tool_id, always_asks=always_asks, context=context)
+            or runs_as_its_person(always_asks=always_asks, platform_call=platform_call)
         )
     return ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL or decides_as_starter(ctx, person_id)
 
@@ -188,8 +215,27 @@ async def past_own_platform_call(db: AsyncSession, ctx: AuthContext, run: AgentR
     )
     return any(
         str(approval.id) in parked
-        and bound_platform_call(
-            approval.tool_id, always_asks=approval.always_asks, context=approval.context
+        and runs_as_its_person(
+            always_asks=approval.always_asks, platform_call=approval.platform_call
+        )
+        for approval in approvals
+    )
+
+
+async def holds_approved_own_call(db: AsyncSession, run: AgentRun) -> bool:
+    """Whether the run's current park holds its person's approved platform call.
+
+    Only that person may continue the run past it, whoever decided the rest.
+    """
+    parked = (run.paused_state or {}).get("tool_call_ids", {})
+    approvals = await agent_run_repo.list_approvals_for_run(
+        db, run_id=run.id, organization_id=run.organization_id
+    )
+    return any(
+        str(approval.id) in parked
+        and approval.status == ApprovalStatus.APPROVED.value
+        and runs_as_its_person(
+            always_asks=approval.always_asks, platform_call=approval.platform_call
         )
         for approval in approvals
     )
@@ -237,6 +283,7 @@ class ApprovalService:
         subagent_agent_id: UUID | None = None,
         standing_consent_by: UUID | None = None,
         always_asks: bool = False,
+        platform_call: bool = False,
     ) -> ToolApproval:
         """Park a tool call until a human decides - or record one already decided.
 
@@ -274,6 +321,8 @@ class ApprovalService:
                 approval: pending, waiting for somebody.
             always_asks: Whether only a person's answer to this call could let it
                 run, which also means it can never be remembered.
+            platform_call: Whether the tool is one of the platform's own, as its
+                binding marked it.
         """
         approval = await agent_run_repo.create_approval(
             self.db,
@@ -290,6 +339,7 @@ class ApprovalService:
             subagent_agent_id=subagent_agent_id,
             standing_consent_by=standing_consent_by,
             always_asks=always_asks,
+            platform_call=platform_call,
         )
         logger.info(
             "Approval %s requested for tool %s on run %s (delegate: %s)",
@@ -327,11 +377,28 @@ class ApprovalService:
         overwritten rather than honoured. "Theirs" means runs that act for
         them, which includes a publisher-fallback row a chat account asked
         for - the publisher is the one who may approve it, even though they
-        did not trigger it.
+        did not trigger it. Without `approvals:decide` it is only the caller's
+        own pending platform calls that always ask, signed in as themselves:
+        nobody else may approve those, and a run asked in no conversation has
+        no other place to show them.
         """
         if ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.OWN:
+            if not signed_in_person(ctx):
+                # A key, an impersonated session, a publisher fallback or a
+                # fired routine is not the person at the keyboard, so it reads
+                # nobody's queue rather than its issuer's: a script deciding
+                # its own approval is the agent approving itself.
+                return [], 0
             filters = replace(
                 filters or ApprovalFilters(), triggered_by_user_id=None, own_user_id=ctx.user_id
+            )
+        elif not ctx.has(Perm.APPROVALS_DECIDE):
+            if not answers_for(ctx, ctx.user_id):
+                return [], 0
+            filters = replace(
+                filters or ApprovalFilters(),
+                statuses=None,
+                answerable_by=ctx.user_id,
             )
         rows, total = await agent_run_repo.list_approvals(
             self.db,
@@ -350,9 +417,10 @@ class ApprovalService:
                     ctx,
                     tool_id=row.tool_id,
                     always_asks=row.always_asks,
+                    platform_call=row.platform_call,
                     person_id=row.acts_for_user_id,
                     content_hidden=row.content_hidden,
-                    context=row.context,
+                    capability_tool_id=row.capability_tool_id,
                 ),
             )
             for row in await self.as_read_by(ctx, rows)
@@ -365,7 +433,14 @@ class ApprovalService:
         what the run's person reads. Its private keys stay for somebody who may see
         the run - the person whose run it is, or a reader of every run who may view
         the agent - and are left out for everyone else, with `content_hidden` set.
+        A platform call's description is left out for anybody but its person.
         """
+        rows = [
+            row
+            if described_for(ctx, row.acts_for_user_id, platform_call=row.platform_call)
+            else replace(row, context=None)
+            for row in rows
+        ]
         private = {
             row.id: fields
             for row in rows
@@ -394,6 +469,17 @@ class ApprovalService:
                 row = replace(row, tool_args=tool_args, context=context, content_hidden=True)
             read.append(row)
         return read
+
+    async def described_to(self, ctx: AuthContext, approval: ToolApproval) -> bool:
+        """Whether this reader may read the call's stored description, as `as_read_by` decides."""
+        if not approval.platform_call:
+            return True
+        run = await agent_run_repo.get_run(
+            self.db, approval.run_id, organization_id=ctx.organization_id
+        )
+        return described_for(
+            ctx, None if run is None else run.user_id, platform_call=approval.platform_call
+        )
 
     async def hidden_fields(self, ctx: AuthContext, approval: ToolApproval) -> frozenset[str]:
         """The keys of one approval this reader may not see; empty when they may see it all."""
@@ -480,10 +566,8 @@ class ApprovalService:
                 self.db, approval.run_id, organization_id=ctx.organization_id
             )
             if not may_decide_approval(ctx, run) and not (
-                bound_platform_call(
-                    approval.tool_id,
-                    always_asks=approval.always_asks,
-                    context=approval.context,
+                runs_as_its_person(
+                    always_asks=approval.always_asks, platform_call=approval.platform_call
                 )
                 and answers_for(ctx, None if run is None else run.user_id)
             ):
@@ -511,10 +595,9 @@ class ApprovalService:
         person_id = None if run is None else run.user_id
         if not may_decide(
             ctx,
-            tool_id=approval.tool_id,
             always_asks=approval.always_asks,
+            platform_call=approval.platform_call,
             person_id=person_id,
-            context=approval.context,
         ):
             raise AuthorizationError(
                 message="Deciding this tool call needs approvals:decide",
@@ -528,7 +611,12 @@ class ApprovalService:
             )
         if (
             approved
-            and runs_as_its_person(approval.tool_id, always_asks=approval.always_asks)
+            and _platform_call_by_name_or_mark(
+                tool_id=approval.tool_id,
+                always_asks=approval.always_asks,
+                platform_call=approval.platform_call,
+                capability_tool_id=approval.capability_tool_id,
+            )
             and not answers_for(ctx, person_id)
         ):
             raise AuthorizationError(

@@ -16,7 +16,7 @@ This runbook describes a future authorized test. Implementing the connector does
 
 ## Configuration
 
-Build the matching API and worker image from `backend/Dockerfile`. The image installs the broker at `/app/bin/t3os-tailscale-broker`; native builds must use the tagged build and license-inventory commands in `integrations/tailscale-broker/README.md`. Apply the current migration chain, including `0377_smb_source_binding.py`. Rehearse upgrade and downgrade against a disposable database first.
+Build the matching API and worker image from `backend/Dockerfile`. The image installs the broker at `/app/bin/t3os-tailscale-broker`; native builds must use the tagged build and license-inventory commands in `integrations/tailscale-broker/README.md`. Apply the current migration chain, including `0392_smb_source_binding.py`. Rehearse upgrade and downgrade against a disposable database first.
 
 Configure the API and the network worker with these settings during an approved enablement window:
 

@@ -33,7 +33,7 @@ it("supports the narrow-screen close control and leaves Escape to dialogs or con
   expect(useBrowserPanelStore.getState().surface).toBe("browser");
   fireEvent.keyDown(window, { key: "Escape" });
   expect(useBrowserPanelStore.getState().surface).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Close workspace panel" }));
+  await userEvent.click(screen.getByRole("button", { name: "Close workspace" }));
   expect(start).not.toHaveBeenCalled();
   view.unmount();
 });

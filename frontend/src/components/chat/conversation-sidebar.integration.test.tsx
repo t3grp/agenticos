@@ -13,12 +13,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Conversation } from "@/types/conversation";
 import { ConversationSidebar } from "./conversation-sidebar";
 import { apiClient } from "@/lib/api-client";
+import { ChatWorkspaceProvider, useRequiredChatWorkspace } from "./chat-workspace-context";
+import { useSourcesPanelStore } from "@/stores/sources-panel-store";
 import { useChatListPreferencesStore } from "@/stores/chat-sidebar-store";
 import { toast } from "sonner";
 import * as invalidation from "@/lib/coalesced-invalidation";
@@ -115,12 +117,44 @@ function listRequests(): string[] {
     );
 }
 
-function mount() {
+let workspaceForTest: ReturnType<typeof useRequiredChatWorkspace> | null = null;
+function WorkspaceControls() {
+  const workspace = useRequiredChatWorkspace();
+  useEffect(() => {
+    workspaceForTest = workspace;
+    return () => {
+      workspaceForTest = null;
+    };
+  }, [workspace]);
+  return (
+    <>
+      <button onClick={() => workspace.openEnvironment("browser")}>Open test Browser</button>
+      <button onClick={() => workspace.openEnvironment("desktop")}>Open test Desktop</button>
+      <button onClick={() => workspace.openPanel("files")}>Open test Files</button>
+      <button onClick={workspace.close}>Close test workspace</button>
+    </>
+  );
+}
+
+function mount(withWorkspace = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return { ...render(<ConversationSidebar />, { wrapper }), client };
+  return {
+    ...render(
+      withWorkspace ? (
+        <ChatWorkspaceProvider shared environmentPanels={["browser", "desktop"]}>
+          <ConversationSidebar />
+          <WorkspaceControls />
+        </ChatWorkspaceProvider>
+      ) : (
+        <ConversationSidebar />
+      ),
+      { wrapper },
+    ),
+    client,
+  };
 }
 
 /** The desktop list. `ConversationSidebar` also renders a mobile sheet. */
@@ -1292,6 +1326,57 @@ it("keeps the small-screen chat sheet available after collapsing the desktop sid
 
   await waitFor(() => expect(useConversationStore.getState().currentConversationId).toBe("c-1"));
   expect(useChatSidebarStore.getState().isOpen).toBe(false);
+});
+
+describe("preserving the conversation list while switching workspace panels", () => {
+  it.each([1100, 1500])("preserves manual expansion and collapse at %s px", async (width) => {
+    const bounds = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, width, 800));
+    try {
+      mount(true);
+      await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+      for (const panel of ["Browser", "Desktop", "Files"]) {
+        await userEvent.click(screen.getByRole("button", { name: `Open test ${panel}` }));
+        expect(
+          screen.getByRole("button", { name: "Collapse conversations sidebar" }),
+        ).toBeVisible();
+      }
+      await userEvent.click(screen.getByRole("button", { name: "Collapse conversations sidebar" }));
+      for (const panel of ["Browser", "Desktop", "Files"]) {
+        await userEvent.click(screen.getByRole("button", { name: `Open test ${panel}` }));
+        expect(screen.getByRole("button", { name: "Expand conversations sidebar" })).toBeVisible();
+      }
+      await userEvent.click(screen.getByRole("button", { name: "Close test workspace" }));
+      expect(screen.getByRole("button", { name: "Expand conversations sidebar" })).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Expand conversations sidebar" }));
+      act(() => useSourcesPanelStore.getState().open([]));
+      expect(screen.getByRole("button", { name: "Collapse conversations sidebar" })).toBeVisible();
+      act(() => useSourcesPanelStore.getState().close());
+      expect(screen.getByRole("button", { name: "Collapse conversations sidebar" })).toBeVisible();
+    } finally {
+      bounds.mockRestore();
+    }
+  });
+
+  it("keeps the phone drawer state independent of workspace navigation", async () => {
+    const previousWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 393 });
+    try {
+      mount(true);
+      await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+      act(() => useChatSidebarStore.getState().open());
+      const workspace = workspaceForTest;
+      if (workspace === null) throw new Error("The test workspace was not mounted");
+      for (const panel of ["browser", "desktop", "files"] as const) {
+        act(() => workspace.openPanel(panel));
+        expect(useChatSidebarStore.getState().isOpen).toBe(true);
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: previousWidth });
+      act(() => useChatSidebarStore.getState().close());
+    }
+  });
 });
 
 /** A thread a named agent answered in, as the listing sends it. */

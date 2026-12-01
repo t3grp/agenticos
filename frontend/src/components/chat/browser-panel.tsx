@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
 import { useShell } from "@/hooks/use-shell";
 import { isDesktopShell } from "@/lib/desktop/shell";
 import { NativeBrowser } from "./native-browser";
-import { BrowserPanelFrame } from "./browser-panel-frame";
+import { ChatWorkspaceFrame } from "./chat-workspace-frame";
+import { useChatWorkspace } from "./chat-workspace-context";
 import { useLiveBrowse } from "@/hooks/use-live-browse";
 import {
   isRunning,
@@ -77,7 +78,6 @@ export function BrowserPanel({
   ) : (
     <OpenBrowser
       key={streamed.callId}
-      panelId={panelId}
       streamed={streamed}
       onProtected={onProtected}
       tabs={tabs}
@@ -98,7 +98,6 @@ function OpenBrowser({
   onResume,
   surface,
   onStart,
-  panelId,
 }: {
   streamed: Browse;
   onProtected?: (protection: BrowserProtection) => void;
@@ -107,20 +106,24 @@ function OpenBrowser({
   onComment?: (comment: PageComment) => void;
   surface: BrowseSurface;
   onStart?: (surface: BrowseSurface, url?: string) => void;
-  panelId?: string;
 }) {
-  const close = useBrowserPanelStore((state) => state.close);
+  const forget = useBrowserPanelStore((state) => state.close);
+  const workspace = useChatWorkspace();
+  const close = workspace?.shared ? workspace.close : forget;
   const open = useBrowserPanelStore((state) => state.open);
   const shell = useShell();
   const t = useTranslations("browse");
   const chat = useTranslations("chat");
   const credentials = useTranslations("browserCredentials");
-  const workspace = useTranslations("chat.workspace");
+  const workspaceT = useTranslations("chat.workspace");
   const running = isRunning(streamed);
+  const visible =
+    !workspace?.shared ||
+    (workspace.activePanel === "browser" && workspace.environment !== "browser");
   const live = useLiveBrowse(
     streamed.runId ?? "",
     streamed.callId,
-    Boolean(streamed.runId),
+    Boolean(streamed.runId) && visible,
     onProtected,
   );
   // The chat owns completion; the live view supplies its cached final picture.
@@ -130,6 +133,7 @@ function OpenBrowser({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (!visible) return;
       // While a person holds the browser, Escape is a key for the page.
       const target = event.target;
       if (
@@ -141,10 +145,10 @@ function OpenBrowser({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [close, holding]);
+  }, [close, holding, visible]);
 
   return (
-    <BrowserPanelFrame id={panelId} label={workspace(surface)} resizeLabel={workspace("resize")}>
+    <ChatWorkspaceFrame>
       {({ fullscreen, toggleFullscreen }) => {
         const content = (() => {
           if (
@@ -157,8 +161,13 @@ function OpenBrowser({
               <NativeBrowser
                 id={browse.nativeId}
                 onClose={close}
+                onCloseTab={() => {
+                  forget();
+                  close();
+                }}
                 fullscreen={fullscreen}
-                onToggleFullscreen={toggleFullscreen}
+                onToggleFullscreen={workspace?.shared ? undefined : toggleFullscreen}
+                showPanelClose={!workspace?.shared}
               />
             );
           if (!browse.outputProtected && browse.nativeId)
@@ -183,9 +192,15 @@ function OpenBrowser({
                   : null
               }
               maximized={fullscreen}
-              onMaximize={toggleFullscreen}
+              onMaximize={workspace?.shared ? undefined : toggleFullscreen}
               maximizeLabel={chat(fullscreen ? "browserDock" : "browserMaximize")}
-              onClose={browse.outputProtected && tabs.length > 0 ? undefined : close}
+              onClose={
+                browse.outputProtected && tabs.length > 0
+                  ? undefined
+                  : workspace?.shared
+                    ? undefined
+                    : close
+              }
               newTabHref={
                 streamed.runId ? `/browse/${streamed.runId}/${streamed.callId}` : undefined
               }
@@ -197,8 +212,8 @@ function OpenBrowser({
           <>
             {!running && (
               <div className="border-border text-muted-foreground flex items-center gap-3 border-b px-3 py-2 text-xs">
-                <span title={workspace("lastViewHint")} className="flex-1">
-                  {workspace("lastView")}
+                <span title={workspaceT("lastViewHint")} className="flex-1">
+                  {workspaceT("lastView")}
                 </span>
                 {surface === "computer" && onStart && (
                   <button
@@ -206,7 +221,7 @@ function OpenBrowser({
                     onClick={() => onStart("computer")}
                     className="hover:text-foreground font-medium"
                   >
-                    {workspace("startComputer")}
+                    {workspaceT("startComputer")}
                   </button>
                 )}
               </div>
@@ -227,17 +242,19 @@ function OpenBrowser({
                     {chat("browserResume")}
                   </button>
                 )}
-                <button
-                  type="button"
-                  aria-label={
-                    browse.outputProtected ? credentials("closeView") : chat("browserClose")
-                  }
-                  title={browse.outputProtected ? credentials("closeView") : chat("browserClose")}
-                  onClick={close}
-                  className="text-muted-foreground hover:bg-muted hover:text-foreground flex size-7 shrink-0 items-center justify-center rounded-md"
-                >
-                  <X className="size-3.5" aria-hidden />
-                </button>
+                {!workspace?.shared && (
+                  <button
+                    type="button"
+                    aria-label={
+                      browse.outputProtected ? credentials("closeView") : chat("browserClose")
+                    }
+                    title={browse.outputProtected ? credentials("closeView") : chat("browserClose")}
+                    onClick={close}
+                    className="text-muted-foreground hover:bg-muted hover:text-foreground flex size-7 shrink-0 items-center justify-center rounded-md"
+                  >
+                    <X className="size-3.5" aria-hidden />
+                  </button>
+                )}
               </BrowserTabs>
             )}
             <div
@@ -250,6 +267,6 @@ function OpenBrowser({
           </>
         );
       }}
-    </BrowserPanelFrame>
+    </ChatWorkspaceFrame>
   );
 }

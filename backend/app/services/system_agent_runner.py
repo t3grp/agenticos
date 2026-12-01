@@ -149,6 +149,7 @@ class SystemAgentRunner:
         schema: dict[str, Any] | None = None,
         run_limit_usd: Decimal | None = None,
         check_model_request: Callable[[AsyncSession], Awaitable[None]] | None = None,
+        on_run_open: Callable[[AgentRun], Awaitable[None]] | None = None,
     ) -> SystemAgentResult[T]:
         """Run system agent `key` on `prompt` as the caller, and validate its answer.
 
@@ -169,6 +170,11 @@ class SystemAgentRunner:
             knowledge_base_ids: What the run is about - the graded agent's
                 knowledge bases, a gap's, a generation's sources. An agent that
                 searches searches these alone, as far as the caller may read them.
+            on_run_open: Called with each recorded run before model IO and the
+                runner's opening commit, in this runner's database transaction.
+                Persist correlation here without committing; the runner commits
+                it with the run before calling the model. Delegated children also
+                invoke it; their cost is included in the root run's receipt.
             schema: The shape the run answers in, when this call narrows the
                 result type's own - the ids a verdict must grade. Whatever it
                 allows must still validate as `output_type`.
@@ -222,6 +228,7 @@ class SystemAgentRunner:
                 ),
                 reports_failure=True,
                 **constraints,
+                on_run_open=on_run_open,
             )
         except RunFailedError as failure:
             cause = failure.__cause__

@@ -220,6 +220,8 @@ export interface Secret {
   can_edit?: boolean;
   /** Delete access in listings: whoever can edit, or the member who added the key. */
   can_delete?: boolean;
+  /** Effective credential rotation access in vault listings. */
+  can_rotate?: boolean;
   id: string;
   name: string;
   description: string | null;

@@ -188,6 +188,20 @@ describe("the workflows list", () => {
     expect(await screen.findByRole("dialog", { name: "Import workflow" })).toBeVisible();
   });
 
+  it("loads the list and opens Import on plain HTTP without randomUUID", async () => {
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      render(<WorkflowsPage />, { wrapper });
+      await screen.findByRole("link", { name: "Open Live" });
+
+      await userEvent.click(screen.getByRole("button", { name: "Import" }));
+
+      expect(await screen.findByRole("dialog", { name: "Import workflow" })).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("hides both creation controls from a caller who may only view", async () => {
     // Grants view (so the list still loads) but not create.
     perms.can = (permission: string) => permission === "workflows:view";
