@@ -347,6 +347,8 @@ for (const theme of ["light", "dark"] as const) {
         return box ? box.y >= 0 && box.y + box.height <= 725 : false;
       })
       .toBe(true);
+    // Capture the layout before Playwright scrolls this short page to click the floating control.
+    const populated = await composer.boundingBox();
     const controlsBox = await controls.boundingBox();
     expect(controlsBox?.width).toBeGreaterThanOrEqual(43.5);
     expect(controlsBox?.height).toBeGreaterThanOrEqual(43.5);
@@ -355,7 +357,6 @@ for (const theme of ["light", "dark"] as const) {
     await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
     await settings.getByRole("button", { name: "Close", exact: true }).click();
     await expect(settings).toHaveCount(0);
-    const populated = await composer.boundingBox();
     showInbox = false;
     await page.reload();
     await expect(inbox).toHaveAttribute("aria-hidden", "true");
