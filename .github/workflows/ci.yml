@@ -1,46 +1,18 @@
 name: CI
 
-# Work reaches `main` by pull request from a short-lived branch, so the pull
-# request is where these run. The push trigger covers the merge itself - a
-# branch CI ignores is a branch whose status badge means nothing.
-#
-# **`pull_request` carries no `branches:` filter, and that is the point of #359.**
-# That filter matches on the *base*, so a pull request stacked on another feature
-# branch - which is what two branches touching one file are told to do here - matched
-# no trigger at all and ran nothing. Not red, not pending: `gh pr checks` answered
-# "no checks reported" and the rollup was empty, which reads as "still starting" to
-# anybody who does not go looking. Four pull requests merged that way on 2026-08-06,
-# each verified only on somebody's laptop, and the gap closed only when the child was
-# retargeted to `main` after the parent merged - the moment nobody waits seven minutes
-# for a branch that has looked settled for a day.
-#
-# Two things make this cheap rather than a doubling of the bill. The `changes` job
-# below already skips the three expensive suites a diff cannot affect, and it reads
-# `pulls/{n}/files`, which is the diff against *that* pull request's own base - so a
-# stacked child is classified on its own changes rather than on its parent's. And the
-# `concurrency` group is keyed on `github.ref`, so a stacked branch cancels its own
-# superseded runs like any other.
-#
-# Pull requests run checks scoped to their diff (user decision, 2026-11-21, replaces
-# the 2026-11-16 no-PR-CI and 11-17 manual-only rules). `changes`
-# (scripts/ci_changed_scope.py lists the paths that rerun everything) skips the
-# suites a diff cannot reach, so selection only narrows PR feedback. The merge
-# queue (`merge_group`) runs the full suite on the exact commit that will land on
-# `t3`; nothing triggers on a plain push to `t3`. A `v*` tag and a manual dispatch
-# also run every suite, since neither emits scope outputs.
+# Pull requests get required-check placeholders only: every job skips before a
+# runner starts. The merge queue runs the full gate; authorized manual dispatches
+# remain available for pre-checks. Image publishing stays in `images.yml`.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
-# One run per pull request: a new commit cancels that PR's run in progress.
-# Merge-queue, tag and dispatch runs are never cancelled by a newer one, so the
-# commit that lands on `t3` always has its own complete full run.
+# Superseded PR placeholders may cancel by PR ref. Queue and dispatch runs are
+# isolated by commit and never cancel each other.
 concurrency:
-  group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least privilege for every job. Nothing in this workflow writes anything back -
@@ -74,20 +46,10 @@ env:
 # and that none is so generous it bounds nothing.
 jobs:
   changes:
-    # Which of the three expensive suites this pull request can provably not
-    # affect. `scripts/ci_changed_scope.py` decides, timidly - a path it does not
-    # recognise runs everything - and its docstring says why that direction is the
-    # only safe one. A skipped job satisfies a required status check (GitHub counts
-    # `success`, `skipped` and `neutral`), which is what makes this legal against
-    # the six contexts `main`'s ruleset requires; a workflow-level `paths:` filter
-    # would instead leave those checks never reporting and block every merge
-    # forever, which is the trap named in #317.
-    #
-    # A job of its own rather than a step inside `lint`, at the cost of the one
-    # billed minute GitHub rounds it up to: folding it into `lint` would be free,
-    # but it would put `test`, `test-frontend` and `e2e` behind `needs: lint`, so a
-    # ruff error would skip all three and hide whatever else was broken until the
-    # next push.
+    # PR events stop here at the job condition, before a runner or step starts.
+    # Queue and dispatch runs retain the same full-suite outputs. Do not add a
+    # workflow-level path filter: required queue checks must always be present.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # A job-level block *replaces* the workflow-level one rather than adding to it,
@@ -128,8 +90,8 @@ jobs:
 
       - name: Work out which suites the changed paths require
         id: scope
-        # Pure cuts reuse suites only after the proof above. Merge-queue, tag and
-        # dispatch runs emit no scope outputs, so they run every suite.
+        # Retained classifier logic is unreachable on PR placeholders because
+        # the enclosing job skips; active queue and dispatch runs skip this step.
         #
         # That covers a *skipped step*. It does not cover this *job* failing - a 502
         # from the API, a rate limit, `set -euo pipefail` catching anything - because
@@ -165,7 +127,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/times"
           # Completed, not only green: a red run's timings are still real, and files
           # with a failed or timed-out test are left out when the times are recorded.
-          # Pull-request runs are scoped, so their record would be partial.
+          # Older pull-request runs may be scoped, so their records can be partial.
           for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=completed&per_page=20" \
             --jq '.workflow_runs[] | select(.event != "pull_request") | .id'); do
             gh run download "$id" -R "$GITHUB_REPOSITORY" -n backend-file-times -D "$RUNNER_TEMP/times" 2>/dev/null \
@@ -182,9 +144,9 @@ jobs:
           retention-days: 1
 
   lint:
-    # Never gated. It is one billed minute, `make lint-spelling` reads every
-    # tracked file rather than a subtree, and a suite that skips is only defensible
-    # while something still looks at the whole tree.
+    # Runs on queue and authorized dispatch events. PR placeholder checks must
+    # not start a runner, even for this tree-wide lint job.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
@@ -261,7 +223,7 @@ jobs:
   test-smb-broker:
     name: Test Tailscale broker and vendored SMB client
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -281,7 +243,7 @@ jobs:
   smb-samba-integration:
     name: SMB Samba integration fixture
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -297,12 +259,10 @@ jobs:
 
   test-shard:
     needs: changes
-    # Two mechanisms, deliberately both. `!= 'false'` rather than `== 'true'` because
-    # on a push the `changes` step does not run and the empty output has to mean
-    # *run*; `!cancelled()` because a `changes` job that *failed* would otherwise
-    # skip this one without the `if:` being read at all - and a skipped required
-    # check is a pass, so that is a green merge button over a suite that never ran.
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.backend != 'false' }}
+    # The PR exclusion produces placeholders without runners. For active events,
+    # `!= 'false'` means an unset scope output still runs the full suite;
+    # `!cancelled()` makes a failed changes job run the shard's failure check.
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -475,9 +435,10 @@ jobs:
 
   test:
     # The required context, kept under its name: `main`'s ruleset requires `test`,
-    # and the suite itself now runs in `test-shard`. The `if:` is the shards' own,
-    # so a backend the classifier skips skips this too; a shard that failed does
-    # not skip it - `!cancelled()` still holds - and the first step refuses it.
+    # and the suite itself now runs in `test-shard`. This aggregate waits on every
+    # suite it summarizes; `!cancelled()` keeps it active when a suite fails, and
+    # the first step refuses a failed shard or bridge suite. The PR placeholder
+    # policy skips this job before a runner starts.
     needs: [changes, test-shard, test-whatsapp-bridge]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
@@ -623,7 +584,7 @@ jobs:
 
   lint-frontend:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -660,16 +621,14 @@ jobs:
         working-directory: frontend
 
       - name: Lint, format-check and type-check the frontend
-        # bun check on a PR, tsc everywhere else: the merge queue keeps tsc as the
-        # final gate on the commit that lands, where the backend shards, not this
-        # job, set the wall time.
+        # Queue and authorized dispatch runs use the full TypeScript check.
         env:
-          FRONTEND_TYPECHECK: ${{ github.event_name == 'pull_request' && 'fast' || 'tsc' }}
+          FRONTEND_TYPECHECK: tsc
         run: make lint-frontend
 
   frontend-shards:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -727,7 +686,7 @@ jobs:
 
   build-frontend:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -782,7 +741,7 @@ jobs:
 
   test-frontend:
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -841,7 +800,7 @@ jobs:
     needs: [changes, build-frontend]
     # Exempted from neither half: this job drives the frontend against the
     # backend, so it is only skippable for a change that touches neither.
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -1068,9 +1027,8 @@ jobs:
           E2E_WORKER: "1"
           # No provider key here, and none needed. The full journey runs an agent
           # against `e2e/stub-model-server.ts`, an OpenAI-compatible server
-          # Playwright starts beside the app - so the one spec covering the seams
-          # runs on every push instead of skipping itself in every environment
-          # that had no key, which was all of them including this one.
+          # Playwright starts beside the app - so the seam spec runs on every active
+          # CI invocation instead of depending on a provider key that is not present.
 
       - name: Report database storage after tests or failure
         if: ${{ !cancelled() }}
@@ -1139,7 +1097,7 @@ jobs:
 
   e2e:
     needs: [changes, build-frontend, e2e-shards]
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.e2e != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.e2e != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1151,6 +1109,7 @@ jobs:
 
   security:
     name: Security Scan
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1179,7 +1138,7 @@ jobs:
       # What works, and what `make audit` now does: export exactly what the
       # lockfile resolves - which is what a deployment installs - and audit that.
       # It ran only here until #143, so a dependency advisory was something a
-      # branch learned about after pushing.
+      # branch learns about only after somebody requests a CI run.
       - name: Audit the locked dependency set for known vulnerabilities
         run: make audit
 
@@ -1217,7 +1176,7 @@ jobs:
 
   docs:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1257,7 +1216,7 @@ jobs:
   checked-source:
     name: Record the checked source
     needs: [changes, test, test-frontend, e2e]
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

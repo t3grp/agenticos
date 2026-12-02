@@ -4,11 +4,9 @@
 file asks a different question about the same file: whether CI *runs at all*, and
 whether it is bounded when it does.
 
-  - `pull_request: branches: [main, master]` matches on the **base**, so a pull
-    request stacked on a feature branch matched no trigger and executed nothing.
-    The checks list was then empty rather than red - "no checks reported", which
-    reads as *starting* rather than *absent* - and four pull requests merged that
-    way in one day (#359).
+  - Pull requests get required-check placeholders, with every job skipped before
+    a runner starts. Merge-queue candidates run the full gate; authorized manual
+    dispatches remain available for pre-checks. Push and schedule are disabled.
   - `changes` was the only job declaring `timeout-minutes`, so every other job
     inherited GitHub's default of 360 minutes, and a stalled required check would
     have been held for six hours with nothing in this repository ending it sooner
@@ -57,30 +55,33 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
     return block
 
 
-class TestPullRequestsAndMergeQueue:
-    """PRs get scoped feedback; the merge queue runs everything before `t3` (2026-11-21)."""
+class TestWorkflowEvents:
+    """PR events publish placeholders; active validation stays on queue/dispatch."""
 
-    def test_pull_requests_and_the_merge_queue_trigger_ci(self, triggers: dict[str, Any]) -> None:
-        assert set(triggers) == {"pull_request", "merge_group", "push", "workflow_dispatch"}
-        assert triggers["push"] == {"tags": ["v*"]}, (
-            "Pushes to `t3` arrive through the merge queue."
-        )
+    def test_trigger_set_and_pr_actions_are_exact(self, triggers: dict[str, Any]) -> None:
+        assert set(triggers) == {"pull_request", "merge_group", "workflow_dispatch"}
+        assert triggers["pull_request"] == {
+            "types": ["opened", "synchronize", "reopened", "ready_for_review"]
+        }
 
-    def test_only_a_pull_request_run_is_cancelled_by_a_newer_commit(
+    def test_every_job_skips_pr_events_before_starting_a_runner(
         self, workflow: dict[str, Any]
     ) -> None:
-        assert (
-            workflow["concurrency"]["cancel-in-progress"]
-            == "${{ github.event_name == 'pull_request' }}"
-        )
+        jobs = workflow["jobs"]
+        missing = sorted(name for name, job in jobs.items() if "if" not in job)
+        assert not missing, f"jobs without a PR skip condition: {missing}"
+        for name, job in jobs.items():
+            condition = job["if"]
+            assert "github.event_name != 'pull_request'" in condition, name
+            assert condition.count("github.event_name") == 1, name
+
+    def test_required_contexts_remain_named_jobs(self, workflow: dict[str, Any]) -> None:
+        jobs = workflow["jobs"]
+        assert {"test", "test-frontend", "e2e", "lint", "lint-frontend", "docs"} <= set(jobs)
+        assert jobs["security"]["name"] == "Security Scan"
 
     def test_no_trigger_is_filtered_by_path(self, triggers: dict[str, Any]) -> None:
-        """No trigger may carry a path filter.
-
-        A path filter on pull requests hides their required contexts, including stacked
-        PRs. On pushes, docs-only merges are classified by the `changes` job instead,
-        against the last successful `t3` run, so a cancelled run's commits stay covered.
-        """
+        """No event may hide required checks behind a path filter."""
         filtered = {
             event: config
             for event, config in triggers.items()
@@ -88,12 +89,23 @@ class TestPullRequestsAndMergeQueue:
         }
         assert not filtered, f"path filters appear on {sorted(filtered)}."
 
-    def test_every_suite_is_gated_by_scope_alone(self, workflow: dict[str, Any]) -> None:
-        """A merge-queue, tag or dispatch run emits no scope outputs, so it runs every suite."""
+    def test_queue_and_dispatch_keep_full_suite_outputs(self, workflow: dict[str, Any]) -> None:
+        """An unset scope output on active events means run, never skip."""
         assert workflow["jobs"]["changes"]["outputs"]["full"] == "true"
+        for job, output in {
+            "test-shard": "backend",
+            "test": "backend",
+            "lint-frontend": "frontend",
+            "frontend-shards": "frontend",
+            "build-frontend": "frontend",
+            "test-frontend": "frontend",
+            "e2e-shards": "e2e",
+            "e2e": "e2e",
+        }.items():
+            assert f"needs.changes.outputs.{output} != 'false'" in workflow["jobs"][job]["if"]
 
     def test_no_step_classifies_a_push_to_t3(self, workflow: dict[str, Any]) -> None:
-        """Only the merge queue lands on `t3`, and it runs every suite."""
+        """The workflow has no push trigger and never classifies a push to `t3`."""
         steps = workflow["jobs"]["changes"]["steps"]
         assert "pushed" not in {step.get("id") for step in steps}
         outputs = workflow["jobs"]["changes"]["outputs"]
