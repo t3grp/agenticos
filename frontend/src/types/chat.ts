@@ -1,4 +1,5 @@
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
+import type { McpAppData } from "@/lib/mcp-apps-api";
 import type { ChatPerson, RoomMessageMention, RoomThreadSummary } from "./conversation";
 import type { RoomMessageReactionSummary } from "./room-message-reaction";
 import type { Mentionable } from "./mention";
@@ -243,6 +244,8 @@ export interface ToolCall {
   name: string;
   args: Record<string, unknown>;
   result?: unknown;
+  /** The page its MCP server shows with the result, where the connection shows pages (#3450). */
+  mcp_app?: McpAppData | null;
   /** How long the call took, once the stored transcript has recorded it. */
   durationMs?: number;
   status:

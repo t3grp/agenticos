@@ -145,6 +145,8 @@ describe("managed app connection routing", () => {
         allowed_tools: null,
         is_enabled: true,
         include_instructions: false,
+        mcp_apps: false,
+        mcp_app_domains: [],
         auth_type: "composio",
         oauth_authorized: false,
         authorized: false,

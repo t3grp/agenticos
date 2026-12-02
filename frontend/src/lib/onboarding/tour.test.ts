@@ -363,6 +363,7 @@ describe("stepsForPage", () => {
       "chat-visual",
       "chat-trace-filter",
       "chat-model-selector",
+      "chat-mcp-app",
       "chat-environments",
       "chat-workspace-tabs",
       "chat-visual-workspace",
