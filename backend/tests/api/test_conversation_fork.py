@@ -5,7 +5,7 @@ service, the new conversation comes back as a 201, the origin is serialized as
 the service set it, and the service's refusals keep their status.
 """
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Generator
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -44,11 +44,16 @@ ORGANIZATION = SimpleNamespace(id=uuid4())
 
 
 @pytest.fixture(autouse=True)
-def fresh_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each test forks against an allowance of its own; the floor is per process."""
+def fresh_allowance(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """Each test exercises the local floor with an isolated allowance."""
     from app.services import rate_limit
 
+    # A configured Redis is already a metered decision and bypasses the local
+    # floor. Another test can leave a mocked client configured in this worker.
+    rate_limit.configure(None)
     monkeypatch.setattr(rate_limit, "_floor", rate_limit.LocalWindows())
+    yield
+    rate_limit.configure(None)
 
 
 @pytest.fixture
