@@ -545,6 +545,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     permission: Perm.connectionsManage,
     optional: true,
   },
+  { id: "chat-mcp-app", page: ROUTES.CHAT, target: "chat-mcp-app", optional: true },
   { id: "chat-environments", page: ROUTES.CHAT, target: "chat-environments", optional: true },
   {
     id: "chat-workspace-tabs",

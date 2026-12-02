@@ -510,6 +510,7 @@ class ModelProfileService:
             secret_id,
             personal=personal_owner_user_id is not None,
             api=api,
+            region=region,
         )
         if not api_given and spec.api_from_model and listed is not None:
             # The model's own listing says which API it is served on (Stav.ai):
@@ -561,7 +562,13 @@ class ModelProfileService:
         *,
         personal: bool = False,
         api: ModelApi | None = None,
+        region: ModelRegion | None = None,
     ) -> CatalogModel | None:
+        """Read creation-time metadata using the selected authenticated gateway credential.
+
+        Read in the profile's region, so the model's metadata is the one its
+        runs will be served with.
+        """
         """Read creation-time metadata using the selected authenticated gateway credential."""
         if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
             return CatalogModel(
@@ -586,7 +593,9 @@ class ModelProfileService:
             if personal or CUSTOM_LISTINGS.get(provider)
             else await secrets.listing_key(ctx, provider)
         )
-        models, _ = await models_for(provider, api_key=api_key, base_url=endpoint, api=api)
+        models, _ = await models_for(
+            provider, api_key=api_key, base_url=endpoint, api=api, region=region
+        )
         return next((entry for entry in models if entry.id == model), None)
 
     async def _check_label_free(self, ctx: AuthContext, label: str) -> None:

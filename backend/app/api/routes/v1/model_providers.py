@@ -14,7 +14,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 
-from app.agents.model_resolver import PROVIDERS, ModelApi, is_decision_api
+from app.agents.model_resolver import PROVIDERS, ModelApi, ModelRegion, is_decision_api
 from app.agents.profile_pricing import catalog_token_pricing
 from app.api.deps import (
     Auth,
@@ -441,8 +441,12 @@ async def list_provider_models(
     secret_id: UUID | None = None,
     api: ModelApi | None = None,
     refresh: bool = False,
+    region: ModelRegion | None = None,
 ) -> Any:
     """List models; `refresh` rereads metadata while preserving key and endpoint checks.
+
+    `region` narrows a provider that takes one (Stav.ai) to the models a profile
+    in that region can run, the list the form should offer.
 
     Bedrock uses catalog/account availability metadata and never tests inference
     from this read route. Invocation permissions still belong to an explicit run.
@@ -473,6 +477,9 @@ async def list_provider_models(
             total=len(models),
             source=source,
         )
+    regional = PROVIDERS.get(provider)
+    if region is not None and (regional is None or region not in regional.regions):
+        raise refused_field("region", f"{provider} takes no region {region!r}")
     if provider == "subscription_accounts":
         # The caller's own signed-in accounts decide what the gateway serves;
         # somebody who signed in to none sees nothing to pick from.
@@ -571,6 +578,7 @@ async def list_provider_models(
         base_url=base_url,
         api=api,
         refresh=refresh,
+        region=region,
     )
     return ProviderModelList(
         items=[

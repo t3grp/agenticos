@@ -506,6 +506,13 @@ export function AddModel({
         : (defaultApi(capabilities, baseUrl) ??
           capabilities?.apis.find((entry) => entry === "chat") ??
           null);
+  // Existing profiles retain their region; new profiles use the provider default.
+  const regions = capabilities?.regions ?? [];
+  const startingRegion =
+    selected?.region != null && providerId === selected.provider
+      ? selected.region
+      : (regions[0] ?? null);
+  const region = regions.length > 0 ? (pickedRegion ?? startingRegion) : null;
   const {
     models: suggestions,
     refused,
@@ -528,6 +535,8 @@ export function AddModel({
       ? chosenKey || undefined
       : undefined,
     (pickedApi ?? startingApi) === "decisions" || ["typesafe", "system-one"].includes(providerId),
+    // Only what a run in this region may use is offered (Stav.ai, #3526).
+    region,
   );
 
   // Preserve stored API choices; derive new profiles from advertised surfaces.
@@ -551,13 +560,6 @@ export function AddModel({
         : apiFromModel
           ? (storedApi ?? modelApi)
           : null;
-  // Existing profiles retain their region; new profiles use the provider default.
-  const regions = capabilities?.regions ?? [];
-  const startingRegion =
-    selected?.region != null && providerId === selected.provider
-      ? selected.region
-      : (regions[0] ?? null);
-  const region = regions.length > 0 ? (pickedRegion ?? startingRegion) : null;
   const derivedLabel =
     provider && model.trim() ? `${provider.label} · ${model.trim()}` : t("howAgentsReferModel");
 

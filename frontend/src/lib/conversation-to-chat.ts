@@ -1,3 +1,4 @@
+import type { McpAppData } from "./mcp-apps-api";
 import { storedUsage } from "./message-usage";
 import type { MentionKind, Mentionable } from "@/types/mention";
 import type {
@@ -25,6 +26,7 @@ export interface RawToolCall {
   args: Record<string, unknown>;
   result?: unknown;
   status: string;
+  mcp_app?: McpAppData | null;
   duration_ms?: number | null;
 }
 
@@ -248,6 +250,7 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     args: tc.args,
     result: tc.result,
     status: replayedStatus(tc.status),
+    mcp_app: tc.mcp_app ?? null,
     durationMs: tc.duration_ms ?? undefined,
   }));
 

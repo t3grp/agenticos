@@ -1,5 +1,5 @@
 ---
-source_sha: "92734bb0c0f1"
+source_sha: "8852031c2890"
 ---
 
 # Modelos y providers { #models-and-providers }
@@ -359,6 +359,10 @@ guardó con `eea` o `global`.
 
 La región se envía en cada petición como la cabecera `X-Stav-Runs-In`, no en el
 cuerpo, así que un `extra_body` en los ajustes del perfil no puede sustituirla.
+
+La lista de modelos del formulario se pide con la misma cabecera, así que ofrece
+solo los modelos que puede usar una ejecución en la región elegida, y cambiar la
+región vuelve a pedirla. `global` lista todos los modelos a los que llega la clave.
 
 Un catálogo personalizado de Stav utiliza la clave del vault seleccionada en el formulario. El usuario debe tener acceso a esa clave; nunca se elige una clave oculta de la organización para una URL personalizada. La caché de catálogos autenticados se separa por credencial. Los `extra_headers` de una solicitud no pueden reemplazar la restricción EU o EEA del perfil.
 

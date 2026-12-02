@@ -104,7 +104,12 @@ from app.workflows.graph.model import (
 from app.workflows.graph.validate import derive_scopes, graph_size_problems, validate_graph
 from app.workflows.nodes._triggers import WebhookTriggerConfig
 from app.workflows.nodes.core_input._handler import TriggerInputConfig, effective_input_schema
-from app.workflows.python_actions import PYTHON_ACTIONS, python_callable
+from app.workflows.python_actions import (
+    PYTHON_ACTIONS,
+    catalog_call_names,
+    python_callable,
+    without_resolved_tools,
+)
 from app.workflows.triggers import (
     DECLARES_FIELDS,
     UNATTENDED,
@@ -315,7 +320,7 @@ def _parse_submitted_graph(raw: dict[str, Any]) -> WorkflowGraph:
     size_problems = graph_size_problems(graph)
     if size_problems:
         raise GraphValidationError(size_problems)
-    return derive_scopes(graph)
+    return derive_scopes(without_resolved_tools(graph))
 
 
 def _without_pins(graph: WorkflowGraph) -> WorkflowGraph:
@@ -417,6 +422,10 @@ class WorkflowRegistryService:
         Deployment-wide and gated by `Perm.WORKFLOWS_VIEW` alone - like
         `CapabilityCatalog`, there is no resource here for a grant to widen.
         """
+        from app.services.agent_registry import DEFAULT_GRANTED_SCOPES
+
+        definitions = all_node_definitions()
+        call_names = catalog_call_names(definitions, DEFAULT_GRANTED_SCOPES)
         items = [
             NodeCatalogEntry(
                 id=definition.id,
@@ -448,10 +457,11 @@ class WorkflowRegistryService:
                 scopes=sorted(definition.scopes),
                 available=definition.available() if definition.available else True,
                 python_callable=python_callable(definition),
+                python_name=call_names.get((definition.id, definition.version)),
                 loop_body_only=definition.loop_body_only,
                 exclusive_branches=definition.exclusive_branches,
             )
-            for definition in all_node_definitions()
+            for definition in definitions
         ]
         return NodeCatalog(items=items, total=len(items))
 
@@ -1489,7 +1499,7 @@ class WorkflowRegistryService:
             published_by_user_id=version.published_by_user_id,
             budget_limit=float(version.budget_limit) if version.budget_limit is not None else None,
             created_at=version.created_at,
-            graph=WorkflowGraph.model_validate(version.graph),
+            graph=without_resolved_tools(WorkflowGraph.model_validate(version.graph)),
         )
 
     async def update_draft(
@@ -1639,7 +1649,9 @@ class WorkflowRegistryService:
             self.db,
             workflow=workflow,
             update_data={
-                "draft_graph": version.graph,
+                "draft_graph": without_resolved_tools(
+                    WorkflowGraph.model_validate(version.graph)
+                ).model_dump(mode="json"),
                 "draft_revision": workflow.draft_revision + 1,
             },
         )
