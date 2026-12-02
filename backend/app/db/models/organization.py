@@ -115,6 +115,9 @@ class Organization(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     slug: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     is_personal: Mapped[bool] = mapped_column(nullable=False, default=False, index=True)
+    whatsapp_personal_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Default-avatar colour slot 1..10 (`--avatar-*` ramp); null = auto from the id.
     avatar_color: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)

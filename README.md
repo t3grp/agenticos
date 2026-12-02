@@ -5,7 +5,8 @@
 <p>
   <b>Open-source, self-hosted AI agent platform for your company's AI teammates.</b><br>
   Build, run and govern agents on your own servers and models: shared chat, RAG, skills, a real browser, MCP, budgets, approvals and an audit trail.<br>
-  <sub>Apache-2.0 &middot; built on Pydantic AI</sub>
+  <sub>Apache-2.0 &middot; built on Pydantic AI</sub><br>
+  <sub><code>integrations/whatsapp-bridge/</code> is the GPL-3.0-only exception; see its <a href="integrations/whatsapp-bridge/NOTICE">NOTICE</a>.</sub>
 </p>
 
 <p>

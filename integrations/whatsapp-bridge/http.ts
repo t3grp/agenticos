@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Bridge, directJid, fitsText, Refused } from './bridge.ts';
+
+const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const MAX_STATE = 4 * 1024 * 1024;
+type Fields = Record<string, unknown>;
+function record(obj: unknown): obj is Fields {
+  return obj !== null && typeof obj === 'object' && !Array.isArray(obj);
+}
+function uuid(value: unknown): string {
+  if (typeof value !== 'string' || value.length !== 36 || !UUID.test(value)) throw new Refused(400);
+  return value;
+}
+function allowed(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > 100 ||
+      !value.every(jid => typeof jid === 'string' && directJid(jid) === jid)) throw new Refused(400);
+  return value;
+}
+async function start(bridge: Bridge, account: string, data: Fields) {
+  if (data.auth_state != null && !record(data.auth_state)) throw new Refused(400);
+  await bridge.start(account, uuid(data.generation), data.auth_state ?? null, allowed(data.allowed_chats));
+}
+async function payload(req: IncomingMessage, limit: number): Promise<Fields> {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new Refused(415);
+  if (Number(req.headers['content-length'] || 0) > limit) throw new Refused(413);
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length > limit) throw new Refused(413);
+    chunks.push(chunk);
+  }
+  let value: unknown;
+  try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new Refused(400); }
+  if (!record(value)) throw new Refused(400);
+  return value;
+}
+function reply(res: ServerResponse, status: number, obj: object) {
+  res.writeHead(status, {'Content-Type':'application/json','Cache-Control':'no-store'});
+  res.end(JSON.stringify(obj));
+}
+const digest = (s: string) => createHash('sha256').update(s).digest();
+
+export function controlServer(bridge: Bridge, secret: string) {
+  const expected = digest('Bearer '+secret);
+  return createServer({requestTimeout:20_000, headersTimeout:10_000},async (req,res) => {
+    try {
+      if (!timingSafeEqual(expected,digest(req.headers.authorization ?? ''))) throw new Refused(401);
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const route = /^\/internal\/v1\/accounts\/([^/]+)\/(start|stop|send|contacts)$/.exec(url.pathname);
+      if (!route) throw new Refused(404);
+      const account = uuid(route[1]);
+      const op = route[2];
+      if (op === 'contacts' && req.method === 'GET') {
+        return reply(res,200,{contacts:bridge.contacts(account,uuid(url.searchParams.get('generation')))});
+      }
+      if (req.method !== 'POST' || op === 'contacts') throw new Refused(405);
+      const data = await payload(req, op === 'start' ? MAX_STATE : 32_768);
+      const generation = uuid(data.generation);
+      if (op === 'start') await start(bridge,account,data);
+      if (op === 'stop') {
+        if (typeof data.logout !== 'boolean') throw new Refused(400);
+        await bridge.stop(account,generation,data.logout);
+      }
+      if (op === 'send') {
+        const chat = directJid(data.chat_id);
+        if (!chat || chat !== data.chat_id || !fitsText(data.text)) throw new Refused(400);
+        return reply(res,200,{message_id:await bridge.send(account,generation,chat,data.text)});
+      }
+      reply(res,200,{ok:true});
+    } catch (error) {
+      // Vendor and validation errors can carry decrypted messages or credentials.
+      reply(res,error instanceof Refused ? error.status : 502,{error:'request_failed'});
+    }
+  });
+}
+
+export function backendClient(origin: string, secret: string) {
+  const url = new URL(origin);
+  if (!['http:','https:'].includes(url.protocol) || url.username || url.password ||
+      url.search || url.hash) throw new Error('invalid_backend_url');
+  const root = new URL('/api/v1/channels/whatsapp-personal/bridge/',url);
+  const headers = {authorization:'Bearer '+secret,'content-type':'application/json'};
+  return {
+    async callback(route: 'auth-state'|'status'|'message', body: Fields) {
+      const encoded = JSON.stringify(body);
+      if (Buffer.byteLength(encoded) > MAX_STATE) throw new Error('callback_too_large');
+      const response = await fetch(new URL(route,root),{
+        method:'POST',headers,body:encoded,redirect:'error',signal:AbortSignal.timeout(10_000)
+      });
+      await response.body?.cancel();
+      if (!response.ok) throw new Error('callback_refused');
+    },
+    async reconcile(bridge: Bridge) {
+      const response = await fetch(new URL('sessions',root),{
+        headers,redirect:'error',signal:AbortSignal.timeout(15_000)
+      });
+      if (!response.ok || !response.body) throw new Error('reconcile_refused');
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        size += part.value.length;
+        if (size > 64 * 1024 * 1024) { await reader.cancel(); throw new Error('reconcile_too_large'); }
+        chunks.push(part.value);
+      }
+      const data: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (!record(data) || !Array.isArray(data.accounts)) throw new Error('invalid_sessions');
+      for (const row of data.accounts) {
+        if (!record(row)) throw new Error('invalid_session');
+        await start(bridge,uuid(row.account_id),row);
+      }
+    }
+  };
+}

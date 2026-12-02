@@ -435,10 +435,11 @@ jobs:
 
   test:
     # The required context, kept under its name: `main`'s ruleset requires `test`,
-    # and the suite itself now runs in `test-shard`. The `if:` follows the same
-    # active-run output gate; a failed shard does not skip it, and the first step
-    # refuses it.
-    needs: [changes, test-shard]
+    # and the suite itself now runs in `test-shard`. This aggregate waits on every
+    # suite it summarizes; `!cancelled()` keeps it active when a suite fails, and
+    # the first step refuses a failed shard or bridge suite. The PR placeholder
+    # policy skips this job before a runner starts.
+    needs: [changes, test-shard, test-whatsapp-bridge]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -463,6 +464,11 @@ jobs:
         env:
           TESTS: ${{ needs.test-shard.result }}
         run: make test-backend-jobs-check
+
+      - name: Require the WhatsApp bridge mock suite to have succeeded
+        env:
+          BRIDGE_TESTS: ${{ needs.test-whatsapp-bridge.result }}
+        run: make test-whatsapp-bridge-check
 
       - name: Download all three shards' coverage data
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -547,6 +553,34 @@ jobs:
           name: security-tests
           path: backend/security-tests.txt
           retention-days: 90
+
+  test-whatsapp-bridge:
+    needs: changes
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: 24
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install bridge dependencies without running package scripts
+        working-directory: integrations/whatsapp-bridge
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Run mocked socket tests
+        working-directory: integrations/whatsapp-bridge
+        run: bun run test
 
   lint-frontend:
     needs: changes

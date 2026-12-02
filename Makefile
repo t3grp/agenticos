@@ -599,6 +599,11 @@ test:
 test-backend-jobs-check:
 	@test "$(TESTS)" = success
 
+# The aggregate `test` job also requires the bridge's mocked-socket suite.
+.PHONY: test-whatsapp-bridge-check
+test-whatsapp-bridge-check:
+	@test "$(BRIDGE_TESTS)" = success
+
 test-backend-reports-check:
 	@for shard in $$(seq 1 $(BACKEND_SHARDS)); do test -s "backend/.coverage.shard$$shard" || exit 1; done
 	@test "$$(find backend -maxdepth 1 -name ".coverage.shard*" -type f | wc -l | tr -d " ")" = $(BACKEND_SHARDS)
