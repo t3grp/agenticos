@@ -200,6 +200,15 @@ class ChannelBotCreate(BaseSchema):
     )
 
     @model_validator(mode="after")
+    def _personal_whatsapp_uses_account_linking(self) -> ChannelBotCreate:
+        """Keep the unfinished personal-account flow out of generic bot creation."""
+        if self.platform == "whatsapp_personal":
+            raise ValueError(
+                "Personal WhatsApp accounts must use the dedicated account-linking flow"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _default_acknowledgement(self) -> ChannelBotCreate:
         """Choose a supported reaction only when creation omitted the setting."""
         if "ack_reaction" not in self.model_fields_set:
