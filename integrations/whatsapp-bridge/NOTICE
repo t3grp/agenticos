@@ -1,0 +1,4 @@
+This directory is licensed under GPL-3.0-only; see LICENSE. It is the only
+GPL-licensed component in this repository. All other AgenticOS code remains
+licensed under Apache-2.0. Baileys and libsignal are separate dependencies
+under their own licenses.

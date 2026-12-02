@@ -16,6 +16,8 @@ def require_identity_scope(platform: str, server_url: str) -> None:
     """Refuse an unscoped Matrix lookup rather than trusting legacy global links."""
     if platform == "matrix" and not server_url:
         raise ValueError("Matrix identities require a homeserver scope")
+    if platform == "whatsapp_personal" and not server_url:
+        raise ValueError("Personal WhatsApp identities require an account scope")
 
 
 async def get_by_id(

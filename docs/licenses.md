@@ -10,7 +10,10 @@
     reviewed and settled - the AGPL component, which has a section of its own, and
     the Redis image, which was replaced.
 
-AgenticOS itself is Apache-2.0 (`LICENSE`, `NOTICE`). What a deployment actually
+AgenticOS core is Apache-2.0 (`LICENSE`, `NOTICE`). The separate WhatsApp bridge
+in `integrations/whatsapp-bridge/` is the only project-code exception; it is
+licensed under GPL-3.0-only and has its own `LICENSE` and `NOTICE`. It is not part
+of the backend or frontend images described here. What a deployment actually
 runs is that code plus roughly five hundred third-party packages, two Debian-based
 images, a handful of fonts and icons, and whatever services and models the
 deployment connects. This page is the review of all of that: what is in scope,

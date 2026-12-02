@@ -67,6 +67,7 @@ ChannelType = Literal[
     "discord",
     "imessage",
     "matrix",
+    "whatsapp_personal",
 ]
 
 # Default access policy applied to new channel bots.  Imported by models and
@@ -222,6 +223,7 @@ PLATFORM_NAMES: dict[str, str] = {
     "discord": "Discord",
     "matrix": "Matrix",
     "whatsapp": "WhatsApp",
+    "whatsapp_personal": "WhatsApp (personal)",
     "sms": "SMS",
     "imessage": "iMessage",
     "email": "Email",

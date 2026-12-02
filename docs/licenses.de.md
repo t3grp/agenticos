@@ -1,5 +1,5 @@
 ---
-source_sha: "54831c55840b"
+source_sha: "1c3891c8286e"
 ---
 
 # Lizenzen und Drittanbieter-Hinweise { #licences-and-third-party-notices }
@@ -15,13 +15,16 @@ source_sha: "54831c55840b"
     wurden geprüft und abgeschlossen - die AGPL-Komponente, die einen eigenen
     Abschnitt hat, und das Redis-Image, das ersetzt wurde.
 
-AgenticOS selbst ist Apache-2.0 (`LICENSE`, `NOTICE`). Was ein Deployment
-tatsächlich ausführt, ist dieser Code plus rund fünfhundert Drittanbieter-Pakete,
-zwei Debian-basierte Images, eine Handvoll Fonts und Icons sowie alle Dienste und
-Modelle, die das Deployment anbindet. Diese Seite ist die Prüfung all dessen: was
-im Umfang liegt, wie das Inventar entsteht, was jede Lizenzfamilie verlangt und
-wie das beantwortet wird, und was zu tun ist, wenn sich eine Abhängigkeit oder ein
-Modell ändert.
+Der AgenticOS-Kern steht unter Apache-2.0 (`LICENSE`, `NOTICE`). Die separate
+WhatsApp-Bridge in `integrations/whatsapp-bridge/` ist die einzige Ausnahme im
+Projektcode; sie steht unter GPL-3.0-only und hat eine eigene `LICENSE` und
+`NOTICE`. Sie gehört nicht zu den hier beschriebenen Backend- oder Frontend-
+Images. Was ein Deployment tatsächlich ausführt, ist dieser Code plus rund
+fünfhundert Drittanbieter-Pakete, zwei Debian-basierte Images, eine Handvoll Fonts
+und Icons sowie alle Dienste und Modelle, die das Deployment anbindet. Diese Seite
+ist die Prüfung all dessen: was im Umfang liegt, wie das Inventar entsteht, was
+jede Lizenzfamilie verlangt und wie das beantwortet wird, und was zu tun ist, wenn
+sich eine Abhängigkeit oder ein Modell ändert.
 
 ## Was im Umfang liegt { #what-is-in-scope }
 

@@ -1,5 +1,5 @@
 ---
-source_sha: "54831c55840b"
+source_sha: "1c3891c8286e"
 ---
 
 # Licencias y avisos de terceros { #licences-and-third-party-notices }
@@ -15,12 +15,16 @@ source_sha: "54831c55840b"
     revisaron y se zanjaron — el componente AGPL, que tiene una sección propia, y
     la imagen de Redis, que se sustituyó.
 
-AgenticOS en sí es Apache-2.0 (`LICENSE`, `NOTICE`). Lo que un despliegue ejecuta
-de verdad es ese código más unos quinientos paquetes de terceros, dos imágenes
-basadas en Debian, un puñado de tipografías e iconos, y los servicios y modelos
-que ese despliegue conecte. Esta página es la revisión de todo eso: qué entra en
-el alcance, cómo se produce el inventario, qué pide cada familia de licencias y
-cómo se le responde, y qué hacer cuando cambia una dependencia o un modelo.
+El núcleo de AgenticOS está bajo Apache-2.0 (`LICENSE`, `NOTICE`). El puente de
+WhatsApp independiente en `integrations/whatsapp-bridge/` es la única excepción
+en el código del proyecto: está bajo GPL-3.0-only y tiene su propio `LICENSE` y
+`NOTICE`. No forma parte de las imágenes de backend ni frontend descritas aquí.
+Lo que un despliegue ejecuta de verdad es ese código más unos quinientos paquetes
+de terceros, dos imágenes basadas en Debian, un puñado de tipografías e iconos, y
+los servicios y modelos que ese despliegue conecte. Esta página es la revisión de
+todo eso: qué entra en el alcance, cómo se produce el inventario, qué pide cada
+familia de licencias y cómo se le responde, y qué hacer cuando cambia una
+dependencia o un modelo.
 
 ## Qué entra en el alcance { #what-is-in-scope }
 
