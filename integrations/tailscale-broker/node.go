@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 
 	"tailscale.com/client/local"
 	"tailscale.com/ipn/ipnstate"
@@ -13,6 +14,8 @@ type tailnetNode interface {
 	Status(context.Context) (*ipnstate.Status, error)
 	StartLoginInteractive(context.Context) error
 	Logout(context.Context) error
+	// Dial is used only by serveSMB, with an address it took from this node.
+	Dial(ctx context.Context, network, address string) (net.Conn, error)
 	Close() error
 }
 
@@ -66,6 +69,14 @@ func (n *tsnetNode) Logout(ctx context.Context) error {
 		return errors.New("tsnet logout failed")
 	}
 	return nil
+}
+
+func (n *tsnetNode) Dial(ctx context.Context, network, address string) (net.Conn, error) {
+	conn, err := n.server.Dial(ctx, network, address)
+	if err != nil {
+		return nil, errors.New("tailnet dial failed")
+	}
+	return conn, nil
 }
 
 func (n *tsnetNode) Close() error {

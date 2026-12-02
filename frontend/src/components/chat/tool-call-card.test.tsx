@@ -118,7 +118,7 @@ describe("a tool call in the transcript", () => {
   it("marks a tool that failed", () => {
     card({ status: "error", result: "boom" });
 
-    expect(screen.getByLabelText("Failed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Failed/ })).toBeInTheDocument();
   });
 
   it("says a parked call is waiting rather than showing it as running", () => {
@@ -154,9 +154,9 @@ describe("a tool call in the transcript", () => {
       status: "awaiting_answer",
       result: undefined,
     });
-    expect(screen.getByRole("button", { name: /Question for you\s*Which plans\?/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Question for you.*Which plans\?/ })).toBeVisible();
     expect(
-      screen.getByRole("button", { name: /Question for you\s*When should it run\?/ }),
+      screen.getByRole("button", { name: /Question for you.*When should it run\?/ }),
     ).toBeVisible();
   });
 
@@ -181,6 +181,7 @@ describe("a tool call in the transcript", () => {
 
     expect(screen.queryByText("Searching the documents")).toBeNull();
     expect(screen.getByText("Knowledge Base Search")).toBeInTheDocument();
+    expect(document.querySelector('[data-state="idle"]')).toBeInTheDocument();
     expect(screen.queryByText("Running")).toBeNull();
     expect(screen.queryByLabelText("Failed")).toBeNull();
   });
@@ -425,4 +426,24 @@ it("serializes large result payloads only on explicit expansion", async () => {
   } finally {
     stringify.mockRestore();
   }
+});
+
+it("opens a compact card naming the call, with arguments and result to copy", async () => {
+  card({ name: "create_issue", args: { title: "Late parcel" }, result: "opened" });
+  expect(row()).toHaveClass("ring-1");
+
+  await open();
+
+  expect(screen.getByText("create_issue")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Copy arguments" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy result" })).toBeInTheDocument();
+});
+
+it("says how long a finished call took, and nothing when it was not recorded", () => {
+  const { unmount } = card({ durationMs: 12_000 });
+  expect(row()).toHaveTextContent("12s");
+  unmount();
+
+  card();
+  expect(row()).not.toHaveTextContent(/\d+s/);
 });

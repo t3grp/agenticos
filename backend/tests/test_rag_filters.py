@@ -33,8 +33,8 @@ pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
 
 class TestVocabularies:
-    def test_source_is_the_four_code_set_origins(self):
-        assert sorted(SOURCE_VOCABULARY) == ["gdrive", "local", "s3", "upload"]
+    def test_source_is_the_five_code_set_origins(self):
+        assert sorted(SOURCE_VOCABULARY) == ["gdrive", "local", "s3", "smb", "upload"]
         assert Source.UPLOAD == "upload"
 
     def test_document_type_vocabulary_is_extensions_without_dots(self):

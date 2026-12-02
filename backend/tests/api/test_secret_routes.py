@@ -172,6 +172,7 @@ class TestListing:
             "mcp_oauth_client",
             "openai_codex",
             "openai_chatgpt",
+            "smb_account",
             "smtp_account",
         }
         assert all(entry["json_schema"]["properties"] for entry in response.json()["items"])

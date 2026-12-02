@@ -66,6 +66,7 @@ jobs:
       backend: ${{ steps.reused.outputs.backend || steps.scope.outputs.backend }}
       frontend: ${{ steps.reused.outputs.frontend || steps.scope.outputs.frontend }}
       e2e: ${{ steps.reused.outputs.e2e || steps.scope.outputs.e2e }}
+      smb_broker: ${{ steps.reused.outputs.smb_broker || steps.scope.outputs.smb_broker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,6 +86,7 @@ jobs:
           echo "backend=false" >> "$GITHUB_OUTPUT"
           echo "frontend=false" >> "$GITHUB_OUTPUT"
           echo "e2e=false" >> "$GITHUB_OUTPUT"
+          echo "smb_broker=false" >> "$GITHUB_OUTPUT"
 
       - name: Work out which suites the changed paths require
         id: scope
@@ -217,6 +219,43 @@ jobs:
     # every include pattern matches a real file, every platform module is
     # gated, and the `[[tool.ty.overrides]]` list has not drifted from it. It
     # runs in the `test-shard` jobs, where a database exists.
+
+  test-smb-broker:
+    name: Test Tailscale broker and vendored SMB client
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: integrations/tailscale-broker/go.mod
+          cache-dependency-path: integrations/tailscale-broker/go.sum
+      - name: Test the broker and pinned SMB client modules
+        run: |
+          cd integrations/tailscale-broker
+          go test -tags=ts_omit_webclient ./...
+          (cd third_party-go-smb2 && go test ./...)
+
+  smb-samba-integration:
+    name: SMB Samba integration fixture
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: integrations/tailscale-broker/go.mod
+          cache-dependency-path: integrations/tailscale-broker/go.sum
+      - name: Run the disposable Samba share fixture
+        run: bash integrations/tailscale-broker/testdata/samba/run.sh
 
   test-shard:
     needs: changes

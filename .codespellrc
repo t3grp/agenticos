@@ -48,7 +48,8 @@
 #   fulfilment British English, consistent with the prose style above.
 #   trough     The low point of an economic cycle, paired with its peak.
 #   mape       Mean Absolute Percentage Error, a forecast accuracy measure.
-ignore-words-list = dependant,nam,adres,ue,couldn,re-use,re-declaring,selectin,ans,oraz,jest,informacji,falied,instrucitons,ist,sie,unter,referenz,plattform,afterall,foto,convertor,convertors,tekst,tabel,fulfilment,trough,mape,connexion
+#   browseable Samba's documented `smb.conf` setting name.
+ignore-words-list = dependant,nam,adres,ue,couldn,re-use,re-declaring,selectin,ans,oraz,jest,informacji,falied,instrucitons,ist,sie,unter,referenz,plattform,afterall,foto,convertor,convertors,tekst,tabel,fulfilment,trough,mape,connexion,browseable
 
 # Lockfiles, generated code, uploaded media, the third-party licence texts and
 # the translated message catalogs and documentation pages are not English prose.
