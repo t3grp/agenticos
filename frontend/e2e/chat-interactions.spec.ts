@@ -391,13 +391,18 @@ for (const columnWidth of [600, 760]) {
     await expect(agent).toBeVisible();
     // The home composer has no Model picker: open a real conversation so the
     // test exercises the conversation composer and its controls.
+    const conversationTitle = `Composer width ${columnWidth}`;
     const created = await page.request.post("/api/conversations", {
-      data: { title: `Composer width ${columnWidth}` },
+      data: { title: conversationTitle },
     });
     expect(created.ok()).toBe(true);
     const conversationId = idFrom(await created.json());
     await page.goto(`/chat?id=${conversationId}`);
+    await expect(
+      page.getByRole("button", { name: conversationTitle, exact: true }),
+    ).toHaveAttribute("aria-current", "true");
     const composer = page.locator(".composer-box");
+    await expect(composer).toBeVisible();
     const workspace = composer.getByRole("button", { name: "Open workspace", exact: true });
     await expect(composer.getByRole("button", { name: "Model", exact: true })).toBeVisible();
     await expect(workspace).toBeVisible();
