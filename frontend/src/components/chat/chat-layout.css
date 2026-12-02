@@ -681,8 +681,8 @@
     -webkit-line-clamp: 1;
   }
   .chat-layout .chat-home-column .chat-home-inbox {
-    /* Reserve the full populated preview height so clearing it does not shift the centered composer. */
-    min-block-size: 11.25rem;
+    /* Two 44px topics with 16px row padding, the 36px link, and its 8px auto gap. */
+    min-block-size: 10.25rem;
     margin-block-end: 8px;
   }
 }

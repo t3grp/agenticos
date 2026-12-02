@@ -352,11 +352,6 @@ for (const theme of ["light", "dark"] as const) {
     const controlsBox = await controls.boundingBox();
     expect(controlsBox?.width).toBeGreaterThanOrEqual(43.5);
     expect(controlsBox?.height).toBeGreaterThanOrEqual(43.5);
-    await controls.click();
-    const settings = page.locator("[data-chat-settings-panel]");
-    await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
-    await settings.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(settings).toHaveCount(0);
     showInbox = false;
     await page.reload();
     await expect(inbox).toHaveAttribute("aria-hidden", "true");
@@ -375,6 +370,14 @@ for (const theme of ["light", "dark"] as const) {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
+    // Opening the floating controls scrolls the home column by 8px to reveal
+    // the control. Keep that unrelated scroll out of the before/after geometry
+    // comparison above.
+    await controls.click();
+    const settings = page.locator("[data-chat-settings-panel]");
+    await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
+    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(settings).toHaveCount(0);
   });
 }
 
