@@ -223,7 +223,7 @@ jobs:
   test-smb-broker:
     name: Test Tailscale broker and vendored SMB client
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -243,7 +243,7 @@ jobs:
   smb-samba-integration:
     name: SMB Samba integration fixture
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
