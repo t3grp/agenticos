@@ -335,6 +335,7 @@ for (const theme of ["light", "dark"] as const) {
     const inbox = page.locator(".chat-home-inbox");
     await expect(inbox).toHaveAttribute("aria-busy", "false");
     await expect(inbox.locator("li")).toHaveCount(2);
+    const populatedInboxHeight = (await inbox.boundingBox())?.height;
     const controls = page
       .locator("[data-chat-floating-controls]")
       .getByRole("button", { name: "Chat controls", exact: true });
@@ -346,20 +347,18 @@ for (const theme of ["light", "dark"] as const) {
         return box ? box.y >= 0 && box.y + box.height <= 725 : false;
       })
       .toBe(true);
+    // Capture the layout before Playwright scrolls this short page to click the floating control.
+    const populated = await composer.boundingBox();
     const controlsBox = await controls.boundingBox();
     expect(controlsBox?.width).toBeGreaterThanOrEqual(43.5);
     expect(controlsBox?.height).toBeGreaterThanOrEqual(43.5);
-    await controls.click();
-    const settings = page.locator("[data-chat-settings-panel]");
-    await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
-    await settings.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(settings).toHaveCount(0);
-    const populated = await composer.boundingBox();
     showInbox = false;
     await page.reload();
     await expect(inbox).toHaveAttribute("aria-hidden", "true");
     await expect(inbox).toBeEmpty();
     await expect(page.getByRole("link", { name: "Open inbox", exact: true })).toHaveCount(0);
+    const emptyInboxHeight = (await inbox.boundingBox())?.height;
+    expect(emptyInboxHeight).toBeCloseTo(populatedInboxHeight ?? -1, 0);
     await expect
       .poll(async () => (await composer.boundingBox())?.y)
       .toBeCloseTo(populated?.y ?? -1, 0);
@@ -371,6 +370,14 @@ for (const theme of ["light", "dark"] as const) {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
+    // Opening the floating controls scrolls the home column by 8px to reveal
+    // the control. Keep that unrelated scroll out of the before/after geometry
+    // comparison above.
+    await controls.click();
+    const settings = page.locator("[data-chat-settings-panel]");
+    await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
+    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(settings).toHaveCount(0);
   });
 }
 
