@@ -108,6 +108,8 @@ CI_ONLY_TARGETS = {
     # The same transport for the backend shards: `make test` runs the suite, these
     # check the shards finished and apply its gate to their combined data (#119).
     "test-backend-jobs-check",
+    # The required `test` context also gates on the mocked WhatsApp bridge suite.
+    "test-whatsapp-bridge-check",
     "test-backend-reports-check",
     "test-backend-merge",
     # Proves the time-balanced shards ran every file exactly once, and records the

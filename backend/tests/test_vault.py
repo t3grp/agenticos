@@ -167,6 +167,7 @@ class TestOwnerBinding:
         with pytest.raises(BadRequestError):
             unseal(sealed.ciphertext, scope=VaultScope.user(uuid.uuid4()))
 
+    @pytest.mark.security
     def test_channel_account_secret_is_bound_to_org_account_and_owner(self):
         organization_id = uuid.uuid4()
         account_id = uuid.uuid4()

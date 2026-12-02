@@ -19,6 +19,7 @@ El núcleo de AgenticOS está bajo Apache-2.0 (`LICENSE`, `NOTICE`). El puente d
 WhatsApp independiente en `integrations/whatsapp-bridge/` es la única excepción
 en el código del proyecto: está bajo GPL-3.0-only y tiene su propio `LICENSE` y
 `NOTICE`. No forma parte de las imágenes de backend ni frontend descritas aquí.
+
 Lo que un despliegue ejecuta de verdad es ese código más unos quinientos paquetes
 de terceros, dos imágenes basadas en Debian, un puñado de tipografías e iconos, y
 los servicios y modelos que ese despliegue conecte. Esta página es la revisión de
