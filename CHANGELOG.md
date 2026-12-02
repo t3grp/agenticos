@@ -19,31 +19,6 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
-### Added
-
-- Read-only Network share (Tailscale) knowledge sources use organization connections, Vault-held SMB accounts, incremental daily sync and manual Sync now. Network workers supervise parsing with the ingestion memory limit.
-
-### Upgrading
-
-- Apply `0377_smb_source_binding.py` before using SMB sources. Enable the existing Tailscale broker on API and network workers, retain a system worker for scheduling and cleanup, and include `network` in explicit worker pool configurations. Keep the feature disabled until controlled test acceptance passes.
-
-### Fixed
-
-- A status read of an eval run no longer returns 429 while the run's own comparison holds the organization comparison claim; only another comparison refuses it.
-- The authoring assistant no longer adds `babysit_pr`, `burst`, `council`, `harness` or `sol_loop` by proposal: their tools reach GitHub, a sandbox session or another agent, so their limits are set in the Builder like the other reaches-outside capabilities. New `agent_messages`, `eval_tool_tuning`, `proof_scenario` and `secret_request` stay inside the deployment.
-- A browse restored under the output guard stays at that sign-in's origin again: the sync had dropped the protected-origin pin from the request interceptor.
-- A live approval card is no longer answerable by any holder of `approvals:decide`: a member or builder holds it at `OWN` for runs they started, which is the approvals queue's own-run exception, not a live-card authority. The live path admits only a privileged decider, or the run's own person answering their own platform call that always asks.
-- A legacy platform call named `agenticos_*` is again releasable only by its own person: the sync had taken upstream's mark-only rule, so an operator could approve a member's unmarked legacy platform call.
-- An API key, impersonated session or fired routine no longer reads its issuer's approvals queue: the `OWN` queue is the signed-in person's own waiting approvals, and a subject that is not the person at the keyboard reads none.
-- Isolated eval runs execute the new read-only tools that stay inside the deployment (`agent_messages`, `harness_sessions`, `proof_scenario_verdict`) and hold the ones that reach GitHub (`babysit_pr` checks and rate limit).
-- A protected browser sign-in is restored again: the sync had dropped the restore from `open_page`, so its cookies were never written and the output guard was never installed, and a malformed context id could fall back to the default context. The restore, the guard, and the malformed-context refusal are back.
-- The Files panel opens from the workspace tabs again: the tabs drive only the workspace host, and the panel answered only to the panel store, so a tab-opened panel stayed empty. Either owner opening now shows it, and a host close also clears the store.
-
-### Upstream sync
-
-- Sync to upstream v1.100.0 (`6644f74fe`, 2026-11-30), including v1.99.0. Applies migrations through `0392_mcp_app_approvals`, joined to the t3 chain by merge revision `0393_merge_t3_v11000` (parents `0392_mcp_app_approvals` and `0391_merge_t3_v1980`); the chain has a single head. Version files stay at 1.95.0 until the next release cut.
-- English-only fork: no new translations are taken; non-English catalogs and translated docs stay retired as before.
-- **Breaking: reusable Event Source webhook URLs** (upstream 1.98.0). `POST /api/v1/webhooks/{source_id}` replaces `POST /api/v1/webhooks/sources/{source_id}` with no alias or redirect; update sender URLs and path-based ingress rules together at cutover. The old path now returns 404. All in-repo senders already use the new URL builder.
 ## [1.100.0] - 2026-11-30
 
 ### Added
@@ -51,6 +26,8 @@ Two things are versioned separately from this file and worth knowing about:
 - Call available workflow actions and MCP tools directly by namespace in Python with actions. Publishing freezes the callable toolset. Calls retain the workflow's permission, approval, budget, and retry checks.
 - Pass resource references and other action settings as keyword arguments to direct Python calls, including tables and published agents. The code editor offers these calls with their argument names.
 - Make workflow tools available automatically in Python with actions. Insert calls at the cursor and manage existing function bindings without an extra setup form.
+
+- Read-only Network share (Tailscale) knowledge sources use organization connections, Vault-held SMB accounts, incremental daily sync and manual Sync now. Network workers supervise parsing with the ingestion memory limit.
 
 ### Changed
 
@@ -70,10 +47,28 @@ Two things are versioned separately from this file and worth knowing about:
 
 - The Stav.ai model list in the Add model form follows the profile's region: EU only and EEA only list only the models a run there may use, and changing the region lists again. The chat's model picker lists, creates and reuses Stav.ai profiles in the current model's region, else the default one. Before, an EU only profile could be saved on a model with no EU endpoint and its first run was refused with HTTP 403. (#3526)
 
+- A status read of an eval run no longer returns 429 while the run's own comparison holds the organization comparison claim; only another comparison refuses it.
+- The authoring assistant no longer adds `babysit_pr`, `burst`, `council`, `harness` or `sol_loop` by proposal: their tools reach GitHub, a sandbox session or another agent, so their limits are set in the Builder like the other reaches-outside capabilities. New `agent_messages`, `eval_tool_tuning`, `proof_scenario` and `secret_request` stay inside the deployment.
+- A browse restored under the output guard stays at that sign-in's origin again: the sync had dropped the protected-origin pin from the request interceptor.
+- A live approval card is no longer answerable by any holder of `approvals:decide`: a member or builder holds it at `OWN` for runs they started, which is the approvals queue's own-run exception, not a live-card authority. The live path admits only a privileged decider, or the run's own person answering their own platform call that always asks.
+- A legacy platform call named `agenticos_*` is again releasable only by its own person: the sync had taken upstream's mark-only rule, so an operator could approve a member's unmarked legacy platform call.
+- An API key, impersonated session or fired routine no longer reads its issuer's approvals queue: the `OWN` queue is the signed-in person's own waiting approvals, and a subject that is not the person at the keyboard reads none.
+- Isolated eval runs execute the new read-only tools that stay inside the deployment (`agent_messages`, `harness_sessions`, `proof_scenario_verdict`) and hold the ones that reach GitHub (`babysit_pr` checks and rate limit).
+- A protected browser sign-in is restored again: the sync had dropped the restore from `open_page`, so its cookies were never written and the output guard was never installed, and a malformed context id could fall back to the default context. The restore, the guard, and the malformed-context refusal are back.
+- The Files panel opens from the workspace tabs again: the tabs drive only the workspace host, and the panel answered only to the panel store, so a tab-opened panel stayed empty. Either owner opening now shows it, and a host close also clears the store.
+
 ### Upgrading
 
 - Finish paused Python workflow nodes and agent Code Mode approval executions before upgrading. Saved continuations include exact interpreter and harness versions; checkpoints from the old runtime are deliberately rejected without executing pending calls. Inspect already completed effects before starting replacement work manually.
 - The installed updater is a copy. To get this change, run `deploy/updater/install.py` again as root with the same arguments from a checkout that has it, then `systemctl restart agenticos-updater` while no update is in progress.
+
+- Apply `0377_smb_source_binding.py` before using SMB sources. Enable the existing Tailscale broker on API and network workers, retain a system worker for scheduling and cleanup, and include `network` in explicit worker pool configurations. Keep the feature disabled until controlled test acceptance passes.
+
+### Upstream sync
+
+- Sync to upstream v1.100.0 (`6644f74fe`, 2026-11-30), including v1.99.0. Applies migrations through `0392_mcp_app_approvals`, joined to the t3 chain by merge revision `0393_merge_t3_v11000` (parents `0392_mcp_app_approvals` and `0391_merge_t3_v1980`); the chain has a single head. Version files moved to 1.100.0 at the release cut.
+- English-only fork: no new translations are taken; non-English catalogs and translated docs stay retired as before.
+- **Breaking: reusable Event Source webhook URLs** (upstream 1.98.0). `POST /api/v1/webhooks/{source_id}` replaces `POST /api/v1/webhooks/sources/{source_id}` with no alias or redirect; update sender URLs and path-based ingress rules together at cutover. The old path now returns 404. All in-repo senders already use the new URL builder.
 
 ## [1.99.0] - 2026-11-29
 
@@ -23522,7 +23517,7 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.95.0-t3.3...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.100.0-t3.1...HEAD
 [1.100.0]: https://github.com/vstorm-co/agenticos/compare/v1.99.0...v1.100.0
 [1.99.0]: https://github.com/vstorm-co/agenticos/compare/v1.98.0...v1.99.0
 [1.98.0]: https://github.com/vstorm-co/agenticos/compare/v1.97.0...v1.98.0
