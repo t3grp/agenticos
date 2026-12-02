@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Locator, WebSocketRoute } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import { AUTH_STATE, SEEDED_AGENT_NAME, readAppearanceAs } from "./helpers";
@@ -391,7 +392,9 @@ for (const columnWidth of [600, 760]) {
     await expect(agent).toBeVisible();
     // The home composer has no Model picker: open a real conversation so the
     // test exercises the conversation composer and its controls.
-    const conversationTitle = `Composer width ${columnWidth}`;
+    // repeat-each leaves earlier fixture conversations in the sidebar; give this
+    // row a unique title so the selected-conversation assertion is unambiguous.
+    const conversationTitle = `Composer width ${columnWidth} ${randomUUID()}`;
     const created = await page.request.post("/api/conversations", {
       data: { title: conversationTitle },
     });
