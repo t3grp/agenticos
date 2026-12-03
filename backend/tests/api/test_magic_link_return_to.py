@@ -159,7 +159,10 @@ class TestTheTokenCarriesIt:
         )
 
         with pytest.MonkeyPatch.context() as patched:
-            patched.setattr(user_repo, "get_by_id_for_update", AsyncMock(return_value=user))
+            # The consume reads without a row lock (the claim re-validates
+            # nonce, credential version and active flag in its write
+            # predicate), so the plain read is the one to stub.
+            patched.setattr(user_repo, "get_by_id", AsyncMock(return_value=user))
             patched.setattr(user_repo, "claim_magic_link", AsyncMock(return_value=True))
             consumed, return_to = await service.consume_magic_link_token(token)
 
@@ -174,7 +177,10 @@ class TestTheTokenCarriesIt:
         )
 
         with pytest.MonkeyPatch.context() as patched:
-            patched.setattr(user_repo, "get_by_id_for_update", AsyncMock(return_value=user))
+            # The consume reads without a row lock (the claim re-validates
+            # nonce, credential version and active flag in its write
+            # predicate), so the plain read is the one to stub.
+            patched.setattr(user_repo, "get_by_id", AsyncMock(return_value=user))
             patched.setattr(user_repo, "claim_magic_link", AsyncMock(return_value=True))
             _, return_to = await service.consume_magic_link_token(token)
 
