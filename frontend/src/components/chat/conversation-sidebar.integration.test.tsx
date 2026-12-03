@@ -1251,7 +1251,8 @@ describe("conversation row keyboard access and actions", () => {
 
     await userEvent.click(within(list()).getByRole("button", { name: "Conversation actions" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
-    const input = within(list()).getByRole("textbox", { name: "Rename" });
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    const input = within(dialog).getByRole("textbox", { name: "Rename" });
     await waitFor(() => expect(input).toHaveFocus());
     await userEvent.clear(input);
     await userEvent.type(input, "Revised quarterly numbers");
@@ -1263,7 +1264,7 @@ describe("conversation row keyboard access and actions", () => {
       }),
     );
     expect(apiClient.patch).toHaveBeenCalledTimes(1);
-    expect(within(list()).getByRole("button", { name: "Quarterly numbers" })).toHaveFocus();
+    expect(within(list()).getByRole("button", { name: "Conversation actions" })).toHaveFocus();
     expect(useConversationStore.getState().currentConversationId).toBeNull();
   });
 
@@ -1274,18 +1275,21 @@ describe("conversation row keyboard access and actions", () => {
 
     await userEvent.click(trigger);
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
-    const input = within(list()).getByRole("textbox", { name: "Rename" });
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    const input = within(dialog).getByRole("textbox", { name: "Rename" });
     await userEvent.clear(input);
     await userEvent.type(input, "Cancelled title");
     await userEvent.keyboard("{Escape}");
 
     expect(apiClient.patch).not.toHaveBeenCalled();
-    expect(within(list()).getByRole("button", { name: "Quarterly numbers" })).toHaveFocus();
+    expect(trigger).toHaveFocus();
     await userEvent.click(trigger);
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
-    expect(within(list()).getByRole("textbox", { name: "Rename" })).toHaveValue(
-      "Quarterly numbers",
-    );
+    expect(
+      within(screen.getByRole("dialog", { name: "Rename" })).getByRole("textbox", {
+        name: "Rename",
+      }),
+    ).toHaveValue("Quarterly numbers");
   });
 
   it.each([
