@@ -544,11 +544,12 @@ install developer tools separately. **Sign in** starts the agent's own browser
 OAuth flow. Desktop builds that opt into `claude-subscription-cli` use Claude Code's
 native login in a separate local window and a private profile scoped to the server
 and account; CLI output and code entry stay on this computer. This feature is off by
-default and unavailable to web and mobile builds. **Refresh status** checks sign-in
-explicitly. Returning focus to the app does not repeatedly probe the credential
+default and available only in Windows Desktop builds. Web, macOS, Linux and mobile
+builds cannot use it. **Refresh status** checks sign-in explicitly. Returning
+focus to the app does not repeatedly probe the credential
 store; successful sign-in and setup refresh the status automatically.
 
-The Claude subscription CLI option is disabled by default and is available only in Desktop packages built with that feature; a server deployment alone cannot enable it. Install Claude Code from Anthropic first. Desktop runs the `claude` executable found on `PATH` or in standard install locations and does not verify its publisher; continue only if you trust that local executable, since it receives your sign-in. After sign-in, open a saved conversation, choose a full-access folder, then select **Open Claude Code terminal**. A native confirmation explains that the CLI has the operating-system account's file, command and network access. AgenticOS server workspace, approval, budget and output policies do not apply. The terminal is a separate local window: chat messages are not forwarded to it, and its input and output remain on this computer. Server and user profiles are stored separately. Web and mobile builds cannot use this feature.
+The Claude subscription CLI option is disabled by default and is available only in Windows Desktop packages built with that feature; a server deployment alone cannot enable it. Install Claude Code from Anthropic first. Desktop runs the `claude` executable found on `PATH` or in standard install locations and does not verify its publisher; continue only if you trust that local executable, since it receives your sign-in. After sign-in, open a saved conversation, choose a full-access folder, then select **Open Claude Code terminal**. A native confirmation explains that the CLI has the operating-system account's file, command and network access. AgenticOS server workspace, approval, budget and output policies do not apply. The terminal is a separate local window: chat messages are not forwarded to it, and its input and output remain on this computer. Server and user profiles are stored separately. Other Desktop, web and mobile builds cannot use this feature.
 
 In desktop builds without the Claude subscription CLI option, **Chat controls → Tools & files → Coding agent** offers **Claude Code** or **Codex**, even when the published capability is disabled or absent. The app prepares local file tools and opens the native folder picker unless the current folder already has a full-access grant. Cancelling leaves the previous settings unchanged. **Use agent setting** restores the published configuration. With the opt-in CLI option, Claude Code is removed from this chat/ACP selector; its subscription account is used only by the separate interactive terminal.
 
@@ -661,7 +662,7 @@ The upstream stable **App release** workflow remains under
 `.github/workflows-disabled` on the T3 branch. The enabled **T3 App release**
 workflow (`.github/workflows/app-release.yml`) runs only by manual dispatch for
 an existing published `v1.MINOR.PATCH-t3.N` release whose commit is on `t3`. It
-builds the four Desktop targets and uploads run-scoped GitHub Actions artifacts
+builds the Windows Desktop target and uploads run-scoped GitHub Actions artifacts
 for 30 days. It does not publish GitHub Release assets or updater manifests and
 signatures. The `claude_subscription_cli` input defaults to `false`; selecting
 `true` explicitly adds the `claude-subscription-cli` Cargo feature, and the
@@ -682,7 +683,10 @@ iOS also requires the TestFlight flag below. This does not disable regular CI
 builds. Until distribution is enabled, follow
 [mobile self-installation](mobile.md#availability-and-self-installation).
 
-Configure the `apps-release` GitHub environment before running a release:
+The following `apps-release` environment and secret configuration applies to
+the upstream stable release workflow only. The T3 feature-artifact workflow
+above does not use this environment or its signing, updater, Homebrew, Android,
+or TestFlight secrets:
 
 - Stable macOS signing: secrets `MACOS_SELF_SIGNED_P12`, `MACOS_SELF_SIGNED_P12_PASSWORD` and variable `MACOS_SELF_SIGNED_IDENTITY`. Publish its public fingerprint in `scripts/macos_signing_identity.txt`.
 - Homebrew: secret `HOMEBREW_TAP_DEPLOY_KEY`, a write deploy key restricted to the tap repository. `HOMEBREW_TAP_TOKEN` remains an alternative. Temporary key files are removed on success and failure.

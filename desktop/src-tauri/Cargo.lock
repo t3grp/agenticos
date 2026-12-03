@@ -4105,8 +4105,6 @@ dependencies = [
 [[package]]
 name = "rust-pty"
 version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4de1b120d5d4626d68793e8790c89aeb3bb24cdc05309ea24ec89db4fcc790e1"
 dependencies = [
  "libc",
  "rustix 1.1.4",
