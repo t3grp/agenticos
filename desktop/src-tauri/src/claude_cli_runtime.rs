@@ -31,7 +31,8 @@ struct PendingSession {
     conversation_id: uuid::Uuid,
     owner: crate::claude_cli_auth::ProfileOwner,
     root: std::path::PathBuf,
-    start_authorized: tokio::sync::watch::Sender<bool>,
+    runtime_ready: tokio::sync::watch::Sender<bool>,
+    runtime_started: tokio::sync::watch::Sender<bool>,
 }
 
 #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
@@ -41,6 +42,7 @@ struct ActiveSession {
     commands: tokio::sync::mpsc::Sender<RuntimeCommand>,
     cancel: Option<tokio::sync::oneshot::Sender<()>>,
     finished: tokio::sync::oneshot::Receiver<()>,
+    runtime_started: tokio::sync::watch::Sender<bool>,
 }
 
 #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
@@ -172,13 +174,15 @@ pub async fn claude_cli_runtime_open(
         let _operation = state.operation.lock().await;
         stop_active(&state).await?;
         state.pending.lock().await.take();
-        let (start_authorized, _) = tokio::sync::watch::channel(false);
+        let (runtime_ready, _) = tokio::sync::watch::channel(false);
+        let (runtime_started, _) = tokio::sync::watch::channel(false);
         let pending = PendingSession {
             id: uuid::Uuid::new_v4(),
             conversation_id,
             owner,
             root,
-            start_authorized,
+            runtime_ready,
+            runtime_started,
         };
         let id = pending.id;
         *state.pending.lock().await = Some(pending);
@@ -272,85 +276,93 @@ pub async fn claude_cli_runtime_pending(
     }
 }
 
-/// Authorize the pending terminal only after the main window confirms its
-/// selected conversation and folder still match.
-#[tauri::command]
-pub async fn claude_cli_runtime_authorize_start(
-    app: AppHandle,
-    window: WebviewWindow,
-    sessions: State<'_, Sessions>,
-    session_id: String,
-    root: String,
-) -> Result<(), String> {
-    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
-    {
-        if window.label() != crate::WINDOW {
-            return Err("Claude Code start can only be authorized from the main Desktop window.".into());
-        }
-        let id = parse_uuid(&session_id, "session")?;
-        let root = crate::local_work::granted_folder_within(
-            &app,
-            &root,
-            crate::local_work::Mode::FullAccess,
-        )
-        .map_err(|refusal| refusal.message)?;
-        let state = sessions.inner.clone();
-        let _operation = state.operation.lock().await;
-        let pending = state
-            .pending
-            .lock()
-            .await
-            .as_ref()
-            .filter(|pending| pending.id == id)
-            .cloned()
-            .ok_or("That Claude Code session has expired. Close this window and try again.")?;
-        ensure_current(&app, &pending.owner)?;
-        if pending.root != root {
-            return Err("The selected folder changed. Open Claude Code again.".into());
-        }
-        pending.start_authorized.send_replace(true);
-        Ok(())
-    }
-    #[cfg(not(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))) ]
-    {
-        let _ = (app, window, sessions, session_id, root);
-        Err("The private Claude Code runtime is disabled in this Desktop build.".into())
-    }
-}
-
-/// Start the user-trusted interactive CLI after main-window authorization and
-/// the local window's output listener have both been established.
+/// The packaged terminal announces that its output listener is ready, then
+/// waits. Only the main window may start the CLI after it rechecks the current
+/// conversation and folder.
 #[tauri::command]
 pub async fn claude_cli_runtime_start(
     app: AppHandle,
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
     session_id: String,
+    conversation_id: Option<String>,
+    root: Option<String>,
 ) -> Result<(), String> {
     #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
     {
-        if window.label() != WINDOW {
-            return Err("Claude Code can only start in the packaged Desktop window.".into());
-        }
         let id = parse_uuid(&session_id, "session")?;
         let state = sessions.inner.clone();
-        let mut authorized = state
-            .pending
-            .lock()
-            .await
-            .as_ref()
-            .filter(|pending| pending.id == id)
-            .map(|pending| pending.start_authorized.subscribe())
-            .ok_or("That Claude Code session has expired. Close this window and try again.")?;
-        if !*authorized.borrow() {
-            authorized
-                .changed()
+
+        // The local page invokes this only after installing its output listener.
+        // It cannot supply a root or conversation and never launches a process.
+        if window.label() == WINDOW {
+            if conversation_id.is_some() || root.is_some() {
+                return Err("The private terminal cannot authorize its own Claude Code start.".into());
+            }
+            let mut started = {
+                let pending = state.pending.lock().await;
+                let pending = pending
+                    .as_ref()
+                    .filter(|pending| pending.id == id)
+                    .ok_or("That Claude Code session has expired. Close this window and try again.")?;
+                pending.runtime_ready.send_replace(true);
+                pending.runtime_started.subscribe()
+            };
+            if !*started.borrow() {
+                tokio::time::timeout(std::time::Duration::from_secs(60), started.changed())
+                    .await
+                    .map_err(|_| "The main Desktop window did not start this Claude Code session in time.".to_owned())?
+                    .map_err(|_| "That Claude Code session was cancelled before it started.".to_owned())?;
+            }
+            if !*started.borrow() {
+                return Err("That Claude Code session was cancelled before it started.".into());
+            }
+            return Ok(());
+        }
+
+        if window.label() != crate::WINDOW {
+            return Err("Claude Code can only be started from the main Desktop window.".into());
+        }
+        let conversation_id = parse_uuid(
+            conversation_id.as_deref().ok_or("The selected conversation is required to start Claude Code.")?,
+            "conversation",
+        )?;
+        let requested_root = root.as_deref().ok_or("The selected folder is required to start Claude Code.")?;
+        let root = crate::local_work::granted_folder_within(
+            &app,
+            requested_root,
+            crate::local_work::Mode::FullAccess,
+        )
+        .map_err(|refusal| refusal.message)?;
+        let expected_root = root.clone();
+
+        // Do not hold the operation lock while waiting for the local webview: a
+        // folder change or close must be able to cancel the pending session.
+        let mut ready = {
+            let pending = state
+                .pending
+                .lock()
                 .await
+                .as_ref()
+                .filter(|pending| pending.id == id)
+                .cloned()
+                .ok_or("That Claude Code session has expired. Close this window and try again.")?;
+            ensure_current(&app, &pending.owner)?;
+            if pending.conversation_id != conversation_id || pending.root != expected_root {
+                return Err("The selected conversation or folder changed. Open Claude Code again.".into());
+            }
+            pending.runtime_ready.subscribe()
+        };
+        if !*ready.borrow() {
+            tokio::time::timeout(std::time::Duration::from_secs(60), ready.changed())
+                .await
+                .map_err(|_| "The private Claude Code window did not finish loading in time.".to_owned())?
                 .map_err(|_| "That Claude Code session was cancelled before it started.".to_owned())?;
         }
-        if !*authorized.borrow() {
-            return Err("The main Desktop window has not authorized this Claude Code session.".into());
+        if !*ready.borrow() {
+            return Err("The private Claude Code window is not ready.".into());
         }
+
         let _operation = state.operation.lock().await;
         let pending = state
             .pending
@@ -360,20 +372,25 @@ pub async fn claude_cli_runtime_start(
             .filter(|pending| pending.id == id)
             .cloned()
             .ok_or("That Claude Code session has expired. Close this window and try again.")?;
-        if !*pending.start_authorized.borrow() {
-            return Err("The main Desktop window has not authorized this Claude Code session.".into());
-        }
-        stop_active(&state).await?;
         ensure_current(&app, &pending.owner)?;
+        if pending.conversation_id != conversation_id || pending.root != root {
+            return Err("The selected conversation or folder changed. Open Claude Code again.".into());
+        }
+        if !*pending.runtime_ready.borrow() || *pending.runtime_started.borrow() {
+            return Err("That Claude Code session is no longer waiting to start.".into());
+        }
         let root = crate::local_work::granted_folder_within(
             &app,
-            &pending.root.to_string_lossy(),
+            requested_root,
             crate::local_work::Mode::FullAccess,
         )
         .map_err(|refusal| refusal.message)?;
-        if root != pending.root {
+        if root != pending.root || root != expected_root {
             return Err("The selected folder changed. Open Claude Code again.".into());
         }
+        let runtime_window = app
+            .get_webview_window(WINDOW)
+            .ok_or("The private Claude Code window was closed before startup.")?;
         let profile = crate::claude_cli_auth::profile_dir(
             &app,
             &pending.owner.origin,
@@ -412,11 +429,13 @@ pub async fn claude_cli_runtime_start(
             commands: commands_tx,
             cancel: Some(cancel_tx),
             finished: finished_rx,
+            runtime_started: pending.runtime_started.clone(),
         });
+        pending.runtime_started.send_replace(true);
         state.pending.lock().await.take();
         tauri::async_runtime::spawn(run_session(
             state,
-            window,
+            runtime_window,
             id,
             master,
             Box::new(child),
@@ -429,7 +448,7 @@ pub async fn claude_cli_runtime_start(
     }
     #[cfg(not(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))) ]
     {
-        let _ = (app, window, sessions, session_id);
+        let _ = (app, window, sessions, session_id, conversation_id, root);
         Err("The private Claude Code runtime is disabled in this Desktop build.".into())
     }
 }
@@ -455,7 +474,7 @@ pub async fn claude_cli_runtime_input(
             let active = sessions.inner.active.lock().await;
             active
                 .as_ref()
-                .filter(|session| session.id == id)
+                .filter(|session| session.id == id && *session.runtime_started.borrow())
                 .map(|session| session.commands.clone())
                 .ok_or("That Claude Code session is no longer active.")?
         };
@@ -493,7 +512,7 @@ pub async fn claude_cli_runtime_resize(
             let active = sessions.inner.active.lock().await;
             active
                 .as_ref()
-                .filter(|session| session.id == id)
+                .filter(|session| session.id == id && *session.runtime_started.borrow())
                 .map(|session| session.commands.clone())
                 .ok_or("That Claude Code session is no longer active.")?
         };

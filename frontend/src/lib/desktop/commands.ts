@@ -632,8 +632,12 @@ export async function openClaudeCliRuntime(
   return sessionId;
 }
 
-export async function authorizeClaudeCliRuntimeStart(sessionId: string, root: string): Promise<void> {
-  await invokeShell("claude_cli_runtime_authorize_start", { sessionId, root });
+export async function startClaudeCliRuntime(
+  sessionId: string,
+  conversationId: string,
+  root: string,
+): Promise<void> {
+  await invokeShell("claude_cli_runtime_start", { sessionId, conversationId, root });
 }
 
 export async function cancelClaudeCliRuntime(sessionId?: string): Promise<void> {

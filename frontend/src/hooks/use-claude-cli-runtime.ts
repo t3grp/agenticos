@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  authorizeClaudeCliRuntimeStart,
   cancelClaudeCliRuntime,
   openClaudeCliRuntime,
+  startClaudeCliRuntime,
 } from "@/lib/desktop/commands";
 import { listenShell } from "@/lib/desktop/shell";
 import { useAuthStore } from "@/stores/auth-store";
@@ -97,7 +97,7 @@ export function useClaudeCliRuntime(
       } else {
         active.current = { ...owner, id };
         try {
-          await authorizeClaudeCliRuntimeStart(id, root);
+          await startClaudeCliRuntime(id, conversationId, root);
           const latest = current.current;
           if (
             !latest.enabled ||
@@ -111,6 +111,7 @@ export function useClaudeCliRuntime(
           }
         } catch (reason) {
           if (active.current?.id === id) active.current = null;
+          await cancelClaudeCliRuntime(id).catch(() => undefined);
           const latest = current.current;
           if (
             mounted.current &&
