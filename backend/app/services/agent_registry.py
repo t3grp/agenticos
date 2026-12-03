@@ -1869,7 +1869,7 @@ class AgentRegistryService:
                 else [],
                 published_hosted_capabilities=_published_hosted_capabilities(
                     published_bindings.get(agent.current_version_id, [])
-                )
+                ),
                 local_coding_agent=_local_coding_agent(
                     coding_agents.get(agent.current_version_id)
                     if agent.current_version_id

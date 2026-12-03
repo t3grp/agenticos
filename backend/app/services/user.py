@@ -1505,7 +1505,6 @@ class UserService:
             user_id=user.id,
             nonce=nonce,
             credential_version=user.credential_version,
-        )
         ):
             raise AuthenticationError(message="Magic link is invalid or has expired")
         claimed = payload.get("rt")

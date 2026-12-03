@@ -426,6 +426,8 @@ async def test_worker_cancellation_releases_its_conversation_claim() -> None:
     assert events == ["claim-enter", "claim-exit"]
     assert not lock.locked()
     runner.parked_calls.assert_not_awaited()
+
+
 @pytest.mark.security
 @pytest.mark.parametrize(("redacts", "cleared"), [(True, True), (False, False)])
 async def test_the_queued_prompt_and_its_conversation_are_kept_as_the_guardrail_says(

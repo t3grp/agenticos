@@ -280,8 +280,6 @@ def create_magic_link_token(
 
 
 def create_embedding_probe_token(
-
-def create_embedding_probe_token(
     *,
     subject: UUID,
     organization_id: UUID | None,

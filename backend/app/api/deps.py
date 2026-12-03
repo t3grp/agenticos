@@ -730,6 +730,7 @@ oauth2_scheme_optional = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False
 )
 
+
 async def _authenticate_api_key(request: Request, token: str, api_keys: ApiKeyService) -> User:
     """Resolve an organization key to its issuer, on a public route only (#1794).
 

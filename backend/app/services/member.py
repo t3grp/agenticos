@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -29,6 +30,8 @@ from app.repositories import coding_account as coding_account_repo
 from app.repositories import telephony as telephony_repo
 from app.services.network_connections import NetworkConnectionService
 from app.services.organization import OrganizationService
+
+logger = logging.getLogger(__name__)
 
 
 async def end_membership(
@@ -458,6 +461,7 @@ class MemberService:
             organization_id,
             requester_id,
             new_owner_user_id,
+        )
 
     async def _count_owners(self, organization_id: UUID) -> int:
         result = await self.db.execute(

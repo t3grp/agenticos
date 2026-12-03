@@ -17,16 +17,13 @@ import pytest
 from httpx import AsyncClient
 from starlette.responses import Response
 
-from app.api import deps
 from app.api.deps import get_redis, get_session_service
-from app.api.routes.v1 import oauth as oauth_routes
 from app.core.config import settings
 from app.core.oauth import oauth
-from app.core.security import verify_special_token, verify_token
+from app.core.security import verify_token
 from app.main import app
 from app.schemas.token import SignInToken
 from app.services.oauth_exchange import OAuthExchangeService
-from app.services.session import SessionService
 from app.services.user import OAuthAccount, UserService
 
 pytestmark = pytest.mark.anyio

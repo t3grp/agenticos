@@ -248,7 +248,6 @@ async def test_refresh_refuses_a_token_behind_the_credential_version(
     user_service = MagicMock()
     user_service.get_by_id = AsyncMock(return_value=user)
     session_service = MagicMock()
-    auth_time = datetime.now(UTC) - timedelta(minutes=6)
     session_service.validate_refresh_token = AsyncMock(
         return_value=SimpleNamespace(id=uuid4(), user_id=user.id, created_at=datetime.now(UTC))
     )

@@ -4,11 +4,11 @@ Existing users have no factor. The seed is a user-bound vault envelope and
 recovery codes are stored as hashes. A single user row serializes changes to
 the factor and consumption of both types of code.
 
-Fork divergence (t3): the fork already has ``users.totp_recovery_hashes``
-from its own ``0305_mfa_totp`` migration, so this revision adds each column
+Fork divergence (t3): the fork already has `users.totp_recovery_hashes`
+from its own `0305_mfa_totp` migration, so this revision adds each column
 only when it is missing. The downgrade likewise drops
-``totp_recovery_hashes`` only when the fork's ``totp_secret_encrypted``
-column is absent - on a fork database ``0305_mfa_totp`` owns that column and
+`totp_recovery_hashes` only when the fork's `totp_secret_encrypted`
+column is absent - on a fork database `0305_mfa_totp` owns that column and
 its own downgrade removes it.
 """
 

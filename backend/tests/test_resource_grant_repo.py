@@ -537,6 +537,8 @@ class TestRevokeForMember:
         # Every direct grant in the organization, on every resource - not one row.
         assert "resource_type" not in sql
         assert "resource_id" not in sql
+
+
 async def test_chat_grant_combines_with_a_separate_read_grant() -> None:
     session = _RecordingSession(_rows(["read", "use_only"]))
     level = await resource_grant_repo.get_level(

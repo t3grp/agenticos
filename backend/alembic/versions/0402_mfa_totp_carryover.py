@@ -1,23 +1,23 @@
 """Carry fork TOTP enrolments onto the upstream MFA columns.
 
 Upstream 1.101.0 (0394_user_totp) stores the sealed TOTP secret in
-``users.totp_secret`` with ``totp_secret_key_version`` and
-``totp_last_step``; the fork's own TOTP (0305_mfa_totp, 0305a) kept the same
-envelope in ``totp_secret_encrypted`` / ``totp_key_version`` /
-``totp_last_counter`` behind a separate ``totp_enabled`` flag. The envelope
+`users.totp_secret` with `totp_secret_key_version` and
+`totp_last_step`; the fork's own TOTP (0305_mfa_totp, 0305a) kept the same
+envelope in `totp_secret_encrypted` / `totp_key_version` /
+`totp_last_counter` behind a separate `totp_enabled` flag. The envelope
 format is identical on both sides (a vault-sealed seed), so an enrolled
 account moves across unchanged - only the column names change.
 
-Only accounts with ``totp_enabled`` carry over: the fork stored the secret
+Only accounts with `totp_enabled` carry over: the fork stored the secret
 during enrolment before the authenticator proved itself, and upstream treats
 a present secret as an enabled factor, so an unproved setup must be dropped
 rather than silently enabling a second factor the user never confirmed.
-Recovery-code hashes live in the shared ``totp_recovery_hashes`` column and
+Recovery-code hashes live in the shared `totp_recovery_hashes` column and
 need no copy.
 
-The fork's ``magic_link_claims`` table (0355) goes away with this revision
+The fork's `magic_link_claims` table (0355) goes away with this revision
 too: upstream 1.101.0 replaced the claim-table flow with a single-use
-``users.magic_link_nonce`` (0399), and nothing reads the table any more.
+`users.magic_link_nonce` (0399), and nothing reads the table any more.
 """
 
 import sqlalchemy as sa

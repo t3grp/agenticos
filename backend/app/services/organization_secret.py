@@ -55,7 +55,6 @@ from app.core.secret_kinds import (
     SecretValue,
     SmtpAccountSecret,
     StorableSecret,
-    TechnicalSecret,
     WebhookCredentialsSecret,
     describe_kind,
     endpoint_origin,

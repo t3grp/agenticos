@@ -629,7 +629,6 @@ class ModelProfileService:
     ) -> OrganizationSecret:
         """The key has to be this organization's, the caller's to lend, for this
         provider, and stored for the endpoint it will be sent to.
-        """
 
         A Tavily key behind an OpenAI model authenticates against nothing. And a
         model is shared with everyone who can pick it, so keying one with a secret

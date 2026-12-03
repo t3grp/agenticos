@@ -6,7 +6,6 @@ swaps for the token pair. `google` and a deployment's own `oidc` differ in their
 discovery document and in nothing this module does (#1419).
 """
 
-import json
 import logging
 import secrets
 from datetime import UTC, datetime

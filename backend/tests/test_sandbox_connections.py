@@ -393,6 +393,7 @@ class TestEditing:
         await service.update(_ctx(), row.id, SandboxConnectionUpdate(secret_id=None))
 
         service.secrets.require_view.assert_not_awaited()
+
     @pytest.mark.parametrize(("before", "after"), [("e2b", "boxd"), ("boxd", "docker")])
     @pytest.mark.parametrize(("workspaces", "pending"), [(1, 0), (0, 2)])
     async def test_a_connection_with_sandboxes_does_not_switch_to_or_from_boxd(

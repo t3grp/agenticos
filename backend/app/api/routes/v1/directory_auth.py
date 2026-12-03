@@ -27,7 +27,6 @@ from app.api.routes.v1._directory_handoff import (
     negotiate_token,
     return_url,
 )
-from app.core.config import settings
 from app.core.exceptions import AppException
 from app.core.security import create_access_token, create_refresh_token
 from app.schemas.directory import DirectoryLogin
