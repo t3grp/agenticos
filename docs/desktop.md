@@ -657,9 +657,20 @@ When manually dispatching an older tag without `scripts/build_linux_desktop_rele
 The **Apps** GitHub Actions workflow checks native crates on macOS, Windows and
 Linux and builds Android debug APKs and an iOS simulator app. Full native checks
 run in CI. Local `make desktop-check` remains available for a focused change.
-The **App release** workflow attaches installers, signed updater artifacts, an
-Android APK and a Homebrew cask to an existing published stable `v1.MINOR.PATCH`
-release whose commit is on `main`. It does not create a platform release. The cask is also published to the Homebrew tap when a deploy key or token is configured.
+
+
+The upstream stable **App release** workflow remains disabled under
+`.github/workflows-disabled` in the T3 branch. The enabled **T3 App release**
+workflow at `.github/workflows/app-release.yml` is manual only. It accepts an
+existing published `v1.MINOR.PATCH-t3.N` release tagged from a commit reachable
+from `t3`, builds four Desktop targets, and uploads installers and updater
+artifacts to that release. The `claude_subscription_cli` input defaults to
+`false`; selecting `true` explicitly passes the `claude-subscription-cli` Cargo
+feature. The workflow rejects that option if the tagged source lacks the Cargo
+feature and native runtime module. It has no push, tag, release, or pull-request
+trigger. Deploying `os.t3.group` updates the hosted console and APIs, not installed
+Desktop binaries.
+
 The desktop menu's **Check for Updates…** requires a build with the updater public
 key and verifies the downloaded signature before installation.
 

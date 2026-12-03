@@ -1,0 +1,277 @@
+name: T3 App release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing published T3 release tag reachable from t3
+        required: true
+        type: string
+      claude_subscription_cli:
+        description: Include the opt-in Claude Code CLI feature in Desktop builds
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: t3-app-release-${{ inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
+      app_version: ${{ steps.release.outputs.app_version }}
+      id: ${{ steps.release.outputs.id }}
+      claude_subscription_cli: ${{ steps.release.outputs.claude_subscription_cli }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: "${{ inputs.tag }}", fetch-depth: 0, persist-credentials: false}
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          CLAUDE_SUBSCRIPTION_CLI: ${{ inputs.claude_subscription_cli }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v1\.[0-9]+\.[0-9]+-t3\.[0-9]+$ ]]
+          git fetch origin refs/heads/t3:refs/remotes/origin/t3
+          COMMIT=$(git rev-parse --verify "$TAG^{commit}")
+          git merge-base --is-ancestor "$COMMIT" origin/t3
+          APP_VERSION="${TAG%-t3.*}"
+          [[ "$APP_VERSION" =~ ^v1\.[0-9]+\.[0-9]+$ ]]
+          [[ "$CLAUDE_SUBSCRIPTION_CLI" == true || "$CLAUDE_SUBSCRIPTION_CLI" == false ]]
+          if [[ "$CLAUDE_SUBSCRIPTION_CLI" == true ]]; then
+            git grep -q '^claude-subscription-cli = \["dep:rust-pty"\]$' "$COMMIT" -- desktop/src-tauri/Cargo.toml
+            git grep -q 'mod claude_cli_runtime' "$COMMIT" -- desktop/src-tauri/src/lib.rs
+            git cat-file -e "$COMMIT:desktop/src-tauri/src/claude_cli_runtime.rs"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
+          jq -e '.draft == false and .prerelease == false' "$RUNNER_TEMP/release.json"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "id=$(jq -r .id "$RUNNER_TEMP/release.json")" >> "$GITHUB_OUTPUT"
+          echo "claude_subscription_cli=$CLAUDE_SUBSCRIPTION_CLI" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: resolve
+    environment: apps-release
+    strategy:
+      fail-fast: false
+      # Platform assets have distinct names; only the final publisher writes latest.json.
+      matrix:
+        include:
+          - {os: macos-latest, target: aarch64-apple-darwin}
+          - {os: macos-15-intel, target: x86_64-apple-darwin}
+          - {os: ubuntu-latest, target: x86_64-unknown-linux-gnu}
+          - {os: windows-latest, target: x86_64-pc-windows-msvc}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: "${{ needs.resolve.outputs.commit }}", persist-credentials: false}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          # Test signed indexes with apt itself before selecting an archive.
+          APT_NETWORK=(-o Acquire::ForceIPv4=true -o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+          UBUNTU_ARCHIVE=""
+          for CANDIDATE in https://archive.ubuntu.com/ubuntu https://mirrors.edge.kernel.org/ubuntu; do
+            sudo sed -Ei "s#https?://(azure\.archive\.ubuntu\.com/ubuntu|archive\.ubuntu\.com/ubuntu|mirrors\.edge\.kernel\.org/ubuntu)#$CANDIDATE#g" /etc/apt/sources.list.d/ubuntu.sources
+            printf '%s\n' "$CANDIDATE" | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
+            if sudo apt-get "${APT_NETWORK[@]}" update --error-on=any; then
+              UBUNTU_ARCHIVE="$CANDIDATE"
+              break
+            fi
+            echo "Ubuntu archive failed: $CANDIDATE" >&2
+          done
+          test -n "$UBUNTU_ARCHIVE"
+          echo "Using Ubuntu archive: $UBUNTU_ARCHIVE"
+          sudo apt-get "${APT_NETWORK[@]}" install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libxcb-randr0-dev libxcb-shape0-dev libxcb-xfixes0-dev libpipewire-0.3-dev libgbm-dev clang
+      - name: Identify the Rust compiler for the cache
+        id: rust-cache-key
+        shell: bash
+        run: echo "version=$(rustc --version)" >> "$GITHUB_OUTPUT"
+      # Release jobs only read the dependency cache seeded by native CI.
+      - name: Restore Cargo downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-cache-key.outputs.version }}-${{ hashFiles('desktop/**/Cargo.lock', 'mobile/**/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-cache-key.outputs.version }}-
+      - name: Prepare version and signing
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.resolve.outputs.app_version }}
+          UPDATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ vars.AGENTICOS_UPDATER_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$UPDATE_KEY"
+          test -n "$UPDATE_PUBLIC_KEY"
+          python3 scripts/prepare_app_release.py "$APP_VERSION"
+          rustup target add '${{ matrix.target }}'
+          cd desktop && bun install --frozen-lockfile
+      - name: Configure updater public key
+        shell: bash
+        env:
+          UPDATE_PUBLIC_KEY: ${{ vars.AGENTICOS_UPDATER_PUBLIC_KEY }}
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("desktop/src-tauri/tauri.release.conf.json")
+          config = json.loads(path.read_text())
+          config.setdefault("plugins", {}).setdefault("updater", {})["pubkey"] = os.environ["UPDATE_PUBLIC_KEY"]
+          path.write_text(json.dumps(config) + "\n")
+          PYTHON
+      - name: Require macOS signing and notarization
+        if: runner.os == 'macOS' && vars.AGENTICOS_MACOS_SIGNING_ENABLED == 'true'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          names=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_TEAM_ID APPLE_ID APPLE_PASSWORD)
+          for name in "${names[@]}"; do
+            if [ -z "${!name}" ]; then
+              echo "::error::macOS signing is enabled but $name is missing in apps-release"
+              exit 1
+            fi
+          done
+          delimiter=$(uuidgen)
+          for name in "${names[@]}"; do
+            printf '%s<<%s\n%s\n%s\n' "$name" "$delimiter" "${!name}" "$delimiter" >> "$GITHUB_ENV"
+          done
+      - name: Sign macOS with the stable self-signed certificate
+        if: runner.os == 'macOS' && vars.AGENTICOS_MACOS_SIGNING_ENABLED != 'true'
+        shell: bash
+        env:
+          SIGNING_P12: ${{ secrets.MACOS_SELF_SIGNED_P12 }}
+          SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_P12_PASSWORD }}
+          SIGNING_IDENTITY: ${{ vars.MACOS_SELF_SIGNED_IDENTITY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGNING_P12" ]; then
+            pin_lines="$(sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d' scripts/macos_signing_identity.txt)"
+            if [ -n "$pin_lines" ]; then
+              echo "::error::The publisher certificate is pinned, but MACOS_SELF_SIGNED_P12 is missing in apps-release. Refusing an uninstallable ad-hoc release."
+              exit 1
+            fi
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "::warning::macOS packages use ad-hoc signing: macOS asks again for Screen Recording and Microphone after every update. Create the stable certificate with scripts/create_macos_signing_cert.sh. Neither mode is notarized, so first launch needs Privacy & Security > Open Anyway."
+            exit 0
+          fi
+          test -n "$SIGNING_IDENTITY"
+          # One identity for every release keeps macOS's privacy grants, which
+          # are bound to the signing identity, across updates.
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          # Prove the identity signs now, with a clear error, rather than deep inside the
+          # bundler: a self-signed identity is untrusted, which codesign accepts when it
+          # is named, and this is what shows whether the runner agrees.
+          probe="$RUNNER_TEMP/codesign-probe"
+          cp /usr/bin/true "$probe"
+          codesign --force --sign "$SIGNING_IDENTITY" "$probe"
+          codesign --verify --strict --verbose=2 "$probe"
+          rm -f "$probe"
+          echo "APPLE_SIGNING_IDENTITY=$SIGNING_IDENTITY" >> "$GITHUB_ENV"
+          echo "::notice::macOS packages are signed with the self-signed '$SIGNING_IDENTITY' certificate, without Apple notarization."
+      - name: Import Windows signing certificate
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $config = @{}
+          if ($env:CERTIFICATE) {
+            $file = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+            [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:CERTIFICATE))
+            $password = ConvertTo-SecureString -String $env:CERTIFICATE_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\My -Password $password
+            $config = @{bundle=@{windows=@{certificateThumbprint=$cert.Thumbprint; timestampUrl='http://timestamp.digicert.com'}}}
+            Remove-Item $file
+          }
+          $config | ConvertTo-Json -Depth 4 | Set-Content desktop/src-tauri/tauri.windows.release.conf.json
+      - name: Select the Linux release build command
+        id: linux-build
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Older release trees predate the pre-upload AppImage validator.
+          if [ -f scripts/build_linux_desktop_release.sh ]; then
+            echo 'command=bash ../scripts/build_linux_desktop_release.sh' >> "$GITHUB_OUTPUT"
+          else
+            echo '::warning::This release predates the Linux build wrapper; building directly with Tauri without pre-upload AppImage validation.'
+            echo 'command=bunx tauri' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+          AGENTICOS_UPDATER_PUBLIC_KEY: ${{ vars.AGENTICOS_UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: desktop
+          tauriScript: ${{ steps.linux-build.outputs.command }}
+          releaseId: ${{ needs.resolve.outputs.id }}
+          tagName: ${{ needs.resolve.outputs.tag }}
+          args: >-
+            --target ${{ matrix.target }}
+            --config src-tauri/tauri.release.conf.json
+            ${{ runner.os == 'Windows' && '--config src-tauri/tauri.windows.release.conf.json' || '' }}
+            --
+            --locked
+            ${{ needs.resolve.outputs.claude_subscription_cli == 'true' && '--features claude-subscription-cli' || '' }}
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: true
+
+  updater:
+    needs: [resolve, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: "${{ needs.resolve.outputs.commit }}", persist-credentials: false}
+      - name: Publish the complete signed updater manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          RELEASE_ID: ${{ needs.resolve.outputs.id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$RUNNER_TEMP/release.json"
+          gh release download "$TAG" --pattern '*.sig' --dir "$RUNNER_TEMP/signatures"
+          python3 scripts/desktop_updater_manifest.py "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/signatures" > "$RUNNER_TEMP/latest.json"
+          gh release upload "$TAG" "$RUNNER_TEMP/latest.json" --clobber
+
+/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
