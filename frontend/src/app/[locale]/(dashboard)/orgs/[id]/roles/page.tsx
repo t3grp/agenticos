@@ -142,7 +142,12 @@ export default function RolesPage({ params }: PageProps) {
 
       <RoleNavigationEditor key={orgId} organizationId={orgId} catalog={catalog} />
 
-      <Card data-tour="org-roles" className="flex min-h-0 flex-1 flex-col">
+      {/* The sidebar-visibility editor above can consume the whole viewport on
+          a short screen; without a floor the matrix below it collapses to zero
+          height and is unreachable. The floor keeps several rows visible (the
+          page scrolls to it) while the card still grows to fill taller
+          viewports. */}
+      <Card data-tour="org-roles" className="flex min-h-[30rem] flex-1 flex-col">
         <CardHeader className="border-b px-5 py-4">
           <CardTitle id={matrixId} className="text-sm">
             {t("permissionMatrix2")}
