@@ -1,3 +1,4 @@
+/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 //! Async I/O adapter for Windows pipes.
 //!
 //! This module provides async read/write operations for Windows pipes used
@@ -33,6 +34,14 @@ enum PendingReadState {
     Ready(io::Result<Vec<u8>>),
 }
 
+/// Result from a pending write operation.
+#[derive(Debug)]
+enum PendingWriteState {
+    Idle,
+    InProgress(Option<Waker>),
+    Ready(io::Result<usize>),
+}
+
 /// Async wrapper for Windows `ConPTY` I/O.
 ///
 /// This struct provides async read/write operations by using blocking I/O
@@ -51,6 +60,8 @@ pub struct WindowsPtyMaster {
     window_size: WindowSize,
     /// Pending read state (protected by mutex for Sync).
     pending_read: Arc<Mutex<PendingReadState>>,
+    /// Pending write owns its buffer until the blocking operation completes.
+    pending_write: Arc<Mutex<PendingWriteState>>,
 }
 
 impl std::fmt::Debug for WindowsPtyMaster {
@@ -77,6 +88,7 @@ impl WindowsPtyMaster {
             open: Arc::new(AtomicBool::new(true)),
             window_size: initial_size,
             pending_read: Arc::new(Mutex::new(PendingReadState::Idle)),
+            pending_write: Arc::new(Mutex::new(PendingWriteState::Idle)),
         }
     }
 
@@ -100,6 +112,7 @@ impl WindowsPtyMaster {
             open: Arc::new(AtomicBool::new(true)),
             window_size: WindowSize::default(),
             pending_read: Arc::new(Mutex::new(PendingReadState::Idle)),
+            pending_write: Arc::new(Mutex::new(PendingWriteState::Idle)),
         }
     }
 }
@@ -231,43 +244,96 @@ impl AsyncRead for WindowsPtyMaster {
 impl AsyncWrite for WindowsPtyMaster {
     fn poll_write(
         self: Pin<&mut Self>,
-        _cx: &mut Context<'_>,
+        cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-
+        let mut state = this.pending_write.lock().expect("pending_write mutex poisoned");
+        match std::mem::replace(&mut *state, PendingWriteState::Idle) {
+            PendingWriteState::InProgress(_) => {
+                *state = PendingWriteState::InProgress(Some(cx.waker().clone()));
+                return Poll::Pending;
+            }
+            PendingWriteState::Ready(Err(error)) => return Poll::Ready(Err(error)),
+            PendingWriteState::Idle | PendingWriteState::Ready(Ok(_)) => {},
+        }
         if !this.open.load(Ordering::SeqCst) {
             return Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "PTY closed")));
         }
-
+        if buf.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
         let handle = Arc::clone(&this.input);
-        let mut bytes_written: u32 = 0;
+        let pending_write = Arc::clone(&this.pending_write);
+        // Accept a bounded owned buffer immediately. A Pending return below must
+        // only wait for a previous write, never consume the caller's new buffer.
+        let data = buf[..buf.len().min(4096)].to_vec();
+        let accepted = data.len();
+        *state = PendingWriteState::InProgress(Some(cx.waker().clone()));
+        drop(state);
+        tokio::task::spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                let mut offset = 0;
+                while offset < data.len() {
+                    let mut bytes_written: u32 = 0;
+                    // SAFETY: the owned handle and buffer outlive WriteFile.
+                    let success = unsafe {
+                        WriteFile(
+                            handle.as_raw_handle() as HANDLE,
+                            data[offset..].as_ptr(),
+                            (data.len() - offset) as u32,
+                            &raw mut bytes_written,
+                            std::ptr::null_mut(),
+                        )
+                    };
+                    if success == FALSE {
+                        return Err(io::Error::last_os_error());
+                    }
+                    if bytes_written == 0 {
+                        return Err(io::Error::new(io::ErrorKind::WriteZero, "PTY write returned zero"));
+                    }
+                    offset += bytes_written as usize;
+                }
+                Ok(offset)
+            })
+            .await
+            .map_err(io::Error::other)
+            .and_then(|result| result);
+            let mut state = pending_write.lock().expect("pending_write mutex poisoned");
+            let waker = match std::mem::replace(&mut *state, PendingWriteState::Ready(result)) {
+                PendingWriteState::InProgress(waker) => waker,
+                _ => None,
+            };
+            drop(state);
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+        });
+        // Completion errors are reported by the next write, flush, or shutdown.
+        Poll::Ready(Ok(accepted))
+    }
 
-        // SAFETY: handle and buffer are valid
-        let success = unsafe {
-            WriteFile(
-                handle.as_raw_handle() as HANDLE,
-                buf.as_ptr(),
-                buf.len() as u32,
-                &raw mut bytes_written,
-                std::ptr::null_mut(),
-            )
-        };
-
-        if success == FALSE {
-            Poll::Ready(Err(io::Error::last_os_error()))
-        } else {
-            Poll::Ready(Ok(bytes_written as usize))
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let mut state = this.pending_write.lock().expect("pending_write mutex poisoned");
+        match std::mem::replace(&mut *state, PendingWriteState::Idle) {
+            PendingWriteState::Idle => Poll::Ready(Ok(())),
+            PendingWriteState::InProgress(_) => {
+                *state = PendingWriteState::InProgress(Some(cx.waker().clone()));
+                Poll::Pending
+            }
+            PendingWriteState::Ready(result) => Poll::Ready(result.map(|_| ())),
         }
     }
 
-    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.get_mut().open.store(false, Ordering::SeqCst);
-        Poll::Ready(Ok(()))
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match self.as_mut().poll_flush(cx) {
+            Poll::Ready(result) => {
+                self.get_mut().open.store(false, Ordering::SeqCst);
+                Poll::Ready(result)
+            }
+            Poll::Pending => Poll::Pending,
+        }
     }
 }
 

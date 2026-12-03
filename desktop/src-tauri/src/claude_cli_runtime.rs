@@ -1,3 +1,4 @@
+/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 //! A private, interactive Claude Code CLI session for one Desktop conversation.
 //!
 //! The hosted console can ask this computer to open the local window, but it
@@ -693,7 +694,7 @@ async fn run_session(
     let mut buffer = vec![0_u8; OUTPUT_READ_BYTES];
     let mut carry = Vec::new();
     let mut process_exit_poll = tokio::time::interval(PROCESS_EXIT_POLL);
-    loop {
+    'session: loop {
         // Drop the read future before mutating this same PTY master to avoid
         // holding the reader's mutable borrow across input or resize handling.
         let tick = tokio::select! {
@@ -735,8 +736,23 @@ async fn run_session(
             },
             RuntimeTick::Command(command) => match command {
                 Some(RuntimeCommand::Input(data)) => {
-                    if master.write_all(data.as_bytes()).await.is_err() {
-                        break;
+                    let write = async {
+                        master.write_all(data.as_bytes()).await?;
+                        master.flush().await
+                    };
+                    tokio::pin!(write);
+                    loop {
+                        tokio::select! {
+                            result = &mut write => {
+                                if result.is_err() { break 'session; }
+                                break;
+                            },
+                            _ = &mut cancel => break 'session,
+                            _ = process_exit_poll.tick() => match child.0.try_wait() {
+                                Ok(Some(_)) | Err(_) => break 'session,
+                                Ok(None) => {},
+                            },
+                        }
                     }
                 }
                 Some(RuntimeCommand::Resize { cols, rows }) => {

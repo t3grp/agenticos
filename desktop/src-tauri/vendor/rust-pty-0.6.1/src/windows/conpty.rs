@@ -1,10 +1,11 @@
+/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 //! Windows `ConPTY` (Console Pseudo Terminal) management.
 //!
 //! This module provides the core `ConPTY` functionality, wrapping the Windows
 //! Pseudo Console API introduced in Windows 10 1809.
 
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use windows_sys::Win32::Foundation::{HANDLE, S_OK};
 use windows_sys::Win32::System::Console::{
@@ -26,12 +27,8 @@ pub struct ConPty {
     /// Pipe handles passed to `CreatePseudoConsole` that must be closed after child spawn.
     /// These are kept alive until `close_pty_pipes()` is called.
     pty_pipes: Option<(OwnedHandle, OwnedHandle)>,
-    /// Whether `ClosePseudoConsole` has already been called for `handle`.
-    ///
-    /// The pseudo console is closed eagerly by the exit watcher when the child
-    /// exits (to deliver EOF to readers) and again from `Drop`. This guard makes
-    /// `close()` idempotent so the HPCON is never double-freed.
-    closed: AtomicBool,
+    /// Set once close starts. Resize holds the mutex through the Win32 call.
+    closed: Mutex<bool>,
 }
 
 // SAFETY: ConPTY handles can be safely sent between threads
@@ -95,7 +92,7 @@ impl ConPty {
             input_write,
             output_read,
             pty_pipes: Some((input_read, output_write)),
-            closed: AtomicBool::new(false),
+            closed: Mutex::new(false),
         })
     }
 
@@ -110,13 +107,17 @@ impl ConPty {
     /// Idempotent: the underlying `ClosePseudoConsole` runs at most once, so it
     /// is safe to call from both the exit watcher and `Drop`.
     pub fn close(&self) {
-        if !self.closed.swap(true, Ordering::SeqCst) {
-            // SAFETY: handle was obtained from CreatePseudoConsole and has not
-            // been closed before (guarded by the `closed` swap above).
-            unsafe {
-                ClosePseudoConsole(self.handle);
+        {
+            let mut closed = self.closed.lock().unwrap_or_else(PoisonError::into_inner);
+            if *closed {
+                return;
             }
+            *closed = true;
         }
+
+        // SAFETY: any earlier resize finished before we acquired the mutex. Future
+        // resizes see closed, even if ClosePseudoConsole blocks while draining output.
+        unsafe { ClosePseudoConsole(self.handle) };
     }
 
     /// Close the PTY pipe handles after child process is spawned.
@@ -153,9 +154,8 @@ impl ConPty {
     ///
     /// Returns an error if the resize operation fails.
     pub fn resize(&self, size: WindowSize) -> Result<()> {
-        // The HPCON is freed once `close()` runs (on child exit or drop); resizing
-        // it afterwards would be a use-after-free. Refuse instead.
-        if self.closed.load(Ordering::SeqCst) {
+        let closed = self.closed.lock().unwrap_or_else(PoisonError::into_inner);
+        if *closed {
             return Err(PtyError::Windows {
                 message: "cannot resize: pseudo console is closed".into(),
                 code: 0,
@@ -167,8 +167,9 @@ impl ConPty {
             Y: size.rows as i16,
         };
 
-        // SAFETY: handle is valid
+        // SAFETY: close cannot invalidate the handle until this guard is released.
         let result = unsafe { ResizePseudoConsole(self.handle, coord) };
+        drop(closed);
 
         if result != S_OK {
             return Err(PtyError::Windows {
