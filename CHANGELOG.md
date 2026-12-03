@@ -19,6 +19,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.103.1] - 2026-12-03
+
+### Fixed
+
+- Sign the iOS app and its extensions with the configured provisioning profiles so that publishing a release uploads its iOS build to TestFlight automatically.
+
 ## [1.103.0] - 2026-12-02
 
 ### Added
@@ -23710,6 +23716,7 @@ installed hook did nothing.
   helps.
 
 [Unreleased]: https://github.com/t3grp/agenticos/compare/v1.100.0-t3.1...HEAD
+[1.103.1]: https://github.com/vstorm-co/agenticos/compare/v1.103.0...v1.103.1
 [1.103.0]: https://github.com/vstorm-co/agenticos/compare/v1.102.3...v1.103.0
 [1.102.3]: https://github.com/vstorm-co/agenticos/compare/v1.102.2...v1.102.3
 [1.102.2]: https://github.com/vstorm-co/agenticos/compare/v1.102.1...v1.102.2
