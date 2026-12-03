@@ -39,6 +39,8 @@ it("makes the wide permission matrix reachable by keyboard and names its headers
   await renderRoles();
   const matrix = await screen.findByRole("region", { name: "Permission matrix" });
   await userEvent.click(screen.getByRole("textbox", { name: "Search permissions…" }));
+  // Search, then the role filter, then the matrix.
+  await userEvent.tab();
   await userEvent.tab();
   expect(matrix).toHaveFocus();
   expect(screen.getByRole("columnheader", { name: "Permission" })).toHaveAttribute("scope", "col");

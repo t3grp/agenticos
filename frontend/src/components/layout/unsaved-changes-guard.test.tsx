@@ -131,7 +131,7 @@ describe("UnsavedChangesGuard", () => {
   });
 
   it("keeps local section drafts while guarding links that leave the page", () => {
-    window.history.replaceState(null, "", "/pl/orgs/acme/members");
+    window.history.replaceState(null, "", "/orgs/acme/members");
     const activate = vi.fn();
     render(
       <>
