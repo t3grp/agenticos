@@ -88,7 +88,7 @@ pub fn install_panic_hook(app: &AppHandle) {
 
 async fn report(app: &AppHandle) -> Value {
     let settings = crate::settings::current(app);
-    let agents = match crate::local_agents::local_agents(app.clone()).await {
+    let agents = match crate::local_agents::local_agents_for_owner(&app, None).await {
         Ok(agents) => json!(agents.into_iter().map(|agent| agent.summary()).collect::<Vec<_>>()),
         Err(_) => json!({"error": "Coding agent status could not be checked."}),
     };

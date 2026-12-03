@@ -28,7 +28,13 @@ it.each([
   window.__AGENTICOS_SHELL__ = { platform, version: "1.31.0", window: "main", vibrancy: false };
   useAuthStore.getState().setUser(null);
   await clearNativeAccount();
-  expect(invokeShell).toHaveBeenCalledExactlyOnceWith(command);
+  if (platform === "macos") {
+    expect(invokeShell).toHaveBeenNthCalledWith(1, command);
+    expect(invokeShell).toHaveBeenNthCalledWith(2, "claude_cli_auth_enabled");
+    expect(invokeShell).toHaveBeenNthCalledWith(3, "claude_cli_runtime_enabled");
+  } else {
+    expect(invokeShell).toHaveBeenCalledExactlyOnceWith(command);
+  }
 });
 
 it("shares pending cleanup with explicit logout and reports failures without retaining identity", async () => {

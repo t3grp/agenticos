@@ -1,0 +1,6 @@
+{
+  "git": {
+    "sha1": "d5e96c4bb8bd3914b0faf3ee984dd4308b1b5cac"
+  },
+  "path_in_vcs": "crates/rust-pty"
+}

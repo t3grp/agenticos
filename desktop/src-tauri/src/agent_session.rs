@@ -964,6 +964,13 @@ async fn open(app: &AppHandle, args: &Map<String, Value>, call_id: &str) -> Resu
         resume_key,
         fresh_session,
     } = serde_json::from_value(Value::Object(args.clone())).map_err(bad)?;
+    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    if agent == AgentId::ClaudeCode && custom_agent_id.is_none() {
+        return Err(Refusal::new(
+            "denied",
+            "Claude subscription sessions use the private interactive Desktop terminal, not the SDK-backed ACP adapter.",
+        ));
+    }
     if mode != Mode::FullAccess {
         return Err(Refusal::new(
             "denied",
@@ -2183,6 +2190,7 @@ mod tests {
         let joined = path_with(Path::new("/opt/node/bin/npx")).unwrap();
         assert!(joined.starts_with("/opt/node/bin:"));
     }
+
     #[test]
     fn continuation_is_bounded_and_isolated_by_folder_connection_and_harness() {
         let key = ResumeKey {

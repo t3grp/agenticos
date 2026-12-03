@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "claude-auth-local",
+  "description": "The packaged Claude Code login page. It receives PTY output locally and has no access to the remote console commands.",
+  "windows": ["claude-auth"],
+  "permissions": [
+    "core:default",
+    "allow-claude-cli-auth-pending",
+    "allow-claude-cli-auth-start",
+    "allow-claude-cli-auth-input",
+    "allow-claude-cli-auth-close"
+  ]
+}

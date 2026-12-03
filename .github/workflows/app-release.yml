@@ -1,0 +1,205 @@
+name: T3 App release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing published T3 release tag reachable from t3
+        required: true
+        type: string
+      claude_subscription_cli:
+        description: Include the opt-in Claude Code CLI feature in Desktop builds
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: t3-app-release-${{ inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.release.outputs.commit }}
+      stable_version: ${{ steps.release.outputs.stable_version }}
+      app_version: ${{ steps.release.outputs.app_version }}
+      claude_subscription_cli: ${{ steps.release.outputs.claude_subscription_cli }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: "${{ inputs.tag }}", fetch-depth: 0, persist-credentials: false}
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          CLAUDE_SUBSCRIPTION_CLI: ${{ inputs.claude_subscription_cli }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v1\.[0-9]+\.[0-9]+-t3\.[0-9]+$ ]]
+          COMMIT=$(git rev-parse --verify "$TAG^{commit}")
+          git merge-base --is-ancestor "$COMMIT" origin/t3
+          STABLE_VERSION="${TAG%-t3.*}"
+          [[ "$STABLE_VERSION" =~ ^v1\.[0-9]+\.[0-9]+$ ]]
+          APP_VERSION="${STABLE_VERSION#v}"
+          [[ "$CLAUDE_SUBSCRIPTION_CLI" == true || "$CLAUDE_SUBSCRIPTION_CLI" == false ]]
+          if [[ "$CLAUDE_SUBSCRIPTION_CLI" == true ]]; then
+            git grep -q '^claude-subscription-cli = \["dep:rust-pty"\]$' "$COMMIT" -- desktop/src-tauri/Cargo.toml
+            git grep -q 'mod claude_cli_runtime' "$COMMIT" -- desktop/src-tauri/src/lib.rs
+            git cat-file -e "$COMMIT:desktop/src-tauri/src/claude_cli_runtime.rs"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e '.draft == false and .prerelease == false' >/dev/null
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "stable_version=$STABLE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "claude_subscription_cli=$CLAUDE_SUBSCRIPTION_CLI" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: resolve
+    # Manual feature-artifact builds only on the T3 source branch.
+    if: github.ref == 'refs/heads/t3' && needs.resolve.outputs.claude_subscription_cli == 'true'
+    strategy:
+      fail-fast: false
+      # Each artifact name includes the exact workflow run and attempt.
+      matrix:
+        include:
+          - {os: windows-latest, target: x86_64-pc-windows-msvc}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {ref: "${{ needs.resolve.outputs.commit }}", persist-credentials: false}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - name: Identify the Rust compiler for the cache
+        id: rust-cache-key
+        shell: bash
+        run: echo "version=$(rustc --version)" >> "$GITHUB_OUTPUT"
+      # Release jobs only read the dependency cache seeded by native CI.
+      - name: Restore Cargo downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-cache-key.outputs.version }}-${{ hashFiles('desktop/**/Cargo.lock', 'mobile/**/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-cache-key.outputs.version }}-
+      - name: Prepare the Desktop package
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.resolve.outputs.stable_version }}
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare_app_release.py "$APP_VERSION"
+          python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+
+          path = Path("desktop/src-tauri/tauri.feature-release.conf.json")
+          path.write_text(json.dumps({
+              "bundle": {"createUpdaterArtifacts": False},
+              "plugins": {"updater": {"pubkey": "", "endpoints": []}},
+          }) + "\n")
+          PYTHON
+          rustup target add '${{ matrix.target }}'
+          cd desktop && bun install --frozen-lockfile
+      # Build only: no release ID/tag is supplied, so this action cannot publish
+      # Release assets. Updater artifacts are disabled in the overlay above.
+      - id: tauri
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+        with:
+          projectPath: desktop
+          tauriScript: bunx tauri
+          args: >-
+            --target ${{ matrix.target }}
+            --config src-tauri/tauri.release.conf.json
+            --config src-tauri/tauri.feature-release.conf.json
+            --
+            --locked
+            --features claude-subscription-cli
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
+
+      - name: Stage installers and checksums
+        id: stage
+        shell: bash
+        env:
+          ARTIFACT_PATHS: ${{ steps.tauri.outputs.artifactPaths }}
+          APP_VERSION: ${{ needs.resolve.outputs.app_version }}
+          SOURCE_TAG: ${{ needs.resolve.outputs.tag }}
+          SOURCE_COMMIT: ${{ needs.resolve.outputs.commit }}
+          TARGET: ${{ matrix.target }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          STAGING_ROOT: ${{ runner.temp }}
+        run: |
+          node <<'NODE'
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          async function main() {
+            const { ARTIFACT_PATHS, APP_VERSION, SOURCE_TAG, SOURCE_COMMIT, TARGET, RUN_ID, RUN_ATTEMPT, STAGING_ROOT } = process.env;
+            if (!/^[0-9]+$/.test(RUN_ID || '') || !/^[0-9]+$/.test(RUN_ATTEMPT || '') || !/^[A-Za-z0-9._-]+$/.test(TARGET || '')) {
+              throw new Error('Run identity or target is missing or invalid.');
+            }
+            if (!/^1\.[0-9]+\.[0-9]+$/.test(APP_VERSION || '')) throw new Error('Desktop package version is invalid.');
+            if (!/^v1\.[0-9]+\.[0-9]+-t3\.[0-9]+$/.test(SOURCE_TAG || '') || !/^[0-9a-f]{40}$/.test(SOURCE_COMMIT || '')) {
+              throw new Error('Resolved T3 release source is invalid.');
+            }
+            const artifacts = JSON.parse(ARTIFACT_PATHS || 'null');
+            if (!Array.isArray(artifacts)) throw new Error('Tauri artifactPaths is not a JSON array.');
+            const allowed = TARGET.includes('windows') ? ['.msi', '.exe'] : [];
+            if (allowed.length === 0) throw new Error('The requested target has no supported installer types.');
+            const staging = fs.mkdtempSync(path.join(STAGING_ROOT, 't3-claude-cli-'));
+            const files = [];
+            for (const rawPath of artifacts) {
+              if (typeof rawPath !== 'string') throw new Error('Tauri returned a non-string artifact path.');
+              const source = path.resolve(rawPath);
+              const base = path.basename(source);
+              if (base === 'latest.json' || base.endsWith('.sig')) continue;
+              if (!allowed.some((ext) => base.endsWith(ext))) continue;
+              const stats = fs.lstatSync(source);
+              if (!stats.isFile()) throw new Error(`Expected an installer file at ${source}.`);
+              const extension = path.extname(base);
+              const stem = base.slice(0, -extension.length);
+              const name = `${stem}-${APP_VERSION}-${TARGET}-run-${RUN_ID}-attempt-${RUN_ATTEMPT}${extension}`;
+              if (files.some((file) => file.name === name)) throw new Error(`Duplicate installer name: ${name}`);
+              const destination = path.join(staging, name);
+              fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL);
+              files.push({ path: destination, name });
+            }
+            if (files.length === 0) throw new Error('No feature-enabled installer files were found.');
+            const checksums = [];
+            for (const file of files) {
+              const hash = crypto.createHash('sha256');
+              for await (const chunk of fs.createReadStream(file.path)) hash.update(chunk);
+              checksums.push(`${hash.digest('hex')}  ${file.name}`);
+            }
+            const sumsName = `SHA256SUMS-${APP_VERSION}-${TARGET}-run-${RUN_ID}-attempt-${RUN_ATTEMPT}.txt`;
+            fs.writeFileSync(path.join(staging, sumsName), `${checksums.join('\n')}\n`, { flag: 'wx' });
+            fs.writeFileSync(path.join(staging, 'BUILD-SOURCE.txt'), `tag=${SOURCE_TAG}\ncommit=${SOURCE_COMMIT}\n`, { flag: 'wx' });
+            console.log(checksums.join('\n'));
+            const artifactName = `agenticos-claude-cli-${APP_VERSION}-${TARGET}-run-${RUN_ID}-attempt-${RUN_ATTEMPT}`;
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `directory=${staging}\nname=${artifactName}\n`);
+          }
+
+          main().catch((error) => {
+            console.error(error.message || error);
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Upload immutable workflow artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.stage.outputs.name }}
+          path: ${{ steps.stage.outputs.directory }}/*
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 30
+

@@ -19,6 +19,8 @@ mod appearance;
 mod blobby;
 mod coding_options;
 mod coding_runtime;
+mod claude_cli_auth;
+mod claude_cli_runtime;
 mod computer_access;
 mod console;
 mod context;
@@ -589,6 +591,8 @@ async fn arrive(
     managed::check(app, &server)?;
     app.state::<SignInProof>().clear()?;
     app.state::<PendingSignIn>().0.lock().map_err(|e| e.to_string())?.take();
+    claude_cli_auth::cancel_for_connection_change(app).await?;
+    claude_cli_runtime::cancel_for_connection_change(app).await?;
     device::clear_authority(app).await?;
     let (settings, ()) = settings::update(app, |settings| {
         settings.server_url = Some(server.clone());
@@ -1632,6 +1636,8 @@ pub fn run() {
             }
         }))
         .manage(local_browser::Browsers::default())
+        .manage(claude_cli_auth::Sessions::default())
+        .manage(claude_cli_runtime::Sessions::default())
         .manage(agent_session::Sessions::default())
         .manage(agent_session::accounts::AccountFlows::default())
         .manage(native_browser::NativeBrowsers::default())
@@ -1740,6 +1746,21 @@ pub fn run() {
             coding_options::external_agent_options,
             local_agents::local_agent_sign_in,
             local_agents::local_agent_sign_out,
+            claude_cli_auth::claude_cli_auth_enabled,
+            claude_cli_auth::claude_cli_auth_open,
+            claude_cli_auth::claude_cli_auth_pending,
+            claude_cli_auth::claude_cli_auth_start,
+            claude_cli_auth::claude_cli_auth_input,
+            claude_cli_auth::claude_cli_auth_cancel,
+            claude_cli_auth::claude_cli_auth_close,
+            claude_cli_runtime::claude_cli_runtime_enabled,
+            claude_cli_runtime::claude_cli_runtime_open,
+            claude_cli_runtime::claude_cli_runtime_pending,
+            claude_cli_runtime::claude_cli_runtime_start,
+            claude_cli_runtime::claude_cli_runtime_input,
+            claude_cli_runtime::claude_cli_runtime_resize,
+            claude_cli_runtime::claude_cli_runtime_cancel,
+            claude_cli_runtime::claude_cli_runtime_close,
             local_skills::local_skills,
             local_services::local_services,
             local_services::local_save_service,

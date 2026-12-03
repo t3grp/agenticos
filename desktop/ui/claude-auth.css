@@ -1,0 +1,61 @@
+:root {
+  color-scheme: light dark;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: CanvasText;
+  background: Canvas;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px; }
+main { max-width: 720px; margin: 0 auto; }
+h1 { margin: 0 0 8px; font-size: 22px; }
+.lead { color: GrayText; margin: 0 0 18px; }
+.warning {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, #b54708 42%, transparent);
+  border-radius: 8px;
+  color: color-mix(in srgb, CanvasText 88%, #b54708);
+  background: color-mix(in srgb, #b54708 8%, Canvas);
+}
+#status { margin: 0 0 10px; }
+#output {
+  min-height: 190px;
+  max-height: 270px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+form { margin-top: 16px; }
+label { display: block; margin-bottom: 6px; font-weight: 600; }
+.row { display: flex; gap: 8px; }
+input {
+  min-width: 0;
+  flex: 1;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, CanvasText 24%, transparent);
+  border-radius: 6px;
+  color: CanvasText;
+  background: Canvas;
+}
+button {
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 6px;
+  color: ButtonText;
+  background: ButtonFace;
+  cursor: pointer;
+}
+button:focus-visible, input:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+button:disabled { opacity: .55; }
+.actions { margin-top: 18px; justify-content: flex-end; }
+#error { color: #b42318; }
+@media (max-width: 520px) {
+  body { padding: 20px; }
+  .row { flex-direction: column; }
+  .actions { flex-direction: row; }
+}

@@ -24,6 +24,7 @@
     "allow-resume-local",
     "allow-open-docker-download",
     "allow-download-docker",
-    "allow-open-docker"
+    "allow-open-docker",
+    "allow-claude-cli-runtime-start"
   ]
 }

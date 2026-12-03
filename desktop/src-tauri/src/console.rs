@@ -8,9 +8,11 @@
 //!
 //! What is granted is deliberately small: settings the person could change from
 //! the menu anyway, a notification, a badge, a window to open. Nothing here runs
-//! arbitrary commands or holds a credential. File reads are bounded to folders
-//! the person granted through the native picker; adding a local service asks
-//! again in a native dialog. Injected scripts inherit these page permissions.
+//! arbitrary commands or holds a credential. The feature-gated Claude CLI start
+//! is bound to the exact pending session after native consent and a main-window
+//! folder check. File reads are bounded to folders the person granted through
+//! the native picker; adding a local service asks again in a native dialog.
+//! Injected scripts inherit these page permissions.
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -82,6 +84,13 @@ pub const GRANTS: &[(&str, &[&str])] = &[
             "allow-local-agent-options",
             "allow-local-agent-sign-in",
             "allow-local-agent-sign-out",
+            "allow-claude-cli-auth-enabled",
+            "allow-claude-cli-auth-open",
+            "allow-claude-cli-auth-cancel",
+            "allow-claude-cli-runtime-enabled",
+            "allow-claude-cli-runtime-open",
+            "allow-claude-cli-runtime-start",
+            "allow-claude-cli-runtime-cancel",
             "allow-local-skills",
             "allow-local-services",
             "allow-local-save-service",
@@ -426,6 +435,13 @@ mod tests {
             "allow-local-agent-options",
             "allow-local-agent-sign-in",
             "allow-local-agent-sign-out",
+            "allow-claude-cli-auth-enabled",
+            "allow-claude-cli-auth-open",
+            "allow-claude-cli-auth-cancel",
+            "allow-claude-cli-runtime-enabled",
+            "allow-claude-cli-runtime-open",
+            "allow-claude-cli-runtime-start",
+            "allow-claude-cli-runtime-cancel",
             "allow-local-skills",
         ] {
             for (window, permissions) in GRANTS {
@@ -435,6 +451,41 @@ mod tests {
                     "{window}: {permission}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn claude_auth_output_commands_are_scoped_to_the_packaged_local_window() {
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/claude-auth.json")).unwrap();
+        assert_eq!(capability["windows"], serde_json::json!(["claude-auth"]));
+        let permissions = capability["permissions"].as_array().unwrap();
+        for permission in [
+            "allow-claude-cli-auth-pending",
+            "allow-claude-cli-auth-start",
+            "allow-claude-cli-auth-input",
+            "allow-claude-cli-auth-close",
+        ] {
+            assert!(permissions.contains(&serde_json::json!(permission)));
+            assert!(GRANTS.iter().all(|(_, grants)| !grants.contains(&permission)));
+        }
+    }
+
+    #[test]
+    fn claude_runtime_output_commands_are_scoped_to_the_packaged_local_window() {
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/claude-runtime.json")).unwrap();
+        assert_eq!(capability["windows"], serde_json::json!(["claude-runtime"]));
+        let permissions = capability["permissions"].as_array().unwrap();
+        assert!(permissions.contains(&serde_json::json!("allow-claude-cli-runtime-start")));
+        for permission in [
+            "allow-claude-cli-runtime-pending",
+            "allow-claude-cli-runtime-input",
+            "allow-claude-cli-runtime-resize",
+            "allow-claude-cli-runtime-close",
+        ] {
+            assert!(permissions.contains(&serde_json::json!(permission)));
+            assert!(GRANTS.iter().all(|(_, grants)| !grants.contains(&permission)));
         }
     }
 

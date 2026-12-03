@@ -541,11 +541,17 @@ and about its own public address.
 sign-in status. **Set up** prepares private Node.js 24.19.0 and the pinned coding
 adapters from a lockfile, with download integrity checks. You do not need to
 install developer tools separately. **Sign in** starts the agent's own browser
-OAuth flow; AgenticOS does not read or copy credentials. **Refresh status** checks
-sign-in explicitly. Returning focus to the app does not repeatedly probe the
-credential store; successful sign-in and setup refresh the status automatically.
+OAuth flow. Desktop builds that opt into `claude-subscription-cli` use Claude Code's
+native login in a separate local window and a private profile scoped to the server
+and account; CLI output and code entry stay on this computer. This feature is off by
+default and available only in Windows Desktop builds. Web, macOS, Linux and mobile
+builds cannot use it. **Refresh status** checks sign-in explicitly. Returning
+focus to the app does not repeatedly probe the credential
+store; successful sign-in and setup refresh the status automatically.
 
-In desktop **Chat controls → Tools & files → Coding agent**, choose **Claude Code** or **Codex**, even when the published capability is disabled or absent. The app prepares local file tools and opens the native folder picker unless the current folder already has a full-access grant. Cancelling leaves the previous settings unchanged. **Use agent setting** restores the published configuration.
+The Claude subscription CLI option is disabled by default and is available only in Windows Desktop packages built with that feature; a server deployment alone cannot enable it. Install Claude Code from Anthropic first. Desktop runs the `claude` executable found on `PATH` or in standard install locations and does not verify its publisher; continue only if you trust that local executable, since it receives your sign-in. After sign-in, open a saved conversation, choose a full-access folder, then select **Open Claude Code terminal**. A native confirmation explains that the CLI has the operating-system account's file, command and network access. AgenticOS server workspace, approval, budget and output policies do not apply. The terminal is a separate local window: chat messages are not forwarded to it, and its input and output remain on this computer. Server and user profiles are stored separately. Other Desktop, web and mobile builds cannot use this feature.
+
+In desktop builds without the Claude subscription CLI option, **Chat controls → Tools & files → Coding agent** offers **Claude Code** or **Codex**, even when the published capability is disabled or absent. The app prepares local file tools and opens the native folder picker unless the current folder already has a full-access grant. Cancelling leaves the previous settings unchanged. **Use agent setting** restores the published configuration. With the opt-in CLI option, Claude Code is removed from this chat/ACP selector; its subscription account is used only by the separate interactive terminal.
 
 The choice belongs to this chat. Existing read-only and approval rules still apply, and native startup approval can be remembered for this agent and folder. Switching to Cloud clears the conversation's local coding choice. Chat controls opens above the composer. Its tabs are **Model**, **Tools & files** (Coding agent, Work on, Browser, Computer use and skills) and **Preferences** (approvals and notifications).
 
@@ -645,24 +651,31 @@ one-way notification that the person took control. A binding with
 
 The Apps workflow also builds development installers and tests installation without UI automation: copying the Mac app from its DMG, silent installation and removal on Windows, Debian installation and removal, and portable AppImage extraction. It verifies the embedded macOS widget and signatures, persistent session isolation, and rejection of tampered updater downloads. These checks use ad-hoc or unsigned builds and do not establish public notarization or store approval.
 
-Installer CI and Linux release builds also inspect the extracted AppImage and reject a bundled Wayland client library (`libwayland-client.so*`), which can conflict with the host Mesa driver and crash WebKitGTK. Release validation runs before installers and updater signatures are uploaded. This library check does not establish rendering compatibility on every Wayland compositor or GPU.
+The upstream stable installer workflow also inspects the extracted AppImage and rejects a bundled Wayland client library (`libwayland-client.so*`), which can conflict with the host Mesa driver and crash WebKitGTK. Its release validation runs before installers and updater signatures are uploaded. This library check does not establish rendering compatibility on every Wayland compositor or GPU.
 
-When manually dispatching an older tag without `scripts/build_linux_desktop_release.sh`, the Linux job builds directly with Tauri and logs a warning that pre-upload AppImage validation is unavailable. Tags containing the wrapper keep that validation; a build or validation failure still prevents updater publication.
+For the upstream stable workflow, manually dispatching an older tag without `scripts/build_linux_desktop_release.sh` makes the Linux job build directly with Tauri and log a warning that pre-upload AppImage validation is unavailable. Tags containing the wrapper keep that validation; a build or validation failure still prevents updater publication.
 
 The **Apps** GitHub Actions workflow checks native crates on macOS, Windows and
 Linux and builds Android debug APKs and an iOS simulator app. Full native checks
 run in CI. Local `make desktop-check` remains available for a focused change.
-The **App release** workflow attaches installers, signed updater artifacts, an
-Android APK and a Homebrew cask to an existing published stable `v1.MINOR.PATCH`
-release whose commit is on `main`. It does not create a platform release. The cask is also published to the Homebrew tap when a deploy key or token is configured.
+The upstream stable **App release** workflow remains under
+`.github/workflows-disabled` on the T3 branch. The enabled **T3 App release**
+workflow (`.github/workflows/app-release.yml`) runs only by manual dispatch for
+an existing published `v1.MINOR.PATCH-t3.N` release whose commit is on `t3`. It
+builds the Windows Desktop target and uploads run-scoped GitHub Actions artifacts
+for 30 days. It does not publish GitHub Release assets or updater manifests and
+signatures. The `claude_subscription_cli` input defaults to `false`; selecting
+`true` explicitly adds the `claude-subscription-cli` Cargo feature, and the
+workflow refuses that option if the tagged source lacks the feature code. A tag,
+release, push, or pull request does not trigger this workflow automatically.
+These artifacts are for review and are not a supported customer release.
+Deploying `os.t3.group` updates the hosted console and APIs, not installed Desktop
+binaries.
 The desktop menu's **Check for Updates…** requires a build with the updater public
 key and verifies the downloaded signature before installation.
 
-Desktop release builds run in parallel. Each uploads its own signed packages;
-one final job validates all four native targets and publishes `latest.json`.
-Native CI caches build outputs by operating system, architecture, compiler,
-target and build profile. Releases only restore shared dependency downloads.
-A failed platform build prevents updater publication.
+The upstream stable release workflow publishes signed packages and updater
+metadata. The T3 workflow above is separate and does not publish those assets.
 
 Mobile publishing is currently disabled. Set the repository variable
 `AGENTICOS_MOBILE_RELEASES_ENABLED=true` to opt in to signed Android releases;
@@ -670,7 +683,10 @@ iOS also requires the TestFlight flag below. This does not disable regular CI
 builds. Until distribution is enabled, follow
 [mobile self-installation](mobile.md#availability-and-self-installation).
 
-Configure the `apps-release` GitHub environment before running a release:
+The following `apps-release` environment and secret configuration applies to
+the upstream stable release workflow only. The T3 feature-artifact workflow
+above does not use this environment or its signing, updater, Homebrew, Android,
+or TestFlight secrets:
 
 - Stable macOS signing: secrets `MACOS_SELF_SIGNED_P12`, `MACOS_SELF_SIGNED_P12_PASSWORD` and variable `MACOS_SELF_SIGNED_IDENTITY`. Publish its public fingerprint in `scripts/macos_signing_identity.txt`.
 - Homebrew: secret `HOMEBREW_TAP_DEPLOY_KEY`, a write deploy key restricted to the tap repository. `HOMEBREW_TAP_TOKEN` remains an alternative. Temporary key files are removed on success and failure.
@@ -1010,7 +1026,7 @@ Private native session files remain scoped to the caller, agent, chat, folder, r
 
 Codex and Claude Agent are available unless the operator sets `CODEX_NATIVE_CONVERSATION_ENABLED=false` or `CLAUDE_NATIVE_CONVERSATION_ENABLED=false`. Each person uses their own CLI account and answers for its terms. OpenAI does not permit App Server authentication for commercial or hosted services without approval, and Anthropic requires prior approval to offer claude.ai login or consumer rate limits in a third-party SDK product; the picker states that the provider may limit or suspend an account. The switches establish neither entitlement nor approval. Changing login through Desktop stops that runtime’s active processes and clears its saved continuations; reset the native session before continuing. Manual account changes outside Desktop also require an explicit reset.
 
-Claude Agent uses the existing pinned Claude Code ACP adapter as the primary conversation runtime, with the same private-session, streaming, tool-policy and recovery contract as Codex. The vendor binary and its authentication methods remain unmodified. The interface uses the permitted “Claude Agent” name.
+Claude Agent uses the existing pinned Claude Code ACP adapter as the primary conversation runtime, with the same private-session, streaming, tool-policy and recovery contract as Codex. The vendor binary and its authentication methods remain unmodified. The interface uses the permitted “Claude Agent” name. In a Desktop package built with the Claude subscription CLI option, the built-in Claude ACP session and its model-settings probe are refused; the feature's subscription profile is reserved for the direct interactive CLI terminal.
 
 ## Hermes foreground runtime {#hermes-runtime}
 

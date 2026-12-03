@@ -71,6 +71,13 @@ struct Me {
     email: String,
 }
 
+#[derive(Deserialize)]
+struct AuthenticatedConsoleUser {
+    id: uuid::Uuid,
+    #[serde(default)]
+    impersonation: Option<Value>,
+}
+
 /// An expired/replaced session ends interactive authority; explicitly unlinking
 /// or changing servers also revokes the person's standing routine permission.
 #[derive(Clone, Copy)]
@@ -168,6 +175,63 @@ async fn endpoints(client: &reqwest::Client, server: &Url) -> Result<Endpoints, 
         .await
         .map_err(|_| "The server's answer was not readable.".to_owned())?;
     Endpoints::from_answer(&answer)
+}
+
+/// Verify an in-memory console access token with its configured server, then
+/// return only the authenticated subject. The token is never stored or logged.
+pub(crate) async fn verified_console_user_id(
+    app: &AppHandle,
+    server: &Url,
+    connection_revision: &str,
+    access_token: &str,
+) -> Result<uuid::Uuid, String> {
+    const REFUSAL: &str = "Could not verify the current Desktop account. Sign in again.";
+    if access_token.is_empty()
+        || access_token.len() > 8192
+        || access_token
+            .bytes()
+            .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
+    {
+        return Err(REFUSAL.into());
+    }
+    let current = settings::current(app);
+    if current.server_url.as_ref() != Some(server)
+        || current.connection_revision != connection_revision
+    {
+        return Err("The Desktop connection changed. Refresh and try again.".into());
+    }
+    let client = reqwest::Client::builder()
+        .user_agent(format!("AgenticOS/{} ({PLATFORM})", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| REFUSAL.to_owned())?;
+    let api = endpoints(&client, server).await.map_err(|_| REFUSAL.to_owned())?;
+    let response = client
+        .get(api.api_route("/api/v1/auth/me"))
+        .bearer_auth(access_token)
+        .send()
+        .await
+        .map_err(|_| REFUSAL.to_owned())?;
+    if !response.status().is_success() {
+        return Err(REFUSAL.into());
+    }
+    let user = response
+        .json::<AuthenticatedConsoleUser>()
+        .await
+        .map_err(|_| REFUSAL.to_owned())?;
+    if user.id.is_nil() || user.impersonation.is_some() {
+        return Err(
+            "Claude CLI sign-in is unavailable while impersonating another account.".into(),
+        );
+    }
+    let current = settings::current(app);
+    if current.server_url.as_ref() != Some(server)
+        || current.connection_revision != connection_revision
+    {
+        return Err("The Desktop connection changed. Refresh and try again.".into());
+    }
+    Ok(user.id)
 }
 
 async fn refresh(client: &reqwest::Client, endpoints: &Endpoints, token: &str) -> Result<TokenPair, Ended> {
@@ -367,6 +431,8 @@ async fn clear_authority_scope(app: &AppHandle, authority: AuthorityScope) -> Re
     }
     settings::update(app, settings::clear_local_authority)?;
     crate::local_browser::close_all(app).await;
+    crate::claude_cli_auth::cancel_for_connection_change(app).await?;
+    crate::claude_cli_runtime::cancel_for_connection_change(app).await?;
     crate::agent_session::close_all(app).await;
     set_connected(app, false);
     Ok(())

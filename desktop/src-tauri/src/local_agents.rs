@@ -11,7 +11,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, WebviewWindow};
 use tokio::io::AsyncReadExt;
 
 /// The agents the app knows. A closed set: a command names one of these, never
@@ -126,13 +126,19 @@ fn resolve(program: &str, path_env: Option<&std::ffi::OsStr>, home: Option<&Path
 /// `program` in `dir`; on Windows also with each `PATHEXT` extension, because npm
 /// installs `npx` and `codex` as `.cmd` shims.
 fn candidates(dir: &Path, program: &str) -> Vec<PathBuf> {
-    let mut found = vec![dir.join(program)];
+    // The feature-gated Claude terminal must never select an extensionless
+    // Windows script shim (for example, npm's `claude` launcher) as a native
+    // executable. Publisher identity remains unverified.
+    let claude_on_windows =
+        cfg!(all(windows, feature = "claude-subscription-cli")) && program.eq_ignore_ascii_case("claude");
+    let mut found = if claude_on_windows { Vec::new() } else { vec![dir.join(program)] };
     if cfg!(windows) {
         let extensions = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
         found.extend(
             extensions
                 .split(';')
                 .filter(|ext| !ext.is_empty())
+                .filter(|ext| !claude_on_windows || ext.eq_ignore_ascii_case(".exe"))
                 .map(|ext| dir.join(format!("{program}{}", ext.to_lowercase()))),
         );
     }
@@ -197,12 +203,20 @@ fn first_line(output: &str) -> Option<String> {
 }
 
 /// Run an agent's own command and return what it printed, stdout then stderr.
-async fn run(program: &Path, args: &[&str]) -> Option<String> {
+async fn run(
+    program: &Path,
+    args: &[&str],
+    claude_profile: Option<&Path>,
+    isolate_claude: bool,
+) -> Option<String> {
     let mut command = tokio::process::Command::new(program);
     #[cfg(windows)]
     command.creation_flags(0x08000000);
+    command.args(args);
+    if isolate_claude {
+        configure_claude_environment(&mut command, claude_profile);
+    }
     command
-        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -223,14 +237,55 @@ async fn run(program: &Path, args: &[&str]) -> Option<String> {
         .flatten()
 }
 
+fn configure_claude_environment(
+    command: &mut tokio::process::Command,
+    profile: Option<&Path>,
+) {
+    command
+        .env_clear()
+        .envs(crate::claude_cli_auth::filtered_process_environment());
+    if let Some(profile) = profile {
+        command.current_dir(profile).env("CLAUDE_CONFIG_DIR", profile);
+    }
+}
+
+fn claude_profile(
+    app: &AppHandle,
+    agent: &Spec,
+    owner: Option<crate::claude_cli_auth::ProfileOwner>,
+) -> Result<Option<PathBuf>, String> {
+    #[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
+    if agent.id == AgentId::ClaudeCode {
+        return owner
+            .map(|owner| crate::claude_cli_auth::profile_dir(app, &owner.origin, &owner.user_id))
+            .transpose();
+    }
+    let _ = (app, owner);
+    Ok(None)
+}
+
+fn claude_auth_requires_profile() -> bool {
+    cfg!(all(
+        feature = "claude-subscription-cli",
+        target_os = "windows"
+    ))
+}
+
 fn cli(app: &AppHandle, spec: &Spec) -> Result<Option<(PathBuf, Vec<String>)>, String> {
+    if spec.id == AgentId::ClaudeCode && claude_auth_requires_profile() {
+        return Ok(locate(spec.program).map(|path| (path, Vec::new())));
+    }
     if let Some(runtime) = crate::coding_runtime::existing(app)? {
         return runtime.cli(spec.id).map(Some);
     }
     Ok(locate(spec.program).map(|path| (path, Vec::new())))
 }
 
-async fn probe(app: &AppHandle, spec: &Spec) -> Result<Agent, String> {
+async fn probe(
+    app: &AppHandle,
+    spec: &Spec,
+    owner: Option<crate::claude_cli_auth::ProfileOwner>,
+) -> Result<Agent, String> {
     let Some((path, prefix)) = cli(app, spec)? else {
         return Ok(Agent {
             id: spec.id,
@@ -247,7 +302,17 @@ async fn probe(app: &AppHandle, spec: &Spec) -> Result<Agent, String> {
         .map(String::as_str)
         .chain(spec.status.iter().copied())
         .collect();
-    let (version, status) = tokio::join!(run(&path, &version_args), run(&path, &status_args));
+    let profile = claude_profile(app, spec, owner)?;
+    let isolate_claude = spec.id == AgentId::ClaudeCode && claude_auth_requires_profile();
+    let version = run(&path, &version_args, None, isolate_claude);
+    let status = async {
+        if claude_auth_requires_profile() && spec.id == AgentId::ClaudeCode && profile.is_none() {
+            None
+        } else {
+            run(&path, &status_args, profile.as_deref(), isolate_claude).await
+        }
+    };
+    let (version, status) = tokio::join!(version, status);
     Ok(Agent {
         id: spec.id,
         name: spec.name,
@@ -258,23 +323,63 @@ async fn probe(app: &AppHandle, spec: &Spec) -> Result<Agent, String> {
     })
 }
 
+/// Every known agent and its state on this computer, for a verified owner when supplied.
+pub(crate) async fn local_agents_for_owner(
+    app: &AppHandle,
+    owner: Option<crate::claude_cli_auth::ProfileOwner>,
+) -> Result<Vec<Agent>, String> {
+    let (claude, codex) = tokio::join!(
+        probe(app, &SPECS[0], owner),
+        probe(app, &SPECS[1], None)
+    );
+    Ok(vec![claude?, codex?])
+}
+
 /// Every known agent and its state on this computer.
 #[tauri::command]
-pub async fn local_agents(app: AppHandle) -> Result<Vec<Agent>, String> {
-    let (claude, codex) = tokio::join!(probe(&app, &SPECS[0]), probe(&app, &SPECS[1]));
-    Ok(vec![claude?, codex?])
+pub async fn local_agents(
+    app: AppHandle,
+    window: WebviewWindow,
+    access_token: Option<String>,
+) -> Result<Vec<Agent>, String> {
+    let owner = crate::claude_cli_auth::profile_owner(&app, &window, access_token.as_deref()).await?;
+    local_agents_for_owner(&app, owner).await
 }
 
 /// Explicit preparation installs only inside AgenticOS's private data directory.
 #[tauri::command]
-pub async fn local_agent_prepare(app: AppHandle, id: AgentId) -> Result<Agent, String> {
+pub async fn local_agent_prepare(
+    app: AppHandle,
+    id: AgentId,
+    window: WebviewWindow,
+    access_token: Option<String>,
+) -> Result<Agent, String> {
+    let owner = if id == AgentId::ClaudeCode {
+        crate::claude_cli_auth::profile_owner(&app, &window, access_token.as_deref()).await?
+    } else {
+        None
+    };
+    if id == AgentId::ClaudeCode && claude_auth_requires_profile() {
+        let agent = probe(&app, spec(id), owner).await?;
+        if !agent.installed {
+            return Err("Install the official Claude Code CLI, then refresh Desktop settings.".into());
+        }
+        return Ok(agent);
+    }
     crate::coding_runtime::prepare(&app).await?;
-    probe(&app, spec(id)).await
+    probe(&app, spec(id), owner).await
 }
 
 /// The agent owns browser OAuth. Its output stays in the native process and no token reaches the console.
 #[tauri::command]
-pub async fn local_agent_sign_in(app: AppHandle, id: AgentId) -> Result<(), String> {
+pub async fn local_agent_sign_in(
+    app: AppHandle,
+    id: AgentId,
+    _user_id: Option<String>,
+) -> Result<(), String> {
+    if id == AgentId::ClaudeCode && claude_auth_requires_profile() {
+        return Err("Use the private Desktop Claude sign-in window for this account.".into());
+    }
     let _changing = crate::external_agents::CHANGING.lock().await;
     crate::agent_session::close_builtin(&app, id).await?;
     let runtime = crate::coding_runtime::prepare(&app).await?;
@@ -289,20 +394,39 @@ pub async fn local_agent_sign_in(app: AppHandle, id: AgentId) -> Result<(), Stri
 
 /// Run the agent's own sign-out, then report its state.
 #[tauri::command]
-pub async fn local_agent_sign_out(app: AppHandle, id: AgentId) -> Result<Agent, String> {
+pub async fn local_agent_sign_out(
+    app: AppHandle,
+    id: AgentId,
+    window: WebviewWindow,
+    access_token: Option<String>,
+) -> Result<Agent, String> {
+    let spec = spec(id);
+    let owner = if id == AgentId::ClaudeCode {
+        crate::claude_cli_auth::profile_owner(&app, &window, access_token.as_deref()).await?
+    } else {
+        None
+    };
+    let profile = claude_profile(&app, spec, owner.clone())?;
+    if claude_auth_requires_profile() && id == AgentId::ClaudeCode && owner.is_none() {
+        return Err("Sign out requires the active Desktop account.".into());
+    }
     let _changing = crate::external_agents::CHANGING.lock().await;
     crate::agent_session::close_builtin(&app, id).await?;
-    let spec = spec(id);
     let (program, prefix) = cli(&app, spec)?.ok_or_else(|| format!("{} is not installed.", spec.name))?;
     let args: Vec<&str> = prefix
         .iter()
         .map(String::as_str)
         .chain(spec.logout.iter().copied())
         .collect();
-    run(&program, &args)
+    run(
+        &program,
+        &args,
+        profile.as_deref(),
+        id == AgentId::ClaudeCode && claude_auth_requires_profile(),
+    )
         .await
         .ok_or_else(|| format!("{} did not answer the sign-out.", spec.name))?;
-    probe(&app, spec).await
+    probe(&app, spec, owner).await
 }
 
 #[cfg(test)]
