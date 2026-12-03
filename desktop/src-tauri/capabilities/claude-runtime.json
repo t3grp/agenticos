@@ -5,8 +5,6 @@
   "windows": ["claude-runtime"],
   "permissions": [
     "core:default",
-    "core:event:allow-listen",
-    "core:event:allow-unlisten",
     "allow-claude-cli-runtime-pending",
     "allow-claude-cli-runtime-start",
     "allow-claude-cli-runtime-input",

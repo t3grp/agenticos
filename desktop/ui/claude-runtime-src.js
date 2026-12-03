@@ -2,7 +2,6 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 
 const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
 const context = document.getElementById("context");
 const error = document.getElementById("error");
 const stop = document.getElementById("stop");
@@ -22,7 +21,7 @@ const terminal = new Terminal({
 });
 
 let sessionId = null;
-let unlisten = null;
+let onSessionEvent = null;
 let started = false;
 let stopped = false;
 const fit = new FitAddon();
@@ -48,7 +47,7 @@ try {
   }
   sessionId = pending.sessionId;
   context.textContent = `Conversation ${pending.conversationId} · ${pending.workingDirectory}`;
-  unlisten = await listen("claude-cli-runtime", ({ payload }) => {
+  onSessionEvent = ({ detail: payload }) => {
     if (payload?.sessionId !== sessionId) return;
     if (payload.kind === "output" && typeof payload.text === "string") terminal.write(payload.text);
     if (payload.kind === "exited") {
@@ -56,7 +55,8 @@ try {
       terminal.options.disableStdin = true;
       context.textContent = "Claude Code exited. Close this window or start a new session from a conversation.";
     }
-  });
+  };
+  window.addEventListener("claude-cli-runtime", onSessionEvent);
   terminal.onData((data) => {
     if (sessionId && !stopped) {
       void invoke("claude_cli_runtime_input", { sessionId, data }).catch(showError);
@@ -88,5 +88,5 @@ stop.addEventListener("click", async () => {
 
 window.addEventListener("beforeunload", () => {
   resizeObserver.disconnect();
-  unlisten?.();
+  if (onSessionEvent) window.removeEventListener("claude-cli-runtime", onSessionEvent);
 });

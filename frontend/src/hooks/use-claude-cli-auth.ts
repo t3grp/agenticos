@@ -28,7 +28,7 @@ export function useClaudeCliAuth(userId: string | null, refetch: () => Promise<u
   useEffect(() => {
     let mounted = true;
     let unlisten: (() => void) | undefined;
-    void listenShell(FINISHED_EVENT, ({ payload }) => {
+    void listenShell(FINISHED_EVENT, (payload) => {
       if (typeof payload !== "string") return;
       if (activeSession.current?.id === payload) activeSession.current = null;
       void refetch();

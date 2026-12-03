@@ -5,8 +5,6 @@
   "windows": ["claude-auth"],
   "permissions": [
     "core:default",
-    "core:event:allow-listen",
-    "core:event:allow-unlisten",
     "allow-claude-cli-auth-pending",
     "allow-claude-cli-auth-start",
     "allow-claude-cli-auth-input",

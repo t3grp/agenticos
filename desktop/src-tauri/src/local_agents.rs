@@ -129,7 +129,8 @@ fn candidates(dir: &Path, program: &str) -> Vec<PathBuf> {
     // The feature-gated Claude terminal must never select an extensionless
     // Windows script shim (for example, npm's `claude` launcher) as a native
     // executable. Publisher identity remains unverified.
-    let claude_on_windows = cfg!(windows) && program.eq_ignore_ascii_case("claude");
+    let claude_on_windows =
+        cfg!(all(windows, feature = "claude-subscription-cli")) && program.eq_ignore_ascii_case("claude");
     let mut found = if claude_on_windows { Vec::new() } else { vec![dir.join(program)] };
     if cfg!(windows) {
         let extensions = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
@@ -202,13 +203,18 @@ fn first_line(output: &str) -> Option<String> {
 }
 
 /// Run an agent's own command and return what it printed, stdout then stderr.
-async fn run(program: &Path, args: &[&str], claude_profile: Option<&Path>) -> Option<String> {
+async fn run(
+    program: &Path,
+    args: &[&str],
+    claude_profile: Option<&Path>,
+    isolate_claude: bool,
+) -> Option<String> {
     let mut command = tokio::process::Command::new(program);
     #[cfg(windows)]
     command.creation_flags(0x08000000);
     command.args(args);
-    if let Some(profile) = claude_profile {
-        configure_claude_profile(&mut command, profile);
+    if isolate_claude {
+        configure_claude_environment(&mut command, claude_profile);
     }
     command
         .stdin(Stdio::null())
@@ -231,12 +237,15 @@ async fn run(program: &Path, args: &[&str], claude_profile: Option<&Path>) -> Op
         .flatten()
 }
 
-fn configure_claude_profile(command: &mut tokio::process::Command, profile: &Path) {
+fn configure_claude_environment(
+    command: &mut tokio::process::Command,
+    profile: Option<&Path>,
+) {
     command
-        .current_dir(profile)
-        .env("CLAUDE_CONFIG_DIR", profile);
-    for key in crate::claude_cli_auth::AUTH_ENV_VARS_TO_REMOVE {
-        command.env_remove(*key);
+        .env_clear()
+        .envs(crate::claude_cli_auth::filtered_process_environment());
+    if let Some(profile) = profile {
+        command.current_dir(profile).env("CLAUDE_CONFIG_DIR", profile);
     }
 }
 
@@ -245,10 +254,7 @@ fn claude_profile(
     agent: &Spec,
     owner: Option<crate::claude_cli_auth::ProfileOwner>,
 ) -> Result<Option<PathBuf>, String> {
-    #[cfg(all(
-        feature = "claude-subscription-cli",
-        not(any(target_os = "android", target_os = "ios"))
-    ))]
+    #[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
     if agent.id == AgentId::ClaudeCode {
         return owner
             .map(|owner| crate::claude_cli_auth::profile_dir(app, &owner.origin, &owner.user_id))
@@ -297,12 +303,13 @@ async fn probe(
         .chain(spec.status.iter().copied())
         .collect();
     let profile = claude_profile(app, spec, owner)?;
-    let version = run(&path, &version_args, None);
+    let isolate_claude = spec.id == AgentId::ClaudeCode && claude_auth_requires_profile();
+    let version = run(&path, &version_args, None, isolate_claude);
     let status = async {
         if claude_auth_requires_profile() && spec.id == AgentId::ClaudeCode && profile.is_none() {
             None
         } else {
-            run(&path, &status_args, profile.as_deref()).await
+            run(&path, &status_args, profile.as_deref(), isolate_claude).await
         }
     };
     let (version, status) = tokio::join!(version, status);
@@ -411,7 +418,12 @@ pub async fn local_agent_sign_out(
         .map(String::as_str)
         .chain(spec.logout.iter().copied())
         .collect();
-    run(&program, &args, profile.as_deref())
+    run(
+        &program,
+        &args,
+        profile.as_deref(),
+        id == AgentId::ClaudeCode && claude_auth_requires_profile(),
+    )
         .await
         .ok_or_else(|| format!("{} did not answer the sign-out.", spec.name))?;
     probe(&app, spec, owner).await

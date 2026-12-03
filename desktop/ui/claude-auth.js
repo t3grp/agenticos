@@ -1,5 +1,4 @@
 const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
 const byId = (id) => document.getElementById(id);
 const startButton = byId("start");
 const cancelButton = byId("cancel");
@@ -9,7 +8,7 @@ const error = byId("error");
 const codeForm = byId("code-form");
 const codeInput = byId("code");
 let sessionId = null;
-let unlisten = null;
+let onSessionEvent = null;
 let running = false;
 let exited = false;
 
@@ -24,8 +23,8 @@ function showError(message, expired = false) {
 }
 
 function reset(id) {
-  unlisten?.();
-  unlisten = null;
+  if (onSessionEvent) window.removeEventListener("claude-cli-auth", onSessionEvent);
+  onSessionEvent = null;
   sessionId = id;
   running = false;
   exited = false;
@@ -49,7 +48,7 @@ startButton.addEventListener("click", async () => {
   startButton.disabled = true;
   error.hidden = true;
   try {
-    unlisten = await listen("claude-cli-auth", ({ payload }) => {
+    onSessionEvent = ({ detail: payload }) => {
       if (payload?.sessionId !== sessionId) return;
       if (payload.kind === "output" && typeof payload.text === "string") {
         output.textContent = `${output.textContent}${payload.text}`.slice(-16_000);
@@ -62,7 +61,8 @@ startButton.addEventListener("click", async () => {
         cancelButton.hidden = true;
         closeButton.hidden = false;
       }
-    });
+    };
+    window.addEventListener("claude-cli-auth", onSessionEvent);
     await invoke("claude_cli_auth_start", { sessionId });
     if (!exited) {
       running = true;
@@ -72,8 +72,8 @@ startButton.addEventListener("click", async () => {
       codeInput.focus();
     }
   } catch (reason) {
-    unlisten?.();
-    unlisten = null;
+    if (onSessionEvent) window.removeEventListener("claude-cli-auth", onSessionEvent);
+    onSessionEvent = null;
     startButton.disabled = false;
     showError(reason);
   }

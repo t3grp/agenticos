@@ -46,7 +46,7 @@ export function LocalCodingControl() {
   const { state: agents, claudeCliAuth } = useLocalAgents();
   const privateCliEnabled =
     isDesktopShell(readShellInfo()) &&
-    (!claudeCliAuth.isSuccess || claudeCliAuth.data === true);
+    claudeCliAuth.data === true;
   const publishedHarness =
     privateCliEnabled && published?.harness === "claude_code" ? null : published?.harness;
   const effective =
@@ -270,7 +270,9 @@ export function LocalCodingControl() {
           {getErrorMessage(terminal.error, tErrors)}
         </p>
       )}
-      {!privateCliEnabled && effective !== null && !missingFolder && (
+      {effective !== null &&
+        !missingFolder &&
+        (!privateCliEnabled || effective === "codex") && (
         <LocalCodingSettings harness={effective} />
       )}
     </div>

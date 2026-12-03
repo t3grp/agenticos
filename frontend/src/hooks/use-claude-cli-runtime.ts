@@ -61,7 +61,7 @@ export function useClaudeCliRuntime(
   useEffect(() => {
     let mounted = true;
     let unlisten: (() => void) | undefined;
-    void listenShell(FINISHED_EVENT, ({ payload }) => {
+    void listenShell(FINISHED_EVENT, (payload) => {
       if (typeof payload === "string" && active.current?.id === payload) active.current = null;
     }).then((stop) => {
       if (mounted) unlisten = stop;

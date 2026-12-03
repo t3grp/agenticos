@@ -5,11 +5,13 @@
 //! credentials, and billing. This path is compiled only with the explicit
 //! `claude-subscription-cli` Desktop feature.
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 use serde::Serialize;
 use tauri::{AppHandle, State, WebviewWindow};
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 use tauri::{Emitter, EventTarget, Manager, WebviewUrl, WebviewWindowBuilder};
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
+use rust_pty::PtySystem;
 
 pub const WINDOW: &str = "claude-auth";
 /// Prevent inherited provider credentials and routing overrides from replacing
@@ -53,20 +55,55 @@ pub(crate) const AUTH_ENV_VARS_TO_REMOVE: &[&str] = &[
     "CLAUDE_CODE_USE_MANTLE",
     "CLAUDE_CODE_USE_VERTEX",
 ];
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+
+/// Copy the current process environment without provider credentials, routing
+/// overrides, or another Claude profile. Compare names case-insensitively so
+/// Windows cannot retain differently cased duplicates.
+pub(crate) fn filtered_process_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    std::env::vars_os()
+        .filter(|(key, _)| {
+            let key = key.to_string_lossy();
+            !key.eq_ignore_ascii_case("CLAUDE_CONFIG_DIR")
+                && !key.eq_ignore_ascii_case("TERM")
+                && !AUTH_ENV_VARS_TO_REMOVE
+                    .iter()
+                    .any(|blocked| key.eq_ignore_ascii_case(blocked))
+        })
+        .collect()
+}
+
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
+pub(crate) fn pty_config(
+    profile: &std::path::Path,
+    working_directory: &std::path::Path,
+    window_size: (u16, u16),
+) -> rust_pty::PtyConfig {
+    let mut builder = rust_pty::PtyConfig::builder().env_clear();
+    for (key, value) in filtered_process_environment() {
+        builder = builder.env(key, value);
+    }
+    builder
+        .working_directory(working_directory)
+        .env("CLAUDE_CONFIG_DIR", profile.as_os_str().to_os_string())
+        .env("TERM", "xterm-256color")
+        .new_session(true)
+        .window_size(window_size.0, window_size.1)
+        .build()
+}
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 const EVENT: &str = "claude-cli-auth";
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 const FINISHED_EVENT: &str = "claude-cli-auth-finished";
 
 #[derive(Default)]
 pub struct Sessions {
-    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
     inner: std::sync::Arc<SessionState>,
 }
 
 /// Stop any local login before the Desktop connection changes.
 pub(crate) async fn cancel_for_connection_change(app: &AppHandle) -> Result<(), String> {
-    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
     {
         let state = app.state::<Sessions>().inner.clone();
         let _operation = state.operation.lock().await;
@@ -77,8 +114,7 @@ pub(crate) async fn cancel_for_connection_change(app: &AppHandle) -> Result<(), 
         Ok(())
     }
     #[cfg(not(all(
-        feature = "claude-subscription-cli",
-        not(any(target_os = "android", target_os = "ios"))
+        feature = "claude-subscription-cli", target_os = "windows"
     )))]
     {
         let _ = app;
@@ -86,7 +122,7 @@ pub(crate) async fn cancel_for_connection_change(app: &AppHandle) -> Result<(), 
     }
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 #[derive(Default)]
 struct SessionState {
     operation: tokio::sync::Mutex<()>,
@@ -94,7 +130,7 @@ struct SessionState {
     active: tokio::sync::Mutex<Option<ActiveSession>>,
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 struct PendingSession {
     id: uuid::Uuid,
     owner: ProfileOwner,
@@ -109,7 +145,7 @@ pub(crate) struct ProfileOwner {
     pub(crate) user_id: uuid::Uuid,
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 struct ActiveSession {
     id: uuid::Uuid,
     writer: std::sync::Arc<tokio::sync::Mutex<tokio::io::WriteHalf<Box<dyn rust_pty::PtyMaster>>>>,
@@ -117,12 +153,12 @@ struct ActiveSession {
     finished: tokio::sync::oneshot::Receiver<()>,
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
-// Set after signalling cleanup, before awaiting the leader. Drop must not
-// signal again after wait/reap makes the operating-system ID reusable.
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
+// Set after the Job Object is signalled; dropping the child still closes the
+// kill-on-close handle for any remaining descendants.
 struct ChildGuard(Box<dyn rust_pty::PtyChild>, bool);
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 impl Drop for ChildGuard {
     fn drop(&mut self) {
         if !self.1 {
@@ -131,7 +167,7 @@ impl Drop for ChildGuard {
     }
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SessionEvent {
@@ -139,6 +175,17 @@ struct SessionEvent {
     kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<String>,
+}
+
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
+fn emit_private_event(window: &WebviewWindow, event: SessionEvent) -> Result<(), String> {
+    let detail = serde_json::to_string(&event)
+        .map_err(|_| "Could not prepare private Claude sign-in output.".to_owned())?;
+    window
+        .eval(&format!(
+            "window.dispatchEvent(new CustomEvent('{EVENT}', {{ detail: {detail} }}));"
+        ))
+        .map_err(|_| "Could not update the private Claude sign-in window.".to_owned())
 }
 
 /// A profile owner comes from the configured server's verified `/auth/me`
@@ -149,8 +196,7 @@ pub(crate) async fn profile_owner(
     access_token: Option<&str>,
 ) -> Result<Option<ProfileOwner>, String> {
     #[cfg(all(
-        feature = "claude-subscription-cli",
-        not(any(target_os = "android", target_os = "ios"))
+        feature = "claude-subscription-cli", target_os = "windows"
     ))]
     {
         let Some(access_token) = access_token else {
@@ -188,7 +234,7 @@ pub(crate) async fn profile_owner(
             user_id: owner,
         }))
     }
-    #[cfg(not(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios")))))]
+    #[cfg(not(all(feature = "claude-subscription-cli", target_os = "windows")))]
     {
         let _ = (app, window, access_token);
         Ok(None)
@@ -199,7 +245,7 @@ pub(crate) async fn profile_owner(
 #[tauri::command]
 pub fn claude_cli_auth_enabled(window: WebviewWindow) -> bool {
     window.label() == crate::WINDOW
-        && cfg!(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))
+        && cfg!(all(feature = "claude-subscription-cli", target_os = "windows"))
 }
 
 /// Open the packaged local UI. Only a user click in the hosted console should
@@ -211,7 +257,7 @@ pub async fn claude_cli_auth_open(
     sessions: State<'_, Sessions>,
     access_token: String,
 ) -> Result<String, String> {
-    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
     {
         if window.label() != crate::WINDOW {
             return Err("Claude CLI sign-in can only be opened from the main Desktop window.".into());
@@ -243,26 +289,28 @@ pub async fn claude_cli_auth_open(
                 auth_window
             }
             None => {
-                let state_for_close = state.clone();
                 let built = WebviewWindowBuilder::new(&app, WINDOW, WebviewUrl::App("claude-auth.html".into()))
                     .title("Claude Code sign-in")
                     .inner_size(640.0, 520.0)
                     .min_inner_size(480.0, 360.0)
                     .resizable(true)
                     .center()
-                    .on_window_event(move |event| {
-                        if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
-                            let state = state_for_close.clone();
-                            tauri::async_runtime::spawn(async move {
-                                let _operation = state.operation.lock().await;
-                                let _ = cancel_session(&state, None).await;
-                            });
-                        }
-                    })
                     .build()
                     .map_err(|_| "Could not open the private Claude sign-in window.".to_owned());
                 match built {
-                    Ok(window) => window,
+                    Ok(window) => {
+                        let state_for_close = state.clone();
+                        window.on_window_event(move |event| {
+                            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                                let state = state_for_close.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    let _operation = state.operation.lock().await;
+                                    let _ = cancel_session(&state, None).await;
+                                });
+                            }
+                        });
+                        window
+                    }
                     Err(error) => {
                         cancel_session(&state, Some(id)).await?;
                         return Err(error);
@@ -277,8 +325,7 @@ pub async fn claude_cli_auth_open(
         Ok(id.to_string())
     }
     #[cfg(not(all(
-        feature = "claude-subscription-cli",
-        not(any(target_os = "android", target_os = "ios"))
+        feature = "claude-subscription-cli", target_os = "windows"
     )))]
     {
         let _ = (app, window, sessions, access_token);
@@ -292,14 +339,14 @@ pub async fn claude_cli_auth_pending(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
 ) -> Result<Option<String>, String> {
-    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
     {
         if window.label() != WINDOW {
             return Err("Claude sign-in details are available only in the packaged Desktop window.".into());
         }
         Ok(sessions.inner.pending.lock().await.as_ref().map(|pending| pending.id.to_string()))
     }
-    #[cfg(not(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))) ]
+    #[cfg(not(all(feature = "claude-subscription-cli", target_os = "windows"))) ]
     {
         let _ = (window, sessions);
         Err("Claude CLI sign-in is disabled in this Desktop build.".into())
@@ -314,7 +361,7 @@ pub async fn claude_cli_auth_start(
     sessions: State<'_, Sessions>,
     session_id: String,
 ) -> Result<(), String> {
-    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
     {
         if window.label() != WINDOW {
             return Err("Claude CLI sign-in is available only in the packaged Desktop window.".into());
@@ -345,16 +392,7 @@ pub async fn claude_cli_auth_start(
         }
         let profile = profile_dir(&app, &owner.origin, &owner.user_id)?;
         let (program, args) = claude_cli(&app)?;
-        let mut config = rust_pty::PtyConfig::builder()
-            .working_directory(&profile)
-            .env("CLAUDE_CONFIG_DIR", profile.as_os_str().to_os_string())
-            .env("TERM", "xterm-256color")
-            .new_session(true)
-            .window_size(100, 30);
-        for key in AUTH_ENV_VARS_TO_REMOVE {
-            config = config.env_remove(*key);
-        }
-        let config = config.build();
+        let config = pty_config(&profile, &profile, (100, 30));
         let (master, child) = rust_pty::NativePtySystem::spawn(&program, args, &config)
             .await
             .map_err(|_| "Could not start Claude Code sign-in. Check the Desktop app and try again.".to_owned())?;
@@ -367,7 +405,7 @@ pub async fn claude_cli_auth_start(
         tauri::async_runtime::spawn(run_session(state, window, id, reader, Box::new(child), cancel_rx, finished_tx, app));
         Ok(())
     }
-    #[cfg(not(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))) ]
+    #[cfg(not(all(feature = "claude-subscription-cli", target_os = "windows"))) ]
     {
         let _ = (app, window, sessions, session_id);
         Err("Claude CLI sign-in is disabled in this Desktop build.".into())
@@ -383,7 +421,7 @@ pub async fn claude_cli_auth_input(
     session_id: String,
     text: String,
 ) -> Result<(), String> {
-    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
     {
         if window.label() != WINDOW {
             return Err("Claude CLI sign-in is available only in the packaged Desktop window.".into());
@@ -407,7 +445,7 @@ pub async fn claude_cli_auth_input(
         writer.write_all(b"\r").await
             .map_err(|_| "Claude Code did not accept the sign-in code. Try again or cancel.".to_owned())
     }
-    #[cfg(not(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))) ]
+    #[cfg(not(all(feature = "claude-subscription-cli", target_os = "windows"))) ]
     {
         let _ = (window, sessions, session_id, text);
         Err("Claude CLI sign-in is disabled in this Desktop build.".into())
@@ -421,7 +459,7 @@ pub async fn claude_cli_auth_cancel(
     sessions: State<'_, Sessions>,
     session_id: Option<String>,
 ) -> Result<(), String> {
-    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
     {
         if window.label() != crate::WINDOW && window.label() != WINDOW {
             return Err("Claude CLI sign-in can only be cancelled from its Desktop windows.".into());
@@ -434,7 +472,7 @@ pub async fn claude_cli_auth_cancel(
         let _operation = state.operation.lock().await;
         cancel_session(&state, id).await
     }
-    #[cfg(not(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))) ]
+    #[cfg(not(all(feature = "claude-subscription-cli", target_os = "windows"))) ]
     {
         let _ = (window, sessions, session_id);
         Err("Claude CLI sign-in is disabled in this Desktop build.".into())
@@ -447,7 +485,7 @@ pub async fn claude_cli_auth_close(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
 ) -> Result<(), String> {
-    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    #[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
     {
         if window.label() != WINDOW {
             return Err("Only the packaged Claude sign-in window can be closed this way.".into());
@@ -457,21 +495,23 @@ pub async fn claude_cli_auth_close(
         cancel_session(&state, None).await?;
         window.close().map_err(|_| "Could not close the Claude sign-in window.".to_owned())
     }
-    #[cfg(not(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))) ]
+    #[cfg(not(all(feature = "claude-subscription-cli", target_os = "windows"))) ]
     {
         let _ = (window, sessions);
         Err("Claude CLI sign-in is disabled in this Desktop build.".into())
     }
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 const STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 const OUTPUT_READ_BYTES: usize = 4096;
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 const EVENT_CHUNK_LIMIT: usize = 4096;
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
+const PROCESS_EXIT_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 async fn stop_active(state: &SessionState) -> Result<(), String> {
     let active = state.active.lock().await.take();
     let Some(mut active) = active else { return Ok(()); };
@@ -484,7 +524,7 @@ async fn stop_active(state: &SessionState) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 async fn cancel_session(state: &SessionState, expected: Option<uuid::Uuid>) -> Result<(), String> {
     {
         let mut pending = state.pending.lock().await;
@@ -510,7 +550,7 @@ async fn cancel_session(state: &SessionState, expected: Option<uuid::Uuid>) -> R
     Ok(())
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 async fn run_session(
     state: std::sync::Arc<SessionState>,
     window: WebviewWindow,
@@ -525,6 +565,7 @@ async fn run_session(
     let mut child = ChildGuard(child, false);
     let session_id = id.to_string();
     let mut buffer = vec![0_u8; OUTPUT_READ_BYTES];
+    let mut process_exit_poll = tokio::time::interval(PROCESS_EXIT_POLL);
     loop {
         tokio::select! {
             result = reader.read(&mut buffer) => match result {
@@ -532,28 +573,36 @@ async fn run_session(
                 Ok(size) => {
                     let text = String::from_utf8_lossy(&buffer[..size]).into_owned();
                     let event = SessionEvent { session_id: session_id.clone(), kind: "output", text: Some(text.chars().take(EVENT_CHUNK_LIMIT).collect()) };
-                    if window.emit_to(EventTarget::webview_window(WINDOW), EVENT, event).is_err() {
+                    if emit_private_event(&window, event).is_err() {
                         break;
                     }
                 }
             },
             _ = &mut cancel => break,
+            _ = process_exit_poll.tick() => match child.0.try_wait() {
+                // A descendant can keep the PTY open after Claude Code exits.
+                // Observe the leader independently, then terminate its whole job.
+                Ok(Some(_)) | Err(_) => break,
+                Ok(None) => {},
+            },
         }
     }
-    // Do not reap the leader before killing its process group/tree. On Unix
-    // the unreaped child keeps its PID from being reused as a different PGID.
-    // PTY EOF also lets cleanup catch children that outlive the CLI leader but
-    // still hold the terminal open.
-    kill_process_tree(child.0.as_mut());
+    // The Windows Job Object belongs to the child handle, so it remains safe
+    // to terminate even after the leader exits and its PID can be reused.
+    let terminated = kill_process_tree(child.0.as_mut()).is_ok();
     child.1 = true;
-    let _ = child.0.wait().await;
+    if terminated {
+        let _ = child.0.wait().await;
+    }
+    // Closing the child also closes the kill-on-close job as a fallback if
+    // TerminateJobObject failed or a descendant outlived the leader.
+    drop(child);
     {
         let mut active = state.active.lock().await;
         if active.as_ref().is_some_and(|session| session.id == id) { active.take(); }
     }
-    let _ = window.emit_to(
-        EventTarget::webview_window(WINDOW),
-        EVENT,
+    let _ = emit_private_event(
+        &window,
         SessionEvent { session_id: session_id.clone(), kind: "exited", text: None },
     );
     if let Some(console) = app.get_webview_window(crate::WINDOW) {
@@ -562,32 +611,14 @@ async fn run_session(
     let _ = finished.send(());
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
-fn kill_process_tree(child: &mut dyn rust_pty::PtyChild) {
-    let pid = child.pid();
-    #[cfg(unix)]
-    {
-        if let Ok(pgid) = i32::try_from(pid) {
-            if pgid > 0 {
-                // rust-pty starts a new session/process group, so child tools
-                // cannot keep a previous account's login alive after Cancel.
-                unsafe { libc::kill(-pgid, libc::SIGKILL) };
-            }
-        }
-    }
-    #[cfg(windows)]
-    {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-    }
-    let _ = child.kill();
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
+fn kill_process_tree(child: &mut dyn rust_pty::PtyChild) -> Result<(), String> {
+    child
+        .terminate_tree()
+        .map_err(|_| "Could not stop the Claude sign-in process tree.".to_owned())
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 pub(crate) fn profile_dir(
     app: &AppHandle,
     origin: &str,
@@ -604,7 +635,7 @@ pub(crate) fn profile_dir(
     Ok(profile)
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 fn profile_scope(origin: &str) -> String {
     use sha2::{Digest, Sha256};
     use std::fmt::Write;
@@ -617,7 +648,7 @@ fn profile_scope(origin: &str) -> String {
         })
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 fn create_private_dir(path: &std::path::Path) -> Result<(), String> {
     use std::fs;
     fs::create_dir_all(path).map_err(|_| "Could not create private Claude CLI storage.".to_owned())?;
@@ -634,7 +665,7 @@ fn create_private_dir(path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 fn claude_cli(_app: &AppHandle) -> Result<(std::path::PathBuf, Vec<&'static str>), String> {
     let program = crate::local_agents::locate("claude")
         .ok_or("Install Claude Code from Anthropic before connecting a subscription.")?;
@@ -645,7 +676,7 @@ fn claude_cli(_app: &AppHandle) -> Result<(std::path::PathBuf, Vec<&'static str>
     Ok((program, vec!["auth", "login"]))
 }
 
-#[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+#[cfg(all(feature = "claude-subscription-cli", target_os = "windows"))]
 fn parse_uuid(value: &str, description: &str) -> Result<uuid::Uuid, String> {
     uuid::Uuid::parse_str(value).map_err(|_| format!("The {description} ID is invalid."))
 }
