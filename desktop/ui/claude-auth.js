@@ -1,5 +1,3 @@
-import { languageOf, translated } from "./language.js";
-
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const byId = (id) => document.getElementById(id);
@@ -10,23 +8,10 @@ const output = byId("output");
 const error = byId("error");
 const codeForm = byId("code-form");
 const codeInput = byId("code");
-const language = languageOf(navigator.language);
-const expiredCopy = translated("This sign-in session has expired. Close this window and try again.", language);
 let sessionId = null;
 let unlisten = null;
 let running = false;
 let exited = false;
-
-for (const element of document.querySelectorAll("[data-copy]")) {
-  const source = element.dataset.copy;
-  element.textContent = translated(source, language);
-}
-for (const element of document.querySelectorAll("[data-placeholder]")) {
-  element.placeholder = translated(element.dataset.placeholder, language);
-}
-output.setAttribute("aria-label", translated(output.dataset.ariaCopy, language));
-document.documentElement.lang = language;
-document.title = translated("Sign in to Claude Code", language);
 
 function showError(message, expired = false) {
   error.textContent = String(message);
@@ -56,7 +41,7 @@ function reset(id) {
 
 void invoke("claude_cli_auth_pending").then((id) => {
   if (typeof id === "string") reset(id);
-  else showError(expiredCopy, true);
+  else showError("This sign-in session has expired. Close this window and try again.", true);
 }).catch(showError);
 
 startButton.addEventListener("click", async () => {

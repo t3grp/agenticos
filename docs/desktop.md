@@ -650,35 +650,31 @@ one-way notification that the person took control. A binding with
 
 The Apps workflow also builds development installers and tests installation without UI automation: copying the Mac app from its DMG, silent installation and removal on Windows, Debian installation and removal, and portable AppImage extraction. It verifies the embedded macOS widget and signatures, persistent session isolation, and rejection of tampered updater downloads. These checks use ad-hoc or unsigned builds and do not establish public notarization or store approval.
 
-Installer CI and Linux release builds also inspect the extracted AppImage and reject a bundled Wayland client library (`libwayland-client.so*`), which can conflict with the host Mesa driver and crash WebKitGTK. Release validation runs before installers and updater signatures are uploaded. This library check does not establish rendering compatibility on every Wayland compositor or GPU.
+The upstream stable installer workflow also inspects the extracted AppImage and rejects a bundled Wayland client library (`libwayland-client.so*`), which can conflict with the host Mesa driver and crash WebKitGTK. Its release validation runs before installers and updater signatures are uploaded. This library check does not establish rendering compatibility on every Wayland compositor or GPU.
 
-When manually dispatching an older tag without `scripts/build_linux_desktop_release.sh`, the Linux job builds directly with Tauri and logs a warning that pre-upload AppImage validation is unavailable. Tags containing the wrapper keep that validation; a build or validation failure still prevents updater publication.
+For the upstream stable workflow, manually dispatching an older tag without `scripts/build_linux_desktop_release.sh` makes the Linux job build directly with Tauri and log a warning that pre-upload AppImage validation is unavailable. Tags containing the wrapper keep that validation; a build or validation failure still prevents updater publication.
 
 The **Apps** GitHub Actions workflow checks native crates on macOS, Windows and
 Linux and builds Android debug APKs and an iOS simulator app. Full native checks
 run in CI. Local `make desktop-check` remains available for a focused change.
-
-
-The upstream stable **App release** workflow remains disabled under
-`.github/workflows-disabled` in the T3 branch. The enabled **T3 App release**
-workflow at `.github/workflows/app-release.yml` is manual only. It accepts an
-existing published `v1.MINOR.PATCH-t3.N` release tagged from a commit reachable
-from `t3`, builds four Desktop targets, and uploads installers and updater
-artifacts to that release. The `claude_subscription_cli` input defaults to
-`false`; selecting `true` explicitly passes the `claude-subscription-cli` Cargo
-feature. The workflow rejects that option if the tagged source lacks the Cargo
-feature and native runtime module. It has no push, tag, release, or pull-request
-trigger. Deploying `os.t3.group` updates the hosted console and APIs, not installed
-Desktop binaries.
-
+The upstream stable **App release** workflow remains under
+`.github/workflows-disabled` on the T3 branch. The enabled **T3 App release**
+workflow (`.github/workflows/app-release.yml`) runs only by manual dispatch for
+an existing published `v1.MINOR.PATCH-t3.N` release whose commit is on `t3`. It
+builds the four Desktop targets and uploads run-scoped GitHub Actions artifacts
+for 30 days. It does not publish GitHub Release assets or updater manifests and
+signatures. The `claude_subscription_cli` input defaults to `false`; selecting
+`true` explicitly adds the `claude-subscription-cli` Cargo feature, and the
+workflow refuses that option if the tagged source lacks the feature code. A tag,
+release, push, or pull request does not trigger this workflow automatically.
+These artifacts are for review and are not a supported customer release.
+Deploying `os.t3.group` updates the hosted console and APIs, not installed Desktop
+binaries.
 The desktop menu's **Check for Updates…** requires a build with the updater public
 key and verifies the downloaded signature before installation.
 
-Desktop release builds run in parallel. Each uploads its own signed packages;
-one final job validates all four native targets and publishes `latest.json`.
-Native CI caches build outputs by operating system, architecture, compiler,
-target and build profile. Releases only restore shared dependency downloads.
-A failed platform build prevents updater publication.
+The upstream stable release workflow publishes signed packages and updater
+metadata. The T3 workflow above is separate and does not publish those assets.
 
 Mobile publishing is currently disabled. Set the repository variable
 `AGENTICOS_MOBILE_RELEASES_ENABLED=true` to opt in to signed Android releases;

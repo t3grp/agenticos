@@ -126,13 +126,18 @@ fn resolve(program: &str, path_env: Option<&std::ffi::OsStr>, home: Option<&Path
 /// `program` in `dir`; on Windows also with each `PATHEXT` extension, because npm
 /// installs `npx` and `codex` as `.cmd` shims.
 fn candidates(dir: &Path, program: &str) -> Vec<PathBuf> {
-    let mut found = vec![dir.join(program)];
+    // The feature-gated Claude terminal must never select an extensionless
+    // Windows script shim (for example, npm's `claude` launcher) as a native
+    // executable. Publisher identity remains unverified.
+    let claude_on_windows = cfg!(windows) && program.eq_ignore_ascii_case("claude");
+    let mut found = if claude_on_windows { Vec::new() } else { vec![dir.join(program)] };
     if cfg!(windows) {
         let extensions = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
         found.extend(
             extensions
                 .split(';')
                 .filter(|ext| !ext.is_empty())
+                .filter(|ext| !claude_on_windows || ext.eq_ignore_ascii_case(".exe"))
                 .map(|ext| dir.join(format!("{program}{}", ext.to_lowercase()))),
         );
     }

@@ -8,29 +8,29 @@
   </head>
   <body>
     <main>
-      <h1 data-copy="Sign in to Claude Code">Sign in to Claude Code</h1>
-      <p class="lead" data-copy="Claude Code handles browser login and saves credentials in a private profile on this computer. AgenticOS does not send CLI output or credentials to your server.">
+      <h1>Sign in to Claude Code</h1>
+      <p class="lead">
         Claude Code handles browser login and saves credentials in a private profile on this computer. AgenticOS does not send CLI output or credentials to your server.
       </p>
-      <p class="warning" data-copy="Desktop uses the claude executable it finds on PATH or in standard install locations; it does not verify the publisher. Only continue if you installed and trust this Claude Code copy from Anthropic; it receives your sign-in.">
+      <p class="warning">
         Desktop uses the claude executable it finds on PATH or in standard install locations; it does not verify the publisher. Only continue if you installed and trust this Claude Code copy from Anthropic; it receives your sign-in.
       </p>
-      <p id="status" role="status" data-copy="Claude Code may open your browser. If it asks for a code, paste it here.">
+      <p id="status" role="status">
         Claude Code may open your browser. If it asks for a code, paste it here.
       </p>
-      <pre id="output" aria-live="polite" data-aria-copy="Claude Code sign-in output"></pre>
+      <pre id="output" aria-live="polite" aria-label="Claude Code sign-in output"></pre>
       <p id="error" role="alert" hidden></p>
       <form id="code-form" hidden>
-        <label for="code" data-copy="Code from Claude Code">Code from Claude Code</label>
+        <label for="code">Code from Claude Code</label>
         <div class="row">
-          <input id="code" type="text" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="Paste the code shown by Claude Code" data-placeholder="Paste the code shown by Claude Code" />
-          <button type="submit" data-copy="Submit code">Submit code</button>
+          <input id="code" type="text" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="Paste the code shown by Claude Code" />
+          <button type="submit">Submit code</button>
         </div>
       </form>
       <div class="row actions">
-        <button id="start" type="button" data-copy="Start sign-in">Start sign-in</button>
-        <button id="cancel" type="button" class="secondary" hidden data-copy="Cancel sign-in">Cancel sign-in</button>
-        <button id="close" type="button" class="secondary" hidden data-copy="Close">Close</button>
+        <button id="start" type="button">Start sign-in</button>
+        <button id="cancel" type="button" class="secondary" hidden>Cancel sign-in</button>
+        <button id="close" type="button" class="secondary" hidden>Close</button>
       </div>
     </main>
     <script type="module" src="claude-auth.js"></script>

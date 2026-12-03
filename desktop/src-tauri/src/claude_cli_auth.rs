@@ -118,12 +118,16 @@ struct ActiveSession {
 }
 
 #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
-struct ChildGuard(Box<dyn rust_pty::PtyChild>);
+// Set after signalling cleanup, before awaiting the leader. Drop must not
+// signal again after wait/reap makes the operating-system ID reusable.
+struct ChildGuard(Box<dyn rust_pty::PtyChild>, bool);
 
 #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
 impl Drop for ChildGuard {
     fn drop(&mut self) {
-        kill_process_tree(self.0.as_mut());
+        if !self.1 {
+            kill_process_tree(self.0.as_mut());
+        }
     }
 }
 
@@ -518,11 +522,9 @@ async fn run_session(
     app: AppHandle,
 ) {
     use tokio::io::AsyncReadExt;
-    let mut child = ChildGuard(child);
+    let mut child = ChildGuard(child, false);
     let session_id = id.to_string();
     let mut buffer = vec![0_u8; OUTPUT_READ_BYTES];
-    let mut child_exited = false;
-    let mut stop_child = false;
     loop {
         tokio::select! {
             result = reader.read(&mut buffer) => match result {
@@ -531,23 +533,19 @@ async fn run_session(
                     let text = String::from_utf8_lossy(&buffer[..size]).into_owned();
                     let event = SessionEvent { session_id: session_id.clone(), kind: "output", text: Some(text.chars().take(EVENT_CHUNK_LIMIT).collect()) };
                     if window.emit_to(EventTarget::webview_window(WINDOW), EVENT, event).is_err() {
-                        stop_child = true;
                         break;
                     }
                 }
             },
-            _ = &mut cancel => { stop_child = true; break; },
-            _ = tokio::time::sleep(std::time::Duration::from_millis(150)), if !child_exited => {
-                match child.0.try_wait() {
-                    Ok(Some(_)) => child_exited = true,
-                    Ok(None) => {},
-                    Err(_) => { stop_child = true; break; }
-                }
-            }
+            _ = &mut cancel => break,
         }
-        if child_exited { break; }
     }
-    if stop_child || child.0.is_running() { kill_process_tree(child.0.as_mut()); }
+    // Do not reap the leader before killing its process group/tree. On Unix
+    // the unreaped child keeps its PID from being reused as a different PGID.
+    // PTY EOF also lets cleanup catch children that outlive the CLI leader but
+    // still hold the terminal open.
+    kill_process_tree(child.0.as_mut());
+    child.1 = true;
     let _ = child.0.wait().await;
     {
         let mut active = state.active.lock().await;
@@ -566,10 +564,9 @@ async fn run_session(
 
 #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
 fn kill_process_tree(child: &mut dyn rust_pty::PtyChild) {
-    if !child.is_running() { return; }
+    let pid = child.pid();
     #[cfg(unix)]
     {
-        let pid = child.pid();
         if let Ok(pgid) = i32::try_from(pid) {
             if pgid > 0 {
                 // rust-pty starts a new session/process group, so child tools
@@ -577,6 +574,15 @@ fn kill_process_tree(child: &mut dyn rust_pty::PtyChild) {
                 unsafe { libc::kill(-pgid, libc::SIGKILL) };
             }
         }
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
     }
     let _ = child.kill();
 }

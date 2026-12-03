@@ -56,16 +56,19 @@ enum RuntimeTick {
     Read(std::io::Result<usize>),
     Command(Option<RuntimeCommand>),
     Cancel,
-    CheckChild,
 }
 
 #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
-struct ChildGuard(Box<dyn rust_pty::PtyChild>);
+// Set after signalling cleanup, before awaiting the leader. Drop must not
+// signal again after wait/reap makes the operating-system ID reusable.
+struct ChildGuard(Box<dyn rust_pty::PtyChild>, bool);
 
 #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
 impl Drop for ChildGuard {
     fn drop(&mut self) {
-        kill_process_tree(self.0.as_mut());
+        if !self.1 {
+            kill_process_tree(self.0.as_mut());
+        }
     }
 }
 
@@ -676,12 +679,10 @@ async fn run_session(
     mut commands: tokio::sync::mpsc::Receiver<RuntimeCommand>,
 ) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut child = ChildGuard(child);
+    let mut child = ChildGuard(child, false);
     let session_id = id.to_string();
     let mut buffer = vec![0_u8; OUTPUT_READ_BYTES];
     let mut carry = Vec::new();
-    let mut child_exited = false;
-    let mut stop_child = false;
     loop {
         // Drop the read future before mutating this same PTY master to avoid
         // holding the reader's mutable borrow across input or resize handling.
@@ -689,7 +690,6 @@ async fn run_session(
             result = master.read(&mut buffer) => RuntimeTick::Read(result),
             command = commands.recv() => RuntimeTick::Command(command),
             _ = &mut cancel => RuntimeTick::Cancel,
-            _ = tokio::time::sleep(std::time::Duration::from_millis(150)), if !child_exited => RuntimeTick::CheckChild,
         };
         match tick {
             RuntimeTick::Read(result) => match result {
@@ -717,7 +717,6 @@ async fn run_session(
                     if !text.is_empty() {
                         let event = SessionEvent { session_id: session_id.clone(), kind: "output", text: Some(text.chars().take(EVENT_CHUNK_LIMIT).collect()) };
                         if window.emit_to(tauri::EventTarget::webview_window(WINDOW), EVENT, event).is_err() {
-                            stop_child = true;
                             break;
                         }
                     }
@@ -726,30 +725,23 @@ async fn run_session(
             RuntimeTick::Command(command) => match command {
                 Some(RuntimeCommand::Input(data)) => {
                     if master.write_all(data.as_bytes()).await.is_err() {
-                        stop_child = true;
                         break;
                     }
                 }
                 Some(RuntimeCommand::Resize { cols, rows }) => {
                     if master.resize(rust_pty::WindowSize::new(cols, rows)).is_err() {
-                        stop_child = true;
                         break;
                     }
                 }
-                None => { stop_child = true; break; }
+                None => break,
             },
-            RuntimeTick::Cancel => { stop_child = true; break; }
-            RuntimeTick::CheckChild => {
-                match child.0.try_wait() {
-                    Ok(Some(_)) => child_exited = true,
-                    Ok(None) => {},
-                    Err(_) => { stop_child = true; break; }
-                }
-            }
+            RuntimeTick::Cancel => break,
         }
-        if child_exited { break; }
     }
-    if stop_child || child.0.is_running() { kill_process_tree(child.0.as_mut()); }
+    // Keep the leader unreaped until its group has been signalled, so a stale
+    // PTY PID cannot be reused as an unrelated process-group ID.
+    kill_process_tree(child.0.as_mut());
+    child.1 = true;
     let _ = child.0.wait().await;
     {
         let mut active = state.active.lock().await;
@@ -771,7 +763,6 @@ async fn run_session(
 
 #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
 fn kill_process_tree(child: &mut dyn rust_pty::PtyChild) {
-    if !child.is_running() { return; }
     let pid = child.pid();
     #[cfg(unix)]
     if let Ok(pgid) = i32::try_from(pid) {
