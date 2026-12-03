@@ -1,5 +1,6 @@
 "use client";
 
+
 import { ProjectAvatar } from "@/components/projects/project-avatar";
 
 import {
@@ -1553,6 +1554,7 @@ function CollapsedSidebar({
         <IconButton
           size="icon"
           onClick={onExpand}
+          data-conversation-expand
           aria-label={ts("expand")}
           title={ts("expand")}
           className={HEADER_ICON}

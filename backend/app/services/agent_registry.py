@@ -92,13 +92,13 @@ from app.core.exceptions import (
 )
 from app.core.field_errors import field_problems, refused_field
 from app.core.permissions import AuthContext, Perm, Scope
-from app.core.secret_kinds import SecretKind
+from app.core.secret_kinds import NOT_STORED_FOR_ADDRESS, SecretKind, may_send
 from app.db.locks import LockScope, hold_subject, hold_subject_shared
 from app.db.models.agent import Agent, AgentKind, AgentStatus, AgentVersion
 from app.db.models.agent_environment import AgentEnvironment
 from app.db.models.authoring import BatchStatus
 from app.db.models.credential import ModelProfile
-from app.db.models.resource_grant import Visibility
+from app.db.models.resource_grant import GrantLevel, Visibility
 from app.db.models.sandbox_connection import SandboxConnection
 from app.db.models.skill import Skill
 from app.repositories import (
@@ -127,6 +127,7 @@ from app.repositories import workflow as workflow_repo
 from app.schemas.agent import (
     MAX_CATEGORIES,
     MAX_TAGS,
+    AgentCard,
     AgentCeiling,
     AgentDetail,
     AgentDraftRevision,
@@ -467,6 +468,14 @@ async def _computer_use_sandbox_problems(
             f"connection '{connection.name}' runs no runtime of ours. Put the "
             "sandbox on a sandbox service connection."
         ]
+    if connection.kind == "boxd":
+        # A boxd connection's runtime names a snapshot, so a `desktop` one would
+        # be a snapshot of that name rather than the desktop this capability drives.
+        return [
+            f"Computer use's desktop needs the '{DESKTOP_RUNTIME}' runtime, and the boxd "
+            f"connection '{connection.name}' runs no runtime of ours. Put the "
+            "sandbox on a sandbox service connection."
+        ]
     runtime = config.runtime or connection.default_runtime
     # On E2B the runtime is a template name, and E2B's own desktop template is
     # called `desktop` too - with the same programs the sandbox desktop drives.
@@ -492,7 +501,7 @@ def _inheriting(spec: AgentSpec, shared: list[CapabilityBindingSpec]) -> AgentSp
     return spec.model_copy(update={"capabilities": [*spec.capabilities, *inherited]})
 
 
-_READ_PERMS = frozenset({Perm.AGENTS_VIEW, Perm.AGENTS_RUN})
+_READ_PERMS = frozenset({Perm.AGENTS_VIEW, Perm.AGENTS_CONFIGURATION, Perm.AGENTS_RUN})
 """What `get` may be asked for on the assistant, or a system agent, by anyone who reaches it."""
 
 
@@ -1332,6 +1341,7 @@ def _parse_spec_yaml(text: str) -> AgentSpec:
 
 _WORKFLOW_PERMS: dict[Perm, Perm] = {
     Perm.AGENTS_VIEW: Perm.WORKFLOWS_VIEW,
+    Perm.AGENTS_CONFIGURATION: Perm.WORKFLOWS_VIEW,
     Perm.AGENTS_RUN: Perm.WORKFLOWS_RUN,
 }
 """What reaching a workflow step's own agent asks of its workflow; any other
@@ -1379,7 +1389,7 @@ class AgentRegistryService:
         ctx: AuthContext,
         agent_id: UUID,
         *,
-        perm: Perm = Perm.AGENTS_VIEW,
+        perm: Perm = Perm.AGENTS_CONFIGURATION,
         for_update: bool = False,
     ) -> Agent:
         """Fetch an agent the caller may reach, or report it as missing.
@@ -1392,6 +1402,8 @@ class AgentRegistryService:
             raise NotFoundError(message="Agent not found", details={"agent_id": str(agent_id)})
         if agent.workflow_id is not None:
             allowed = await self._workflow_allows(ctx, agent, agent.workflow_id, perm)
+        elif perm is Perm.AGENTS_CONFIGURATION:
+            allowed = await self.may_view_configuration(ctx, agent)
         else:
             allowed = await resolve_access(self.db, ctx, agent, perm, resource_type=AGENT)
         if not allowed:
@@ -1454,6 +1466,53 @@ class AgentRegistryService:
                 details={"agent_id": agent.id, "reason": "architect_admin_only"},
             )
 
+    async def may_view_configuration(self, ctx: AuthContext, agent: Agent) -> bool:
+        """Configuration authority is independent of permission to chat."""
+        if agent.workflow_id is not None:
+            return await self._workflow_allows(
+                ctx, agent, agent.workflow_id, Perm.AGENTS_CONFIGURATION
+            )
+        return await resolve_access(
+            self.db, ctx, agent, Perm.AGENTS_CONFIGURATION, resource_type=AGENT
+        )
+
+    async def card(self, ctx: AuthContext, agent_id: UUID) -> AgentCard:
+        """A discoverable agent's public card; archived agents need configuration access."""
+        agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_VIEW)
+        if agent.status == AgentStatus.ARCHIVED.value and not await self.may_view_configuration(
+            ctx, agent
+        ):
+            raise NotFoundError(message="Agent not found", details={"agent_id": str(agent_id)})
+        starters = await agent_repo.published_starters(
+            self.db, version_ids=[agent.current_version_id] if agent.current_version_id else []
+        )
+        version = (
+            await agent_repo.get_version(
+                self.db, agent.current_version_id, organization_id=ctx.organization_id
+            )
+            if agent.current_version_id is not None
+            else None
+        )
+        return AgentCard(
+            id=agent.id,
+            slug=agent.slug,
+            name=agent.name,
+            description=agent.description,
+            status=agent.status,
+            kind=AgentKind(agent.kind),
+            current_version_id=agent.current_version_id,
+            current_version=version.version if version is not None else None,
+            has_avatar=agent.has_avatar,
+            avatar_color=agent.avatar_color,
+            categories=agent.categories,
+            tags=agent.tags,
+            can_run=await self.may_run(ctx, agent),
+            can_edit=await self.may_edit(ctx, agent),
+            can_publish=await self.may_publish(ctx, agent),
+            can_view_configuration=await self.may_view_configuration(ctx, agent),
+            starters=starters.get(agent.current_version_id, []) if agent.current_version_id else [],
+        )
+
     async def may_run(self, ctx: AuthContext, agent: Agent) -> bool:
         """Whether this caller may run this agent - the floor to create a trigger on it.
 
@@ -1500,6 +1559,7 @@ class AgentRegistryService:
         return AgentDetail.model_validate(agent).model_copy(
             update={
                 "can_run": await self.may_run(ctx, agent),
+                "can_view_configuration": await self.may_view_configuration(ctx, agent),
                 "can_edit": can_edit,
                 "can_publish": can_publish,
                 "can_review_shipped_update": (
@@ -1532,6 +1592,7 @@ class AgentRegistryService:
             organization_id=ctx.organization_id,
             subject_user_id=ctx.subject_id,
             resource_type=AGENT.key,
+            minimum_level=GrantLevel.USE_ONLY,
         )
         return True, grant_ids
 
@@ -1592,6 +1653,13 @@ class AgentRegistryService:
         Scoped exactly like `list_agents` and unaffected by its filter and paging.
         """
         see_all, grant_ids = await self._visible_scope(ctx, shared_with_me=shared_with_me)
+        archive_ids = (
+            await visible_resource_ids(
+                self.db, ctx, resource_type=AGENT, perm=Perm.AGENTS_CONFIGURATION
+            )
+            if include_archived
+            else None
+        )
         return await agent_repo.list_visible_labels(
             self.db,
             organization_id=ctx.organization_id,
@@ -1600,6 +1668,8 @@ class AgentRegistryService:
             shared_ids=grant_ids,
             shared_with_me=shared_with_me,
             include_archived=include_archived,
+            archive_shared_ids=archive_ids,
+            archive_owner=ctx.scope_for(Perm.AGENTS_CONFIGURATION) >= Scope.OWN,
             kind=kind,
         )
 
@@ -1638,6 +1708,13 @@ class AgentRegistryService:
         if norm_categories is None or norm_tags is None:
             return [], 0
         see_all, grant_ids = await self._visible_scope(ctx, shared_with_me=shared_with_me)
+        archive_ids = (
+            await visible_resource_ids(
+                self.db, ctx, resource_type=AGENT, perm=Perm.AGENTS_CONFIGURATION
+            )
+            if include_archived
+            else None
+        )
         member_ids = None
         if project_id is not None:
             from app.db.models.project_resource import ProjectResourceKind
@@ -1654,6 +1731,8 @@ class AgentRegistryService:
             shared_ids=grant_ids,
             shared_with_me=shared_with_me,
             include_archived=include_archived,
+            archive_shared_ids=archive_ids,
+            archive_owner=ctx.scope_for(Perm.AGENTS_CONFIGURATION) >= Scope.OWN,
             kind=kind,
             categories=norm_categories,
             tags=norm_tags,
@@ -1705,6 +1784,9 @@ class AgentRegistryService:
         # Which of these the caller may run, in one grant query for the page - the
         # floor for offering "new trigger" on a card. A grant widens it per row, so
         # a Viewer shared run on one agent sees the control there and nowhere else.
+        configurable = await accessible_ids(
+            self.db, ctx, agents, Perm.AGENTS_CONFIGURATION, resource_type=AGENT
+        )
         runnable = await accessible_ids(self.db, ctx, agents, Perm.AGENTS_RUN, resource_type=AGENT)
         changeable = [agent for agent in agents if _may_change_system_agent(ctx, agent)]
         editable = await accessible_ids(
@@ -1741,6 +1823,7 @@ class AgentRegistryService:
                 categories=agent.categories,
                 tags=agent.tags,
                 can_run=agent.id in runnable,
+                can_view_configuration=agent.id in configurable,
                 can_edit=agent.id in editable,
                 can_publish=agent.id in publishable,
                 is_starter=bool(
@@ -1761,11 +1844,13 @@ class AgentRegistryService:
                     and agent.status == AgentStatus.DRAFT.value
                     and agent.current_version_id is None
                 ),
-                shared_user_count=shared_counts.get(agent.id, 0),
-                shared_groups=groups[agent.id],
-                channels=surfaces.get(agent.id, []),
+                shared_user_count=shared_counts.get(agent.id, 0) if agent.id in configurable else 0,
+                shared_groups=groups[agent.id] if agent.id in configurable else [],
+                channels=surfaces.get(agent.id, []) if agent.id in configurable else [],
                 budget_monthly_usd=(
-                    budget_caps.get(agent.current_version_id) if agent.current_version_id else None
+                    budget_caps.get(agent.current_version_id)
+                    if agent.current_version_id and agent.id in configurable
+                    else None
                 ),
                 context_window_tokens=(
                     windows.get(agent.current_version_id) if agent.current_version_id else None
@@ -1774,14 +1859,17 @@ class AgentRegistryService:
                     binding.id
                     for binding in published_bindings.get(agent.current_version_id, [])
                     if binding.enabled
+                    and (
+                        agent.id in configurable
+                        or binding.id
+                        in {"sandbox", "browser_use", "computer_use", "subagents", "visuals"}
+                    )
                 ]
                 if agent.current_version_id
                 else [],
                 published_hosted_capabilities=_published_hosted_capabilities(
                     published_bindings.get(agent.current_version_id, [])
                 )
-                if agent.current_version_id
-                else [],
                 local_coding_agent=_local_coding_agent(
                     coding_agents.get(agent.current_version_id)
                     if agent.current_version_id
@@ -1796,7 +1884,7 @@ class AgentRegistryService:
                 personal_model_key=agent.current_version_id in personal_model_keys,
                 published_model=(
                     published_models.get(agent.current_version_id)
-                    if agent.current_version_id
+                    if agent.current_version_id and agent.id in configurable
                     else None
                 ),
                 starters=(
@@ -2186,6 +2274,7 @@ class AgentRegistryService:
                 ctx,
                 agent,
                 resource_type=AGENT,
+                level=GrantLevel.USE_ONLY,
                 group_ids=group_ids or [],
                 user_ids=user_ids or [],
             )
@@ -2406,7 +2495,7 @@ class AgentRegistryService:
         agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_EDIT, for_update=True)
         # Unlike a save's response, the returned draft contains a spec the caller
         # did not supply. An edit-only API key must not use this as a read.
-        if not await resolve_access(self.db, ctx, agent, Perm.AGENTS_VIEW, resource_type=AGENT):
+        if not await self.may_view_configuration(ctx, agent):
             raise NotFoundError(message="Agent not found", details={"agent_id": str(agent_id)})
         if agent.status == AgentStatus.ARCHIVED.value:
             raise BadRequestError(
@@ -3591,6 +3680,13 @@ class AgentRegistryService:
                 f"Capability '{binding.id}' is set to use {' or '.join(purposes)}, but "
                 f"'{secret.name}' is a key for {secret.purpose}"
             ]
+        # An address in the config is typed by whoever edits the agent, and seeing
+        # a key is not reading it: the key goes only where it was stored to go.
+        if any(not may_send(secret.endpoints, url) for url in requirement.addresses(config)):
+            return [
+                f"Capability '{binding.id}' sends '{secret.name}' to an address the key is "
+                f"not stored for. {NOT_STORED_FOR_ADDRESS}"
+            ]
         return []
 
     async def _observability_problems(self, ctx: AuthContext, spec: AgentSpec) -> list[str]:
@@ -4676,7 +4772,11 @@ class AgentRegistryService:
             NotFoundError: If the agent has no avatar, or the stored file is
                 gone - indistinguishable to a caller, and deliberately so.
         """
-        agent = await self.get(ctx, agent_id)
+        agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_VIEW)
+        if agent.status == AgentStatus.ARCHIVED.value and not await self.may_view_configuration(
+            ctx, agent
+        ):
+            raise NotFoundError(message="Agent not found", details={"agent_id": str(agent_id)})
         if not agent.avatar_url or not await get_file_storage().exists(agent.avatar_url):
             raise NotFoundError(
                 message="This agent has no avatar", details={"agent_id": str(agent_id)}
@@ -4971,9 +5071,7 @@ class AgentRegistryService:
         """
         if agent_id not in walk.rows:
             row = await agent_repo.get(self.db, agent_id, organization_id=ctx.organization_id)
-            if row is not None and not await resolve_access(
-                self.db, ctx, row, Perm.AGENTS_VIEW, resource_type=AGENT
-            ):
+            if row is not None and not await self.may_view_configuration(ctx, row):
                 row = None
             walk.rows[agent_id] = row
         return walk.rows[agent_id]

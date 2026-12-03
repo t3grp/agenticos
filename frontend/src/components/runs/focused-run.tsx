@@ -585,7 +585,7 @@ function evalCaseHref(link: EvalCaseLink): string {
 
 function AgentIdentity({ agentId }: { agentId: string }) {
   const t = useTranslations("pages.runs");
-  const { agent } = useAgent(agentId);
+  const { data: agent } = useAgentCard(agentId);
   if (!agent) return null;
   return (
     <Link

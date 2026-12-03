@@ -537,3 +537,27 @@ class TestRevokeForMember:
         # Every direct grant in the organization, on every resource - not one row.
         assert "resource_type" not in sql
         assert "resource_id" not in sql
+async def test_chat_grant_combines_with_a_separate_read_grant() -> None:
+    session = _RecordingSession(_rows(["read", "use_only"]))
+    level = await resource_grant_repo.get_level(
+        session,
+        organization_id=uuid.uuid4(),
+        subject_user_id=uuid.uuid4(),
+        resource_type="agent",
+        resource_id=uuid.uuid4(),
+        excluded_levels=frozenset({GrantLevel.READ}),
+    )
+    assert level is GrantLevel.USE_ONLY
+
+
+async def test_chat_listing_excludes_read_only_grants() -> None:
+    session = _RecordingSession(_rows([]))
+    await resource_grant_repo.list_shared_ids(
+        session,
+        organization_id=uuid.uuid4(),
+        subject_user_id=uuid.uuid4(),
+        resource_type="agent",
+        minimum_level=GrantLevel.USE_ONLY,
+        excluded_levels=frozenset({GrantLevel.READ}),
+    )
+    assert set(_filters(session)["level_1"]) == {"use_only", "use", "edit", "edit_data"}

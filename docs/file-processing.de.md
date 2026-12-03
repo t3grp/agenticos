@@ -1,5 +1,5 @@
 ---
-source_sha: "3709135b8405"
+source_sha: "abe160eb27a9"
 ---
 
 # Dateiverarbeitung { #file-processing }
@@ -240,13 +240,24 @@ OCR für einen Scan und LibreOffice für die Altformate (`sandbox.md`), das
 Geschwister ist also eine zweite Kopie des Dateiinhalts auf der Platte, um einen
 Tool-Aufruf zu sparen.
 
-Überall sonst wird sie weiterhin geschrieben, und das Kriterium ist nicht die
-Art des Backends: ein `state`-Workspace ist nur Dateien ganz ohne Shell, eine
+Standardmäßig wird sie überall sonst geschrieben. Das automatische Überspringen
+hängt von der Laufzeitumgebung ab: ein `state`-Workspace ist nur Dateien ganz ohne Shell, eine
 Daytona-Sandbox und die eigene Laufzeitumgebung eines Deployments tragen, was
 ihr Image trägt, und keine davon hat `lit`. Die Bedingung ist, ob dieses
 Deployment die Laufzeitumgebung dem Modell *beschrieben* hat — dieselbe
 Einweisung, die der Run an seine Instruktionen anhängt. Ist gesagt, dass es `lit`
 gibt, kein Geschwister; sonst geht der Text neben die Datei.
+
+Öffne im Agenten-Builder **Toolbox → Sandbox → Einstellungen**. Aktiviere im
+Modus **Container** oder **Computer** unter **Shell-Befehle** die Option
+**Dateien mit extrahiertem Dokumenttext überspringen**, wenn der Agent die
+Originale mit eigenen Tools lesen kann. Setze in YAML
+`skip_document_text_companions: true`. Veröffentliche anschließend den Agenten.
+
+Beim Ablegen oder Wiederherstellen von PDF-, Word-, Tabellen- und
+Präsentationsanhängen werden keine neuen Textdateien erstellt, auch in
+Projekt-Chats mit Zugriff über `PROJECT_DIR`. Vorhandene Dateien bleiben
+erhalten. E-Mail-Anhänge behalten ihren extrahierten Text.
 
 Das Parsen geschieht so oder so serverseitig, denn der *Text* ist das, was ein
 Agent ohne Workspace bekommt und woraus die 20 Zeilen in der Nachricht stammen.
@@ -1284,6 +1295,14 @@ Menschen ihre Wissensdatenbanken nennen, zu bestätigen, dass
 wird an der Collection entschieden, eine zu erreichen erreicht also jedes Dokument
 darin — und genau das ist abzuwägen, wenn man entscheidet, was wohin eingelesen
 wird.
+
+Die Suche unterscheidet Chunks nach Dokument, Seite und Chunk-Nummer.
+Wiederholte Treffer desselben Chunks werden zusammengeführt; bei der Rangfusion
+zählt er pro Rangliste höchstens einmal.
+
+Ältere Chunks ohne Seitenangabe behalten ihre dokumentbezogene Nummerierung.
+Fehlt die Chunk-Nummer, dienen Text und bekannte Dokument- und Seitenangaben
+als Ersatz. Bestehende Dokumente müssen nicht neu indexiert werden.
 
 ### Eine Suche eingrenzen { #narrowing-a-search }
 

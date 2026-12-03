@@ -74,6 +74,7 @@ _NOT_GRANTABLE = frozenset({Perm.API_KEYS_CREATE, Perm.API_KEYS_MANAGE})
 _READ_ONLY = frozenset(
     {
         Perm.AGENTS_VIEW,
+        Perm.AGENTS_CONFIGURATION,
         Perm.COLLECTIONS_VIEW,
         Perm.SKILLS_VIEW,
         Perm.CONTEXT_VIEW,

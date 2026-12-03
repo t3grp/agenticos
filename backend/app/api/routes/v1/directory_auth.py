@@ -8,7 +8,6 @@ outside (#1773).
 import base64
 import logging
 from typing import Any
-from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
@@ -16,6 +15,7 @@ from fastapi.responses import RedirectResponse
 from app.api.deps import (
     DirectorySignInSvc,
     InvitationStagingSvc,
+    MfaSvc,
     OAuthExchangeSvc,
     SessionSvc,
     enforce_auth_limit,
@@ -29,23 +29,24 @@ from app.api.routes.v1._directory_handoff import (
 )
 from app.core.config import settings
 from app.core.exceptions import AppException
-from app.core.security import create_access_token, create_mfa_token, create_refresh_token
+from app.core.security import create_access_token, create_refresh_token
 from app.schemas.directory import DirectoryLogin
-from app.schemas.mfa import MfaRequired
 from app.schemas.token import SignInToken
+from app.services.mfa import require_external_sign_in
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 
-@router.post("/ldap/login", response_model=SignInToken | MfaRequired)
+@router.post("/ldap/login", response_model=SignInToken)
 async def ldap_login(
     request: Request,
     body: DirectoryLogin,
     sign_in: DirectorySignInSvc,
     session_service: SessionSvc,
     staging: InvitationStagingSvc,
+    mfa: MfaSvc,
 ) -> Any:
     """Sign in with a directory account's username and password.
 
@@ -64,13 +65,8 @@ async def ldap_login(
     account = await sign_in.sign_in_with_password(
         body.username, body.password, invitation_token=invitation_token
     )
-    user = account.user
-    if user.totp_enabled:
-        return MfaRequired(
-            mfa_token=create_mfa_token(
-                subject=str(user.id), credential_version=user.credential_version
-            )
-        )
+    user = await mfa.lock_sign_in(account.user)
+    require_external_sign_in(user)
     refresh_token = create_refresh_token(
         subject=str(user.id), credential_version=user.credential_version
     )
@@ -79,6 +75,7 @@ async def ldap_login(
         refresh_token=refresh_token,
         ip_address=request.client.host if request.client else None,
         user_agent=request.headers.get("User-Agent"),
+        signed_in=True,
     )
     access_token = create_access_token(
         subject=str(user.id), sid=str(session.id), auth_time=int(session.created_at.timestamp())
@@ -95,6 +92,7 @@ async def kerberos_login(
     exchange_service: OAuthExchangeSvc,
     session_service: SessionSvc,
     staging: InvitationStagingSvc,
+    mfa: MfaSvc,
     invitation_handle: str | None = None,
     client: str | None = None,
     desktop_nonce: str | None = None,
@@ -116,21 +114,11 @@ async def kerberos_login(
         account, response_token = await sign_in.sign_in_with_ticket(
             token, invitation_token=invitation_token
         )
-        user = account.user
-        if user.totp_enabled:
-            mfa_token = create_mfa_token(
-                subject=str(user.id), credential_version=user.credential_version
-            )
-            callback = f"{settings.FRONTEND_URL.rstrip('/')}/auth/callback"
-            response = RedirectResponse(url=f"{callback}#{urlencode({'mfa_token': mfa_token})}")
-            if response_token:
-                response.headers["WWW-Authenticate"] = (
-                    f"Negotiate {base64.b64encode(response_token).decode('ascii')}"
-                )
-            return response
+        user = await mfa.lock_sign_in(account.user)
+        require_external_sign_in(user)
         code = await issue_sign_in_code(
             request,
-            account.user,
+            user,
             exchange_service=exchange_service,
             session_service=session_service,
             is_new_user=account.is_new_user,

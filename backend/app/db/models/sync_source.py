@@ -3,7 +3,16 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -33,7 +42,14 @@ class SyncSource(TimestampMixin, Base):
     """
 
     __tablename__ = "sync_sources"
-    __table_args__ = (Index("ix_sync_sources_connected_account_id", "connected_account_id"),)
+    # A schedule is a positive number of minutes; manual is `NULL`. The dispatcher treats
+    # any other value as a schedule, so `0` would sync on every tick.
+    __table_args__ = (
+        Index("ix_sync_sources_connected_account_id", "connected_account_id"),
+        CheckConstraint(
+            "schedule_minutes IS NULL OR schedule_minutes > 0", name="schedule_minutes_positive"
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4

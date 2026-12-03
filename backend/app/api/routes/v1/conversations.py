@@ -1,7 +1,7 @@
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import (
@@ -1366,6 +1366,7 @@ async def remove_rating(
     status_code=status.HTTP_201_CREATED,
 )
 async def share_conversation(
+    request: Request,
     conversation_id: UUID,
     data: ConversationShareCreate,
     share_service: ConversationShareSvc,
@@ -1384,18 +1385,24 @@ async def share_conversation(
         shared_with_email=data.shared_with_email,
         generate_link=data.generate_link,
         permission=data.permission,
+        mfa_verified=getattr(request.state, "mfa_verified", False) is True,
     )
     return result["share"]
 
 
 @router.get("/{conversation_id}/shares", response_model=ConversationShareList)
 async def list_shares(
+    request: Request,
     conversation_id: UUID,
     share_service: ConversationShareSvc,
     current_user: CurrentUser,
 ) -> Any:
     """List all shares for a conversation (owner only)."""
-    shares = await share_service.list_shares(conversation_id, current_user.id)
+    shares = await share_service.list_shares(
+        conversation_id,
+        current_user.id,
+        mfa_verified=getattr(request.state, "mfa_verified", False) is True,
+    )
     return ConversationShareList(items=shares, total=len(shares))
 
 
@@ -1429,13 +1436,18 @@ async def change_share_permission(
     response_model=None,
 )
 async def revoke_share(
+    request: Request,
     conversation_id: UUID,
     share_id: UUID,
     share_service: ConversationShareSvc,
     current_user: CurrentUser,
 ) -> None:
     """Revoke a conversation share."""
-    await share_service.revoke_share(share_id, current_user.id)
+    await share_service.revoke_share(
+        share_id,
+        current_user.id,
+        mfa_verified=getattr(request.state, "mfa_verified", False) is True,
+    )
 
 
 @router.delete(

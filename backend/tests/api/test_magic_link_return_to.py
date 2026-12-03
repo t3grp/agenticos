@@ -26,7 +26,7 @@ from app.api.deps import get_db_session, get_redis, get_session_service, get_use
 from app.core.config import settings
 from app.core.security import create_magic_link_token
 from app.main import app
-from app.repositories import deployment_settings_repo, session_repo, user_repo
+from app.repositories import deployment_settings_repo, user_repo
 from app.services.user import UserService
 
 pytestmark = pytest.mark.anyio
@@ -42,7 +42,7 @@ class _User:
         self.full_name = "Kacper"
         self.is_active = True
         self.credential_version = 0
-        self.totp_enabled = False
+        self.totp_secret = None
 
 
 @pytest.fixture
@@ -51,8 +51,10 @@ async def client(
 ) -> AsyncGenerator[AsyncClient]:
     monkeypatch.setattr(deployment_settings_repo, "get", AsyncMock(return_value=None))
     service = MagicMock()
-    service.issue_magic_link_token = AsyncMock(return_value=None)
-    service.consume_magic_link_token = AsyncMock(return_value=(_User(), None))
+    service.mail_magic_link = AsyncMock()
+    user = _User()
+    service.consume_magic_link_token = AsyncMock(return_value=(user, None))
+    monkeypatch.setattr(user_repo, "lock_for_authentication", AsyncMock(return_value=user))
     sessions = MagicMock()
     sessions.issue_tokens = AsyncMock(return_value=("access-token", "refresh-token"))
     app.dependency_overrides[get_user_service] = lambda: service
@@ -74,14 +76,14 @@ class TestWhatMayBeSignedIntoALink:
 
         assert response.status_code == 200
         service = client.service  # ty: ignore[unresolved-attribute]
-        assert service.issue_magic_link_token.await_args.kwargs["return_to"] == "/agents/a-1"
+        assert service.mail_magic_link.await_args.kwargs["return_to"] == "/agents/a-1"
 
     async def test_a_request_with_no_path_asks_for_none(self, client: AsyncClient) -> None:
         response = await client.post(REQUEST, json={"email": "kacper@example.com"})
 
         assert response.status_code == 200
         service = client.service  # ty: ignore[unresolved-attribute]
-        assert service.issue_magic_link_token.await_args.kwargs["return_to"] is None
+        assert service.mail_magic_link.await_args.kwargs["return_to"] is None
 
     @pytest.mark.parametrize(
         "path",
@@ -108,7 +110,7 @@ class TestWhatMayBeSignedIntoALink:
             "return_to"
         ]
         service = client.service  # ty: ignore[unresolved-attribute]
-        service.issue_magic_link_token.assert_not_awaited()
+        service.mail_magic_link.assert_not_awaited()
 
 
 class TestTheLandingIsToldWhereItWasHeaded:
@@ -134,12 +136,16 @@ class TestTheTokenCarriesIt:
         user = _User()
         service = UserService(mock_db_session)
         token = create_magic_link_token(
-            subject=str(user.id), return_to="/agents/a-1", email=user.email
+            subject=str(user.id),
+            return_to="/agents/a-1",
+            email=user.email,
+            nonce="n-1",
+            credential_version=0,
         )
 
         with pytest.MonkeyPatch.context() as patched:
             patched.setattr(user_repo, "get_by_id_for_update", AsyncMock(return_value=user))
-            patched.setattr(session_repo, "consume_magic_link_claim", AsyncMock(return_value=True))
+            patched.setattr(user_repo, "claim_magic_link", AsyncMock(return_value=True))
             consumed, return_to = await service.consume_magic_link_token(token)
 
         assert consumed is user
@@ -148,11 +154,13 @@ class TestTheTokenCarriesIt:
     async def test_a_token_with_no_return_path_answers_none(self, mock_db_session) -> None:
         user = _User()
         service = UserService(mock_db_session)
-        token = create_magic_link_token(subject=str(user.id), email=user.email)
+        token = create_magic_link_token(
+            subject=str(user.id), email=user.email, nonce="n-1", credential_version=0
+        )
 
         with pytest.MonkeyPatch.context() as patched:
             patched.setattr(user_repo, "get_by_id_for_update", AsyncMock(return_value=user))
-            patched.setattr(session_repo, "consume_magic_link_claim", AsyncMock(return_value=True))
+            patched.setattr(user_repo, "claim_magic_link", AsyncMock(return_value=True))
             _, return_to = await service.consume_magic_link_token(token)
 
         assert return_to is None

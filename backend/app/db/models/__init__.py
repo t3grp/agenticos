@@ -13,7 +13,7 @@ from app.db.models.project_tracking import ProjectTracking
 from app.db.models.routine_delivery import RoutineDelivery
 from app.db.models.personal_context import PersonalContextCache
 from app.db.models.user import User
-from app.db.models.session import MagicLinkClaim, Session
+from app.db.models.session import Session, SessionRefreshHistory
 from app.db.models.conversation import Conversation, Message, ToolCall
 from app.db.models.accepted_queued_message import AcceptedQueuedMessage
 from app.db.models.conversation_message_pin import ConversationMessagePin
@@ -349,8 +349,8 @@ __all__ = [
     "KnowledgeGapTopic",
     "KnowledgeSearch",
     "User",
-    "MagicLinkClaim",
     "Session",
+    "SessionRefreshHistory",
     "Conversation",
     "AcceptedQueuedMessage",
     "ConversationMessagePin",

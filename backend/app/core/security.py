@@ -11,7 +11,6 @@ import jwt
 
 from app.core.config import settings
 
-MAGIC_LINK_TTL = timedelta(minutes=15)
 """How long a state-backed magic-link claim may be redeemed."""
 
 
@@ -67,7 +66,7 @@ def create_refresh_token(
     subject: str | Any,
     expires_delta: timedelta | None = None,
     *,
-    credential_version: int = 0,
+    credential_version: int,
     jti: str | None = None,
     expires_at: datetime | None = None,
 ) -> str:
@@ -154,51 +153,11 @@ def read_uuid_claim(payload: dict[str, Any], name: str) -> UUID | None:
         return None
 
 
-def create_mfa_token(
-    subject: str | Any,
-    credential_version: int,
-    expires_delta: timedelta | None = None,
-    *,
-    return_to: str | None = None,
-    mailbox_proved: bool = False,
-    jti: str | None = None,
-) -> str:
-    """The short-lived proof a password check passed, awaiting the second factor.
-
-    Five minutes by default: long enough to open the authenticator and type
-    six digits, short enough that a token left in a log or a history entry is
-    dead before anybody finds it. The `type` claim is what stops it being
-    spent as an access token, and `cv` is what stops it surviving a password
-    change - the same claim the refresh gate uses, for the same reason: a
-    credential change since the challenge was minted invalidates it.
-
-    `return_to` rides along only when the challenge came from a magic link:
-    the link's destination was validated at mint, and the second step must
-    not be what drops it.
-
-    `mailbox_proved` preserves the signed link's proof through the second factor
-    without putting the email address itself in the challenge.
-    """
-    expire = datetime.now(UTC) + (expires_delta or timedelta(minutes=5))
-    to_encode: dict[str, Any] = {
-        "exp": expire,
-        "sub": str(subject),
-        "type": "mfa",
-        "cv": credential_version,
-        "jti": jti or uuid4().hex,
-    }
-    if return_to is not None:
-        to_encode["rt"] = return_to
-    if mailbox_proved:
-        to_encode["mbp"] = True
-    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-
-
 def create_password_reset_token(
     subject: str | Any,
     expires_delta: timedelta | None = None,
     *,
-    credential_version: int = 0,
+    credential_version: int,
 ) -> str:
     """Single-use JWT for password reset.
 
@@ -222,6 +181,9 @@ def create_email_change_token(
     new_email: str,
     credential_version: int,
     expires_delta: timedelta | None = None,
+    *,
+    nonce: str | None = None,
+    session_id: str | None = None,
 ) -> str:
     """Proof that whoever holds it can read `new_email`. Short-lived (1h).
 
@@ -238,14 +200,43 @@ def create_email_change_token(
     at the moment the person acts on the warning, rather than moving the account
     to the attacker afterwards. It is the same claim the refresh gate uses, for
     the same reason.
+
+    `n` names the staging it was minted for (`users.email_change_nonce`), and
+    `sid` the session that asked, which is the one confirming spares while every
+    other session of the account is signed out.
     """
     expire = datetime.now(UTC) + (expires_delta or timedelta(hours=1))
-    to_encode = {
+    to_encode: dict[str, Any] = {
         "exp": expire,
         "sub": str(subject),
         "type": "email_change",
         "new": new_email,
         "cv": credential_version,
+    }
+    if nonce is not None:
+        to_encode["n"] = nonce
+    if session_id is not None:
+        to_encode["sid"] = session_id
+    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def create_email_change_cancel_token(
+    subject: str | Any, pending_email: str, nonce: str, expires_delta: timedelta | None = None
+) -> str:
+    """The link the account's current address is sent to cancel a requested change.
+
+    Works without signing in, so the person whose session was taken can act on
+    it. It cancels the one staging it was minted for - the address and the
+    `email_change_nonce` both have to match - and lasts as long as the link to
+    confirm it, so it can neither be replayed nor cancel a later request.
+    """
+    expire = datetime.now(UTC) + (expires_delta or timedelta(hours=1))
+    to_encode = {
+        "exp": expire,
+        "sub": str(subject),
+        "type": "email_change_cancel",
+        "new": pending_email,
+        "n": nonce,
     }
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
@@ -256,19 +247,17 @@ def create_magic_link_token(
     return_to: str | None = None,
     email: str | None = None,
     *,
-    credential_version: int = 0,
-    jti: str | None = None,
-    expires_at: datetime | None = None,
+    nonce: str | None = None,
+    credential_version: int | None = None,
 ) -> str:
-    """Sign the public half of a state-backed, single-use email sign-in claim.
+    """Sign-in-by-email JWT. Short-lived (15 min default).
 
-    Short-lived (15 min default). `jti` identifies the server-side claim without
-    putting its stored SHA-256 digest in the bearer, and `cv` invalidates the link
-    after a credential change. The consume path accepts only a matching unspent
-    claim, so a token created without persisting its `jti` cannot sign in.
+    `n` is the account's `magic_link_nonce`, which using the link clears, so it
+    signs in once and a newer link replaces it. `cv` is the credential version, so
+    a password change or reset revokes a link already sent.
 
     `email` binds mailbox proof to the address this link was actually sent to.
-    The consume path also requires it to still be the account's current address.
+    Legacy links without it can still sign in, but cannot prove a current address.
 
     `return_to` rides in the token because a magic link is followed from an
     email - a different tab, often a different application, sometimes a
@@ -277,20 +266,20 @@ def create_magic_link_token(
     between the mint and the landing; validated before it gets here, by
     `MagicLinkRequest`, so nothing unchecked is ever put in a token.
     """
-    expire = expires_at or datetime.now(UTC) + (expires_delta or MAGIC_LINK_TTL)
-    to_encode: dict[str, Any] = {
-        "exp": expire,
-        "sub": str(subject),
-        "type": "magic_link",
-        "cv": credential_version,
-        "jti": jti or uuid4().hex,
-    }
+    expire = datetime.now(UTC) + (expires_delta or timedelta(minutes=15))
+    to_encode: dict[str, Any] = {"exp": expire, "sub": str(subject), "type": "magic_link"}
+    if nonce is not None:
+        to_encode["n"] = nonce
+    if credential_version is not None:
+        to_encode["cv"] = credential_version
     if email is not None:
         to_encode["email"] = email
     if return_to is not None:
         to_encode["rt"] = return_to
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
+
+def create_embedding_probe_token(
 
 def create_embedding_probe_token(
     *,

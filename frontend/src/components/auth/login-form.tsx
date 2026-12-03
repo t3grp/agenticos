@@ -9,15 +9,15 @@ import { toast } from "sonner";
 import { ArrowRight } from "lucide-react";
 
 import { DirectoryLoginForm } from "@/components/auth/directory-login-form";
-import { MfaCodeForm } from "@/components/auth/mfa-code-form";
 import { OAuthBlock } from "@/components/auth/oauth-buttons";
 import { goToDestination, postSignInDestination } from "@/lib/auth-landing";
 import { returnToForAttempt } from "@/lib/oauth-return";
 import { useBranding } from "@/components/branding/branding-provider";
 import { ProviderSignIn } from "@/components/auth/provider-sign-in";
+import { MfaChallengeForm } from "@/components/auth/mfa-challenge-form";
 import { AuthHeading } from "@/components/auth/auth-heading";
 import { Button, Input, Label } from "@/components/ui";
-import { useAuth, type MfaChallenge } from "@/hooks/use-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { ApiError } from "@/lib/api-client";
 import { credentialsRejected, getErrorMessage, isTimeout } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
@@ -31,13 +31,14 @@ export function LoginForm() {
   const tErrors = useTranslations("errors");
   const search = useSearchParams();
   const router = useRouter();
-  const { login, isAuthenticated, isLoading: checkingSession } = useAuth();
+  const { login, completeMfa, isAuthenticated, isLoading: checkingSession } = useAuth();
   // Where "create an account" goes. An invitee with no account is bounced here by
   // `AuthGuard` with the invitation in `returnTo`, and a plain link to /register
   // would drop it - leaving an `invite_only` deployment refusing somebody who is
   // holding a valid invitation (#916).
   const signUpHref = registerHref(search.toString());
   const [email, setEmail] = useState("");
+  const [challenge, setChallenge] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   // A sign-in that failed away from this page - a Kerberos ticket the backend
   // refused, or a browser with none to offer - lands back here with its reason.
@@ -47,7 +48,6 @@ export function LoginForm() {
   const [directory, setDirectory] = useState(false);
   // The password step passed and the sign-in is waiting on the second
   // factor: the form swaps to the code step instead of signing in.
-  const [mfa, setMfa] = useState<MfaChallenge | null>(null);
   const [rejectedAttempts, setRejectedAttempts] = useState(0);
   const passwordRef = useRejectedFieldMotion(rejectedAttempts);
   const errorId = useId();
@@ -74,8 +74,9 @@ export function LoginForm() {
       // Suspense boundary around a form that renders statically.
       const returnTo = new URLSearchParams(window.location.search).get("returnTo");
       const result = await login({ email, password }, returnTo);
-      if ("mfa_required" in result) {
-        setMfa(result);
+      if (result && "mfa_required" in result) {
+        setChallenge(result.challenge);
+        setPassword("");
         setIsLoading(false);
         return;
       }
@@ -96,6 +97,17 @@ export function LoginForm() {
   };
 
   if (!branding.passwordSignInEnabled) return <ProviderSignIn error={error} />;
+  if (challenge) {
+    return (
+      <MfaChallengeForm
+        onBack={() => setChallenge(null)}
+        onVerify={async (code) => {
+          await completeMfa(challenge, code, search.get("returnTo"));
+          toast.success(t("loginSuccess"));
+        }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-8">
@@ -112,9 +124,7 @@ export function LoginForm() {
         </p>
       </div>
 
-      {mfa ? (
-        <MfaCodeForm challenge={mfa} onBack={() => setMfa(null)} />
-      ) : directory ? (
+      {directory ? (
         <DirectoryLoginForm onBack={() => setDirectory(false)} />
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5">

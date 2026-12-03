@@ -77,9 +77,21 @@
     "headline": "Email change requested",
     "intro": "Hi [[name]], someone requested a change to the email address on your [[app_name]] account. The new address must be verified before the change is completed.",
     "panel": "new_email",
-    "note": "If this was not you, contact your administrator immediately.",
+    "cta": "Cancel this change",
+    "url": "cancel_url",
+    "note": "If you did not ask for this, cancel it above. The link works without signing in, for [[expires_in]]. Then change your password and tell whoever administers this deployment. Somebody may have your session.",
     "preview": "A change to your [[app_name]] email address was requested",
     "subject": "Email change requested"
+  },
+  {
+    "id": "email_change_completed",
+    "family": "Account access",
+    "headline": "Email address changed",
+    "intro": "Hi [[name]], this [[app_name]] account now uses [[new_email]]. Mail for the account goes there from now on, and every other device signed in to it was signed out.",
+    "panel": "changed_email",
+    "note": "If you did not make this change, tell whoever administers this deployment now. They can move the account back to this address.",
+    "preview": "The email address of your [[app_name]] account was changed",
+    "subject": "The email address of your [[app_name]] account was changed"
   },
   {
     "id": "impersonation_notice",

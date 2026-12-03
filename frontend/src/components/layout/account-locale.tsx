@@ -41,8 +41,11 @@ export function AccountLocale() {
     // With the query string, read here rather than through `useSearchParams` -
     // which would need a Suspense boundary around the whole dashboard - so a
     // switch inside `/chat?id=...` or `/agents/<id>?test=open` stays put.
+    // Preserve query and fragment just as the explicit language picker does.
     if (chosen && chosen !== locale && (locales as readonly string[]).includes(chosen)) {
-      router.replace(`${pathname}${window.location.search}`, { locale: chosen });
+      router.replace(`${pathname}${window.location.search}${window.location.hash}`, {
+        locale: chosen,
+      });
     }
   }, [chosen, locale, pathname, router]);
 
