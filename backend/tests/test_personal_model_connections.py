@@ -67,6 +67,7 @@ def _secret(
         sealed_secret=sealed.ciphertext,
         hint=sealed.hint,
         key_version=sealed.key_version,
+        endpoints=[],
         created_at=datetime.now(UTC),
     )
 

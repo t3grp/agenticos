@@ -5234,7 +5234,17 @@ def test_totp_migration_preserves_existing_accounts_and_matches_models() -> None
         assert downgraded.returncode == 0, downgraded.stderr
         with engine.connect() as connection:
             names = {column["name"] for column in inspect(connection).get_columns("users")}
-            assert not any(name.startswith("totp_") for name in names)
+            # 0394 owns totp_secret, totp_secret_key_version and totp_last_step:
+            # all three are gone. The fork's own 0305_mfa_totp columns stay -
+            # its downgrade is what removes them, and 0394's downgrade
+            # deliberately keeps totp_recovery_hashes while 0305 is applied.
+            assert not {"totp_secret", "totp_secret_key_version", "totp_last_step"} & names
+            assert {
+                "totp_secret_encrypted",
+                "totp_key_version",
+                "totp_enabled",
+                "totp_recovery_hashes",
+            } <= names
             assert (
                 connection.scalar(text("SELECT id FROM users WHERE id=:id"), {"id": actor}) == actor
             )

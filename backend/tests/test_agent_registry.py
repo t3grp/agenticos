@@ -736,17 +736,20 @@ class TestList:
                 f"{REGISTRY_PATH}.agent_repo.list_visible", new=AsyncMock(return_value=([agent], 1))
             ),
             patch(
-                f"{REGISTRY_PATH}.agent_repo.published_capabilities",
+                f"{REGISTRY_PATH}.agent_repo.published_capability_bindings",
                 new=AsyncMock(
                     return_value={
                         version: [
-                            "sandbox",
-                            "browser_use",
-                            "computer_use",
-                            "subagents",
-                            "visuals",
-                            "knowledge",
-                            "skills",
+                            CapabilityBindingSpec(id=capability)
+                            for capability in [
+                                "sandbox",
+                                "browser_use",
+                                "computer_use",
+                                "subagents",
+                                "visuals",
+                                "knowledge",
+                                "skills",
+                            ]
                         ]
                     }
                 ),

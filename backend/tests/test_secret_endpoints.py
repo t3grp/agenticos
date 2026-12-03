@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
-from app.core.exceptions import BadRequestError
+from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.permissions import AuthContext, OrgRoleName
 from app.core.secret_kinds import (
     ApiKeySecret,
@@ -363,7 +363,7 @@ class TestSandboxConnections:
         service = _sandbox(monkeypatch)
         service._get_json = AsyncMock()  # type: ignore[method-assign]
         get, access = _vault(row, visible=False)
-        with get, access, pytest.raises(BadRequestError):
+        with get, access, pytest.raises(AuthorizationError):
             await service.probe_policy(
                 ctx,
                 SandboxProbeRequest(base_url="http://sandbox.example.com:8080", secret_id=row.id),
@@ -408,7 +408,14 @@ class TestSandboxConnections:
         row = _key(ctx, endpoints=["http://sandbox.example.com:8080"])
         service = _sandbox(monkeypatch)
         get, access = _vault(row, visible=False)
-        with get, access, pytest.raises(BadRequestError) as refused:
+        # The fork's `require_view` gate fires before upstream's `check_sendable`:
+        # a key the caller cannot see is refused as unauthorized, not as a
+        # bad request, and no connection is written.
+        with (
+            get,
+            access,
+            pytest.raises(AuthorizationError, match="do not have access to that secret"),
+        ):
             await service.create(
                 ctx,
                 SandboxConnectionCreate(
@@ -418,8 +425,6 @@ class TestSandboxConnections:
                     secret_id=row.id,
                 ),
             )
-
-        assert refused.value.details["fields"][0]["field"] == "secret_id"
 
     async def test_a_connection_is_not_saved_pointing_a_key_elsewhere(self, monkeypatch) -> None:
         ctx = _ctx()
