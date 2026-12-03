@@ -23,7 +23,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.capabilities.approval import private_approval_fields
 from app.agents.capabilities.channel_tools._directory import ChannelDestination
-from app.agents.factory import redacts_question_secrets
 from app.agents.mcp import PLATFORM_MCP_NAME
 from app.agents.spec import AgentSpec
 from app.core.audit import current_impersonator, record_audit
@@ -87,6 +86,11 @@ async def run_redacts_question_secrets(db: AsyncSession, run: AgentRun) -> bool:
     Read from the copy a draft under test started with, or from the version the run
     was stamped with; a run whose version is gone clears nothing.
     """
+    # Local import: app.agents.factory imports the browser capability, which
+    # reaches this module through the browser-credential continuation, so a
+    # top-level import here would close a cycle.
+    from app.agents.factory import redacts_question_secrets
+
     if run.test_spec is not None:
         return redacts_question_secrets(AgentSpec.model_validate(run.test_spec))
     if run.agent_version_id is None:

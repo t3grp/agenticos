@@ -452,6 +452,10 @@ class MfaService:
             signed_in=True,
         )
         return Token(
-            access_token=create_access_token(subject=str(user.id), sid=str(session.id)),
+            access_token=create_access_token(
+                subject=str(user.id),
+                sid=str(session.id),
+                auth_time=int(datetime.now(UTC).timestamp()),
+            ),
             refresh_token=refresh,
         )

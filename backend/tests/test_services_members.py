@@ -774,7 +774,10 @@ class TestAccessChangeAudit:
         entry = audit.await_args.kwargs
         assert entry["action"] == "organization.ownership_transferred"
         assert entry["actor_user_id"] == requester_id
-        assert entry["details"] == {"from": str(requester_id), "to": str(new_owner_id)}
+        assert entry["details"] == {
+            "from_user_id": str(requester_id),
+            "to_user_id": str(new_owner_id),
+        }
 
 
 class TestRoleAssigned:

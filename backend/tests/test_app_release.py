@@ -119,8 +119,8 @@ def test_homebrew_cask_hashes_both_architectures_and_refuses_ambiguity(tmp_path:
 
 
 def test_mobile_publication_is_opt_in_without_disabling_ci_builds() -> None:
-    release = yaml.safe_load((ROOT / ".github/workflows/app-release.yml").read_text())
-    builds = yaml.safe_load((ROOT / ".github/workflows/apps.yml").read_text())
+    release = yaml.safe_load((ROOT / ".github/workflows-disabled/app-release.yml").read_text())
+    builds = yaml.safe_load((ROOT / ".github/workflows-disabled/apps.yml").read_text())
     jobs = release["jobs"]
     assert jobs["ios"]["if"] == "vars.AGENTICOS_TESTFLIGHT_ENABLED == 'true'"
     assert jobs["android"]["if"] == (
@@ -138,7 +138,7 @@ def test_mobile_publication_is_opt_in_without_disabling_ci_builds() -> None:
 
 
 def test_ios_only_dispatch_skips_other_release_jobs() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/app-release.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows-disabled/app-release.yml").read_text())
     ios_only = workflow[True]["workflow_dispatch"]["inputs"]["ios_only"]
     assert ios_only["type"] == "boolean"
     assert ios_only["default"] is False
@@ -158,7 +158,7 @@ def test_ios_only_dispatch_skips_other_release_jobs() -> None:
 def test_ios_installs_plain_and_compressed_provisioning_profiles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, compressed: bool
 ) -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/app-release.yml").read_text())
+    workflow = yaml.safe_load((ROOT / ".github/workflows-disabled/app-release.yml").read_text())
     step = next(
         step
         for step in workflow["jobs"]["ios"]["steps"]

@@ -216,11 +216,15 @@ class TestAccepting:
 
             await InvitationService(MagicMock()).accept("tok", user.id)
 
-        audit.assert_awaited_once()
-        entry = audit.await_args.kwargs
-        assert entry["action"] == "invitation.accepted"
-        assert entry["actor_user_id"] == user.id
-        assert entry["target_id"] == str(invite.id)
+        assert audit.await_count == 2
+        accepted, added = (call.kwargs for call in audit.await_args_list)
+        assert accepted["action"] == "invitation.accepted"
+        assert accepted["actor_user_id"] == user.id
+        assert accepted["target_id"] == str(invite.id)
+        assert added["action"] == "member.added"
+        assert added["actor_user_id"] == user.id
+        assert added["target_id"] == str(user.id)
+        assert added["details"] == {"role": invite.role, "invitation_id": str(invite.id)}
 
     @pytest.mark.anyio
     async def test_an_exhausted_link_admits_nobody(self):

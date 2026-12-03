@@ -22,11 +22,18 @@ from uuid import uuid4
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.api.deps import get_db_session, get_redis, get_session_service, get_user_service
+from app.api.deps import (
+    get_db_session,
+    get_mfa_service,
+    get_redis,
+    get_session_service,
+    get_user_service,
+)
 from app.core.config import settings
 from app.core.security import create_magic_link_token
 from app.main import app
 from app.repositories import deployment_settings_repo, user_repo
+from app.schemas.token import Token
 from app.services.user import UserService
 
 pytestmark = pytest.mark.anyio
@@ -56,13 +63,21 @@ async def client(
     service.consume_magic_link_token = AsyncMock(return_value=(user, None))
     monkeypatch.setattr(user_repo, "lock_for_authentication", AsyncMock(return_value=user))
     sessions = MagicMock()
-    sessions.issue_tokens = AsyncMock(return_value=("access-token", "refresh-token"))
+    # The merged verify mints through the MFA service, not the session
+    # service's issue_tokens: mock the MFA boundary, not the session store.
+    mfa = MagicMock()
+    mfa.lock_sign_in = AsyncMock(side_effect=lambda signed_in_user: signed_in_user)
+    mfa.start_sign_in = AsyncMock(return_value=None)
+    mfa.tokens = AsyncMock(
+        return_value=Token(access_token="access-token", refresh_token="refresh-token")
+    )
     app.dependency_overrides[get_user_service] = lambda: service
     app.dependency_overrides[get_session_service] = lambda: sessions
+    app.dependency_overrides[get_mfa_service] = lambda: mfa
     app.dependency_overrides[get_redis] = lambda: mock_redis
     app.dependency_overrides[get_db_session] = lambda: mock_db_session
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        ac.sessions = sessions  # ty: ignore[unresolved-attribute]
+        ac.mfa = mfa  # ty: ignore[unresolved-attribute]
         ac.service = service  # ty: ignore[unresolved-attribute]
         yield ac
     app.dependency_overrides.clear()
@@ -174,7 +189,7 @@ async def test_only_the_address_bound_link_proves_this_sessions_current_mailbox(
     token = create_magic_link_token(str(user.id), email=address)
     response = await client.post(VERIFY, json={"token": token})
     assert response.status_code == 200
-    sessions = client.sessions  # ty: ignore[unresolved-attribute]
-    assert sessions.issue_tokens.await_args.kwargs["proved_email"] == (
+    mfa = client.mfa  # ty: ignore[unresolved-attribute]
+    assert mfa.tokens.await_args.kwargs["proved_email"] == (
         user.email if address == user.email else None
     )

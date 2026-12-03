@@ -283,7 +283,7 @@ async def test_refresh_at_the_current_version_mints_a_token_carrying_it(
     session_service = MagicMock()
     auth_time = datetime.now(UTC) - timedelta(minutes=6)
     session_service.validate_refresh_token = AsyncMock(
-        return_value=SimpleNamespace(id=uuid4(), user_id=user.id, created_at=datetime.now(UTC))
+        return_value=SimpleNamespace(id=uuid4(), user_id=user.id, created_at=auth_time)
     )
     session_service.rotate_session = AsyncMock(return_value=SimpleNamespace(id=uuid4()))
     current = create_refresh_token(subject=str(user.id), credential_version=5)

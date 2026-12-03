@@ -240,7 +240,9 @@ async def refresh_token(
             ip_address=request.client.host if request.client else None,
             user_agent=request.headers.get("User-Agent"),
         )
-    access_token = create_access_token(subject=str(user.id), sid=str(session.id))
+    access_token = create_access_token(
+        subject=str(user.id), sid=str(session.id), auth_time=int(session.created_at.timestamp())
+    )
     return Token(access_token=access_token, refresh_token=new_refresh_token)
 
 
@@ -300,7 +302,9 @@ async def change_password(
         mfa_method=getattr(request.state, "mfa_method", None),
         signed_in=True,
     )
-    access_token = create_access_token(subject=str(updated.id), sid=str(session.id))
+    access_token = create_access_token(
+        subject=str(updated.id), sid=str(session.id), auth_time=int(session.created_at.timestamp())
+    )
     return Token(access_token=access_token, refresh_token=refresh_token)
 
 
