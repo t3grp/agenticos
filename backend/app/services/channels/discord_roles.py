@@ -400,6 +400,7 @@ class DiscordRoleSync:
                 actor_user_id=user_id,
                 action="discord.member_removed",
                 details={"role": previous},
+                audit_changes=self.audit_changes,
             )
             return False
         if membership.role != role:

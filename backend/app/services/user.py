@@ -1487,16 +1487,16 @@ class UserService:
         ):
             raise AuthenticationError(message="Magic link is invalid or has expired")
 
-        # Held until the route's transaction commits its session (or MFA handoff).
-        # Password and email changes update this row, so either they happen first
-        # and invalidate the claim below, or they happen after and revoke the
-        # session created while this lock was held.
-        user = await user_repo.get_by_id_for_update(self.db, user_id)
-        if (
-            user is None
-            or credential_version != user.credential_version
-            or claimed_email != user.email
-        ):
+        # No row lock: the claim below re-validates the nonce, credential
+        # version and active flag in its write predicate, so a recovery
+        # committed after this read makes the claim fail and the link is
+        # refused, instead of being spent and its session revoked after.
+        # A link naming no account is refused as invalid, as before.
+        try:
+            user = await self.get_by_id(user_id)
+        except NotFoundError as exc:
+            raise AuthenticationError(message="Magic link is invalid or has expired") from exc
+        if credential_version != user.credential_version or claimed_email != user.email:
             raise AuthenticationError(message="Magic link is invalid or has expired")
         if not user.is_active:
             raise AuthenticationError(message="Account is disabled")

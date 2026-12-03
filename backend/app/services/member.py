@@ -41,6 +41,7 @@ async def end_membership(
     actor_user_id: UUID | None = None,
     action: str = "member.removed",
     details: dict[str, Any] | None = None,
+    audit_changes: bool = True,
 ) -> None:
     """Remove a membership and every credential that acted through it.
 
@@ -69,6 +70,9 @@ async def end_membership(
     action name passes it in (`directory.member_removed`,
     `discord.member_removed`); the actor is the person who removed them, or the
     person the sync acted for, and `None` only where there is no actor at all.
+    A caller running inside a sweep that writes one aggregate audit of its own
+    passes `audit_changes=False`, so this removal does not leave its entry
+    ahead of the aggregate.
     """
     at = datetime.now(UTC)
     organization_id, user_id = membership.organization_id, membership.user_id
@@ -127,15 +131,16 @@ async def end_membership(
         audit_details["exposures_paused"] = exposures_paused
     if embeds_paused:
         audit_details["embeds_paused"] = embeds_paused
-    await record_audit(
-        db,
-        actor_user_id=actor_user_id,
-        organization_id=organization_id,
-        action=action,
-        target_type="member",
-        target_id=str(user_id),
-        details=audit_details,
-    )
+    if audit_changes:
+        await record_audit(
+            db,
+            actor_user_id=actor_user_id,
+            organization_id=organization_id,
+            action=action,
+            target_type="member",
+            target_id=str(user_id),
+            details=audit_details,
+        )
 
 
 class MemberService:
