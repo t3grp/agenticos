@@ -363,8 +363,14 @@ test.describe("desktop pointer controls", () => {
       // upstream's rightGap == 0 assumes no rail. The rail is absent in the
       // constrained overlay layout below, where it is not rendered, so its
       // absence is reported as 0 rather than failing the geometry read.
+      // The geometry read must not go through the accessibility tree: while
+      // the conversations drawer (a modal dialog) is open, Radix removes the
+      // rest of the page from it, so getByRole cannot resolve the panel and
+      // the read blocks until the test times out. The data attribute resolves
+      // the same element regardless.
+      const panelGeometry = page.locator('[data-workspace-panel="files"]:visible');
       const dockGeometry = () =>
-        panel.evaluate((element) => {
+        panelGeometry.evaluate((element) => {
           const surface = element.closest(".chat-surface");
           const chat = surface?.getBoundingClientRect();
           const container = element.parentElement?.getBoundingClientRect();
@@ -450,7 +456,9 @@ test.describe("desktop pointer controls", () => {
         conversations.getByRole("button", { name: "Workspace scroll regression", exact: true }),
       ).toBeVisible();
       try {
-        await expect.poll(dockGeometry).toEqual(beforeDrawer);
+        // Bounded so a mismatch still reports inside the test's own timeout
+        // instead of the test timing out on the poll.
+        await expect.poll(dockGeometry, { timeout: 5_000 }).toEqual(beforeDrawer);
       } catch (error) {
         // The poll's timeout message does not print the values; log both so a
         // remaining mismatch names the field that moved.
