@@ -274,4 +274,3 @@ jobs:
           python3 scripts/desktop_updater_manifest.py "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/signatures" > "$RUNNER_TEMP/latest.json"
           gh release upload "$TAG" "$RUNNER_TEMP/latest.json" --clobber
 
-/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
