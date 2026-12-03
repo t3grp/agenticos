@@ -19,22 +19,30 @@ export function useClaudeCliRuntime(
   const [opening, setOpening] = useState(false);
   const openingRef = useRef(false);
   const mounted = useRef(true);
-  const current = useRef({ enabled, userId, conversationId });
-  const active = useRef<{ userId: string; conversationId: string; id: string } | null>(null);
-  current.current = { enabled, userId, conversationId };
+  const current = useRef({ enabled, userId, conversationId, root });
+  const active = useRef<{
+    userId: string;
+    conversationId: string;
+    root: string;
+    id: string;
+  } | null>(null);
+  current.current = { enabled, userId, conversationId, root };
 
   useEffect(() => {
     const session = active.current;
     if (
       session &&
-      (!enabled || session.userId !== userId || session.conversationId !== conversationId)
+      (!enabled ||
+        session.userId !== userId ||
+        session.conversationId !== conversationId ||
+        session.root !== root)
     ) {
       active.current = null;
       void cancelClaudeCliRuntime(session.id).catch((reason) => {
         if (mounted.current) setError(reason);
       });
     }
-  }, [enabled, userId, conversationId]);
+  }, [enabled, userId, conversationId, root]);
 
   useEffect(() => {
     mounted.current = true;
@@ -71,14 +79,15 @@ export function useClaudeCliRuntime(
     setOpening(true);
     setError(null);
     try {
-      const owner = { userId, conversationId };
+      const owner = { userId, conversationId, root };
       const id = await openClaudeCliRuntime(accessToken, conversationId, root);
       const now = current.current;
       if (
         !now.enabled ||
         !mounted.current ||
         now.userId !== owner.userId ||
-        now.conversationId !== owner.conversationId
+        now.conversationId !== owner.conversationId ||
+        now.root !== owner.root
       ) {
         await cancelClaudeCliRuntime(id);
       } else {
