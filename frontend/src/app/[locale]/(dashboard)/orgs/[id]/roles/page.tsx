@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { use, useId, useState } from "react";
 import { Search } from "lucide-react";
 
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -10,6 +10,7 @@ import {
   Badge,
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
   NativeSelect,
@@ -17,6 +18,7 @@ import {
   ListCardEmpty,
 } from "@/components/ui";
 import { usePermissions, useRoleCatalog } from "@/hooks";
+import { ROUTES } from "@/lib/constants";
 import type { PermissionScope } from "@/types/permissions";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
@@ -29,18 +31,36 @@ const SCOPE_VARIANT: Record<PermissionScope, "default" | "secondary" | "outline"
   all: "default",
 };
 
-export default function RolesPage() {
+interface PageProps {
+  params: Promise<{ id: string }>;
+}
+
+export default function RolesPage({ params }: PageProps) {
   const t = useTranslations("pages.orgs");
   const tc = useTranslations("common");
   const matrixId = useId();
   const roleFilterId = useId();
   const [query, setQuery] = useState("");
+  const { id: orgId } = use(params);
   const [roleFilter, setRoleFilter] = useState<string | null>(null);
   const { catalog, isLoading } = useRoleCatalog();
   const { role: myRole, isAppAdmin } = usePermissions();
   const catalogRoles = catalog?.roles;
   const focusedRole = catalogRoles?.find((role) => role.name === (roleFilter ?? myRole));
   const visibleRoles = focusedRole ? [focusedRole] : (catalogRoles ?? []);
+
+  // Nothing here waits on the catalog, so it renders while the matrix loads.
+  const breadcrumbHeader = (
+    <PageHeader
+      title={t("usersRoles")}
+      description={t("whatEachRoleMay")}
+      breadcrumbs={[
+        { label: t("organizations2"), href: ROUTES.ORGS },
+        { label: t("members3"), href: ROUTES.ORG_MEMBERS(orgId) },
+        { label: t("roles") },
+      ]}
+    />
+  );
 
   const toolbar = (
     <search className="flex flex-wrap items-end gap-3 border-b px-4 py-3 sm:px-5">
@@ -144,7 +164,7 @@ export default function RolesPage() {
                 {isAppAdmin ? t("platformSuperadmin") : null}
               </div>
             ) : null}
-          </div>
+          </CardDescription>
           <details className="text-muted-foreground text-xs leading-5">
             <summary className="focus-visible:outline-ring text-foreground w-fit cursor-pointer rounded-sm underline-offset-2 hover:underline focus-visible:outline-2">
               {t("roleAccessHelp")}

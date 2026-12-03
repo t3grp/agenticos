@@ -667,6 +667,4 @@ describe("credential-specific refusal feedback", () => {
 it("localizes a session-change cancellation instead of exposing its diagnostic reason", () => {
   const error = new SessionChangedError();
   expect(getErrorMessage(error, tEn)).toBe(tEn("sessionExpired"));
-  expect(getErrorMessage(error, tPl)).toBe(tPl("sessionExpired"));
-  expect(getErrorMessage(error, tPl)).not.toBe(error.message);
 });

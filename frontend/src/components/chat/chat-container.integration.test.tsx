@@ -4105,7 +4105,7 @@ describe("main-chat floating workspace entry", () => {
     "opens and closes from the floating host, environment=%s",
     async (environment) => {
       existingConversation(environment);
-      const { container } = mount(undefined, true);
+      const { container } = mount(undefined, undefined, undefined, undefined, true);
       const button = await screen.findByRole("button", {
         name: environment ? "Open workspace" : /^Show the files/,
       });
@@ -4127,7 +4127,7 @@ describe("main-chat floating workspace entry", () => {
   );
 
   it("keeps the empty-chat floating button disabled without creating a conversation", async () => {
-    const { container } = mount(undefined, true);
+    const { container } = mount(undefined, undefined, undefined, undefined, true);
     const button = await screen.findByRole("button", { name: /^Show the files/ });
     expect(button.closest("[data-chat-floating-controls]")).not.toBeNull();
     expect(button).toBeDisabled();

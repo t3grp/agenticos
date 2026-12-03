@@ -245,42 +245,41 @@ describe("checking the session without a network (#2097)", () => {
 
 describe("signing in", () => {
   it("passes a password MFA challenge to the form without adopting a session or navigating", async () => {
-      vi.mocked(apiClient.get).mockRejectedValueOnce(new ApiError(401, "Not authenticated"));
-      const { result } = renderHook(() => useAuth(), { wrapper });
-      await waitFor(() => expect(result.current.isLoading).toBe(false));
-      expect(result.current.isAuthenticated).toBe(false);
-      client.setQueryData(["pending-invitation"], { flow: "pending-flow" });
-      const clear = vi.spyOn(client, "clear");
-      const assign = vi.fn();
-      vi.spyOn(window, "location", "get").mockReturnValue({
-        ...window.location,
-        assign,
-      } as unknown as Location);
-      const challenge = {
-        mfa_required: true,
-        challenge: "second-factor-challenge",
-      };
-      vi.mocked(apiClient.post).mockResolvedValueOnce(challenge);
+    vi.mocked(apiClient.get).mockRejectedValueOnce(new ApiError(401, "Not authenticated"));
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.isAuthenticated).toBe(false);
+    client.setQueryData(["pending-invitation"], { flow: "pending-flow" });
+    const clear = vi.spyOn(client, "clear");
+    const assign = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({
+      ...window.location,
+      assign,
+    } as unknown as Location);
+    const challenge = {
+      mfa_required: true,
+      challenge: "second-factor-challenge",
+    };
+    vi.mocked(apiClient.post).mockResolvedValueOnce(challenge);
 
-      await act(async () => {
-        const response = await result.current.login(
-          { email: "a@example.com", password: "pw" },
-          "/agents/a-1",
-        );
-        expect(response).toEqual(challenge);
-      });
+    await act(async () => {
+      const response = await result.current.login(
+        { email: "a@example.com", password: "pw" },
+        "/agents/a-1",
+      );
+      expect(response).toEqual(challenge);
+    });
 
-      expect(result.current.isLoading).toBe(false);
-      expect(result.current.isAuthenticated).toBe(false);
-      expect(useAuthStore.getState().user).toBeNull();
-      expect(useAuthStore.getState().accessToken).toBeNull();
-      expect(client.getQueryData(["pending-invitation"])).toEqual({ flow: "pending-flow" });
-      expect(clear).not.toHaveBeenCalled();
-      expect(push).not.toHaveBeenCalled();
-      expect(assign).not.toHaveBeenCalled();
-      expect(apiClient.get).toHaveBeenCalledTimes(1);
-    },
-  );
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().accessToken).toBeNull();
+    expect(client.getQueryData(["pending-invitation"])).toEqual({ flow: "pending-flow" });
+    expect(clear).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+  });
 
   it("opens the desktop callback returned by MFA verification", async () => {
     const assign = vi.fn();

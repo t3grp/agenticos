@@ -50,10 +50,6 @@ import type { OrganizationMember } from "@/types";
 import { formatDate } from "@/lib/utils";
 import { OrgChatHomeSettings } from "@/components/teams/org-chat-home-settings";
 import { OrgCurrency } from "@/components/teams/org-currency";
-import { OrganizationProfileSettings } from "@/components/teams/organization-profile-settings";
-import { DIALOG_FORM, DIALOG_SCROLL } from "@/lib/dialog-sizes";
-import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
-import { useTenantId } from "@/hooks/use-organizations";
 import { BrowserTeachingPolicy } from "@/components/browser/browser-teaching-policy";
 import { MfaStatusBadge } from "@/components/settings/mfa-status-badge";
 import { OrgMfaPolicy } from "@/components/teams/org-mfa-policy";
@@ -335,83 +331,65 @@ export default function OrgMembersPage({ params }: PageProps) {
                           {/* The sum, because that is what the ceiling compares:
                             registering through a link spends a use, since joining
                             needs a session and happens later. */}
-                            {t("usedOfMax", {
-                              used: (inv.used_count ?? 0) + (inv.reserved_count ?? 0),
-                              max: inv.max_uses ?? "∞",
-                            })}
-                            {inv.reserved_count ? (
-                              <> · {t("awaitingSignup", { count: inv.reserved_count })}</>
-                            ) : null}
-                            {inv.email_domain && (
-                              <> · {t("domainOnly", { domain: inv.email_domain })}</>
-                            )}
-                          </>
-                        ) : (
-                          <>{t("invitedOn", { date: formatDate(inv.created_at, locale) })}</>
-                        )}
-                        {inv.expires_at && (
-                          <> · {t("expiresOn", { date: formatDate(inv.expires_at, locale) })}</>
-                        )}
-                      </p>
-                    </div>
-                    <MemberRoleBadge role={inv.role} />
-                    {canManage && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-muted-foreground hover:text-destructive"
-                        onClick={() => revokeInvitation(inv.id)}
-                      >
-                        {t("revoke")}
-                      </Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </TabsContent>
-        <TabsContent
-          value="governance"
-          data-tour="org-governance"
-          hidden={tab !== "governance"}
-          forceMount
-          className="space-y-4 data-[state=inactive]:hidden"
-        >
-          {org && <OrgCurrency org={org} />}
-          {org && <OrgSpendingLimit org={org} />}
-          {org && <OrgApprovalWaiver org={org} />}
-          {org && <OrgPublicAttribution org={org} />}
-          {org && <OrgPublicLiveData org={org} />}
-          {org && <BrowserTeachingPolicy />}
-        </TabsContent>
-        <TabsContent
-          value="security"
-          hidden={tab !== "security"}
-          forceMount
-          className="space-y-4 data-[state=inactive]:hidden"
-        >
-          {org && canSettings && <OrgMfaPolicy org={org} />}
-        </TabsContent>
-        <TabsContent
-          value="assistant"
-          hidden={tab !== "assistant"}
-          forceMount
-          className="space-y-4 data-[state=inactive]:hidden"
-        >
-          <div className="space-y-4">
-            <div className="space-y-1">
-              <h2 className="text-sm font-medium">{t("assistantServices")}</h2>
-              <p className="text-muted-foreground text-sm">{t("assistantServicesHint")}</p>
-            </div>
-            {canConfigureAssistant && <OrgAssistant orgId={id} />}
-            <div data-tour="org-proactivity">
-              {org && (
-                <OrgProactivity org={org} collapsible defaultOpen={tabParam === "proactivity"} />
-              )}
-            </div>
-            {org && canSettings && (
-              <OrgVoiceSettings org={org} collapsible={tabParam !== "voice"} />
+                          {t("usedOfMax", {
+                            used: (inv.used_count ?? 0) + (inv.reserved_count ?? 0),
+                            max: inv.max_uses ?? "∞",
+                          })}
+                          {inv.reserved_count ? (
+                            <> · {t("awaitingSignup", { count: inv.reserved_count })}</>
+                          ) : null}
+                          {inv.email_domain && (
+                            <> · {t("domainOnly", { domain: inv.email_domain })}</>
+                          )}
+                        </>
+                      ) : (
+                        <>{t("invitedOn", { date: formatDate(inv.created_at, locale) })}</>
+                      )}
+                      {inv.expires_at && (
+                        <> · {t("expiresOn", { date: formatDate(inv.expires_at, locale) })}</>
+                      )}
+                    </p>
+                  </div>
+                  <MemberRoleBadge role={inv.role} />
+                  {canManage && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-muted-foreground hover:text-destructive"
+                      onClick={() => revokeInvitation(inv.id)}
+                    >
+                      {t("revoke")}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </section>
+      <section data-tour="org-governance" hidden={tab !== "governance"} className="space-y-4">
+        {org && <OrgCurrency org={org} />}
+        {org && <OrgSpendingLimit org={org} />}
+        {org && <OrgApprovalWaiver org={org} />}
+        {org && <OrgPublicAttribution org={org} />}
+        {org && <OrgPublicLiveData org={org} />}
+        {org && <BrowserTeachingPolicy />}
+      </section>
+      {tab === "security" && org && canSettings && (
+        <section className="space-y-4">
+          <OrgMfaPolicy org={org} />
+        </section>
+      )}
+      <section hidden={tab !== "assistant"} aria-label={t("tabAssistant")} className="space-y-4">
+        <div className="space-y-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-medium">{t("assistantServices")}</h2>
+            <p className="text-muted-foreground text-sm">{t("assistantServicesHint")}</p>
+          </div>
+          {canConfigureAssistant && <OrgAssistant orgId={id} />}
+          <div data-tour="org-proactivity">
+            {org && (
+              <OrgProactivity org={org} collapsible defaultOpen={tabParam === "proactivity"} />
             )}
           </div>
           {org && canSettings && <OrgVoiceSettings org={org} collapsible={tabParam !== "voice"} />}

@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { toast } from "sonner";
 
 import { BrandingProvider } from "@/components/branding/branding-provider";
 import { BUILT_IN_BRANDING } from "@/lib/branding";

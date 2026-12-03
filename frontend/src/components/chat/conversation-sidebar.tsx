@@ -1,6 +1,5 @@
 "use client";
 
-
 import { ProjectAvatar } from "@/components/projects/project-avatar";
 
 import {

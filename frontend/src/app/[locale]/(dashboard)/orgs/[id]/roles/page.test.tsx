@@ -46,7 +46,7 @@ it("makes the wide permission matrix reachable by keyboard and names its headers
 });
 
 it("starts with the assigned role and compares all roles with the same search", async () => {
-  render(<RolesPage />);
+  await renderRoles();
   const roleFilter = screen.getByRole("combobox", { name: "Filter by role" });
   expect(roleFilter).toHaveValue("owner");
   expect(screen.getAllByRole("columnheader")).toHaveLength(2);

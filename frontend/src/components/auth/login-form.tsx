@@ -211,7 +211,7 @@ export function LoginForm() {
         </form>
       )}
 
-      {!directory && !mfa && (
+      {!directory && (
         <OAuthBlock
           label={t("orSignInWith")}
           returnTo={returnToForAttempt(search)}

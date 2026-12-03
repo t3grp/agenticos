@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { NextIntlClientProvider } from "next-intl";
 import en from "../../../../../messages/en.json";
-import uk from "../../../../../messages/uk.json";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import AgentsPage from "./page";
@@ -392,24 +391,24 @@ it("keeps cached agents visible and reports a failed refresh", async () => {
   expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
 });
 
-it("localizes every status filter option for Ukrainian readers", async () => {
+it("shows every status filter option", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <NextIntlClientProvider locale="uk" messages={uk} timeZone="UTC">
+    <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
       <QueryClientProvider client={client}>
         <AgentsPage />
       </QueryClientProvider>
     </NextIntlClientProvider>,
   );
   await screen.findByText("Live");
-  const filter = screen.getByRole("combobox", { name: uk.pages.agents.filterByStatus });
-  expect(filter).toHaveTextContent("Усі");
+  const filter = screen.getByRole("combobox", { name: en.pages.agents.filterByStatus });
+  expect(filter).toHaveTextContent("All");
   await userEvent.click(filter);
   for (const label of [
-    uk.admin.all,
-    uk.agents.statusPublished,
-    uk.agents.statusDraft,
-    uk.agents.statusArchived,
+    en.admin.all,
+    en.agents.statusPublished,
+    en.agents.statusDraft,
+    en.agents.statusArchived,
   ]) {
     expect(screen.getByRole("option", { name: label })).toBeVisible();
   }

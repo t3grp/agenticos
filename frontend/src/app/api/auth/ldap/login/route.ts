@@ -39,18 +39,15 @@ export async function POST(request: NextRequest) {
       ? request.cookies.get(stageCookieName(flow))?.value
       : undefined;
 
-    const data = await backendFetch<LoginResponse>(
-      "/api/v1/auth/ldap/login",
-      {
-        method: "POST",
-        headers: { ...forwardedFor(request) },
-        body: JSON.stringify({
-          username: body.username,
-          password: body.password,
-          ...(handle ? { invitation_handle: handle } : {}),
-        }),
-      },
-    );
+    const data = await backendFetch<LoginResponse>("/api/v1/auth/ldap/login", {
+      method: "POST",
+      headers: { ...forwardedFor(request) },
+      body: JSON.stringify({
+        username: body.username,
+        password: body.password,
+        ...(handle ? { invitation_handle: handle } : {}),
+      }),
+    });
 
     const user = await backendFetch("/api/v1/auth/me", {
       headers: { Authorization: `Bearer ${data.access_token}` },

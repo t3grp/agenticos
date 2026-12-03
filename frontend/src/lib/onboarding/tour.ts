@@ -199,7 +199,7 @@ export interface TourFeatures {
   networks: boolean;
 }
 
-const ALL_FEATURES: TourFeatures = { networks: true };
+export const ALL_FEATURES: TourFeatures = { networks: true };
 
 export const TOUR_STEPS: readonly TourStep[] = [
   {
@@ -2161,7 +2161,7 @@ export function stepsForPage(
 ): readonly TourStep[] {
   const current = pageKey(path);
   if (chatOnlyAgent && pageKey(path.split("?")[0] ?? path) === AGENT_BUILDER) {
-    return TOUR_STEPS.filter((step) => step.agentProfile && canVisitStep(step, can));
+    return TOUR_STEPS.filter((step) => step.agentProfile && canVisitStep(step, can, features));
   }
   const flow = flowFor(current);
   const reachable = new Set(flow.slice(flow.indexOf(current)));
