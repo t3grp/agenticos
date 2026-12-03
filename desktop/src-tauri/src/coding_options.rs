@@ -424,8 +424,21 @@ async fn config_update(output: &mut (impl AsyncBufRead + Unpin)) -> Result<Value
     .map_err(|_| unavailable())?
 }
 
+fn ensure_local_agent_options_allowed(id: AgentId) -> Result<(), String> {
+    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    if id == AgentId::ClaudeCode {
+        return Err(
+            "Claude subscription sessions use the private interactive Desktop terminal, not the SDK-backed ACP adapter."
+                .into(),
+        );
+    }
+    let _ = id;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn local_agent_options(app: AppHandle, id: AgentId) -> Result<Options, String> {
+    ensure_local_agent_options_allowed(id)?;
     let runtime = crate::coding_runtime::prepare(&app).await?;
     in_scratch(&app, Target::Builtin(&runtime, id)).await
 }
@@ -473,6 +486,13 @@ async fn in_scratch(app: &AppHandle, target: Target<'_>) -> Result<Options, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    #[test]
+    fn subscription_login_cannot_reach_the_claude_acp_settings_probe() {
+        assert!(ensure_local_agent_options_allowed(AgentId::ClaudeCode).is_err());
+        assert!(ensure_local_agent_options_allowed(AgentId::Codex).is_ok());
+    }
 
     #[test]
     fn external_options_require_the_registrations_login_and_protocol_one() {

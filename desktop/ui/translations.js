@@ -1,4 +1,65 @@
 export const TRANSLATIONS = {
+  "Sign in to Claude Code": {
+    pl: "Zaloguj się do Claude Code",
+    de: "Bei Claude Code anmelden",
+    tr: "Claude Code'da oturum açın",
+    pt: "Entrar no Claude Code",
+    nl: "Aanmelden bij Claude Code",
+    uk: "Увійти в Claude Code",
+  },
+  "Claude Code handles browser login and saves credentials in a private profile on this computer. AgenticOS does not send CLI output or credentials to your server.": {
+    pl: "Claude Code obsługuje logowanie w przeglądarce i zapisuje dane logowania w prywatnym profilu na tym komputerze. AgenticOS nie wysyła wyniku CLI ani danych logowania na serwer.",
+    de: "Claude Code übernimmt die Browser-Anmeldung und speichert die Zugangsdaten in einem privaten Profil auf diesem Computer. AgenticOS sendet weder CLI-Ausgaben noch Zugangsdaten an Ihren Server.",
+    tr: "Tarayıcıyla oturum açmayı Claude Code yönetir ve kimlik bilgilerini bu bilgisayardaki özel bir profile kaydeder. AgenticOS CLI çıktısını veya kimlik bilgilerini sunucunuza göndermez.",
+    pt: "O Claude Code gerencia o login no navegador e salva as credenciais em um perfil privado neste computador. O AgenticOS não envia a saída da CLI nem as credenciais para seu servidor.",
+    nl: "Claude Code verzorgt de browseraanmelding en bewaart de inloggegevens in een privéprofiel op deze computer. AgenticOS stuurt CLI-uitvoer of inloggegevens niet naar uw server.",
+    uk: "Claude Code виконує вхід у браузері та зберігає облікові дані в приватному профілі на цьому комп’ютері. AgenticOS не надсилає вивід CLI чи облікові дані на ваш сервер.",
+  },
+  "The official CLI may open your browser. If it asks for a code, paste it here.": {
+    pl: "Oficjalny CLI może otworzyć przeglądarkę. Jeśli poprosi o kod, wklej go tutaj.",
+    de: "Die offizielle CLI öffnet möglicherweise Ihren Browser. Wenn sie nach einem Code fragt, fügen Sie ihn hier ein.",
+    tr: "Resmî CLI tarayıcınızı açabilir. Bir kod isterse buraya yapıştırın.",
+    pt: "A CLI oficial pode abrir seu navegador. Se pedir um código, cole-o aqui.",
+    nl: "De officiële CLI kan uw browser openen. Plak de code hier als daarom wordt gevraagd.",
+    uk: "Офіційний CLI може відкрити браузер. Якщо він попросить код, вставте його сюди.",
+  },
+  "Claude Code sign-in output": {
+    pl: "Wynik logowania Claude Code", de: "Claude-Code-Anmeldeausgabe",
+    tr: "Claude Code oturum açma çıktısı", pt: "Saída do login do Claude Code",
+    nl: "Uitvoer van Claude Code-aanmelding", uk: "Вивід входу Claude Code",
+  },
+  "Code from Claude Code": {
+    pl: "Kod z Claude Code", de: "Code von Claude Code", tr: "Claude Code'dan alınan kod",
+    pt: "Código do Claude Code", nl: "Code van Claude Code", uk: "Код від Claude Code",
+  },
+  "Paste the code shown by Claude Code": {
+    pl: "Wklej kod wyświetlony przez Claude Code", de: "Fügen Sie den von Claude Code angezeigten Code ein",
+    tr: "Claude Code'un gösterdiği kodu yapıştırın", pt: "Cole o código exibido pelo Claude Code",
+    nl: "Plak de code die Claude Code toont", uk: "Вставте код, показаний Claude Code",
+  },
+  "Submit code": {
+    pl: "Wyślij kod", de: "Code senden", tr: "Kodu gönder", pt: "Enviar código",
+    nl: "Code verzenden", uk: "Надіслати код",
+  },
+  "Start sign-in": {
+    pl: "Rozpocznij logowanie", de: "Anmeldung starten", tr: "Oturum açmayı başlat",
+    pt: "Iniciar login", nl: "Aanmelden starten", uk: "Почати вхід",
+  },
+  "Cancel sign-in": {
+    pl: "Anuluj logowanie", de: "Anmeldung abbrechen", tr: "Oturum açmayı iptal et",
+    pt: "Cancelar login", nl: "Aanmelden annuleren", uk: "Скасувати вхід",
+  },
+  Close: {
+    pl: "Zamknij", de: "Schließen", tr: "Kapat", pt: "Fechar", nl: "Sluiten", uk: "Закрити",
+  },
+  "This sign-in session has expired. Close this window and try again.": {
+    pl: "Ta sesja logowania wygasła. Zamknij to okno i spróbuj ponownie.",
+    de: "Diese Anmeldesitzung ist abgelaufen. Schließen Sie dieses Fenster und versuchen Sie es erneut.",
+    tr: "Bu oturum açma süresini doldurdu. Bu pencereyi kapatıp yeniden deneyin.",
+    pt: "Esta sessão de login expirou. Feche esta janela e tente novamente.",
+    nl: "Deze aanmeldsessie is verlopen. Sluit dit venster en probeer het opnieuw.",
+    uk: "Термін дії сеансу входу минув. Закрийте це вікно й спробуйте ще раз.",
+  },
   "Reapply workspace update": {
     pl: "Zastosuj aktualizację ponownie",
     de: "Workspace-Update erneut anwenden",

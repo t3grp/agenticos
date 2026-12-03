@@ -40,6 +40,7 @@ const shell = vi.hoisted(() => ({
   getDesktopState: vi.fn(),
   getLocalSkills: vi.fn(),
   getLocalAgents: vi.fn(),
+  claudeCliAuthEnabled: vi.fn(),
   getLocalCodingOptions: vi.fn(),
   getExternalAgentOptions: vi.fn(),
   getExternalAgents: vi.fn(),
@@ -72,6 +73,7 @@ vi.mock("@/lib/desktop/commands", async (original) => ({
   getDesktopState: shell.getDesktopState,
   getLocalSkills: shell.getLocalSkills,
   getLocalAgents: shell.getLocalAgents,
+  claudeCliAuthEnabled: shell.claudeCliAuthEnabled,
   getLocalCodingOptions: shell.getLocalCodingOptions,
   getExternalAgentOptions: shell.getExternalAgentOptions,
   getExternalAgents: shell.getExternalAgents,
@@ -136,6 +138,7 @@ beforeEach(() => {
   shell.listenShell.mockResolvedValue(vi.fn());
   shell.getDeviceStatus.mockResolvedValue({ linked: true, connected: true });
   shell.getLocalState.mockResolvedValue({ grants: [], modes: ["read_only"] });
+  shell.claudeCliAuthEnabled.mockResolvedValue(false);
 });
 
 afterEach(() => {

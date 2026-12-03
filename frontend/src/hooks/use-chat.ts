@@ -21,7 +21,7 @@ import type { ApprovalMode } from "@/components/chat/chat-controls";
 
 import { useDesktopLiveTurn } from "./use-desktop-live-turn";
 import { useDesktopRunControl } from "./use-desktop-run-control";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { qk } from "@/lib/query-keys";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -120,6 +120,7 @@ import { apiClient } from "@/lib/api-client";
 import { setUrlParam } from "@/lib/utils";
 import { projectFolderKey, useProjectFoldersStore } from "@/stores/project-folders-store";
 import { isDesktopShell, readShellInfo } from "@/lib/desktop/shell";
+import { claudeCliAuthEnabled } from "@/lib/desktop/commands";
 import { useWorkOnStore } from "@/stores/work-on-store";
 import { useConversationStore, useWorkingStore } from "@/stores";
 /** A correction sent to the running turn, shown until it reaches the model. */
@@ -318,6 +319,25 @@ export function useChat(options: UseChatOptions = {}) {
   const chatApi = useChatStore.useApi();
   const conversationApi = useConversationStore.useApi();
   const queryClient = useQueryClient();
+  const claudeCliAuth = useQuery({
+    queryKey: qk.desktop.claudeCliAuth(),
+    queryFn: async () => {
+      try {
+        return await claudeCliAuthEnabled();
+      } catch {
+        return false;
+      }
+    },
+    enabled: isDesktopShell(readShellInfo()),
+    staleTime: Infinity,
+    retry: false,
+  });
+  // A packaged CLI build must never send a legacy Claude harness selection to
+  // the server-side coding-agent protocol. Treat unknown capability state as
+  // unavailable until the native shell has answered.
+  const privateClaudeCli =
+    isDesktopShell(readShellInfo()) &&
+    (!claudeCliAuth.isSuccess || claudeCliAuth.data === true);
   const selectionApi = useAgentSelectionStore.useApi();
   const selectedAgentId = useAgentSelectionStore((state) => state.selectedAgentId);
   const scoped = useInChatScope();
@@ -2811,10 +2831,18 @@ export function useChat(options: UseChatOptions = {}) {
           .applyProject(key, useProjectFoldersStore.getState().byProject[key] ?? null);
       }
     }
-    const local = useWorkOnStore.getState().targetFor(conversationId || null);
+    const storedLocal = useWorkOnStore.getState().targetFor(conversationId || null);
+    const local = storedLocal ? { ...storedLocal } : null;
+    if (privateClaudeCli && local?.coding_agent === "claude_code") {
+      delete local.coding_agent;
+      delete local.coding_model;
+      delete local.coding_effort;
+    }
     const localBrowser = useWorkOnStore.getState().browserFor(conversationId || null);
     const localComputer = useWorkOnStore.getState().computerFor(conversationId || null);
-    const localCoding = useWorkOnStore.getState().codingFor(conversationId || null);
+    const selectedLocalCoding = useWorkOnStore.getState().codingFor(conversationId || null);
+    const localCoding =
+      privateClaudeCli && selectedLocalCoding === "claude_code" ? null : selectedLocalCoding;
     const codingPreferences = useWorkOnStore
       .getState()
       .codingPreferencesFor(conversationId || null);
@@ -2850,7 +2878,7 @@ export function useChat(options: UseChatOptions = {}) {
       fileRoot: local && !local.computer_grant ? local.folder : null,
       projectId,
     });
-  }, [conversationApi, conversationId, tenantId]);
+  }, [claudeCliAuth.data, claudeCliAuth.isSuccess, conversationApi, conversationId, tenantId, privateClaudeCli]);
 
   const applyQueueReceipt = useCallback(
     (id: string, receipt: AcceptedQueuedMessageReceipt) => {
@@ -3242,7 +3270,13 @@ export function useChat(options: UseChatOptions = {}) {
             .applyProject(key, useProjectFoldersStore.getState().byProject[key] ?? null);
         }
       }
-      const local = useWorkOnStore.getState().targetFor(conversationId || null);
+      const storedLocal = useWorkOnStore.getState().targetFor(conversationId || null);
+      const local = storedLocal ? { ...storedLocal } : null;
+      if (privateClaudeCli && local?.coding_agent === "claude_code") {
+        delete local.coding_agent;
+        delete local.coding_model;
+        delete local.coding_effort;
+      }
       const execution = useWorkOnStore.getState().executionFor(conversationId || null, projectId);
       // Local folder consent has its own executor; a remembered cloud selection
       // is used again only when the person returns to the cloud.
@@ -3250,7 +3284,9 @@ export function useChat(options: UseChatOptions = {}) {
         payload.project_execution_target = execution;
       const localBrowser = useWorkOnStore.getState().browserFor(conversationId || null);
       const localComputer = useWorkOnStore.getState().computerFor(conversationId || null);
-      const localCoding = useWorkOnStore.getState().codingFor(conversationId || null);
+      const selectedLocalCoding = useWorkOnStore.getState().codingFor(conversationId || null);
+      const localCoding =
+        privateClaudeCli && selectedLocalCoding === "claude_code" ? null : selectedLocalCoding;
       const codingPreferences = useWorkOnStore
         .getState()
         .codingPreferencesFor(conversationId || null);

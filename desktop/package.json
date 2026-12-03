@@ -3,9 +3,13 @@
   "private": true,
   "scripts": {
     "dev": "tauri dev",
-    "build": "tauri build"
+    "build": "tauri build",
+    "prebuild": "bun run build:claude-terminal",
+    "build:claude-terminal": "bun build ui/claude-runtime-src.js --outfile ui/claude-runtime.js --target browser --format esm --minify && cp node_modules/@xterm/xterm/css/xterm.css ui/xterm.css && cp node_modules/@xterm/xterm/LICENSE ui/xterm.LICENSE && cp node_modules/@xterm/addon-fit/LICENSE ui/xterm-fit.LICENSE"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.12.1"
+    "@tauri-apps/cli": "2.12.1",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0"
   }
 }

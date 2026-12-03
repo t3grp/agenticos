@@ -584,8 +584,56 @@ export function parseLocalAgents(value: unknown): LocalAgent[] {
   return value.map(parseLocalAgent);
 }
 
-export async function getLocalAgents(): Promise<LocalAgent[]> {
-  return parseLocalAgents(await invokeShell("local_agents"));
+function authArgs(accessToken?: string): Record<string, unknown> {
+  return accessToken ? { accessToken } : {};
+}
+
+export async function getLocalAgents(accessToken?: string): Promise<LocalAgent[]> {
+  return parseLocalAgents(await invokeShell("local_agents", authArgs(accessToken)));
+}
+
+export async function claudeCliAuthEnabled(): Promise<boolean> {
+  const enabled = await invokeShell("claude_cli_auth_enabled");
+  if (!isBoolean(enabled)) throw new ShellError("malformed", "Claude CLI sign-in availability");
+  return enabled;
+}
+
+export async function openClaudeCliAuth(accessToken: string): Promise<string> {
+  const sessionId = await invokeShell("claude_cli_auth_open", { accessToken });
+  if (typeof sessionId !== "string" || !/^[0-9a-f-]{36}$/i.test(sessionId)) {
+    throw new ShellError("malformed", "Claude CLI sign-in session");
+  }
+  return sessionId;
+}
+
+export async function cancelClaudeCliAuth(sessionId?: string): Promise<void> {
+  await invokeShell("claude_cli_auth_cancel", sessionId ? { sessionId } : {});
+}
+
+export async function claudeCliRuntimeEnabled(): Promise<boolean> {
+  const enabled = await invokeShell("claude_cli_runtime_enabled");
+  if (!isBoolean(enabled)) throw new ShellError("malformed", "Claude CLI terminal availability");
+  return enabled;
+}
+
+export async function openClaudeCliRuntime(
+  accessToken: string,
+  conversationId: string,
+  root: string,
+): Promise<string> {
+  const sessionId = await invokeShell("claude_cli_runtime_open", {
+    accessToken,
+    conversationId,
+    root,
+  });
+  if (typeof sessionId !== "string" || !/^[0-9a-f-]{36}$/i.test(sessionId)) {
+    throw new ShellError("malformed", "Claude CLI terminal session");
+  }
+  return sessionId;
+}
+
+export async function cancelClaudeCliRuntime(sessionId?: string): Promise<void> {
+  await invokeShell("claude_cli_runtime_cancel", sessionId ? { sessionId } : {});
 }
 
 export interface CodingChoice {
@@ -639,12 +687,12 @@ export async function signInLocalAgent(id: LocalAgent["id"]): Promise<void> {
   await invokeShell("local_agent_sign_in", { id });
 }
 
-export async function prepareLocalAgent(id: LocalAgent["id"]): Promise<LocalAgent> {
-  return parseLocalAgent(await invokeShell("local_agent_prepare", { id }));
+export async function prepareLocalAgent(id: LocalAgent["id"], accessToken?: string): Promise<LocalAgent> {
+  return parseLocalAgent(await invokeShell("local_agent_prepare", { id, ...authArgs(accessToken) }));
 }
 
-export async function signOutLocalAgent(id: LocalAgent["id"]): Promise<LocalAgent> {
-  return parseLocalAgent(await invokeShell("local_agent_sign_out", { id }));
+export async function signOutLocalAgent(id: LocalAgent["id"], accessToken?: string): Promise<LocalAgent> {
+  return parseLocalAgent(await invokeShell("local_agent_sign_out", { id, ...authArgs(accessToken) }));
 }
 
 /** A skill found on this computer, as the app lists it (#2576). */

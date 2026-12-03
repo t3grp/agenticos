@@ -1,0 +1,101 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cancelClaudeCliRuntime, openClaudeCliRuntime } from "@/lib/desktop/commands";
+import { listenShell } from "@/lib/desktop/shell";
+import { useAuthStore } from "@/stores/auth-store";
+
+const FINISHED_EVENT = "claude-cli-runtime-finished";
+
+/** Opens a private local terminal for the current conversation only. */
+export function useClaudeCliRuntime(
+  enabled: boolean,
+  userId: string | null,
+  conversationId: string | null,
+  root: string | null,
+) {
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const [error, setError] = useState<unknown>(null);
+  const [opening, setOpening] = useState(false);
+  const openingRef = useRef(false);
+  const mounted = useRef(true);
+  const current = useRef({ enabled, userId, conversationId });
+  const active = useRef<{ userId: string; conversationId: string; id: string } | null>(null);
+  current.current = { enabled, userId, conversationId };
+
+  useEffect(() => {
+    const session = active.current;
+    if (
+      session &&
+      (!enabled || session.userId !== userId || session.conversationId !== conversationId)
+    ) {
+      active.current = null;
+      void cancelClaudeCliRuntime(session.id).catch((reason) => {
+        if (mounted.current) setError(reason);
+      });
+    }
+  }, [enabled, userId, conversationId]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // The native terminal owns the running process after it opens. Closing the
+      // chat controls must not terminate a session in its separate window.
+      active.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    let unlisten: (() => void) | undefined;
+    void listenShell(FINISHED_EVENT, ({ payload }) => {
+      if (typeof payload === "string" && active.current?.id === payload) active.current = null;
+    }).then((stop) => {
+      if (mounted) unlisten = stop;
+      else stop();
+    }).catch(() => undefined);
+    return () => { mounted = false; unlisten?.(); };
+  }, []);
+
+  const open = useCallback(async () => {
+    if (
+      !enabled ||
+      !userId ||
+      !conversationId ||
+      !root ||
+      !accessToken ||
+      openingRef.current
+    ) return;
+    openingRef.current = true;
+    setOpening(true);
+    setError(null);
+    try {
+      const owner = { userId, conversationId };
+      const id = await openClaudeCliRuntime(accessToken, conversationId, root);
+      const now = current.current;
+      if (
+        !now.enabled ||
+        !mounted.current ||
+        now.userId !== owner.userId ||
+        now.conversationId !== owner.conversationId
+      ) {
+        await cancelClaudeCliRuntime(id);
+      } else {
+        active.current = { ...owner, id };
+      }
+    } catch (reason) {
+      if (mounted.current) setError(reason);
+    } finally {
+      openingRef.current = false;
+      if (mounted.current) setOpening(false);
+    }
+  }, [enabled, userId, conversationId, root, accessToken]);
+
+  return {
+    error,
+    opening,
+    canOpen: Boolean(enabled && userId && conversationId && root && accessToken),
+    open,
+  };
+}

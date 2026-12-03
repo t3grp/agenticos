@@ -1362,7 +1362,9 @@ export const qk = {
       ["desktop", "routine-grants", org, user, device] as const,
     local: () => ["desktop", "local"] as const,
     services: () => ["desktop", "services"] as const,
-    agents: () => ["desktop", "agents"] as const,
+    agents: (user: string | null = null, origin: string | null = null) =>
+      ["desktop", "agents", origin, user] as const,
+    claudeCliAuth: () => ["desktop", "claude-cli-auth"] as const,
     externalAgents: () => ["desktop", "external-agents"] as const,
     codingOptions: (harness: string | null) => ["desktop", "coding-options", harness] as const,
     externalOptionsAll: () => ["desktop", "external-options"] as const,

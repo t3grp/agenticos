@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "claude-runtime-local",
+  "description": "The packaged interactive Claude Code terminal. PTY output and input stay in this local window.",
+  "windows": ["claude-runtime"],
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-claude-cli-runtime-pending",
+    "allow-claude-cli-runtime-start",
+    "allow-claude-cli-runtime-input",
+    "allow-claude-cli-runtime-resize",
+    "allow-claude-cli-runtime-close"
+  ]
+}

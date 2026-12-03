@@ -5,22 +5,32 @@ import { SectionCard } from "@/components/settings/settings-section";
 import { BrandIcon } from "@/components/icons/brand-icon";
 import { Badge, Button } from "@/components/ui";
 import { useLocalAgents } from "@/hooks/use-desktop";
+import { useClaudeCliAuth } from "@/hooks/use-claude-cli-auth";
 import { getErrorMessage } from "@/lib/api-error";
 import type { LocalAgent } from "@/lib/desktop/commands";
 
 /**
- * Claude Code and Codex on this computer. Sign-in is each agent's own: the
- * button starts its browser sign-in, and no credential passes through here.
+ * Local sign-in belongs to each installed coding agent. Claude's PTY output
+ * stays in the packaged local window, away from the hosted console webview.
  */
 export function LocalAgentSettings() {
   const t = useTranslations("desktop.settings.agents");
   const tErrors = useTranslations("errors");
-  const { state, signIn, signOut, prepare } = useLocalAgents();
-  const error = state.error ?? signIn.error ?? signOut.error ?? prepare.error;
+  const {
+    state,
+    signIn,
+    signOut,
+    prepare,
+    claudeCliAuth = { data: false },
+    userId,
+  } = useLocalAgents();
+  const cliAuth = useClaudeCliAuth(userId, state.refetch);
+  const error = state.error ?? signIn.error ?? signOut.error ?? prepare.error ?? cliAuth.error;
+
   return (
     <SectionCard
       title={t("title")}
-      description={t("description")}
+      description={t(claudeCliAuth.data ? "cliSettingsDescription" : "description")}
       tour="desktop-local-agents"
       action={
         <Button
@@ -45,13 +55,15 @@ export function LocalAgentSettings() {
                 <span className="text-muted-foreground block truncate text-xs">
                   {agent.installed
                     ? (agent.version ?? agent.path)
-                    : t("installHint", { name: agent.name })}
+                    : agent.id === "claude_code" && claudeCliAuth.data === true
+                      ? t("cliInstallHint")
+                      : t("installHint", { name: agent.name })}
                 </span>
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-2">
               <Badge variant={agent.signed_in ? "default" : "outline"}>{label(t, agent)}</Badge>
-              {!agent.installed && (
+              {!agent.installed && !(agent.id === "claude_code" && claudeCliAuth.data === true) && (
                 <Button
                   size="sm"
                   disabled={prepare.isPending}
@@ -75,18 +87,28 @@ export function LocalAgentSettings() {
               {agent.installed && agent.signed_in !== true && (
                 <Button
                   size="sm"
-                  disabled={signIn.isPending}
-                  onClick={() => signIn.mutate(agent.id)}
+                  disabled={
+                    signIn.isPending ||
+                    cliAuth.opening ||
+                    (agent.id === "claude_code" && claudeCliAuth.data === true && !cliAuth.canOpen)
+                  }
+                  onClick={() =>
+                    agent.id === "claude_code" && claudeCliAuth.data === true
+                      ? void cliAuth.open()
+                      : signIn.mutate(agent.id)
+                  }
                   aria-label={t("signInNamed", { name: agent.name })}
                 >
-                  {t("signIn")}
+                  {cliAuth.opening && agent.id === "claude_code" ? t("cliOpening") : t("signIn")}
                 </Button>
               )}
             </span>
           </li>
         ))}
       </ul>
-      <p className="text-muted-foreground mt-3 text-xs">{t("terminalNote")}</p>
+      <p className="text-muted-foreground mt-3 text-xs">
+        {t(claudeCliAuth.data ? "cliTerminalNote" : "terminalNote")}
+      </p>
       {error && (
         <p role="alert" className="text-destructive mt-3 text-sm">
           {getErrorMessage(error, tErrors)}

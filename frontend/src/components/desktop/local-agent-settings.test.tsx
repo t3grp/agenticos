@@ -5,6 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LocalAgentSettings } from "./local-agent-settings";
 
 const invoke = vi.hoisted(() => vi.fn());
+const claudeCliAuthEnabled = vi.hoisted(() => vi.fn().mockResolvedValue(false));
+vi.mock("@/lib/desktop/commands", async (original) => ({
+  ...(await original<typeof import("@/lib/desktop/commands")>()),
+  claudeCliAuthEnabled,
+}));
 vi.mock("@/lib/desktop/shell", async (original) => ({
   ...(await original<typeof import("@/lib/desktop/shell")>()),
   invokeShell: invoke,

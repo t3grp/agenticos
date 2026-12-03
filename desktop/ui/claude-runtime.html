@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Claude Code</title>
+    <link rel="stylesheet" href="claude-runtime-ui.css" />
+    <link rel="stylesheet" href="xterm.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>Claude Code</h1>
+          <p id="context">Starting a private local session…</p>
+        </div>
+        <button id="stop" type="button">Stop and close</button>
+      </header>
+      <p class="notice">
+        This terminal is interactive and local to this computer. Chat messages are not sent to Claude Code automatically.
+      </p>
+      <p id="error" role="alert" hidden></p>
+      <div id="terminal" aria-label="Claude Code terminal"></div>
+    </main>
+    <script type="module" src="claude-runtime.js"></script>
+  </body>
+</html>

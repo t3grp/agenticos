@@ -11,6 +11,7 @@ import {
   removeExternalAgent,
   changeServer,
   getLocalAgents,
+  claudeCliAuthEnabled,
   getLocalCodingOptions,
   getExternalAgentOptions,
   getLocalSkills,
@@ -53,6 +54,7 @@ import { createPairingCode } from "@/lib/pairing-api";
 import { qk } from "@/lib/query-keys";
 import { useShell } from "@/hooks/use-shell";
 import { useWorkOnStore } from "@/stores/work-on-store";
+import { useAuthStore } from "@/stores/auth-store";
 
 /** Open the trusted server picker without depending on blobby or the tray. */
 export function useChangeServer() {
@@ -311,33 +313,65 @@ export function useLocalServices() {
 export function useLocalAgents() {
   const shell = useShell();
   const client = useQueryClient();
-  const state = useQuery({
-    queryKey: qk.desktop.agents(),
-    queryFn: getLocalAgents,
+  const userId = useAuthStore((state) => state.sessionOwnerId ?? state.user?.id ?? null);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const agentScope = userId;
+  const agentOrigin = typeof window === "undefined" ? null : window.location.origin;
+  const claudeCliAuth = useQuery({
+    queryKey: qk.desktop.claudeCliAuth(),
+    // Older Desktop binaries do not know this optional command; treat that
+    // as the feature being unavailable so the rest of local agent settings work.
+    queryFn: async () => {
+      try {
+        return await claudeCliAuthEnabled();
+      } catch {
+        return false;
+      }
+    },
     enabled: isDesktopShell(shell),
+    staleTime: Infinity,
+    retry: false,
+  });
+  const state = useQuery({
+    queryKey: qk.desktop.agents(agentScope, agentOrigin),
+    queryFn: () =>
+      getLocalAgents(claudeCliAuth.data === true ? accessToken ?? undefined : undefined),
+    enabled:
+      isDesktopShell(shell) &&
+      claudeCliAuth.isSuccess &&
+      (claudeCliAuth.data !== true || accessToken !== null),
     refetchOnWindowFocus: false,
     staleTime: 5 * 60 * 1000,
   });
   const failed = (error: Error) => reportShellFailure("changing a coding agent", error);
   const signIn = useMutation({
-    mutationFn: signInLocalAgent,
+    mutationFn: (id: LocalAgent["id"]) => signInLocalAgent(id),
     onError: failed,
-    onSuccess: () => client.invalidateQueries({ queryKey: qk.desktop.agents() }),
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: qk.desktop.agents(agentScope, agentOrigin) }),
   });
   const signOut = useMutation({
-    mutationFn: signOutLocalAgent,
+    mutationFn: (id: LocalAgent["id"]) => signOutLocalAgent(
+      id,
+      id === "claude_code" && claudeCliAuth.data === true ? accessToken ?? undefined : undefined,
+    ),
     onSuccess: (agent) =>
-      client.setQueryData<LocalAgent[]>(qk.desktop.agents(), (agents) =>
+      client.setQueryData<LocalAgent[]>(qk.desktop.agents(agentScope, agentOrigin), (agents) =>
         agents?.map((known) => (known.id === agent.id ? agent : known)),
       ),
     onError: failed,
   });
   const prepare = useMutation({
-    mutationFn: prepareLocalAgent,
-    onSuccess: () => client.invalidateQueries({ queryKey: qk.desktop.agents() }),
+    mutationFn: (id: LocalAgent["id"]) =>
+      prepareLocalAgent(
+        id,
+        id === "claude_code" && claudeCliAuth.data === true ? accessToken ?? undefined : undefined,
+      ),
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: qk.desktop.agents(agentScope, agentOrigin) }),
     onError: failed,
   });
-  return { state, signIn, signOut, prepare };
+  return { state, signIn, signOut, prepare, claudeCliAuth, userId };
 }
 
 export function useLocalCodingOptions(harness: LocalAgent["id"] | null) {

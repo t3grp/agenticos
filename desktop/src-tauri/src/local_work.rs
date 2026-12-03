@@ -188,6 +188,7 @@ pub async fn local_pick_folder(app: AppHandle, mode: Mode) -> Result<Option<Gran
         settings.local_grants.push(stored);
     })?;
     crate::agent_session::close_for_folder(&app, &grant.path).await;
+    crate::claude_cli_runtime::close_for_folder(&app, &grant.path).await?;
     Ok(Some(grant))
 }
 
@@ -319,6 +320,7 @@ pub fn local_revoke(app: AppHandle, path: String) -> Result<LocalState, String> 
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         crate::agent_session::close_for_folder(&handle, &path).await;
+        let _ = crate::claude_cli_runtime::close_for_folder(&handle, &path).await;
     });
     Ok(LocalState {
         grants: settings.local_grants,

@@ -1,0 +1,20 @@
+:root {
+  color-scheme: dark;
+  font: 14px/1.5 system-ui, sans-serif;
+  background: #101113;
+  color: #f5f5f5;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 640px; min-height: 100vh; }
+main { display: flex; flex-direction: column; min-height: 100vh; padding: 18px 22px 22px; gap: 12px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+h1 { margin: 0; font-size: 19px; font-weight: 650; }
+#context { margin: 3px 0 0; color: #a4a8b0; font-size: 12px; overflow-wrap: anywhere; }
+.notice { margin: 0; color: #c2c5cc; font-size: 12px; }
+button { border: 1px solid #484b53; border-radius: 7px; background: #24262b; color: inherit; padding: 7px 12px; font: inherit; cursor: pointer; }
+button:hover { background: #30333a; }
+button:focus-visible { outline: 2px solid #9db8ff; outline-offset: 2px; }
+#error { margin: 0; color: #ff9a9a; overflow-wrap: anywhere; }
+#terminal { flex: 1; min-height: 0; border: 1px solid #33363d; border-radius: 8px; overflow: hidden; padding: 8px; background: #08090a; }
+.xterm { height: 100%; }

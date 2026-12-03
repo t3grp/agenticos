@@ -541,11 +541,16 @@ and about its own public address.
 sign-in status. **Set up** prepares private Node.js 24.19.0 and the pinned coding
 adapters from a lockfile, with download integrity checks. You do not need to
 install developer tools separately. **Sign in** starts the agent's own browser
-OAuth flow; AgenticOS does not read or copy credentials. **Refresh status** checks
-sign-in explicitly. Returning focus to the app does not repeatedly probe the
-credential store; successful sign-in and setup refresh the status automatically.
+OAuth flow. Desktop builds that opt into `claude-subscription-cli` use Claude Code's
+native login in a separate local window and a private profile scoped to the server
+and account; CLI output and code entry stay on this computer. This feature is off by
+default and unavailable to web and mobile builds. **Refresh status** checks sign-in
+explicitly. Returning focus to the app does not repeatedly probe the credential
+store; successful sign-in and setup refresh the status automatically.
 
-In desktop **Chat controls → Tools & files → Coding agent**, choose **Claude Code** or **Codex**, even when the published capability is disabled or absent. The app prepares local file tools and opens the native folder picker unless the current folder already has a full-access grant. Cancelling leaves the previous settings unchanged. **Use agent setting** restores the published configuration.
+The Claude subscription CLI option is disabled by default and is available only in Desktop packages built with that feature; a server deployment alone cannot enable it. Install the official Claude Code CLI on this computer first. After sign-in, open a saved conversation, choose a full-access folder, then select **Open Claude Code terminal**. A native confirmation explains that the CLI has the operating-system account's file, command and network access. AgenticOS server workspace, approval, budget and output policies do not apply. The terminal is a separate local window: chat messages are not forwarded to it, and its input and output remain on this computer. Server and user profiles are stored separately. Web and mobile builds cannot use this feature.
+
+In desktop builds without the Claude subscription CLI option, **Chat controls → Tools & files → Coding agent** offers **Claude Code** or **Codex**, even when the published capability is disabled or absent. The app prepares local file tools and opens the native folder picker unless the current folder already has a full-access grant. Cancelling leaves the previous settings unchanged. **Use agent setting** restores the published configuration. With the opt-in CLI option, Claude Code is removed from this chat/ACP selector; its subscription account is used only by the separate interactive terminal.
 
 The choice belongs to this chat. Existing read-only and approval rules still apply, and native startup approval can be remembered for this agent and folder. Switching to Cloud clears the conversation's local coding choice. Chat controls opens above the composer. Its tabs are **Model**, **Tools & files** (Coding agent, Work on, Browser, Computer use and skills) and **Preferences** (approvals and notifications).
 
@@ -1010,7 +1015,7 @@ Private native session files remain scoped to the caller, agent, chat, folder, r
 
 Codex and Claude Agent are available unless the operator sets `CODEX_NATIVE_CONVERSATION_ENABLED=false` or `CLAUDE_NATIVE_CONVERSATION_ENABLED=false`. Each person uses their own CLI account and answers for its terms. OpenAI does not permit App Server authentication for commercial or hosted services without approval, and Anthropic requires prior approval to offer claude.ai login or consumer rate limits in a third-party SDK product; the picker states that the provider may limit or suspend an account. The switches establish neither entitlement nor approval. Changing login through Desktop stops that runtime’s active processes and clears its saved continuations; reset the native session before continuing. Manual account changes outside Desktop also require an explicit reset.
 
-Claude Agent uses the existing pinned Claude Code ACP adapter as the primary conversation runtime, with the same private-session, streaming, tool-policy and recovery contract as Codex. The vendor binary and its authentication methods remain unmodified. The interface uses the permitted “Claude Agent” name.
+Claude Agent uses the existing pinned Claude Code ACP adapter as the primary conversation runtime, with the same private-session, streaming, tool-policy and recovery contract as Codex. The vendor binary and its authentication methods remain unmodified. The interface uses the permitted “Claude Agent” name. In a Desktop package built with the Claude subscription CLI option, the built-in Claude ACP session and its model-settings probe are refused; the feature's subscription profile is reserved for the direct interactive CLI terminal.
 
 ## Hermes foreground runtime {#hermes-runtime}
 
