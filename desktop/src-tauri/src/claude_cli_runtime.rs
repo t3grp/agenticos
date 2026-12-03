@@ -444,7 +444,7 @@ pub async fn claude_cli_runtime_start(
         pending.runtime_started.send_replace(true);
         state.pending.lock().await.take();
         tauri::async_runtime::spawn(run_session(
-            state,
+            state.clone(),
             runtime_window,
             id,
             master,

@@ -402,7 +402,7 @@ pub async fn claude_cli_auth_start(
         let (finished_tx, finished_rx) = tokio::sync::oneshot::channel();
         *state.active.lock().await = Some(ActiveSession { id, writer, cancel: Some(cancel_tx), finished: finished_rx });
         state.pending.lock().await.take();
-        tauri::async_runtime::spawn(run_session(state, window, id, reader, Box::new(child), cancel_rx, finished_tx, app));
+        tauri::async_runtime::spawn(run_session(state.clone(), window, id, reader, Box::new(child), cancel_rx, finished_tx, app));
         Ok(())
     }
     #[cfg(not(all(feature = "claude-subscription-cli", target_os = "windows"))) ]
