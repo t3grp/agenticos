@@ -1,4 +1,3 @@
-/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 //! Async I/O adapter for Windows pipes.
 //!
 //! This module provides async read/write operations for Windows pipes used

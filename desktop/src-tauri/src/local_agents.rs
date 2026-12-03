@@ -1,4 +1,3 @@
-/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 //! The coding agents installed on this computer (#2576): whether Claude Code and
 //! Codex are there, which version, and whether the person is signed in.
 //!

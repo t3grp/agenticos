@@ -1,4 +1,3 @@
-/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 //! Windows `ConPTY` (Console Pseudo Terminal) management.
 //!
 //! This module provides the core `ConPTY` functionality, wrapping the Windows

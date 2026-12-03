@@ -1,4 +1,3 @@
-/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 # rust-pty 0.6.1
 
 Source archive: https://static.crates.io/crates/rust-pty/rust-pty-0.6.1.crate

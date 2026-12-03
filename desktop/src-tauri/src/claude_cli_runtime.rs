@@ -1,4 +1,3 @@
-/data/.profile: line 29: /tmp/agenticos-ci-tools/bin/env: No such file or directory
 //! A private, interactive Claude Code CLI session for one Desktop conversation.
 //!
 //! The hosted console can ask this computer to open the local window, but it
