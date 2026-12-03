@@ -67,7 +67,7 @@ startButton.addEventListener("click", async () => {
     unlisten = await listen("claude-cli-auth", ({ payload }) => {
       if (payload?.sessionId !== sessionId) return;
       if (payload.kind === "output" && typeof payload.text === "string") {
-        output.textContent = `${output.text}${payload.text}`.slice(-16_000);
+        output.textContent = `${output.textContent}${payload.text}`.slice(-16_000);
         output.scrollTop = output.scrollHeight;
       } else if (payload.kind === "exited") {
         exited = true;

@@ -74,6 +74,7 @@ pub(crate) async fn cancel_for_connection_change(app: &AppHandle) -> Result<(), 
         if let Some(window) = app.get_webview_window(WINDOW) {
             window.close().map_err(|_| "Could not close the private Claude sign-in window.".to_owned())?;
         }
+        Ok(())
     }
     #[cfg(not(all(
         feature = "claude-subscription-cli",

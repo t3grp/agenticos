@@ -270,7 +270,11 @@ fn cli(app: &AppHandle, spec: &Spec) -> Result<Option<(PathBuf, Vec<String>)>, S
     Ok(locate(spec.program).map(|path| (path, Vec::new())))
 }
 
-async fn probe(app: &AppHandle, spec: &Spec, owner: Option<uuid::Uuid>) -> Result<Agent, String> {
+async fn probe(
+    app: &AppHandle,
+    spec: &Spec,
+    owner: Option<crate::claude_cli_auth::ProfileOwner>,
+) -> Result<Agent, String> {
     let Some((path, prefix)) = cli(app, spec)? else {
         return Ok(Agent {
             id: spec.id,
