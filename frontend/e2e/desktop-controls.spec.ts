@@ -431,14 +431,34 @@ test.describe("desktop pointer controls", () => {
       // At this width expansion uses a drawer, preserving room for both panes.
       await page.setViewportSize({ width: 1460, height: 1000 });
       await expect(expandConversations).toBeVisible();
-      const beforeDrawer = await dockGeometry();
+      // The resize collapses the conversation list and re-lays out the docked
+      // panel; wait for the geometry to settle before capturing it, so a
+      // mid-transition read is not mistaken for a drawer-caused move.
+      let beforeDrawer = await dockGeometry();
+      await expect
+        .poll(async () => {
+          const next = await dockGeometry();
+          const stable = JSON.stringify(next) === JSON.stringify(beforeDrawer);
+          beforeDrawer = next;
+          return stable;
+        })
+        .toBe(true);
       await expandConversations.click();
       const conversations = page.getByRole("dialog", { name: "Chats", exact: true });
       await expect(conversations).toBeVisible();
       await expect(
         conversations.getByRole("button", { name: "Workspace scroll regression", exact: true }),
       ).toBeVisible();
-      await expect.poll(dockGeometry).toEqual(beforeDrawer);
+      try {
+        await expect.poll(dockGeometry).toEqual(beforeDrawer);
+      } catch (error) {
+        // The poll's timeout message does not print the values; log both so a
+        // remaining mismatch names the field that moved.
+        console.log(
+          `desktop-controls drawer geometry changed: before=${JSON.stringify(beforeDrawer)} after=${JSON.stringify(await dockGeometry())}`,
+        );
+        throw error;
+      }
       await conversations.getByRole("button", { name: "Close", exact: true }).click();
       await expect(expandConversations).toBeVisible();
       await expect(resize).toBeVisible();

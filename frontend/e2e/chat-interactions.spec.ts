@@ -123,7 +123,10 @@ for (const theme of ["light", "dark"] as const) {
           const requiredControls = [
             actions.getByRole("button", { name: "Add to message", exact: true }),
             actions.getByRole("button", { name: `Agent: ${SEEDED_AGENT_NAME}`, exact: true }),
-            floating.getByRole("button", { name: "Open workspace", exact: true }),
+            // The fork puts the workspace entry in the composer's controls, not
+            // in the floating bar upstream 1.103.0 moved it to (see the
+            // "workspace entry placement" unit tests).
+            actions.getByRole("button", { name: "Open workspace", exact: true }),
             controls,
           ];
           // Resolve each required control through hydration rather than taking a
@@ -137,7 +140,11 @@ for (const theme of ["light", "dark"] as const) {
               .poll(async () => (await control.boundingBox())?.height ?? 0)
               .toBeGreaterThanOrEqual(43.5);
           }
-          await expect(composer.locator('[data-tour="chat-workspace-open"]')).toHaveCount(0);
+          // The fork renders both workspace toggles in the composer when an
+          // environment agent is selected (Files + Environments), and none in
+          // the floating bar.
+          await expect(composer.locator('[data-tour="chat-workspace-open"]')).toHaveCount(2);
+          await expect(floating.locator('[data-tour="chat-workspace-open"]')).toHaveCount(0);
           await expect(actions.locator("[data-chat-model]")).toBeHidden();
           await controls.click();
           const settings = page.locator("[data-chat-settings-panel]");
@@ -589,15 +596,22 @@ for (const columnWidth of [300, 400]) {
     const floating = page.locator("[data-chat-floating-controls]");
     const controls = floating.getByRole("button", { name: "Chat controls", exact: true });
     await expect(controls).toBeVisible();
-    const workspace = floating.getByRole("button", { name: "Open workspace", exact: true });
+    // The fork puts the workspace entry in the composer's controls, not in the
+    // floating bar upstream 1.103.0 moved it to.
+    const actions = composer.locator(".chat-input-actions");
+    const workspace = actions.getByRole("button", { name: "Open workspace", exact: true });
     await expect(workspace).toBeVisible();
     await expect(workspace).toBeDisabled();
-    await expect(composer.locator('[data-tour="chat-workspace-open"]')).toHaveCount(0);
+    await expect(composer.locator('[data-tour="chat-workspace-open"]')).toHaveCount(2);
+    await expect(floating.locator('[data-tour="chat-workspace-open"]')).toHaveCount(0);
     const filesBox = await workspace.boundingBox();
     const settingsBox = await controls.boundingBox();
     expect(filesBox?.width).toBeGreaterThanOrEqual(44);
     expect(filesBox?.height).toBeGreaterThanOrEqual(44);
-    expect(settingsBox!.x - (filesBox!.x + filesBox!.width)).toBeGreaterThanOrEqual(8);
+    // The workspace entry sits in the composer below the floating settings, so
+    // the no-overlap check is vertical: the entry must start at or below the
+    // settings button's bottom edge.
+    expect(filesBox!.y).toBeGreaterThanOrEqual(settingsBox!.y + settingsBox!.height);
     await expect(composer.locator("[data-chat-actions]")).toBeHidden();
     await expect(composer.getByRole("button", { name: "Model", exact: true })).toBeHidden();
     await expect

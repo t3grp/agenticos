@@ -29,7 +29,10 @@ test("sidebars yield in order before a workspace can cover the conversation", as
     expect(message.ok()).toBe(true);
     await page.goto(`/chat?id=${id}`);
     await expect(page.getByRole("textbox", { name: "Type a message..." })).toBeVisible();
-    await page.locator("[data-chat-files] button").click();
+    // The fork renders two workspace toggles in the composer's controls when an
+    // environment agent is selected (Files + Environments), so the bare
+    // [data-chat-files] selector is ambiguous: open the Files panel by name.
+    await page.getByRole("button", { name: /^Show the files/ }).click();
     const panel = page.locator("[data-workspace-panel]:visible");
     await expect(panel).toBeVisible();
     const nav = page.locator("[data-app-sidebar]");
@@ -45,9 +48,15 @@ test("sidebars yield in order before a workspace can cover the conversation", as
       await expect
         .poll(() => nav.getAttribute("data-collapsed"))
         .toBe(navigationCollapsed ? "" : null);
-      if (listCollapsed)
-        await expect(list).toHaveAttribute("data-conversation-sidebar", "collapsed");
-      else await expect(list).not.toHaveAttribute("data-conversation-sidebar", "collapsed");
+      // The fork's aside carries the layout mode in data-conversation-sidebar
+      // (compact/comfortable/workspace), never "collapsed": a collapsed list is
+      // the conversation rail (its Expand button) with the aside hidden.
+      if (listCollapsed) {
+        await expect(
+          page.getByRole("button", { name: "Expand conversations sidebar", exact: true }),
+        ).toBeVisible();
+        await expect(list).toHaveCount(0);
+      } else await expect(list).toBeVisible();
       await expect
         .poll(async () => {
           const chat = await page.locator("[data-chat-scroller]").boundingBox();
