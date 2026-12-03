@@ -19,6 +19,10 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- Add an opt-in, private Desktop sign-in window for Claude Code. The native CLI handles browser login and code fallback in a profile scoped to the connected server and user; its output stays on the computer. The build feature is disabled by default. A separate local terminal runs only in opted-in Desktop packages and does not receive chat messages.
+
 ## [1.100.0] - 2026-11-30
 
 ### Added
