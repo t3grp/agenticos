@@ -9,6 +9,14 @@ body { margin: 0; padding: 28px; }
 main { max-width: 720px; margin: 0 auto; }
 h1 { margin: 0 0 8px; font-size: 22px; }
 .lead { color: GrayText; margin: 0 0 18px; }
+.warning {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, #b54708 42%, transparent);
+  border-radius: 8px;
+  color: color-mix(in srgb, CanvasText 88%, #b54708);
+  background: color-mix(in srgb, #b54708 8%, Canvas);
+}
 #status { margin: 0 0 10px; }
 #output {
   min-height: 190px;

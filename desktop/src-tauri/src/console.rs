@@ -87,6 +87,7 @@ pub const GRANTS: &[(&str, &[&str])] = &[
             "allow-claude-cli-auth-cancel",
             "allow-claude-cli-runtime-enabled",
             "allow-claude-cli-runtime-open",
+            "allow-claude-cli-runtime-authorize-start",
             "allow-claude-cli-runtime-cancel",
             "allow-local-skills",
             "allow-local-services",

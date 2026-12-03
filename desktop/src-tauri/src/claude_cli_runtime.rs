@@ -1,8 +1,8 @@
 //! A private, interactive Claude Code CLI session for one Desktop conversation.
 //!
 //! The hosted console can ask this computer to open the local window, but it
-//! never receives PTY input or output. The official CLI owns browser login,
-//! credentials, session history, refresh and billing. This deliberately does
+//! never receives PTY input or output. The local Claude Code executable owns
+//! browser login, credentials, session history, refresh and billing. This deliberately does
 //! not use the ACP adapter or the Claude Agent SDK.
 
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
@@ -31,6 +31,7 @@ struct PendingSession {
     conversation_id: uuid::Uuid,
     owner: crate::claude_cli_auth::ProfileOwner,
     root: std::path::PathBuf,
+    start_authorized: tokio::sync::watch::Sender<bool>,
 }
 
 #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
@@ -171,11 +172,13 @@ pub async fn claude_cli_runtime_open(
         let _operation = state.operation.lock().await;
         stop_active(&state).await?;
         state.pending.lock().await.take();
+        let (start_authorized, _) = tokio::sync::watch::channel(false);
         let pending = PendingSession {
             id: uuid::Uuid::new_v4(),
             conversation_id,
             owner,
             root,
+            start_authorized,
         };
         let id = pending.id;
         *state.pending.lock().await = Some(pending);
@@ -269,7 +272,54 @@ pub async fn claude_cli_runtime_pending(
     }
 }
 
-/// Start the official interactive CLI after the local window has subscribed to output.
+/// Authorize the pending terminal only after the main window confirms its
+/// selected conversation and folder still match.
+#[tauri::command]
+pub async fn claude_cli_runtime_authorize_start(
+    app: AppHandle,
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+    session_id: String,
+    root: String,
+) -> Result<(), String> {
+    #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
+    {
+        if window.label() != crate::WINDOW {
+            return Err("Claude Code start can only be authorized from the main Desktop window.".into());
+        }
+        let id = parse_uuid(&session_id, "session")?;
+        let root = crate::local_work::granted_folder_within(
+            &app,
+            &root,
+            crate::local_work::Mode::FullAccess,
+        )
+        .map_err(|refusal| refusal.message)?;
+        let state = sessions.inner.clone();
+        let _operation = state.operation.lock().await;
+        let pending = state
+            .pending
+            .lock()
+            .await
+            .as_ref()
+            .filter(|pending| pending.id == id)
+            .cloned()
+            .ok_or("That Claude Code session has expired. Close this window and try again.")?;
+        ensure_current(&app, &pending.owner)?;
+        if pending.root != root {
+            return Err("The selected folder changed. Open Claude Code again.".into());
+        }
+        pending.start_authorized.send_replace(true);
+        Ok(())
+    }
+    #[cfg(not(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))) ]
+    {
+        let _ = (app, window, sessions, session_id, root);
+        Err("The private Claude Code runtime is disabled in this Desktop build.".into())
+    }
+}
+
+/// Start the user-trusted interactive CLI after main-window authorization and
+/// the local window's output listener have both been established.
 #[tauri::command]
 pub async fn claude_cli_runtime_start(
     app: AppHandle,
@@ -284,8 +334,24 @@ pub async fn claude_cli_runtime_start(
         }
         let id = parse_uuid(&session_id, "session")?;
         let state = sessions.inner.clone();
+        let mut authorized = state
+            .pending
+            .lock()
+            .await
+            .as_ref()
+            .filter(|pending| pending.id == id)
+            .map(|pending| pending.start_authorized.subscribe())
+            .ok_or("That Claude Code session has expired. Close this window and try again.")?;
+        if !*authorized.borrow() {
+            authorized
+                .changed()
+                .await
+                .map_err(|_| "That Claude Code session was cancelled before it started.".to_owned())?;
+        }
+        if !*authorized.borrow() {
+            return Err("The main Desktop window has not authorized this Claude Code session.".into());
+        }
         let _operation = state.operation.lock().await;
-        stop_active(&state).await?;
         let pending = state
             .pending
             .lock()
@@ -294,6 +360,10 @@ pub async fn claude_cli_runtime_start(
             .filter(|pending| pending.id == id)
             .cloned()
             .ok_or("That Claude Code session has expired. Close this window and try again.")?;
+        if !*pending.start_authorized.borrow() {
+            return Err("The main Desktop window has not authorized this Claude Code session.".into());
+        }
+        stop_active(&state).await?;
         ensure_current(&app, &pending.owner)?;
         let root = crate::local_work::granted_folder_within(
             &app,
@@ -310,7 +380,7 @@ pub async fn claude_cli_runtime_start(
             &pending.owner.user_id,
         )?;
         let program = crate::local_agents::locate("claude")
-            .ok_or("Install the official Claude Code CLI, then refresh Desktop settings.")?;
+            .ok_or("Install Claude Code from Anthropic, then refresh Desktop settings.")?;
         #[cfg(windows)]
         if program.extension().and_then(std::ffi::OsStr::to_str).is_some_and(|ext| {
             ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat")
@@ -331,7 +401,7 @@ pub async fn claude_cli_runtime_start(
         let config = config.build();
         let (master, child) = rust_pty::NativePtySystem::spawn(&program, args.as_slice(), &config)
             .await
-            .map_err(|_| "Could not start Claude Code. Check that the official CLI is installed.".to_owned())?;
+            .map_err(|_| "Could not start Claude Code. Check that the executable you trust is installed.".to_owned())?;
         let master = Box::new(master) as Box<dyn rust_pty::PtyMaster>;
         let (commands_tx, commands_rx) = tokio::sync::mpsc::channel(32);
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();

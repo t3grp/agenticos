@@ -630,10 +630,10 @@ fn create_private_dir(path: &std::path::Path) -> Result<(), String> {
 #[cfg(all(feature = "claude-subscription-cli", not(any(target_os = "android", target_os = "ios"))))]
 fn claude_cli(_app: &AppHandle) -> Result<(std::path::PathBuf, Vec<&'static str>), String> {
     let program = crate::local_agents::locate("claude")
-        .ok_or("Install the official Claude Code CLI before connecting a subscription.")?;
+        .ok_or("Install Claude Code from Anthropic before connecting a subscription.")?;
     #[cfg(windows)]
     if program.extension().and_then(std::ffi::OsStr::to_str).is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat")) {
-        return Err("A Windows script shim cannot be used for native sign-in. Install the official Claude Code CLI.".into());
+        return Err("A Windows script shim cannot be used for native sign-in. Install Claude Code from Anthropic.".into());
     }
     Ok((program, vec!["auth", "login"]))
 }

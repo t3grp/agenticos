@@ -1756,6 +1756,7 @@ pub fn run() {
             claude_cli_runtime::claude_cli_runtime_enabled,
             claude_cli_runtime::claude_cli_runtime_open,
             claude_cli_runtime::claude_cli_runtime_pending,
+            claude_cli_runtime::claude_cli_runtime_authorize_start,
             claude_cli_runtime::claude_cli_runtime_start,
             claude_cli_runtime::claude_cli_runtime_input,
             claude_cli_runtime::claude_cli_runtime_resize,

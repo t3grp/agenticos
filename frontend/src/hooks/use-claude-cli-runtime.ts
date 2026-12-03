@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cancelClaudeCliRuntime, openClaudeCliRuntime } from "@/lib/desktop/commands";
+import {
+  authorizeClaudeCliRuntimeStart,
+  cancelClaudeCliRuntime,
+  openClaudeCliRuntime,
+} from "@/lib/desktop/commands";
 import { listenShell } from "@/lib/desktop/shell";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -92,6 +96,32 @@ export function useClaudeCliRuntime(
         await cancelClaudeCliRuntime(id);
       } else {
         active.current = { ...owner, id };
+        try {
+          await authorizeClaudeCliRuntimeStart(id, root);
+          const latest = current.current;
+          if (
+            !latest.enabled ||
+            !mounted.current ||
+            latest.userId !== owner.userId ||
+            latest.conversationId !== owner.conversationId ||
+            latest.root !== owner.root
+          ) {
+            if (active.current?.id === id) active.current = null;
+            await cancelClaudeCliRuntime(id);
+          }
+        } catch (reason) {
+          if (active.current?.id === id) active.current = null;
+          const latest = current.current;
+          if (
+            mounted.current &&
+            latest.enabled &&
+            latest.userId === owner.userId &&
+            latest.conversationId === owner.conversationId &&
+            latest.root === owner.root
+          ) {
+            setError(reason);
+          }
+        }
       }
     } catch (reason) {
       if (mounted.current) setError(reason);
