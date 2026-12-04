@@ -152,17 +152,17 @@ def accept_boot_refusal(state, stage, error):
 
 
 async def close_one_shot_writer(state, writer):
-    try:
-        await close_writers_preserving_error(writer)
-    except ConnectionResetError:
-        identity = state.get("identity")
-        if (
-            identity is None
-            or identity.operation != "first-send-drop"
-            or state["outcome"] != "response-omitted"
-            or state.get("downstream_reset")
-        ):
-            raise
+    identity = state.get("identity")
+    eligible = (
+        identity is not None
+        and identity.operation == "first-send-drop"
+        and state["outcome"] == "response-omitted"
+        and not state.get("downstream_reset")
+    )
+    suppressed = await close_writers_preserving_error(
+        writer, completed_downstream=writer if eligible else None
+    )
+    if suppressed:
         state["downstream_reset"] = True
 
 
@@ -199,16 +199,17 @@ async def pump_both(first, second):
                 errors.append(error)
         if errors:
             for task in pending:
-                owned_cancellations.add(task)
-                task.cancel()
+                if not task.cancelling():
+                    owned_cancellations.add(task)
+                    task.cancel()
         done, pending = await asyncio.wait(pending, timeout=5) if pending else (set(), set())
         for task in done:
             observed.add(task)
             try:
                 task.result()
-            except asyncio.CancelledError:
-                if not errors:
-                    raise
+            except asyncio.CancelledError as error:
+                if task not in owned_cancellations:
+                    errors.append(error)
             except BaseException as error:
                 errors.append(error)
         if pending:
@@ -217,9 +218,8 @@ async def pump_both(first, second):
             _raise_pump_failures(errors)
     except BaseException as original:
         for task in tasks:
-            if not task.done():
-                if not task.cancelling():
-                    owned_cancellations.add(task)
+            if not task.done() and not task.cancelling():
+                owned_cancellations.add(task)
                 task.cancel()
         remaining = {task for task in tasks if not task.done()}
         if remaining:
@@ -306,22 +306,23 @@ async def close_writers_preserving_error(
             writer.close()
             active.append(writer)
         except BaseException as error:
-            failures.append((writer, error))
+            failures.append((writer, "close", error))
     for writer in active:
         try:
             async with asyncio.timeout(2):
                 await writer.wait_closed()
         except BaseException as error:
-            failures.append((writer, error))
+            failures.append((writer, "wait_closed", error))
     if failures:
         if (
             original is None
             and len(failures) == 1
             and failures[0][0] is completed_downstream
-            and isinstance(failures[0][1], ConnectionResetError)
+            and failures[0][1] == "wait_closed"
+            and isinstance(failures[0][2], ConnectionResetError)
         ):
-            return
-        for writer, error in failures:
+            return True
+        for writer, _stage, error in failures:
             role = next(
                 (name for candidate, name in diagnostic_roles if candidate is writer), "unlabelled"
             )
@@ -331,7 +332,8 @@ async def close_writers_preserving_error(
                     f"synthetic framing={observation.framing} framed_read={observation.framed_read} "
                     f"drained={observation.drained}"
                 )
-        errors = ([original] if original is not None else []) + [error for _, error in failures]
+        errors = ([original] if original is not None else []) + [error for _, _, error in failures]
         if len(errors) == 1:
             raise errors[0]
         raise BaseExceptionGroup("forward and close failed", errors) from None
+    return None

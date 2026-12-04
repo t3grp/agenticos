@@ -148,6 +148,21 @@ async def test_completed_downstream_reset_is_scoped_to_that_writer():
         await close_writers_preserving_error(Writer(ConnectionResetError("upstream")), Writer())
 
 
+async def test_completed_downstream_close_call_reset_is_never_suppressed():
+    class CloseFails(Writer):
+        def close(self):
+            self.closed = True
+            raise ConnectionResetError("close call")
+
+    downstream = CloseFails()
+    with pytest.raises(ConnectionResetError, match="close call"):
+        await close_writers_preserving_error(Writer(), downstream, completed_downstream=downstream)
+    assert downstream.closed
+    drop = state("first-send-drop", "response-omitted")
+    with pytest.raises(ConnectionResetError, match="close call"):
+        await close_one_shot_writer(drop, CloseFails())
+
+
 async def test_peer_close_before_response_completion_is_not_suppressed():
     downstream = Writer(ConnectionResetError("early"))
     with pytest.raises(BaseExceptionGroup) as failure:
@@ -330,6 +345,37 @@ async def test_failed_pump_cancels_and_awaits_sibling():
         await pump_both(failing(), sibling())
     assert isinstance(failure.value.exceptions[0], ConnectionResetError)
     assert finished.is_set()
+
+
+async def test_externally_cancelled_sibling_is_not_claimed_by_failed_pump():
+    sibling_task = asyncio.get_running_loop().create_future()
+    finalizing, release, fail_now, failed = (asyncio.Event() for _ in range(4))
+
+    async def sibling():
+        sibling_task.set_result(asyncio.current_task())
+        try:
+            await asyncio.Event().wait()
+        finally:
+            finalizing.set()
+            await release.wait()
+
+    async def failing():
+        await fail_now.wait()
+        try:
+            raise ValueError("synthetic failure")
+        finally:
+            failed.set()
+
+    task = asyncio.create_task(pump_both(sibling(), failing()))
+    (await sibling_task).cancel()
+    await finalizing.wait()
+    fail_now.set()
+    await failed.wait()
+    release.set()
+    with pytest.raises(BaseExceptionGroup) as failure:
+        await task
+    assert any(isinstance(error, ValueError) for error in failure.value.exceptions)
+    assert any(isinstance(error, asyncio.CancelledError) for error in failure.value.exceptions)
 
 
 async def test_resistant_pump_exposes_pending_for_eventual_cleanup():
