@@ -73,7 +73,8 @@ class SignedMtlsHarness:
             raise FileNotFoundError("openssl is required for the synthetic mTLS fixture")
 
         def run(*args):
-            subprocess.run(
+            # The executable is resolved locally and every argument is fixed fixture input.
+            subprocess.run(  # noqa: S603
                 [openssl, *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
 

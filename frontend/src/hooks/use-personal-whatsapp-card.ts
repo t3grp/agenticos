@@ -169,7 +169,7 @@ export function usePersonalWhatsAppCard() {
     } catch {
       setActionError(t("startFailed"));
     }
-  }, [agentId, startPersonal, t]);
+  }, [agentId, setActionError, setAgentId, setWarnings, startPersonal, t]);
 
   const unlink = useCallback(async () => {
     clearQr();
