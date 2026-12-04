@@ -269,7 +269,9 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0402_mfa_totp_carryover"]
+    assert chain.get_heads() == ["0403_whatsapp_personal_exposure"]
+    exposure = chain.get_revision("0403_whatsapp_personal_exposure")
+    assert exposure is not None and exposure.down_revision == "0402_mfa_totp_carryover"
     smb_source = chain.get_revision("0392_smb_source_binding")
     assert smb_source is not None and smb_source.down_revision == "0391_merge_t3_v1980"
     queue = chain.get_revision("0357_accepted_queued_messages")

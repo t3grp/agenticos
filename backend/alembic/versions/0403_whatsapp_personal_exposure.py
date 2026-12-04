@@ -6,8 +6,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0396_whatsapp_personal_exposure"
-down_revision: str | None = "0395_whatsapp_personal"
+revision: str = "0403_whatsapp_personal_exposure"
+down_revision: str | None = "0402_mfa_totp_carryover"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
