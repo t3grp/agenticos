@@ -54,6 +54,7 @@ export class Bridge {
   private readonly revoked = new Set<string>();
   private readonly closingSockets = new WeakMap<Socket, Promise<boolean>>();
   private readonly closedGenerations = new Set<string>();
+  private constructionAmbiguous = false;
   constructor(
     secret: string, callback: Callback, factory: SocketFactory = defaultSocket,
     logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS, journal?: CommandJournal
@@ -92,7 +93,7 @@ export class Bridge {
   }
   private async startInner(account: string, generation: string, saved: object|null, allowed: string[]) {
     const key = this.generationKey(account,generation);
-    if (this.revoked.has(key) || this.cleanups.has(account)) throw new Refused(409);
+    if (this.constructionAmbiguous || this.revoked.has(key) || this.cleanups.has(account)) throw new Refused(409);
     const existing = this.sessions.get(account);
     if (existing) {
       if (existing.generation !== generation || !existing.socket && !existing.timer) throw new Refused(409);
@@ -121,7 +122,15 @@ export class Bridge {
   }
   private openSocket(s: Session): Socket {
     this.closedGenerations.delete(this.generationKey(s.account,s.generation));
-    const socket = this.factory(s.auth.state);
+    let socket: Socket;
+    try { socket = this.factory(s.auth.state); }
+    catch (error) {
+      // A factory may allocate a transport before throwing, without returning it.
+      // No subsequent closure can prove that unknown transport is gone.
+      this.constructionAmbiguous = true;
+      if (this.journal) process.exit(1);
+      throw error;
+    }
     s.socket = socket;
     return socket;
   }
@@ -157,6 +166,8 @@ export class Bridge {
         }
         await s.auth.flush();
         if (!current()) return;
+        // Reconnect lacks a fresh backend admission handshake; fail closed.
+        if (this.journal) { this.fail(s,'reconnect_failed'); return; }
         if (!await this.closeSessionSocket(s)) {
           if (current()) this.fail(s,'reconnect_failed');
           return;
@@ -376,7 +387,7 @@ export class Bridge {
     return this.stopInner(account,generation,logout,saved);
   }
   async localRevocationProof(account: string, generation: string, boot: string): Promise<LocalProof | undefined> {
-    if (!this.journal) return;
+    if (!this.journal || this.constructionAmbiguous) return;
     account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
     return this.journal.revoke(account,generation,boot,async () => {
       await this.stopInner(account,generation,false);

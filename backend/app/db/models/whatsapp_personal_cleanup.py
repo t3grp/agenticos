@@ -39,7 +39,9 @@ class WhatsAppPersonalCleanup(Base, TimestampMixin):
             "('logout_unconfirmed', 'bridge_unavailable', 'auth_state_invalid')",
             name="ck_whatsapp_personal_cleanup_error_code",
         ),
-        Index("ix_whatsapp_personal_cleanup_owner", "organization_id", "owner_user_id", "created_at"),
+        Index(
+            "ix_whatsapp_personal_cleanup_owner", "organization_id", "owner_user_id", "created_at"
+        ),
         Index("ix_whatsapp_personal_cleanup_due", "status", "next_attempt_at"),
     )
 
@@ -53,9 +55,16 @@ class WhatsAppPersonalCleanup(Base, TimestampMixin):
     status: Mapped[WhatsAppPersonalCleanupState] = mapped_column(
         String(32), nullable=False, default="pending", server_default="pending"
     )
-    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    start_lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    local_erasure_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    start_lease_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_error_code: Mapped[str | None] = mapped_column(String(48), nullable=True)

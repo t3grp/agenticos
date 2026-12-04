@@ -147,6 +147,12 @@ async def test_upgrade_and_membership_cascade_retry_unknown_generations(
         )
         with Operations.context(MigrationContext.configure(connection)):
             migration.upgrade()
+            path = Path(__file__).parents[2] / "alembic/versions/0405_whatsapp_verified_erasure.py"
+            spec = importlib.util.spec_from_file_location("whatsapp_verified_erasure", path)
+            assert spec is not None and spec.loader is not None
+            verified_migration = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(verified_migration)
+            verified_migration.upgrade()
 
     legacy_owner, legacy_org = await seed_member(db)
     legacy = await whatsapp_personal_provisioning.create_pair(
@@ -706,3 +712,184 @@ async def test_manual_erasure_requires_bound_local_closure_even_with_corrupt_exp
     assert cleanup.status == "local_erased"
     assert cleanup.generation == generation
     assert await cleanup_repo.owner_account(db, organization_id=org.id, user_id=owner.id) is None
+    assert cleanup.local_erasure_verified_at is not None
+    duplicate = await service.unlink(ctx)
+    assert duplicate.state == "unlinked"
+    assert duplicate.unlink_status == "local_erased"
+    assert (await service.status(ctx)).state == "unlinked"
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.schemas.whatsapp_personal import WhatsAppPersonalWarnings
+
+    org.whatsapp_personal_enabled = True
+    monkeypatch.setattr(linking, "available_for_start", lambda: True)
+    provisioned = SimpleNamespace(
+        id=uuid4(), organization_id=org.id, authorization_generation=uuid4()
+    )
+    provision = AsyncMock(return_value=provisioned)
+    monkeypatch.setattr(
+        linking,
+        "WhatsAppPersonalProvisioningService",
+        lambda _: SimpleNamespace(provision=provision),
+    )
+    monkeypatch.setattr(linking, "enqueue", AsyncMock())
+    warnings = WhatsAppPersonalWarnings(
+        terms_and_number_ban_risk=True,
+        full_server_device_access=True,
+        unofficial_protocol_breakage=True,
+    )
+    await service.start(
+        ctx, agent_id=uuid4(), consent_version=linking.CONSENT_VERSION, warnings=warnings
+    )
+    provision.assert_awaited_once()
+
+
+async def test_verified_erasure_migration_round_trips_with_legacy_rows(db: AsyncSession):
+    owner, org = await seed_member(db)
+    legacy = WhatsAppPersonalCleanup(
+        organization_id=org.id,
+        owner_user_id=owner.id,
+        account_id=uuid4(),
+        generation=uuid4(),
+        secret_key_version=1,
+        status="local_erased",
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+    )
+    db.add(legacy)
+    await db.flush()
+
+    def round_trip(session: Session) -> None:
+        connection = session.connection()
+        path = Path(__file__).parents[2] / "alembic/versions/0405_whatsapp_verified_erasure.py"
+        spec = importlib.util.spec_from_file_location("whatsapp_verified_erasure_roundtrip", path)
+        assert spec is not None and spec.loader is not None
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            migration.upgrade()
+        value = connection.execute(
+            text("SELECT local_erasure_verified_at FROM whatsapp_personal_cleanups WHERE id = :id"),
+            {"id": legacy.id},
+        ).scalar_one()
+        assert value is None
+
+    await db.run_sync(round_trip)
+
+
+async def test_paused_start_loses_backend_admission_when_unlink_commits(
+    db: AsyncSession, engine: AsyncEngine, monkeypatch
+):
+    import app.services.whatsapp_personal_linking as linking
+    from app.core.exceptions import AuthorizationError
+    from app.services.whatsapp_personal_bridge import WhatsAppPersonalBridgeService
+    from app.worker.jobs import StartWhatsAppPersonal
+
+    owner, org = await seed_member(db)
+    org.whatsapp_personal_enabled = True
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    job = StartWhatsAppPersonal(
+        account_id=account.id, organization_id=org.id, generation=account.authorization_generation
+    )
+    ctx = AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
+    await db.commit()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def worker_db():
+        async with factory() as session, session.begin():
+            yield session
+
+    entered, release = asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def paused_start(_self, account_id, generation):
+        calls.append((account_id, generation))
+        entered.set()
+        await release.wait()
+
+    monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    monkeypatch.setattr(linking, "available_for_start", lambda: True)
+    monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "start", paused_start)
+    monkeypatch.setattr(linking.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    task = asyncio.create_task(WhatsAppPersonalCleanupService().start(job))
+    await asyncio.wait_for(entered.wait(), 5)
+    try:
+        async with factory() as unlink_db, unlink_db.begin():
+            result = await WhatsAppPersonalLinkingService(unlink_db).unlink(ctx)
+            assert result.state == "unlink_pending"
+        async with factory() as callback_db:
+            with pytest.raises(AuthorizationError):
+                await WhatsAppPersonalBridgeService(callback_db).auth_state(
+                    job.account_id, job.generation, {}
+                )
+        release.set()
+        await asyncio.wait_for(task, 5)
+        await WhatsAppPersonalCleanupService().start(job)
+        assert calls == [(job.account_id, job.generation)]
+    finally:
+        release.set()
+        if not task.done():
+            await task
+
+
+async def test_legacy_unverified_erasure_is_pending_and_retryable(db: AsyncSession):
+    owner, org = await seed_member(db)
+    legacy = WhatsAppPersonalCleanup(
+        organization_id=org.id,
+        owner_user_id=owner.id,
+        account_id=uuid4(),
+        generation=uuid4(),
+        secret_key_version=1,
+        status="local_erased",
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+    )
+    db.add(legacy)
+    await db.flush()
+    ctx = AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
+    service = WhatsAppPersonalLinkingService(db)
+    status = await service.status(ctx)
+    assert status.state == "unlink_pending"
+    assert status.unlink_status == "pending"
+    result = await service.unlink(ctx)
+    assert result.state == "unlink_pending"
+    assert legacy.status == "pending"
+    assert legacy.local_erasure_verified_at is None
+    assert legacy.next_attempt_at is not None
+
+
+async def test_expired_legacy_unverified_erasure_is_requeued(db: AsyncSession, monkeypatch):
+    import app.services.whatsapp_personal_linking as linking
+
+    owner, org = await seed_member(db)
+    legacy = WhatsAppPersonalCleanup(
+        organization_id=org.id,
+        owner_user_id=owner.id,
+        account_id=uuid4(),
+        generation=uuid4(),
+        secret_key_version=1,
+        status="local_erased",
+        expires_at=datetime.now(UTC) - timedelta(days=1),
+    )
+    db.add(legacy)
+    await db.flush()
+
+    @asynccontextmanager
+    async def worker_db():
+        yield db
+
+    monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    monkeypatch.setattr(linking.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    await WhatsAppPersonalCleanupService().sweep()
+    assert legacy.status == "pending"
+    assert legacy.local_erasure_verified_at is None
+    assert legacy.expires_at > datetime.now(UTC)
+    assert legacy.next_attempt_at is not None

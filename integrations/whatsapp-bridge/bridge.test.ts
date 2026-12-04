@@ -660,3 +660,133 @@ test('control returns unknown for an untracked generation and rejects a stale bo
   assert.equal(response.status,202);
   assert.deepEqual(await response.json(),{state:'pending'});
 });
+
+test('synthetic admitted HTTP start is revoked and cannot replay across owner restart', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-start-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  let journal = new CommandJournal(path);
+  let live = true; let callbacks = 0; let sockets = 0;
+  const ev = new EventEmitter();
+  const ws = transportFor(ev);
+  const bridge = new Bridge(auth,async () => {
+    callbacks++;
+    if (!live) throw new Error('backend admission revoked');
+  },() => {
+    sockets++;
+    return {ev,ws,user:{id:owner},async logout() {},end() {
+      ev.emit('connection.update',{connection:'close'});
+    },async sendMessage() { return {}; }} as unknown as ReturnType<typeof defaultSocket>;
+  },5,journal);
+  let server = controlServer(bridge,auth,journal,true).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const address = server.address(); assert.ok(address && typeof address !== 'string');
+  const root = `http://127.0.0.1:${address.port}/internal/v1/accounts/${account}`;
+  const headers = {authorization:`Bearer ${auth}`,'content-type':'application/json'};
+  const post = (op:string, body:object) => fetch(`${root}/${op}`,{
+    method:'POST',headers,body:JSON.stringify(body)
+  });
+  const oldBoot = journal.boot;
+  // The backend approved a queued request before unlink committed.
+  const approvedStart = {generation,allowed_chats:[],auth_state:null,boot_id:oldBoot};
+  live = false;
+  assert.equal((await post('start',approvedStart)).status,200);
+  ev.emit('connection.update',{connection:'open'});
+  await tick();
+  assert.ok(callbacks > 0);
+  const proof = await post('stop',{generation,logout:true,boot_id:oldBoot,local_proof:true});
+  assert.equal(proof.status,200);
+  assert.equal((await proof.json()).closure,'tracked_closed');
+  assert.equal(ws.isClosed,true);
+  assert.equal((await post('start',approvedStart)).status,409);
+  assert.equal(sockets,1);
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  journal.close();
+  journal = new CommandJournal(path);
+  const restarted = new Bridge(auth,async () => {},() => { throw new Error('must not open'); },5,journal);
+  server = controlServer(restarted,auth,journal,true).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const next = server.address(); assert.ok(next && typeof next !== 'string');
+  const url = `http://127.0.0.1:${next.port}/internal/v1/accounts/${account}/start`;
+  assert.equal((await fetch(url,{method:'POST',headers,body:JSON.stringify(approvedStart)})).status,409);
+  assert.equal((await fetch(url,{method:'POST',headers,body:JSON.stringify({...approvedStart,boot_id:journal.boot})})).status,409);
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  journal.close(); rmSync(dir,{recursive:true,force:true});
+});
+
+test('journal-owned bridge refuses reconnect without a fresh admission', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-reconnect-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path); t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const {bridge,ev} = fixture(undefined,journal);
+  await bridge.start(account,generation,null,[],journal.boot);
+  ev.emit('connection.update',{connection:'close'});
+  await new Promise(resolve => setTimeout(resolve,1100));
+  assert.equal(bridge.sessions.size,0);
+});
+
+test('ambiguous factory allocation retires the actual journal-owning process', async t => {
+  const {spawnSync} = await import('node:child_process');
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-factory-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  const source = `
+    import { Bridge } from ${JSON.stringify(new URL('./bridge.ts',import.meta.url).href)};
+    import { CommandJournal } from ${JSON.stringify(new URL('./command_journal.ts',import.meta.url).href)};
+    import { writeSync } from 'node:fs';
+    const journal = new CommandJournal(process.argv[1]);
+    const bridge = new Bridge('synthetic',async () => {},() => {
+      writeSync(1,'allocated\\n');
+      throw new Error('after allocation');
+    },5,journal);
+    await bridge.start(${JSON.stringify(account)},${JSON.stringify(generation)},null,[],journal.boot);
+    process.stdout.write('unexpected continuation\\n');
+  `;
+  const child = spawnSync(process.execPath,['--input-type=module','--eval',source,path],{encoding:'utf8',timeout:5000});
+  assert.ifError(child.error); assert.equal(child.status,1);
+  assert.match(child.stdout,/allocated/); assert.doesNotMatch(child.stdout,/unexpected continuation/);
+});
+
+test('synthetic owner death after unlink rejects stale starts on restart', {timeout: 10000}, async t => {
+  const {spawn} = await import('node:child_process');
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-owner-death-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const source = `
+    import { EventEmitter } from 'node:events';
+    import { writeSync } from 'node:fs';
+    import { Bridge } from ${JSON.stringify(new URL('./bridge.ts',import.meta.url).href)};
+    import { CommandJournal } from ${JSON.stringify(new URL('./command_journal.ts',import.meta.url).href)};
+    import { controlServer } from ${JSON.stringify(new URL('./http.ts',import.meta.url).href)};
+    const journal = new CommandJournal(process.argv[1]);
+    const bridge = new Bridge(${JSON.stringify(auth)},async () => { throw new Error('revoked backend admission'); },() => {
+      const ev = new EventEmitter();
+      const ws = Object.assign(new EventEmitter(),{isClosed:false,isClosing:false,close() {}});
+      return {ev,ws,user:{id:'1@s.whatsapp.net'},async logout(){},end(){ws.isClosed=true;ws.emit('close');},async sendMessage(){return {};}};
+    },5,journal);
+    const server = controlServer(bridge,${JSON.stringify(auth)},journal,true).listen(0,'127.0.0.1',() => {
+      writeSync(1,JSON.stringify({port:server.address().port,boot:journal.boot})+'\\n');
+    });
+  `;
+  const children: ReturnType<typeof spawn>[] = [];
+  t.after(() => { for (const child of children) if (child.exitCode === null) child.kill('SIGKILL'); rmSync(dir,{recursive:true,force:true}); });
+  async function owner() {
+    const child = spawn(process.execPath,['--input-type=module','--eval',source,path],{stdio:['ignore','pipe','pipe']});
+    children.push(child);
+    const [chunk] = await once(child.stdout!,'data');
+    const info = JSON.parse(String(chunk)) as {port:number; boot:string};
+    return {child,info};
+  }
+  const headers = {authorization:`Bearer ${auth}`,'content-type':'application/json'};
+  const first = await owner();
+  const post = (port:number,op:string,body:object) => fetch(`http://127.0.0.1:${port}/internal/v1/accounts/${account}/${op}`,{
+    method:'POST',headers,body:JSON.stringify(body)
+  });
+  const stale = {generation,allowed_chats:[],auth_state:null,boot_id:first.info.boot};
+  // Synthetic DB approval happened before unlink; the request resumes after unlink.
+  assert.equal((await post(first.info.port,'start',stale)).status,200);
+  assert.equal((await post(first.info.port,'stop',{generation,logout:true,local_proof:true,boot_id:first.info.boot})).status,200);
+  first.child.kill('SIGKILL'); await once(first.child,'exit');
+  const next = await owner();
+  assert.equal((await post(next.info.port,'start',stale)).status,409);
+  assert.equal((await post(next.info.port,'start',{...stale,boot_id:next.info.boot})).status,409);
+  next.child.kill('SIGKILL'); await once(next.child,'exit');
+});

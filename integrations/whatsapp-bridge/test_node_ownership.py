@@ -1,6 +1,7 @@
 """Exercise the real Node entrypoint with a loopback-only synthetic backend."""
 
 import http.server
+import json
 import os
 import select
 import signal
@@ -8,7 +9,10 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import process_ownership as ownership
@@ -16,6 +20,16 @@ import process_ownership as ownership
 
 class Backend(http.server.BaseHTTPRequestHandler):
     seen = threading.Event()
+    callback = threading.Event()
+    authenticated = threading.Event()
+    allow_callback = False
+
+    def do_POST(self):
+        self.callback.set()
+        if self.path.endswith("/status") and self.allow_callback:
+            self.authenticated.set()
+        self.send_response(200 if self.allow_callback else 403)
+        self.end_headers()
 
     def do_GET(self):
         self.seen.set()
@@ -127,6 +141,112 @@ class NodeOwnershipTests(unittest.TestCase):
                 first.kill()
                 first.wait(timeout=5)
             first.stderr.close()
+
+    def test_owned_start_unlink_death_restart_rejects_replay(self):
+        account = "00000000-0000-4000-8000-0000000000a1"
+        generation = "00000000-0000-4000-8000-0000000000a2"
+        env = self.environment()
+        secret = env["WHATSAPP_BRIDGE_SHARED_SECRET"]
+        root = f"http://127.0.0.1:{env['WHATSAPP_BRIDGE_PORT']}/internal/v1"
+        headers = {
+            "Authorization": f"Bearer {secret}",
+            "Content-Type": "application/json",
+        }
+
+        def request(path, body=None):
+            data = None if body is None else json.dumps(body).encode()
+            req = urllib.request.Request(root + path, data=data, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=5) as response:
+                    return response.status, json.loads(response.read())
+            except urllib.error.HTTPError as error:
+                return error.code, json.loads(error.read())
+
+        def boot():
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                try:
+                    return request("/boot")[1]["boot_id"]
+                except urllib.error.URLError:
+                    time.sleep(0.05)
+            self.fail("synthetic owner did not start")
+
+        Backend.callback.clear()
+        Backend.authenticated.clear()
+        Backend.allow_callback = True
+        first = self.start_node("synthetic_owned_start.ts", env=env)
+        try:
+            old_boot = boot()
+            valid_account = "00000000-0000-4000-8000-0000000000a3"
+            valid_generation = "00000000-0000-4000-8000-0000000000a4"
+            valid_start = {
+                "generation": valid_generation,
+                "allowed_chats": [],
+                "boot_id": old_boot,
+            }
+            self.assertEqual(
+                request(f"/accounts/{valid_account}/start", valid_start)[0], 200
+            )
+            self.assertTrue(Backend.authenticated.wait(5))
+            self.assertEqual(
+                request(
+                    f"/accounts/{valid_account}/stop",
+                    {
+                        "generation": valid_generation,
+                        "logout": True,
+                        "local_proof": True,
+                        "boot_id": old_boot,
+                    },
+                )[0],
+                200,
+            )
+            Backend.allow_callback = False
+            Backend.callback.clear()
+            approved = {
+                "generation": generation,
+                "allowed_chats": [],
+                "boot_id": old_boot,
+            }
+            # Synthetic backend revocation has committed before the approved request resumes.
+            self.assertEqual(request(f"/accounts/{account}/start", approved)[0], 200)
+            self.assertTrue(Backend.callback.wait(5))
+            status, proof = request(
+                f"/accounts/{account}/stop",
+                {
+                    "generation": generation,
+                    "logout": True,
+                    "local_proof": True,
+                    "boot_id": old_boot,
+                },
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(proof["closure"], "tracked_closed")
+            first.kill()
+            first.wait(timeout=5)
+            first.stderr.close()
+            second = self.start_node("synthetic_owned_start.ts", env=env)
+            try:
+                new_boot = boot()
+                self.assertNotEqual(new_boot, old_boot)
+                self.assertEqual(
+                    request(f"/accounts/{account}/start", approved)[0], 409
+                )
+                self.assertEqual(
+                    request(
+                        f"/accounts/{account}/start", {**approved, "boot_id": new_boot}
+                    )[0],
+                    409,
+                )
+            finally:
+                second.kill()
+                second.wait(timeout=5)
+                second.stderr.close()
+        finally:
+            Backend.allow_callback = False
+            if first.poll() is None:
+                first.kill()
+                first.wait(timeout=5)
+                first.stderr.close()
 
     def test_actual_inode_swap_after_acquisition_refuses_before_backend_or_socket(self):
         env = self.environment()

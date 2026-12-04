@@ -77,6 +77,16 @@ def available_for_start() -> bool:
     return True
 
 
+def _boot_id(response: httpx.Response) -> str | None:
+    try:
+        raw = response.json()["boot_id"]
+        if not isinstance(raw, str):
+            return None
+        return str(UUID(raw))
+    except ValueError, KeyError, TypeError:
+        return None
+
+
 class WhatsAppPersonalBridgeClient:
     """Small client for generation-scoped bridge control requests."""
 
@@ -89,10 +99,18 @@ class WhatsAppPersonalBridgeClient:
         origin = _origin(starting=True)
         try:
             async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+                boot_response = await client.get(
+                    f"{origin}/internal/v1/boot", headers=self._headers()
+                )
+                if boot_response.status_code != 200:
+                    raise WhatsAppPersonalBridgeError("bridge_unavailable")
+                boot = _boot_id(boot_response)
+                if boot is None:
+                    raise WhatsAppPersonalBridgeError("bridge_unavailable")
                 response = await client.post(
                     f"{origin}/internal/v1/accounts/{account_id}/start",
                     headers=self._headers(),
-                    json={"generation": str(generation), "allowed_chats": []},
+                    json={"generation": str(generation), "allowed_chats": [], "boot_id": boot},
                 )
         except httpx.HTTPError:
             raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
@@ -109,9 +127,8 @@ class WhatsAppPersonalBridgeClient:
                 )
                 if boot_response.status_code != 200:
                     return False
-                try:
-                    boot = str(UUID(boot_response.json()["boot_id"]))
-                except ValueError, KeyError, TypeError:
+                boot = _boot_id(boot_response)
+                if boot is None:
                     return False
                 response = await client.post(
                     f"{origin}/internal/v1/accounts/{account_id}/stop",
@@ -157,10 +174,9 @@ class WhatsAppPersonalBridgeClient:
                 )
                 if boot_response.status_code != 200:
                     raise WhatsAppPersonalBridgeError("bridge_unavailable")
-                try:
-                    boot = str(UUID(boot_response.json()["boot_id"]))
-                except ValueError, KeyError, TypeError:
-                    raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
+                boot = _boot_id(boot_response)
+                if boot is None:
+                    raise WhatsAppPersonalBridgeError("bridge_unavailable")
                 body["boot_id"] = boot
                 response = await client.post(
                     f"{origin}/internal/v1/accounts/{account_id}/stop",

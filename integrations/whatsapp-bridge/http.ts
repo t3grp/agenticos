@@ -20,13 +20,12 @@ function allowed(value: unknown): string[] {
       !value.every(jid => typeof jid === 'string' && directJid(jid) === jid)) throw new Refused(400);
   return value;
 }
-async function start(_bridge: Bridge, _account: string, data: Fields) {
+async function start(bridge: Bridge, account: string, data: Fields, enabled = false) {
   if (data.auth_state != null && !record(data.auth_state)) throw new Refused(400);
-  uuid(data.generation);
-  allowed(data.allowed_chats);
-  // Both control requests and startup reconciliation pass here. Never open a
-  // socket until bridge-side durable generation authorization is implemented.
-  throw new Refused(503);
+  const generation = uuid(data.generation);
+  const chats = allowed(data.allowed_chats);
+  if (!enabled) throw new Refused(503);
+  await bridge.start(account,generation,(data.auth_state as object|null) ?? null,chats,uuid(data.boot_id));
 }
 async function payload(req: IncomingMessage, limit: number): Promise<Fields> {
   if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new Refused(415);
@@ -49,7 +48,7 @@ function reply(res: ServerResponse, status: number, obj: object) {
 }
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
-export function controlServer(bridge: Bridge, secret: string, journal?: CommandJournal) {
+export function controlServer(bridge: Bridge, secret: string, journal?: CommandJournal, startEnabled = false) {
   const expected = digest('Bearer '+secret);
   return createServer({requestTimeout:20_000, headersTimeout:10_000},async (req,res) => {
     try {
@@ -77,7 +76,7 @@ export function controlServer(bridge: Bridge, secret: string, journal?: CommandJ
         if (!journal || !bridge.ownsJournal(journal)) throw new Refused(503);
         const boot = uuid(data.boot_id);
         if (boot !== journal.boot) throw new Refused(409);
-        await start(bridge,account,data);
+        await start(bridge,account,data,startEnabled);
       }
       if (op === 'stop') {
         if (typeof data.logout !== 'boolean') throw new Refused(400);

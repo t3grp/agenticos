@@ -93,3 +93,56 @@ async def test_local_proof_requires_exact_binding(monkeypatch, bad_field):
         assert not await bridge.WhatsAppPersonalBridgeClient().local_revocation_closed(
             account, generation
         )
+
+
+async def test_start_attaches_current_boot_and_refuses_a_stale_response(monkeypatch):
+    import json
+
+    boot, account, generation = uuid4(), uuid4(), uuid4()
+    requests = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json={"boot_id": str(boot)})
+        return httpx.Response(409, json={"error": "stale_boot"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(bridge.httpx, "AsyncClient", lambda **kwargs: client)
+    monkeypatch.setattr(bridge, "_DURABLE_START_FENCING_IMPLEMENTED", True)
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr("x" * 32))
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
+    with pytest.raises(bridge.WhatsAppPersonalBridgeError):
+        await bridge.WhatsAppPersonalBridgeClient().start(account, generation)
+    assert [r.method for r in requests] == ["GET", "POST"]
+    assert json.loads(requests[1].content) == {
+        "generation": str(generation),
+        "allowed_chats": [],
+        "boot_id": str(boot),
+    }
+
+
+@pytest.mark.parametrize("raw_boot", [123, [], {}, None])
+@pytest.mark.parametrize("method", ["start", "stop", "local_revocation_closed"])
+async def test_malformed_boot_never_escapes_safe_failure(monkeypatch, raw_boot, method):
+    def reply(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"boot_id": raw_boot})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(bridge.httpx, "AsyncClient", lambda **kwargs: client)
+    monkeypatch.setattr(bridge, "_DURABLE_START_FENCING_IMPLEMENTED", True)
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr("x" * 32))
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
+    service = bridge.WhatsAppPersonalBridgeClient()
+    if method == "local_revocation_closed":
+        assert not await service.local_revocation_closed(uuid4(), uuid4())
+    elif method == "stop":
+        with pytest.raises(bridge.WhatsAppPersonalBridgeError):
+            await service.stop(uuid4(), uuid4(), None)
+    else:
+        with pytest.raises(bridge.WhatsAppPersonalBridgeError):
+            await service.start(uuid4(), uuid4())

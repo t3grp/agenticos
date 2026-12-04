@@ -150,6 +150,9 @@ class WhatsAppPersonalLinkingService:
         from app.schemas.whatsapp_personal import WhatsAppPersonalStatus
 
         status_by_cleanup = "none" if cleanup is None else cleanup.status
+        if status_by_cleanup == "local_erased" and cleanup.local_erasure_verified_at is None:
+            status_by_cleanup = "pending"
+            state = "unlink_pending"
         if status_by_cleanup not in {
             "none",
             "pending",
@@ -185,7 +188,10 @@ class WhatsAppPersonalLinkingService:
         cleanup = await cleanup_repo.owner_cleanup(
             self.db, organization_id=ctx.organization_id, user_id=user_id, for_update=True
         )
-        if account is not None or (cleanup is not None and cleanup.status != "local_erased"):
+        if account is not None or (
+            cleanup is not None
+            and (cleanup.status != "local_erased" or cleanup.local_erasure_verified_at is None)
+        ):
             raise ConflictError(
                 message="Finish unlinking the current personal WhatsApp account first"
             )
@@ -250,7 +256,9 @@ class WhatsAppPersonalLinkingService:
                 user_id=user_id,
                 for_update=True,
             )
-            if cleanup is not None:
+            if cleanup is not None and not (
+                cleanup.status == "local_erased" and cleanup.local_erasure_verified_at is not None
+            ):
                 cleanup.status = "pending"
                 cleanup.last_error_code = None
                 cleanup.expires_at = max(cleanup.expires_at, datetime.now(UTC) + _AUTH_RETENTION)
@@ -311,6 +319,7 @@ class WhatsAppPersonalLinkingService:
             await self.db.refresh(cleanup)
         cleanup.auth_state_encrypted = None
         cleanup.status = "local_erased"
+        cleanup.local_erasure_verified_at = datetime.now(UTC)
         cleanup.last_error_code = None
         cleanup.next_attempt_at = None
         cleanup.expires_at = datetime.now(UTC) + _TOMBSTONE_RETENTION
@@ -503,6 +512,8 @@ class WhatsAppPersonalCleanupService:
                 or account.owner_user_id != candidate.owner_user_id
                 or account.authorization_generation != job.generation
                 or account.state != "pairing"
+                or account.consent_at is None
+                or not account.consent_version
             ):
                 return
             bot = await cleanup_repo.bot_for_update(
@@ -513,6 +524,8 @@ class WhatsAppPersonalCleanupService:
                 or not enabled
                 or bot is None
                 or not bot.is_active
+                or not bot.webhook_mode
+                or bot.authorization_generation != job.generation
                 or not available_for_start()
             ):
                 account.state = "error"
@@ -667,7 +680,11 @@ class WhatsAppPersonalCleanupService:
                 )
                 if current is None or current.expires_at > now:
                     continue
-                if current.status in {"pending", "failed"}:
+                if current.status in {"pending", "failed"} or (
+                    current.status == "local_erased" and current.local_erasure_verified_at is None
+                ):
+                    if current.status == "local_erased":
+                        current.status = "pending"
                     current.expires_at = now + _TOMBSTONE_RETENTION
                     if current.next_attempt_at is None:
                         current.next_attempt_at = now
