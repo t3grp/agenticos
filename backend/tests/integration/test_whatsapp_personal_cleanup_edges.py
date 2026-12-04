@@ -31,6 +31,22 @@ from tests.integration.workflow_run_support import seed_member
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
 
+async def test_expired_unconfirmed_logout_remains_visible(db: AsyncSession):
+    owner, org = await seed_member(db)
+    cleanup = WhatsAppPersonalCleanup(
+        organization_id=org.id, owner_user_id=owner.id, account_id=uuid4(),
+        generation=uuid4(), secret_key_version=1, status="manual_removal_required",
+        expires_at=datetime.now(UTC) - timedelta(days=1),
+    )
+    db.add(cleanup)
+    await db.flush()
+    assert cleanup not in await cleanup_repo.expired_cleanups(db, now=datetime.now(UTC))
+    ctx = AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
+    status = await WhatsAppPersonalLinkingService(db).status(ctx)
+    assert status.state == "manual_removal_required"
+    assert status.manual_removal_required is True
+
+
 async def test_owner_account_lookup_is_scoped_by_tenant_and_owner(db: AsyncSession):
     owner, org = await seed_member(db)
     other_owner, other_org = await seed_member(db)

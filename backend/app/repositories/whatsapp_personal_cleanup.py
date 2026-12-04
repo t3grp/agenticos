@@ -204,7 +204,10 @@ async def expired_cleanups(
 ) -> list[WhatsAppPersonalCleanup]:
     result = await db.execute(
         select(WhatsAppPersonalCleanup)
-        .where(WhatsAppPersonalCleanup.expires_at <= now)
+        .where(
+            WhatsAppPersonalCleanup.expires_at <= now,
+            WhatsAppPersonalCleanup.status.in_(("pending", "failed", "local_erased")),
+        )
         .order_by(WhatsAppPersonalCleanup.expires_at)
         .limit(limit)
     )

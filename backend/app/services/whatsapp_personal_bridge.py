@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.clients.whatsapp_personal_bridge import available_for_start
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.vault import VaultScope, seal, unseal
 from app.db.models.channel_bot import ChannelBot
@@ -182,7 +183,7 @@ class WhatsAppPersonalBridgeService:
         await self.db.flush()
 
     async def sessions(self) -> list[dict[str, object]]:
-        if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
+        if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED or not available_for_start():
             return []
         accounts = await bridge_repo.list_admitted(self.db)
         result: list[dict[str, object]] = []

@@ -20,6 +20,14 @@ SECRET = "synthetic-test-secret-0123456789abcdef"
 HEADERS = {"authorization": f"Bearer {SECRET}"}
 
 
+async def test_sessions_stay_disabled_when_deployment_flag_is_enabled(monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    admitted = AsyncMock(side_effect=AssertionError("disabled restore queried accounts"))
+    monkeypatch.setattr(bridge.bridge_repo, "list_admitted", admitted)
+    assert await bridge.WhatsAppPersonalBridgeService(AsyncMock()).sessions() == []
+    admitted.assert_not_awaited()
+
+
 @pytest.fixture(autouse=True)
 def bridge_enabled_for_synthetic_callbacks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)

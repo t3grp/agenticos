@@ -6,7 +6,8 @@ import { setImmediate as tick } from 'node:timers/promises';
 import { DisconnectReason } from 'baileys';
 import { Bridge } from './bridge.ts';
 import type { defaultSocket } from './bridge.ts';
-import { controlServer } from './http.ts';
+import { backendClient, controlServer } from './http.ts';
+import { createServer } from 'node:http';
 
 const account = '00000000-0000-4000-8000-000000000001';
 const generation = '00000000-0000-4000-8000-000000000002';
@@ -127,6 +128,27 @@ test('HTTP rejects non-canonical device JIDs before opening a socket', async t =
       body:JSON.stringify({generation,auth_state:null,allowed_chats:['2:7@s.whatsapp.net']})
     });
   assert.equal(response.status,400);
+  assert.equal(bridge.sessions.size,0);
+});
+test('HTTP start and a stale reconciliation snapshot cannot open a socket', async t => {
+  const {bridge} = fixture();
+  const control = controlServer(bridge,auth).listen(0,'127.0.0.1');
+  const backend = createServer((_req,res) => {
+    res.writeHead(200,{'content-type':'application/json'});
+    res.end(JSON.stringify({accounts:[{account_id:account,generation,auth_state:null,allowed_chats:[]}]}));
+  }).listen(0,'127.0.0.1');
+  await Promise.all([once(control,'listening'),once(backend,'listening')]);
+  t.after(() => { control.close(); backend.close(); });
+  const controlAddress = control.address();
+  const backendAddress = backend.address();
+  assert.ok(controlAddress && typeof controlAddress !== 'string');
+  assert.ok(backendAddress && typeof backendAddress !== 'string');
+  const response = await fetch(`http://127.0.0.1:${controlAddress.port}/internal/v1/accounts/${account}/start`,{
+    method:'POST', headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
+    body:JSON.stringify({generation,auth_state:null,allowed_chats:[]})
+  });
+  assert.equal(response.status,503);
+  await assert.rejects(backendClient(`http://127.0.0.1:${backendAddress.port}`,auth).reconcile(bridge));
   assert.equal(bridge.sessions.size,0);
 });
 test('a contact grant is revoked immediately and scoped to one live session', async () => {

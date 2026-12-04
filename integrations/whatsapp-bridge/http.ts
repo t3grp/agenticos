@@ -19,9 +19,13 @@ function allowed(value: unknown): string[] {
       !value.every(jid => typeof jid === 'string' && directJid(jid) === jid)) throw new Refused(400);
   return value;
 }
-async function start(bridge: Bridge, account: string, data: Fields) {
+async function start(_bridge: Bridge, _account: string, data: Fields) {
   if (data.auth_state != null && !record(data.auth_state)) throw new Refused(400);
-  await bridge.start(account, uuid(data.generation), data.auth_state ?? null, allowed(data.allowed_chats));
+  uuid(data.generation);
+  allowed(data.allowed_chats);
+  // Both control requests and startup reconciliation pass here. Never open a
+  // socket until bridge-side durable generation authorization is implemented.
+  throw new Refused(503);
 }
 async function payload(req: IncomingMessage, limit: number): Promise<Fields> {
   if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new Refused(415);
