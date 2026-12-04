@@ -2,6 +2,14 @@
 
 The bridge and backend callbacks are under development. The user-facing consent and linking flow, complete unlink, outbound delivery, and deployment wiring are not complete. Do not deploy, activate, or connect a real account until those pieces and a separate real-number go are complete.
 
+`WHATSAPP_PERSONAL_BRIDGE_ENABLED` defaults to false. Merging this code does not authorize activation. Before activation, resolve and independently review these gates:
+
+- Narrow broad admission locks and verify their concurrency and latency behavior; serialize the provisioning `existing()` check against competing requests.
+- Define and verify recovery for disconnected and error sessions without reactivating a revoked generation.
+- Replace or explicitly mitigate the deployment-wide static bearer and replay exposure; protect decrypted credentials returned by the sessions endpoint.
+- Prove that the public router cannot expose the private bridge boundary, including network isolation and transport protection.
+- Complete consent, unlink and outbound delivery, and obtain a separate real-number go.
+
 This internal Node 24 service connects one Baileys 7.0.0 socket per linked account. This directory is the repository's GPL-3.0-only exception; the rest of the repository remains Apache-2.0. The Python backend communicates with the separate bridge process over HTTP only.
 
 Set `BACKEND_URL` to the backend's internal origin. Provide the same per-deployment `WHATSAPP_BRIDGE_SHARED_SECRET` (at least 32 bytes) to both services through the deployment secret manager. Run `bun install --production --frozen-lockfile` and `bun run start` in this directory; the runtime is Node 24. The default listener is `127.0.0.1:8098`. Set `WHATSAPP_BRIDGE_BIND` and `WHATSAPP_BRIDGE_PORT` when using a private service network. Keep the listener off public ingress and use a protected network or TLS between hosts. Supervise the process with restart on failure.
