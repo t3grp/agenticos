@@ -253,7 +253,7 @@ export class Bridge {
     if (!jid || !directJid(jid)) {
       if (s.socket) {
         try { s.socket.end(undefined); }
-        catch { /* missing identity still cannot confirm remote logout */ }
+        catch { return {state:'pending',request_sent:false}; }
         s.socket = undefined;
       }
       cleanup.session = undefined;
@@ -295,9 +295,9 @@ export class Bridge {
       if (timeout) clearTimeout(timeout);
       readiness?.cancel();
     }
-    if (s.socket === socket) s.socket = undefined;
     try { socket.end(undefined); }
-    catch { /* the remote logout remains unconfirmed and will be retried */ }
+    catch { return {state:'pending',request_sent:requestSent}; }
+    if (s.socket === socket) s.socket = undefined;
     cleanup.session = undefined;
     return {state:'pending',request_sent:requestSent};
   }
@@ -350,7 +350,7 @@ export class Bridge {
       return outcome;
     } finally {
       cleanup.inFlight = undefined;
-      this.cleanups.delete(key);
+      if (!cleanup.session) this.cleanups.delete(key);
     }
   }
 }

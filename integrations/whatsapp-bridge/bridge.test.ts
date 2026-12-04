@@ -333,3 +333,21 @@ test('boot-bound durable stop rejects stale commands and survives bridge restart
   await assert.rejects(fresh.start(account,generation,null,[],restarted.boot));
   restarted.close();
 });
+
+test('failed socket closure remains pending and is retried on the same socket', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'wa-close-test-')); const path = join(dir,'journal'); writeFileSync(path,'');
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  const journal = new CommandJournal(path); const ev = new EventEmitter();
+  let closes = 0; let sockets = 0;
+  const bridge = new Bridge(auth,async () => {}, state => {
+    sockets++; state.creds.me = {id:owner,name:'synthetic'};
+    return {ev,user:{id:owner},async logout() {}, end() { if (++closes === 1) throw new Error('close failed'); }, async sendMessage() { return {}; }} as unknown as ReturnType<typeof defaultSocket>;
+  }, undefined,journal);
+  await bridge.start(account,generation,null,[],journal.boot);
+  ev.emit('connection.update',{connection:'open'}); await tick();
+  assert.equal((await bridge.stop(account,generation,true,null,journal.boot)).state,'pending');
+  await assert.rejects(bridge.start(account,generation,null,[],journal.boot));
+  assert.equal((await bridge.stop(account,generation,true,null,journal.boot)).state,'pending');
+  assert.equal(closes,2); assert.equal(sockets,1);
+  journal.close();
+});
