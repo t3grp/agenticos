@@ -5,8 +5,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories import whatsapp_bridge_owner
-from app.repositories import whatsapp_bridge_request
+from app.repositories import whatsapp_bridge_owner, whatsapp_bridge_request
 from app.services.whatsapp_bridge_signed_request import SignedRequest
 
 

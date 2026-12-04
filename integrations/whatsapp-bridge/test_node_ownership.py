@@ -43,7 +43,8 @@ class NodeOwnershipTests(unittest.TestCase):
         os.setuid(65534)
 
     def start_node(self, script="server.ts", *, env=None, stdout=subprocess.DEVNULL):
-        return subprocess.Popen(
+        # Test-only executable and script are supplied by the synthetic fixture.
+        return subprocess.Popen(  # noqa: S603
             [
                 sys.executable,
                 "process_ownership.py",
@@ -110,7 +111,8 @@ class NodeOwnershipTests(unittest.TestCase):
                 os.write(ready_w, b"1")
                 os.read(proceed_r, 1)
                 env["WHATSAPP_BRIDGE_OWNERSHIP_FD"] = str(fd)
-                os.execve(
+                # The test supervisor executes its configured Node and fixed server fixture.
+                os.execve(  # noqa: S606
                     self.node, [self.node, "--import", "./quiet.ts", "server.ts"], env
                 )
             finally:
@@ -123,9 +125,9 @@ class NodeOwnershipTests(unittest.TestCase):
                 select.select([ready_r], [], [], 10)[0], "child did not acquire lock"
             )
             self.assertEqual(os.read(ready_r, 1), b"1")
-            replacement = self.path + ".replacement"
-            self.assertTrue(os.path.exists(replacement))
-            os.replace(replacement, self.path)
+            replacement = Path(self.path + ".replacement")
+            self.assertTrue(replacement.exists())
+            replacement.replace(self.path)
             os.write(proceed_w, b"1")
             if not select.select([err_r], [], [], 10)[0]:
                 os.kill(pid, signal.SIGKILL)

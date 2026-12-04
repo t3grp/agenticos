@@ -12,6 +12,12 @@ import stat
 import sys
 
 _LOCAL_FILESYSTEMS = {0xEF53, 0x58465342, 0x9123683E}  # ext, XFS, Btrfs
+_PUBLIC_FAILURE_CODES = frozenset({
+    "unsafe_lock_topology", "unsafe_lock_inode", "lock_filesystem_unavailable",
+    "unsupported_lock_filesystem", "ownership_busy", "lock_unavailable",
+    "missing_command", "unsafe_journal_topology", "unsafe_journal_inode",
+    "invalid_ownership_command",
+})
 
 
 class OwnershipError(RuntimeError):
@@ -155,6 +161,13 @@ if __name__ == "__main__":
             exec_owned(path, sys.argv[2:])
         else:
             raise OwnershipError("invalid_ownership_command")
-    except (OwnershipError, ValueError):
+    except OwnershipError as exc:
+        code = exc.args[0] if len(exc.args) == 1 else None
+        if isinstance(code, str) and code in _PUBLIC_FAILURE_CODES:
+            print(f"Bridge ownership unavailable: {code}", file=sys.stderr)
+        else:
+            print("Bridge ownership unavailable", file=sys.stderr)
+        sys.exit(1)
+    except ValueError:
         print("Bridge ownership unavailable", file=sys.stderr)
         sys.exit(1)
