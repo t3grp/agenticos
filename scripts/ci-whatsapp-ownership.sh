@@ -11,9 +11,14 @@ sudo install -d -o root -g root -m 0755 "$fixture"
 trap 'sudo rm -rf -- "$fixture"' EXIT
 sudo cp -a integrations/whatsapp-bridge/. "$fixture/"
 sudo chmod -R a+rX "$fixture"
+# cp -a also copies the source directory's ownership and mode.
+sudo chown root:root "$fixture"
+sudo chmod 0755 "$fixture"
+test "$(stat -c '%u:%g:%a' "$fixture")" = '0:0:755'
 sudo install -o root -g root -m 0644 /dev/null "$fixture/owner.lock"
 sudo install -o root -g root -m 0644 /dev/null "$fixture/owner.lock.replacement"
 sudo install -o root -g nogroup -m 0660 /dev/null "$fixture/owner.lock.journal"
+stat -c 'path=%n uid=%u gid=%g mode=%a links=%h' / "$fixture" "$fixture/owner.lock" "$fixture/owner.lock.journal"
 node_path="$(command -v node)"
 
 # The standalone checks never contact a backend; they prove inode and socket

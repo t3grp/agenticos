@@ -10,6 +10,7 @@ import fcntl
 import os
 import stat
 import sys
+from pathlib import Path
 
 _LOCAL_FILESYSTEMS = {0xEF53, 0x58465342, 0x9123683E}  # ext, XFS, Btrfs
 _PUBLIC_FAILURE_CODES = frozenset({
@@ -26,14 +27,14 @@ class OwnershipError(RuntimeError):
 
 def _protected_directory(path: str) -> None:
     """Require root-owned, non-writable, non-symlink ancestors."""
-    if not os.path.isabs(path) or os.geteuid() == 0:
+    if not Path(path).is_absolute() or os.geteuid() == 0:
         raise OwnershipError("unsafe_lock_topology")
     current = "/"
     for part in [""] + [p for p in path.split("/") if p]:
         if part in {".", ".."}:
             raise OwnershipError("unsafe_lock_topology")
         if part:
-            current = os.path.join(current, part)
+            current = str(Path(current) / part)
         info = os.lstat(current)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
             raise OwnershipError("unsafe_lock_topology")
@@ -70,7 +71,7 @@ def _verify_topology(fd: int, parent: str, name: str) -> None:
 
 def acquire(path: str) -> int:
     """Acquire without expiry or stealing; caller must retain the returned fd."""
-    if sys.platform != "linux" or not os.path.isabs(path):
+    if sys.platform != "linux" or not Path(path).is_absolute():
         raise OwnershipError("unsafe_lock_topology")
     parent, name = os.path.split(path)
     if not name or name in {".", ".."}:
@@ -81,10 +82,11 @@ def acquire(path: str) -> int:
             _verify_topology(fd, parent, name)
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             os.set_inheritable(fd, True)
-            return fd
         except BaseException:
             os.close(fd)
             raise
+        else:
+            return fd
     except OSError as exc:
         code = (
             "ownership_busy"
@@ -101,14 +103,15 @@ def exec_owned(path: str, command: list[str]) -> None:
     fd = acquire(path)
     os.environ["WHATSAPP_BRIDGE_OWNERSHIP_FD"] = str(fd)
     try:
-        os.execvp(command[0], command)
+        # This supervisor intentionally executes the command supplied by its caller.
+        os.execvp(command[0], command)  # noqa: S606
     finally:
         os.close(fd)
 
 
 def verify_existing(path: str, fd: int) -> None:
     """Verify topology and acquire the inherited open-file lock, or fail closed."""
-    if sys.platform != "linux" or not os.path.isabs(path) or fd < 3:
+    if sys.platform != "linux" or not Path(path).is_absolute() or fd < 3:
         raise OwnershipError("unsafe_lock_topology")
     parent, name = os.path.split(path)
     try:
@@ -125,12 +128,12 @@ def verify_existing(path: str, fd: int) -> None:
 
 def verify_journal(path: str, fd: int, lock_fd: int) -> None:
     """Verify the inherited append-only journal is the named protected local inode."""
-    if sys.platform != "linux" or not os.path.isabs(path) or min(fd, lock_fd) < 3:
+    if sys.platform != "linux" or not Path(path).is_absolute() or min(fd, lock_fd) < 3:
         raise OwnershipError("unsafe_journal_topology")
     parent, name = os.path.split(path)
     _protected_directory(parent)
     opened = os.fstat(fd)
-    named = os.stat(path, follow_symlinks=False)
+    named = Path(path).stat(follow_symlinks=False)
     flags = fcntl.fcntl(fd, fcntl.F_GETFL)
     if (
         not name
@@ -160,14 +163,15 @@ if __name__ == "__main__":
         elif len(sys.argv) >= 3 and sys.argv[1] == "exec":
             exec_owned(path, sys.argv[2:])
         else:
-            raise OwnershipError("invalid_ownership_command")
+            # Use the same fail-closed handler as all other ownership errors.
+            raise OwnershipError("invalid_ownership_command")  # noqa: TRY301
     except OwnershipError as exc:
         code = exc.args[0] if len(exc.args) == 1 else None
         if isinstance(code, str) and code in _PUBLIC_FAILURE_CODES:
-            print(f"Bridge ownership unavailable: {code}", file=sys.stderr)
+            sys.stderr.write(f"Bridge ownership unavailable: {code}\n")
         else:
-            print("Bridge ownership unavailable", file=sys.stderr)
+            sys.stderr.write("Bridge ownership unavailable\n")
         sys.exit(1)
     except ValueError:
-        print("Bridge ownership unavailable", file=sys.stderr)
+        sys.stderr.write("Bridge ownership unavailable\n")
         sys.exit(1)
