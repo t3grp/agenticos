@@ -45,6 +45,15 @@ class OwnershipTests(unittest.TestCase):
         with self.assertRaises(ownership.OwnershipError):
             ownership.acquire("/proc/version")
 
+    def test_different_protected_inode_is_refused(self):
+        path = os.environ["WHATSAPP_TEST_LOCK_FILE"]
+        fd = ownership.acquire(path)
+        try:
+            with self.assertRaisesRegex(ownership.OwnershipError, "unsafe_lock_inode"):
+                ownership.verify_existing(path + ".replacement", fd)
+        finally:
+            os.close(fd)
+
     def test_unprivileged_user_cannot_replace_lock_inode(self):
         path = os.environ["WHATSAPP_TEST_LOCK_FILE"]
         fd = ownership.acquire(path)
