@@ -15,20 +15,34 @@ from app.repositories import whatsapp_personal_cleanup as cleanup_repo
 from app.services.whatsapp_bridge_signed_request import SignedRequest, verify_signature
 from app.services.whatsapp_personal_bridge import WhatsAppPersonalBridgeService
 
-_CONTROL_PATH = re.compile(r"/internal/v1/accounts/([a-f0-9-]{36})/(start|stop|send|recover|contacts)\Z")
+_CONTROL_PATH = re.compile(
+    r"/internal/v1/accounts/([a-f0-9-]{36})/(start|stop|send|recover|contacts)\Z"
+)
 _ZERO = UUID(int=0)
 
 
 async def consume_control(
-    db: AsyncSession, *, envelope: SignedRequest, owner_boot: UUID,
-    method: str, path: str, body_digest: str, operation_id: UUID | None,
-    owner_epoch: int | None, local_proof: bool,
+    db: AsyncSession,
+    *,
+    envelope: SignedRequest,
+    owner_boot: UUID,
+    method: str,
+    path: str,
+    body_digest: str,
+    operation_id: UUID | None,
+    owner_epoch: int | None,
+    local_proof: bool,
 ) -> None:
     owner = await owner_repo.lock(db)
     if owner.boot_id != owner_boot:
         raise AuthenticationError(message="Invalid bridge request")
     if path == "/internal/v1/boot":
-        if method != "GET" or envelope.boot_id != _ZERO or envelope.account_id != _ZERO or envelope.generation != _ZERO:
+        if (
+            method != "GET"
+            or envelope.boot_id != _ZERO
+            or envelope.account_id != _ZERO
+            or envelope.generation != _ZERO
+        ):
             raise AuthenticationError(message="Invalid bridge request")
         expected_boot = _ZERO
     else:
@@ -54,13 +68,20 @@ async def consume_control(
             await cleanup_repo.account_for_update(
                 db, organization_id=cleanup.organization_id, account_id=envelope.account_id
             )
-            cleanup = await cleanup_repo.cleanup_by_id(db, cleanup_id=lease.cleanup_id, for_update=True)
+            cleanup = await cleanup_repo.cleanup_by_id(
+                db, cleanup_id=lease.cleanup_id, for_update=True
+            )
             lease = await operation_repo.get_for_update(db, operation_id=operation_id)
             if (
-                cleanup is None or lease is None or lease.owner_epoch != owner.epoch
-                or lease.account_id != envelope.account_id or lease.generation != envelope.generation
-                or cleanup.id != lease.cleanup_id or cleanup.account_id != envelope.account_id
-                or cleanup.generation != envelope.generation or lease.state not in {"pending", "uncertain"}
+                cleanup is None
+                or lease is None
+                or lease.owner_epoch != owner.epoch
+                or lease.account_id != envelope.account_id
+                or lease.generation != envelope.generation
+                or cleanup.id != lease.cleanup_id
+                or cleanup.account_id != envelope.account_id
+                or cleanup.generation != envelope.generation
+                or lease.state not in {"pending", "uncertain"}
                 or cleanup.status not in {"pending", "failed", "manual_removal_required"}
                 or (lease.kind != "stop" and not (local_proof and lease.kind == "erase"))
             ):
@@ -83,13 +104,21 @@ async def consume_control(
                 raise AuthenticationError(message="Invalid bridge request")
         expected_boot = owner_boot
     verify_signature(
-        envelope=envelope, method=method, path=path, body=b"", body_digest=body_digest,
+        envelope=envelope,
+        method=method,
+        path=path,
+        body=b"",
+        body_digest=body_digest,
         secret=settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value().encode(),
-        current_boot=expected_boot, now=datetime.now(UTC),
+        current_boot=expected_boot,
+        now=datetime.now(UTC),
     )
     accepted = await request_repo.reserve(
-        db, request_id=envelope.request_id, boot_id=envelope.boot_id,
-        account_id=envelope.account_id, generation=envelope.generation,
+        db,
+        request_id=envelope.request_id,
+        boot_id=envelope.boot_id,
+        account_id=envelope.account_id,
+        generation=envelope.generation,
         expires_at=datetime.fromtimestamp(envelope.expires, UTC),
     )
     if not accepted:

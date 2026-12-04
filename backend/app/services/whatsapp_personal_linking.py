@@ -25,9 +25,9 @@ from app.core.permissions import AuthContext
 from app.core.vault import VaultScope, unseal
 from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
 from app.db.models.whatsapp_personal_cleanup import WhatsAppPersonalCleanup
-from app.repositories import whatsapp_personal_cleanup as cleanup_repo
 from app.repositories import whatsapp_bridge_owner as owner_repo
 from app.repositories import whatsapp_cleanup_operation as operation_repo
+from app.repositories import whatsapp_personal_cleanup as cleanup_repo
 from app.schemas.whatsapp_personal import WhatsAppPersonalState
 from app.services.background_jobs import enqueue
 from app.services.whatsapp_personal_provisioning import (
@@ -299,7 +299,11 @@ class WhatsAppPersonalLinkingService:
             cleanup = await cleanup_repo.owner_cleanup(
                 db, organization_id=ctx.organization_id, user_id=user_id, for_update=True
             )
-            if cleanup is None or cleanup.status not in {"pending", "failed", "manual_removal_required"}:
+            if cleanup is None or cleanup.status not in {
+                "pending",
+                "failed",
+                "manual_removal_required",
+            }:
                 raise ConflictError(message="There is no pending WhatsApp cleanup to erase")
             if await operation_repo.has_unsettled_stop(
                 db, account_id=cleanup.account_id, generation=cleanup.generation
@@ -308,12 +312,18 @@ class WhatsAppPersonalLinkingService:
             operation = await operation_repo.unsettled_erase_for_update(
                 db, account_id=cleanup.account_id, generation=cleanup.generation
             )
-            if operation is not None and (operation.cleanup_id != cleanup.id or operation.owner_epoch != owner.epoch):
+            if operation is not None and (
+                operation.cleanup_id != cleanup.id or operation.owner_epoch != owner.epoch
+            ):
                 raise ConflictError(message="WhatsApp unlink is awaiting local socket closure")
             if operation is None:
                 operation = await operation_repo.create(
-                    db, cleanup_id=cleanup.id, account_id=cleanup.account_id,
-                    generation=cleanup.generation, owner_epoch=owner.epoch, kind="erase",
+                    db,
+                    cleanup_id=cleanup.id,
+                    account_id=cleanup.account_id,
+                    generation=cleanup.generation,
+                    owner_epoch=owner.epoch,
+                    kind="erase",
                 )
             operation_id, cleanup_id = operation.id, cleanup.id
             account_id, generation, epoch = cleanup.account_id, cleanup.generation, owner.epoch
@@ -337,14 +347,24 @@ class WhatsAppPersonalLinkingService:
             if operation is None:
                 raise ConflictError(message="WhatsApp cleanup generation changed")
             if (
-                operation.state == "settled" and cleanup is not None
-                and cleanup.status == "local_erased" and cleanup.local_erasure_verified_at is not None
-                and cleanup.account_id == account_id and cleanup.generation == generation
-                and cleanup.owner_user_id == user_id and cleanup.organization_id == ctx.organization_id
-                and active and owner.epoch == epoch and operation.owner_epoch == epoch
-                and operation.cleanup_id == cleanup_id and operation.account_id == account_id
-                and operation.generation == generation and operation.kind == "erase"
-                and not await operation_repo.has_unsettled_stop(db, account_id=account_id, generation=generation)
+                operation.state == "settled"
+                and cleanup is not None
+                and cleanup.status == "local_erased"
+                and cleanup.local_erasure_verified_at is not None
+                and cleanup.account_id == account_id
+                and cleanup.generation == generation
+                and cleanup.owner_user_id == user_id
+                and cleanup.organization_id == ctx.organization_id
+                and active
+                and owner.epoch == epoch
+                and operation.owner_epoch == epoch
+                and operation.cleanup_id == cleanup_id
+                and operation.account_id == account_id
+                and operation.generation == generation
+                and operation.kind == "erase"
+                and not await operation_repo.has_unsettled_stop(
+                    db, account_id=account_id, generation=generation
+                )
             ):
                 completed = True
             elif operation.state == "settled":
@@ -352,17 +372,31 @@ class WhatsAppPersonalLinkingService:
             else:
                 operation.state = "uncertain"
             if (
-                not completed and active and locally_closed and owner.epoch == epoch and operation.owner_epoch == epoch
-                and operation.cleanup_id == cleanup_id and operation.account_id == account_id
-                and operation.generation == generation and operation.kind == "erase"
-                and cleanup is not None and cleanup.account_id == account_id
-                and cleanup.generation == generation and cleanup.organization_id == ctx.organization_id
+                not completed
+                and active
+                and locally_closed
+                and owner.epoch == epoch
+                and operation.owner_epoch == epoch
+                and operation.cleanup_id == cleanup_id
+                and operation.account_id == account_id
+                and operation.generation == generation
+                and operation.kind == "erase"
+                and cleanup is not None
+                and cleanup.account_id == account_id
+                and cleanup.generation == generation
+                and cleanup.organization_id == ctx.organization_id
                 and cleanup.owner_user_id == user_id
                 and cleanup.status in {"pending", "failed", "manual_removal_required"}
-                and not await operation_repo.has_unsettled_stop(db, account_id=account_id, generation=generation)
+                and not await operation_repo.has_unsettled_stop(
+                    db, account_id=account_id, generation=generation
+                )
             ):
                 if account is not None and account.id == account_id:
-                    if account.state != "disconnected" or (account.cleanup_generation or account.authorization_generation) != generation:
+                    if (
+                        account.state != "disconnected"
+                        or (account.cleanup_generation or account.authorization_generation)
+                        != generation
+                    ):
                         raise ConflictError(message="WhatsApp cleanup generation changed")
                     await WhatsAppPersonalLinkingService(db)._delete_account(account)
                     await db.refresh(cleanup)
@@ -635,10 +669,14 @@ class WhatsAppPersonalCleanupService:
             await cleanup_repo.account_for_update(
                 db, organization_id=job.organization_id, account_id=job.account_id
             )
-            cleanup = await cleanup_repo.cleanup_by_id(db, cleanup_id=job.cleanup_id, for_update=True)
+            cleanup = await cleanup_repo.cleanup_by_id(
+                db, cleanup_id=job.cleanup_id, for_update=True
+            )
             if (
-                cleanup is None or cleanup.organization_id != job.organization_id
-                or cleanup.account_id != job.account_id or cleanup.generation != job.generation
+                cleanup is None
+                or cleanup.organization_id != job.organization_id
+                or cleanup.account_id != job.account_id
+                or cleanup.generation != job.generation
                 or cleanup.status not in {"pending", "failed"}
                 or (cleanup.next_attempt_at is not None and cleanup.next_attempt_at > now)
             ):
@@ -656,8 +694,12 @@ class WhatsAppPersonalCleanupService:
                 return
             if operation is None:
                 operation = await operation_repo.create(
-                    db, cleanup_id=cleanup.id, account_id=cleanup.account_id,
-                    generation=cleanup.generation, owner_epoch=owner.epoch, kind="stop",
+                    db,
+                    cleanup_id=cleanup.id,
+                    account_id=cleanup.account_id,
+                    generation=cleanup.generation,
+                    owner_epoch=owner.epoch,
+                    kind="stop",
                 )
             else:
                 # The current owner fences any older attempt. Rebinding is not
@@ -687,16 +729,23 @@ class WhatsAppPersonalCleanupService:
             account = await cleanup_repo.account_for_update(
                 db, organization_id=job.organization_id, account_id=job.account_id
             )
-            cleanup = await cleanup_repo.cleanup_by_id(db, cleanup_id=job.cleanup_id, for_update=True)
+            cleanup = await cleanup_repo.cleanup_by_id(
+                db, cleanup_id=job.cleanup_id, for_update=True
+            )
             operation = await operation_repo.get_for_update(db, operation_id=operation_id)
             if operation is None:
                 return
             if (
-                cleanup is None or cleanup.organization_id != job.organization_id
-                or cleanup.account_id != job.account_id or cleanup.generation != job.generation
-                or operation.cleanup_id != job.cleanup_id or operation.account_id != job.account_id
-                or operation.generation != job.generation or operation.owner_epoch != epoch
-                or owner.epoch != epoch or operation.kind != "stop"
+                cleanup is None
+                or cleanup.organization_id != job.organization_id
+                or cleanup.account_id != job.account_id
+                or cleanup.generation != job.generation
+                or operation.cleanup_id != job.cleanup_id
+                or operation.account_id != job.account_id
+                or operation.generation != job.generation
+                or operation.owner_epoch != epoch
+                or owner.epoch != epoch
+                or operation.kind != "stop"
                 or cleanup.status not in {"pending", "failed"}
             ):
                 return

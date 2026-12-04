@@ -341,6 +341,30 @@ jobs:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: make ci-test-db-configure
 
+      # The ordinary shard does not provision the protected inode fixture, so
+      # run these three real signed-mTLS/DB scenarios explicitly once per queue.
+      - name: Set up Node for synthetic WhatsApp ownership
+        if: matrix.shard == 1
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: '24'
+
+      - name: Set up Bun for synthetic WhatsApp ownership
+        if: matrix.shard == 1
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.5'
+
+      - name: Install synthetic WhatsApp bridge dependencies
+        if: matrix.shard == 1
+        working-directory: integrations/whatsapp-bridge
+        run: bun install --frozen-lockfile
+
+      - name: Verify synthetic WhatsApp ownership and signed controls
+        if: matrix.shard == 1
+        timeout-minutes: 10
+        run: bash scripts/ci-whatsapp-ownership.sh
+
       - name: Cycle the migration chain forwards and back
         # Once per run, not once per shard: it checks the migrations rather than
         # the tests, and the shards share nothing it leaves behind.

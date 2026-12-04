@@ -46,14 +46,19 @@ async def register_synthetic_owner(db: AsyncSession) -> None:
 
 
 @pytest.mark.parametrize("advance_epoch", [False, True])
-async def test_uncertain_stop_reuses_intent_until_fresh_closure_proof(db, monkeypatch, advance_epoch):
+async def test_uncertain_stop_reuses_intent_until_fresh_closure_proof(
+    db, monkeypatch, advance_epoch
+):
     import app.services.whatsapp_personal_linking as linking
     from app.db.models.whatsapp_cleanup_operation import WhatsAppCleanupOperation
 
     owner, org = await seed_member(db)
     account = await whatsapp_personal_provisioning.create_pair(
-        db, organization_id=org.id, user_id=owner.id,
-        consent_version="synthetic-test-v1", token_encrypted="synthetic-envelope",
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
         secret_key_version=1,
     )
     account.state = "authenticated"
@@ -77,12 +82,16 @@ async def test_uncertain_stop_reuses_intent_until_fresh_closure_proof(db, monkey
         return len(attempts) > 1
 
     monkeypatch.setattr(linking, "_worker_db_context", worker_db)
-    monkeypatch.setattr(linking, "unseal", lambda *_args, **_kwargs: pytest.fail("stop decrypted recovery state"))
+    monkeypatch.setattr(
+        linking, "unseal", lambda *_args, **_kwargs: pytest.fail("stop decrypted recovery state")
+    )
     monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "stop", stop)
     monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "local_revocation_closed", proof)
     job = StopWhatsAppPersonal(
-        cleanup_id=cleanup.id, account_id=cleanup.account_id,
-        organization_id=cleanup.organization_id, generation=cleanup.generation,
+        cleanup_id=cleanup.id,
+        account_id=cleanup.account_id,
+        organization_id=cleanup.organization_id,
+        generation=cleanup.generation,
     )
     await WhatsAppPersonalCleanupService().stop(job)
     if advance_epoch:
@@ -102,8 +111,11 @@ async def test_crashed_stop_intent_is_retried_without_revealing_snapshot(db, mon
 
     owner, org = await seed_member(db)
     account = await whatsapp_personal_provisioning.create_pair(
-        db, organization_id=org.id, user_id=owner.id,
-        consent_version="synthetic-test-v1", token_encrypted="synthetic-envelope",
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
         secret_key_version=1,
     )
     account.auth_state_encrypted = "synthetic-recovery-snapshot"
@@ -111,8 +123,12 @@ async def test_crashed_stop_intent_is_retried_without_revealing_snapshot(db, mon
     assert cleanup is not None
     await register_synthetic_owner(db)
     operation = await linking.operation_repo.create(
-        db, cleanup_id=cleanup.id, account_id=cleanup.account_id,
-        generation=cleanup.generation, owner_epoch=1, kind="stop",
+        db,
+        cleanup_id=cleanup.id,
+        account_id=cleanup.account_id,
+        generation=cleanup.generation,
+        owner_epoch=1,
+        kind="stop",
     )
     operation_id = operation.id
 
@@ -131,12 +147,78 @@ async def test_crashed_stop_intent_is_retried_without_revealing_snapshot(db, mon
     monkeypatch.setattr(linking, "_worker_db_context", worker_db)
     monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "stop", stop)
     monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "local_revocation_closed", proof)
-    await WhatsAppPersonalCleanupService().stop(StopWhatsAppPersonal(
-        cleanup_id=cleanup.id, account_id=cleanup.account_id,
-        organization_id=cleanup.organization_id, generation=cleanup.generation,
-    ))
+    await WhatsAppPersonalCleanupService().stop(
+        StopWhatsAppPersonal(
+            cleanup_id=cleanup.id,
+            account_id=cleanup.account_id,
+            organization_id=cleanup.organization_id,
+            generation=cleanup.generation,
+        )
+    )
     rows = (await db.execute(select(WhatsAppCleanupOperation))).scalars().all()
     assert len(rows) == 1 and rows[0].id == operation_id and rows[0].state == "settled"
+    assert cleanup.auth_state_encrypted == "synthetic-recovery-snapshot"
+
+
+async def test_multiple_old_stop_intents_each_need_fresh_proof(db, monkeypatch):
+    import app.services.whatsapp_personal_linking as linking
+    from app.db.models.whatsapp_cleanup_operation import WhatsAppCleanupOperation
+
+    owner, org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.auth_state_encrypted = "synthetic-recovery-snapshot"
+    cleanup = await WhatsAppPersonalLinkingService(db)._begin_unlink(account)
+    assert cleanup is not None
+    await register_synthetic_owner(db)
+    for _ in range(2):
+        await linking.operation_repo.create(
+            db,
+            cleanup_id=cleanup.id,
+            account_id=cleanup.account_id,
+            generation=cleanup.generation,
+            owner_epoch=1,
+            kind="stop",
+        )
+
+    @asynccontextmanager
+    async def worker_db():
+        yield db
+
+    proof_ids = []
+
+    async def stop(_self, _account, _generation, auth, _operation_id, _epoch):
+        assert auth is None
+        return False
+
+    async def proof(_self, _account, _generation, operation_id, _epoch):
+        proof_ids.append(operation_id)
+        return True
+
+    monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "stop", stop)
+    monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "local_revocation_closed", proof)
+    job = StopWhatsAppPersonal(
+        cleanup_id=cleanup.id,
+        account_id=cleanup.account_id,
+        organization_id=cleanup.organization_id,
+        generation=cleanup.generation,
+    )
+    await WhatsAppPersonalCleanupService().stop(job)
+    assert await linking.operation_repo.has_unsettled_stop(
+        db, account_id=cleanup.account_id, generation=cleanup.generation
+    )
+    cleanup.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+    await WhatsAppPersonalCleanupService().stop(job)
+    rows = (await db.execute(select(WhatsAppCleanupOperation))).scalars().all()
+    assert len(set(proof_ids)) == len(rows) == 2
+    assert all(row.state == "settled" for row in rows)
     assert cleanup.auth_state_encrypted == "synthetic-recovery-snapshot"
 
 
@@ -146,8 +228,11 @@ async def test_paused_old_stop_cannot_undo_newer_closure_proof(db, engine, monke
 
     owner, org = await seed_member(db)
     account = await whatsapp_personal_provisioning.create_pair(
-        db, organization_id=org.id, user_id=owner.id,
-        consent_version="synthetic-test-v1", token_encrypted="synthetic-envelope",
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
         secret_key_version=1,
     )
     account.auth_state_encrypted = "synthetic-recovery-snapshot"
@@ -155,8 +240,10 @@ async def test_paused_old_stop_cannot_undo_newer_closure_proof(db, engine, monke
     assert cleanup is not None
     await register_synthetic_owner(db)
     job = StopWhatsAppPersonal(
-        cleanup_id=cleanup.id, account_id=cleanup.account_id,
-        organization_id=cleanup.organization_id, generation=cleanup.generation,
+        cleanup_id=cleanup.id,
+        account_id=cleanup.account_id,
+        organization_id=cleanup.organization_id,
+        generation=cleanup.generation,
     )
     await db.commit()
     factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -187,7 +274,9 @@ async def test_paused_old_stop_cannot_undo_newer_closure_proof(db, engine, monke
     try:
         await asyncio.wait_for(entered.wait(), 5)
         async with factory() as session, session.begin():
-            current = await cleanup_repo.cleanup_by_id(session, cleanup_id=job.cleanup_id, for_update=True)
+            current = await cleanup_repo.cleanup_by_id(
+                session, cleanup_id=job.cleanup_id, for_update=True
+            )
             current.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
         await asyncio.wait_for(WhatsAppPersonalCleanupService().stop(job), 5)
         release.set()

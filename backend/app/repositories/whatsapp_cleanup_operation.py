@@ -9,12 +9,22 @@ from app.db.models.whatsapp_cleanup_operation import WhatsAppCleanupOperation
 
 
 async def create(
-    db: AsyncSession, *, cleanup_id: UUID, account_id: UUID, generation: UUID,
-    owner_epoch: int, kind: str,
+    db: AsyncSession,
+    *,
+    cleanup_id: UUID,
+    account_id: UUID,
+    generation: UUID,
+    owner_epoch: int,
+    kind: str,
 ) -> WhatsAppCleanupOperation:
     operation = WhatsAppCleanupOperation(
-        id=uuid4(), cleanup_id=cleanup_id, account_id=account_id,
-        generation=generation, owner_epoch=owner_epoch, kind=kind, state="pending",
+        id=uuid4(),
+        cleanup_id=cleanup_id,
+        account_id=account_id,
+        generation=generation,
+        owner_epoch=owner_epoch,
+        kind=kind,
+        state="pending",
     )
     db.add(operation)
     await db.flush()
@@ -25,7 +35,9 @@ async def get(db: AsyncSession, *, operation_id: UUID) -> WhatsAppCleanupOperati
     return await db.get(WhatsAppCleanupOperation, operation_id)
 
 
-async def get_for_update(db: AsyncSession, *, operation_id: UUID) -> WhatsAppCleanupOperation | None:
+async def get_for_update(
+    db: AsyncSession, *, operation_id: UUID
+) -> WhatsAppCleanupOperation | None:
     statement = (
         select(WhatsAppCleanupOperation)
         .where(WhatsAppCleanupOperation.id == operation_id)
@@ -36,36 +48,51 @@ async def get_for_update(db: AsyncSession, *, operation_id: UUID) -> WhatsAppCle
 
 
 async def has_unsettled_stop(db: AsyncSession, *, account_id: UUID, generation: UUID) -> bool:
-    statement = select(WhatsAppCleanupOperation.id).where(
-        WhatsAppCleanupOperation.account_id == account_id,
-        WhatsAppCleanupOperation.generation == generation,
-        WhatsAppCleanupOperation.kind == "stop",
-        WhatsAppCleanupOperation.state != "settled",
-    ).limit(1)
+    statement = (
+        select(WhatsAppCleanupOperation.id)
+        .where(
+            WhatsAppCleanupOperation.account_id == account_id,
+            WhatsAppCleanupOperation.generation == generation,
+            WhatsAppCleanupOperation.kind == "stop",
+            WhatsAppCleanupOperation.state != "settled",
+        )
+        .limit(1)
+    )
     return (await db.execute(statement)).scalar_one_or_none() is not None
 
 
 async def has_unsettled(db: AsyncSession, *, account_id: UUID, generation: UUID) -> bool:
-    statement = select(WhatsAppCleanupOperation.id).where(
-        WhatsAppCleanupOperation.account_id == account_id,
-        WhatsAppCleanupOperation.generation == generation,
-        WhatsAppCleanupOperation.state != "settled",
-    ).limit(1)
+    statement = (
+        select(WhatsAppCleanupOperation.id)
+        .where(
+            WhatsAppCleanupOperation.account_id == account_id,
+            WhatsAppCleanupOperation.generation == generation,
+            WhatsAppCleanupOperation.state != "settled",
+        )
+        .limit(1)
+    )
     return (await db.execute(statement)).scalar_one_or_none() is not None
 
 
 async def has_unsettled_erase(db: AsyncSession, *, account_id: UUID, generation: UUID) -> bool:
-    statement = select(WhatsAppCleanupOperation.id).where(
-        WhatsAppCleanupOperation.account_id == account_id,
-        WhatsAppCleanupOperation.generation == generation,
-        WhatsAppCleanupOperation.kind == "erase",
-        WhatsAppCleanupOperation.state != "settled",
-    ).limit(1)
+    statement = (
+        select(WhatsAppCleanupOperation.id)
+        .where(
+            WhatsAppCleanupOperation.account_id == account_id,
+            WhatsAppCleanupOperation.generation == generation,
+            WhatsAppCleanupOperation.kind == "erase",
+            WhatsAppCleanupOperation.state != "settled",
+        )
+        .limit(1)
+    )
     return (await db.execute(statement)).scalar_one_or_none() is not None
 
 
 async def unsettled_erase_for_update(
-    db: AsyncSession, *, account_id: UUID, generation: UUID,
+    db: AsyncSession,
+    *,
+    account_id: UUID,
+    generation: UUID,
 ) -> WhatsAppCleanupOperation | None:
     statement = (
         select(WhatsAppCleanupOperation)
@@ -83,7 +110,10 @@ async def unsettled_erase_for_update(
 
 
 async def unsettled_stop_for_update(
-    db: AsyncSession, *, account_id: UUID, generation: UUID,
+    db: AsyncSession,
+    *,
+    account_id: UUID,
+    generation: UUID,
 ) -> WhatsAppCleanupOperation | None:
     statement = (
         select(WhatsAppCleanupOperation)

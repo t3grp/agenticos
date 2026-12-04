@@ -28,3 +28,9 @@ Baileys' supported logout call sends a remove-device request and closes the loca
 Only new direct text in Message yourself and selected contacts reaches the backend. The bridge paces replies and requires an admitted inbound chat; backend reply transport is not yet available. Unselected contacts, group messages, history, broadcasts, and media are ignored. The service never logs credentials, phone numbers, QR data, or messages.
 
 Linking gives the server a device session with full WhatsApp access. The unofficial protocol violates WhatsApp's terms, can result in a number ban, and may stop working when WhatsApp changes. Run `bun test bridge.test.ts` with mocked sockets. Real-number staging requires separate approval.
+
+The merge-queue backend shard also runs `bash scripts/ci-whatsapp-ownership.sh`
+in its disposable runner. It checks standalone inode/socket rejection and the
+three PostgreSQL-backed synthetic mTLS ownership, replay and restart scenarios;
+the script fails if any of those scenarios is skipped. It requires the shard's
+PostgreSQL service, Node 24, Bun-installed bridge dependencies and OpenSSL.

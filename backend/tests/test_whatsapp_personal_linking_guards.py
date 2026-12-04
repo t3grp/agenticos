@@ -99,7 +99,9 @@ async def test_manual_removal_does_not_confirm_unlink_without_socket_closure(mon
 
     service = linking.WhatsAppPersonalLinkingService(db)
     monkeypatch.setattr(linking, "_worker_db_context", worker_db)
-    monkeypatch.setattr(linking.owner_repo, "lock", AsyncMock(return_value=SimpleNamespace(boot_id=None)))
+    monkeypatch.setattr(
+        linking.owner_repo, "lock", AsyncMock(return_value=SimpleNamespace(boot_id=None))
+    )
     monkeypatch.setattr(cleanup_repo, "owner_account", AsyncMock(return_value=None))
     monkeypatch.setattr(cleanup_repo, "owner_cleanup", AsyncMock(return_value=cleanup))
     with pytest.raises(ConflictError, match="awaiting local socket closure"):

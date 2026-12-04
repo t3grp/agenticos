@@ -44,14 +44,22 @@ async def client(mock_db_session, monkeypatch):
                 owner.boot_id = boot
                 account_id = UUID(payload["account_id"]) if "account_id" in payload else UUID(int=0)
                 generation = UUID(payload["generation"]) if "generation" in payload else UUID(int=0)
-                request.headers.update(WhatsAppPersonalBridgeClient._headers(
-                    request.method, request.url.path, request.content, boot, account_id, generation
-                ))
+                request.headers.update(
+                    WhatsAppPersonalBridgeClient._headers(
+                        request.method,
+                        request.url.path,
+                        request.content,
+                        boot,
+                        account_id,
+                        generation,
+                    )
+                )
             yield request
 
     async with AsyncClient(
         transport=ASGITransport(app=app, client=("127.0.0.1", 12345)),
-        base_url="http://test", auth=SyntheticSigner(),
+        base_url="http://test",
+        auth=SyntheticSigner(),
     ) as instance:
         yield instance
 
@@ -85,12 +93,15 @@ def test_bridge_intake_defaults_off():
 async def test_intake_gate_and_signature_are_both_required(client, monkeypatch, method, path):
     monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
     monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", False)
-    response = await client.request(method, f"{ROOT}/{path}", headers=HEADERS,
-                                    json={} if method == "POST" else None)
+    response = await client.request(
+        method, f"{ROOT}/{path}", headers=HEADERS, json={} if method == "POST" else None
+    )
     assert response.status_code == 401
     monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
     response = await client.request(
-        method, f"{ROOT}/{path}", headers={"authorization": "Bearer wrong"},
+        method,
+        f"{ROOT}/{path}",
+        headers={"authorization": "Bearer wrong"},
         json={} if method == "POST" else None,
     )
     assert response.status_code == 401

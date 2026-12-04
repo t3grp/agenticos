@@ -34,7 +34,9 @@ async def test_stop_attaches_current_boot_and_preserves_pending(monkeypatch):
     monkeypatch.setattr(bridge.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr("x" * 32))
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
-    assert not await bridge.WhatsAppPersonalBridgeClient().stop(account, generation, None, operation, 1)
+    assert not await bridge.WhatsAppPersonalBridgeClient().stop(
+        account, generation, None, operation, 1
+    )
     import json
 
     assert [r.method for r in requests] == ["GET", "POST"]

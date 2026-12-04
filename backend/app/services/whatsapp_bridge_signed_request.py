@@ -30,8 +30,15 @@ class SignedRequest:
 
 
 def verify_signature(
-    *, envelope: SignedRequest, method: str, path: str, body: bytes,
-    secret: bytes, current_boot: UUID, now: datetime, body_digest: str | None = None,
+    *,
+    envelope: SignedRequest,
+    method: str,
+    path: str,
+    body: bytes,
+    secret: bytes,
+    current_boot: UUID,
+    now: datetime,
+    body_digest: str | None = None,
 ) -> None:
     """Reject malformed, stale, misbound or incorrectly signed envelopes."""
     if (
@@ -48,11 +55,19 @@ def verify_signature(
     now_seconds = int(now.timestamp())
     if not now_seconds < envelope.expires <= now_seconds + _MAX_LIFETIME_SECONDS:
         raise AuthenticationError(message="Invalid bridge request")
-    canonical = "\n".join((
-        "whatsapp-bridge-v1", method, path, body_digest or hashlib.sha256(body).hexdigest(),
-        str(envelope.expires), str(envelope.boot_id), str(envelope.account_id),
-        str(envelope.generation), str(envelope.request_id),
-    )).encode("utf-8")
+    canonical = "\n".join(
+        (
+            "whatsapp-bridge-v1",
+            method,
+            path,
+            body_digest or hashlib.sha256(body).hexdigest(),
+            str(envelope.expires),
+            str(envelope.boot_id),
+            str(envelope.account_id),
+            str(envelope.generation),
+            str(envelope.request_id),
+        )
+    ).encode("utf-8")
     expected = hmac.new(secret, canonical, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, envelope.signature):
         raise AuthenticationError(message="Invalid bridge request")
@@ -62,8 +77,11 @@ async def consume_request(envelope: SignedRequest) -> None:
     """Commit the reservation independently, including when later work fails."""
     async with async_session_maker.begin() as db:
         accepted = await request_repo.reserve(
-            db, request_id=envelope.request_id, boot_id=envelope.boot_id,
-            account_id=envelope.account_id, generation=envelope.generation,
+            db,
+            request_id=envelope.request_id,
+            boot_id=envelope.boot_id,
+            account_id=envelope.account_id,
+            generation=envelope.generation,
             expires_at=datetime.fromtimestamp(envelope.expires, UTC),
         )
         if not accepted:

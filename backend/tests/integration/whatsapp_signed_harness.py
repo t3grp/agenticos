@@ -17,10 +17,13 @@ from sqlalchemy.dialects.postgresql import insert
 from app.api.routes.v1 import _whatsapp_personal_bridge_transport as transport
 from app.clients import whatsapp_personal_bridge as bridge_client
 from app.core.config import settings
-from app.db.session import get_db_session
 from app.db.models.whatsapp_bridge_owner import WhatsAppBridgeOwner
-from app.repositories import whatsapp_bridge_owner, whatsapp_cleanup_operation
-from app.repositories import whatsapp_personal_cleanup
+from app.db.session import get_db_session
+from app.repositories import (
+    whatsapp_bridge_owner,
+    whatsapp_cleanup_operation,
+    whatsapp_personal_cleanup,
+)
 from app.whatsapp_private import app
 
 
@@ -40,9 +43,11 @@ class SignedControl(httpx.Auth):
                 payload = json.loads(request.content)
                 boot = UUID(payload["boot_id"])
                 generation = UUID(payload["generation"])
-        request.headers.update(bridge_client.WhatsAppPersonalBridgeClient._headers(
-            request.method, path, request.content, boot, account, generation
-        ))
+        request.headers.update(
+            bridge_client.WhatsAppPersonalBridgeClient._headers(
+                request.method, path, request.content, boot, account, generation
+            )
+        )
         yield request
 
 
@@ -63,24 +68,64 @@ class SignedMtlsHarness:
 
     def _certificates(self):
         def run(*args):
-            subprocess.run(["openssl", *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(
+                ["openssl", *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
 
         def path(name):
             return str(self.directory / name)
 
-        run("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path("ca.key"),
-            "-out", path("ca.crt"), "-days", "1", "-subj", "/CN=synthetic-test-ca")
+        run(
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            path("ca.key"),
+            "-out",
+            path("ca.crt"),
+            "-days",
+            "1",
+            "-subj",
+            "/CN=synthetic-test-ca",
+        )
         for role in ("server", "client"):
-            run("req", "-newkey", "rsa:2048", "-nodes", "-keyout", path(f"{role}.key"),
-                "-out", path(f"{role}.csr"), "-subj", f"/CN=synthetic-{role}")
+            run(
+                "req",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-keyout",
+                path(f"{role}.key"),
+                "-out",
+                path(f"{role}.csr"),
+                "-subj",
+                f"/CN=synthetic-{role}",
+            )
             ext = self.directory / f"{role}.ext"
             ext.write_text(
                 "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n"
-                if role == "server" else "extendedKeyUsage=clientAuth\n"
+                if role == "server"
+                else "extendedKeyUsage=clientAuth\n"
             )
-            run("x509", "-req", "-in", path(f"{role}.csr"), "-CA", path("ca.crt"),
-                "-CAkey", path("ca.key"), "-CAcreateserial", "-out", path(f"{role}.crt"),
-                "-days", "1", "-extfile", str(ext))
+            run(
+                "x509",
+                "-req",
+                "-in",
+                path(f"{role}.csr"),
+                "-CA",
+                path("ca.crt"),
+                "-CAkey",
+                path("ca.key"),
+                "-CAcreateserial",
+                "-out",
+                path(f"{role}.crt"),
+                "-days",
+                "1",
+                "-extfile",
+                str(ext),
+            )
         for name in ("ca.crt", "client.crt", "client.key"):
             (self.directory / name).chmod(0o644)
 
@@ -95,7 +140,9 @@ class SignedMtlsHarness:
         self._certificates()
         # Integration schemas use metadata.create_all, not the migration seed.
         async with self.session_factory() as db, db.begin():
-            await db.execute(insert(WhatsAppBridgeOwner).values(id=1, epoch=0).on_conflict_do_nothing())
+            await db.execute(
+                insert(WhatsAppBridgeOwner).values(id=1, epoch=0).on_conflict_do_nothing()
+            )
         self.monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
         self.monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(self.secret))
         self.monkeypatch.setattr(transport, "_BOOT_REGISTRATION_READY", True)
@@ -112,9 +159,14 @@ class SignedMtlsHarness:
         self.backend_port = sock.getsockname()[1]
         p = self.directory
         config = uvicorn.Config(
-            app, log_config=None, lifespan="off", ssl_certfile=str(p / "server.crt"),
-            ssl_keyfile=str(p / "server.key"), ssl_ca_certs=str(p / "ca.crt"),
-            ssl_cert_reqs=ssl.CERT_REQUIRED, proxy_headers=False,
+            app,
+            log_config=None,
+            lifespan="off",
+            ssl_certfile=str(p / "server.crt"),
+            ssl_keyfile=str(p / "server.key"),
+            ssl_ca_certs=str(p / "ca.crt"),
+            ssl_cert_reqs=ssl.CERT_REQUIRED,
+            proxy_headers=False,
         )
         self.server = uvicorn.Server(config)
         self.task = asyncio.create_task(self.server.serve(sockets=[sock]))
@@ -161,8 +213,14 @@ class SignedMtlsHarness:
         async def message(reader):
             head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)
             lines = head.split(b"\r\n")
-            length = next((int(line.split(b":", 1)[1]) for line in lines
-                           if line.lower().startswith(b"content-length:")), 0)
+            length = next(
+                (
+                    int(line.split(b":", 1)[1])
+                    for line in lines
+                    if line.lower().startswith(b"content-length:")
+                ),
+                0,
+            )
             if any(line.lower() == b"transfer-encoding: chunked" for line in lines):
                 chunks = bytearray()
                 while True:
@@ -182,14 +240,20 @@ class SignedMtlsHarness:
             try:
                 head, body = await message(reader)
                 upstream_reader, upstream_writer = await asyncio.open_connection(
-                    "127.0.0.1", upstream_port, ssl=self.client_context(), server_hostname="127.0.0.1"
+                    "127.0.0.1",
+                    upstream_port,
+                    ssl=self.client_context(),
+                    server_hostname="127.0.0.1",
                 )
                 upstream_writer.write(head + body)
                 await upstream_writer.drain()
                 response_head, response_body = await message(upstream_reader)
                 await after_response(head, response_head)
-                lines = [line for line in response_head.split(b"\r\n")
-                         if line and not line.lower().startswith(b"connection:")]
+                lines = [
+                    line
+                    for line in response_head.split(b"\r\n")
+                    if line and not line.lower().startswith(b"connection:")
+                ]
                 writer.write(b"\r\n".join(lines) + b"\r\nConnection: close\r\n\r\n" + response_body)
                 await writer.drain()
             finally:
@@ -219,7 +283,9 @@ class SignedMtlsHarness:
                 if handler is not None:
                     await handler(reader, writer)
                     return
-                upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", bridge_port)
+                upstream_reader, upstream_writer = await asyncio.open_connection(
+                    "127.0.0.1", bridge_port
+                )
 
                 async def copy(source, destination):
                     while data := await source.read(65536):
@@ -240,7 +306,10 @@ class SignedMtlsHarness:
     def client(self, timeout=10.0):
         return httpx.AsyncClient(
             base_url=f"https://127.0.0.1:{self.bridge_port}",
-            verify=self.client_context(), trust_env=False, timeout=timeout, auth=SignedControl(),
+            verify=self.client_context(),
+            trust_env=False,
+            timeout=timeout,
+            auth=SignedControl(),
         )
 
     async def erase_lease(self, organization_id, user_id, account_id, generation):
@@ -252,11 +321,19 @@ class SignedMtlsHarness:
             cleanup = await whatsapp_personal_cleanup.owner_cleanup(
                 db, organization_id=organization_id, user_id=user_id, for_update=True
             )
-            if cleanup is None or cleanup.account_id != account_id or cleanup.generation != generation:
+            if (
+                cleanup is None
+                or cleanup.account_id != account_id
+                or cleanup.generation != generation
+            ):
                 raise AssertionError("synthetic cleanup generation changed")
             operation = await whatsapp_cleanup_operation.create(
-                db, cleanup_id=cleanup.id, account_id=account_id, generation=generation,
-                owner_epoch=owner.epoch, kind="erase",
+                db,
+                cleanup_id=cleanup.id,
+                account_id=account_id,
+                generation=generation,
+                owner_epoch=owner.epoch,
+                kind="erase",
             )
             return operation.id, owner.epoch, cleanup.id
 

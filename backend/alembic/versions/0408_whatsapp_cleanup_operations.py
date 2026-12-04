@@ -23,12 +23,25 @@ def upgrade() -> None:
         sa.Column("owner_epoch", sa.BigInteger(), nullable=False),
         sa.Column("kind", sa.String(8), nullable=False),
         sa.Column("state", sa.String(16), nullable=False, server_default="pending"),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
-        sa.CheckConstraint("kind IN ('stop', 'erase')", name=op.f("whatsapp_cleanup_operations_kind_check")),
-        sa.CheckConstraint("state IN ('pending', 'uncertain', 'settled')", name=op.f("whatsapp_cleanup_operations_state_check")),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+        ),
+        sa.CheckConstraint(
+            "kind IN ('stop', 'erase')", name=op.f("whatsapp_cleanup_operations_kind_check")
+        ),
+        sa.CheckConstraint(
+            "state IN ('pending', 'uncertain', 'settled')",
+            name=op.f("whatsapp_cleanup_operations_state_check"),
+        ),
     )
-    op.create_index("ix_whatsapp_cleanup_operations_generation", "whatsapp_cleanup_operations", ["account_id", "generation", "state"])
+    op.create_index(
+        "ix_whatsapp_cleanup_operations_generation",
+        "whatsapp_cleanup_operations",
+        ["account_id", "generation", "state"],
+    )
 
 
 def downgrade() -> None:
@@ -39,5 +52,7 @@ def downgrade() -> None:
             END IF;
         END $$
     """)
-    op.drop_index("ix_whatsapp_cleanup_operations_generation", table_name="whatsapp_cleanup_operations")
+    op.drop_index(
+        "ix_whatsapp_cleanup_operations_generation", table_name="whatsapp_cleanup_operations"
+    )
     op.drop_table("whatsapp_cleanup_operations")

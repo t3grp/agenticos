@@ -38,10 +38,13 @@ async def get_admitted(
 ) -> WhatsAppPersonalAccount | None:
     # Discover the owner without locking. The owner-access rows must be locked
     # before the account, matching unlink and owner-removal paths.
-    candidate = (await db.execute(
-        select(WhatsAppPersonalAccount.organization_id, WhatsAppPersonalAccount.owner_user_id)
-        .where(WhatsAppPersonalAccount.id == account_id)
-    )).one_or_none()
+    candidate = (
+        await db.execute(
+            select(
+                WhatsAppPersonalAccount.organization_id, WhatsAppPersonalAccount.owner_user_id
+            ).where(WhatsAppPersonalAccount.id == account_id)
+        )
+    ).one_or_none()
     if candidate is None:
         return None
     organization_id, owner_user_id = candidate
@@ -51,12 +54,15 @@ async def get_admitted(
     if not active or not enabled:
         return None
     result = await db.execute(
-        _admitted_query().where(
+        _admitted_query()
+        .where(
             WhatsAppPersonalAccount.id == account_id,
             WhatsAppPersonalAccount.authorization_generation == generation,
             WhatsAppPersonalAccount.organization_id == organization_id,
             WhatsAppPersonalAccount.owner_user_id == owner_user_id,
-        ).with_for_update(of=WhatsAppPersonalAccount).execution_options(populate_existing=True)
+        )
+        .with_for_update(of=WhatsAppPersonalAccount)
+        .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 
@@ -65,11 +71,13 @@ async def list_admitted(db: AsyncSession) -> list[WhatsAppPersonalAccount]:
     # Stable owner ordering avoids taking different owner/account sequences in
     # concurrent session enumeration. Revalidate each row after locking it.
     candidates = await db.execute(
-        _admitted_query().order_by(
+        _admitted_query()
+        .order_by(
             WhatsAppPersonalAccount.organization_id,
             WhatsAppPersonalAccount.owner_user_id,
             WhatsAppPersonalAccount.id,
-        ).execution_options(populate_existing=True)
+        )
+        .execution_options(populate_existing=True)
     )
     result: list[WhatsAppPersonalAccount] = []
     for candidate in candidates.scalars().all():

@@ -55,28 +55,41 @@ async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -
             raise ValueError
         secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value()
         verify_signature(
-            envelope=envelope, method=request.method, path=request.url.path, body=body,
-            secret=secret.encode(), current_boot=envelope.boot_id, now=datetime.now(UTC),
+            envelope=envelope,
+            method=request.method,
+            path=request.url.path,
+            body=body,
+            secret=secret.encode(),
+            current_boot=envelope.boot_id,
+            now=datetime.now(UTC),
         )
         # Hold the same owner row lock through reservation and the route's DB effects.
         owner = await whatsapp_bridge_owner.lock(db)
         if not bootstrap and owner.boot_id != envelope.boot_id:
             raise ValueError
         accepted = await whatsapp_bridge_request.reserve(
-            db, request_id=envelope.request_id, boot_id=envelope.boot_id,
-            account_id=envelope.account_id, generation=envelope.generation,
+            db,
+            request_id=envelope.request_id,
+            boot_id=envelope.boot_id,
+            account_id=envelope.account_id,
+            generation=envelope.generation,
             expires_at=datetime.fromtimestamp(envelope.expires, UTC),
         )
         if not accepted:
             raise ValueError
         request.state.bridge_envelope = envelope
     except (
-        KeyError, ValueError, TypeError, OverflowError,
+        KeyError,
+        ValueError,
+        TypeError,
+        OverflowError,
     ):
         raise AuthenticationError(message="Invalid bridge request") from None
 
 
-async def _body[ModelT: BaseModel](request: Request, model: type[ModelT], db: AsyncSession) -> ModelT:
+async def _body[ModelT: BaseModel](
+    request: Request, model: type[ModelT], db: AsyncSession
+) -> ModelT:
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise BadRequestError(message="Invalid bridge payload")
     body = bytearray()
