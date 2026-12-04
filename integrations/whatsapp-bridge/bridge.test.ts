@@ -35,7 +35,7 @@ function fixture(logoutAttempt: () => Promise<void> = async () => {}, journal?: 
       const socket = {
         ev:socketEv, user: {id: owner},
         async logout() { await logoutAttempt(); logoutCalled = true; },
-        end() {},
+        end() { socketEv.emit('connection.update',{connection:'close'}); },
         async sendMessage() { return {}; }
       };
       return socket as unknown as ReturnType<typeof defaultSocket>;
@@ -221,7 +221,7 @@ test('a fresh bridge retries logout from saved auth and never confirms an offlin
         attempts += 1;
         if (attempts === 1) throw new Error('offline');
       },
-      end() {},
+      end() { ev.emit('connection.update',{connection:'close'}); },
       async sendMessage() { return {}; }
     };
   }) as unknown as typeof defaultSocket;
@@ -251,7 +251,7 @@ test('a timed-out logout stays pending and a retry is still unconfirmed', async 
         attempts += 1;
         if (attempts === 1) return new Promise<void>(() => {});
       },
-      end() {},
+      end() { ev.emit('connection.update',{connection:'close'}); },
       async sendMessage() { return {}; }
     };
   }) as unknown as typeof defaultSocket;
@@ -280,7 +280,7 @@ test('a local logged-out error is not proof that WhatsApp removed the device', a
 test('logout without a persisted device identity closes the local socket and stays pending', async () => {
   let ended = false;
   const factory = ((_state: Parameters<typeof defaultSocket>[0]) => ({
-    ev:new EventEmitter(), user:{id:owner}, async logout() {}, end() { ended = true; },
+    ev:new EventEmitter(), user:{id:owner}, async logout() {}, end() { ended = true; this.ev.emit('connection.update',{connection:'close'}); },
     async sendMessage() { return {}; }
   })) as unknown as typeof defaultSocket;
   const bridge = new Bridge(auth,async () => {},factory);
@@ -341,7 +341,7 @@ test('failed socket closure remains pending and is retried on the same socket', 
   let closes = 0; let sockets = 0;
   const bridge = new Bridge(auth,async () => {}, state => {
     sockets++; state.creds.me = {id:owner,name:'synthetic'};
-    return {ev,user:{id:owner},async logout() {}, end() { if (++closes === 1) throw new Error('close failed'); }, async sendMessage() { return {}; }} as unknown as ReturnType<typeof defaultSocket>;
+    return {ev,user:{id:owner},async logout() {}, end() { if (++closes === 1) throw new Error('close failed'); ev.emit('connection.update',{connection:'close'}); }, async sendMessage() { return {}; }} as unknown as ReturnType<typeof defaultSocket>;
   }, undefined,journal);
   await bridge.start(account,generation,null,[],journal.boot);
   ev.emit('connection.update',{connection:'open'}); await tick();
@@ -350,4 +350,92 @@ test('failed socket closure remains pending and is retried on the same socket', 
   assert.equal((await bridge.stop(account,generation,true,null,journal.boot)).state,'pending');
   assert.equal(closes,2); assert.equal(sockets,1);
   journal.close();
+});
+
+test('session deletion is limited to the ownership transfer helper', async () => {
+  const {readFileSync} = await import('node:fs');
+  const source = readFileSync(new URL('./bridge.ts',import.meta.url),'utf8');
+  const matches = [...source.matchAll(/this\.sessions\.delete\s*\(/g)];
+  assert.equal(matches.length,1);
+  const helper = source.slice(source.indexOf('  private transferToCleanup('),source.indexOf('  private async closeSocket('));
+  assert.match(helper,/this\.sessions\.delete\s*\(/);
+});
+
+test('stop retains an unconfirmed close and retries the same socket', async () => {
+  const ev = new EventEmitter(); let sockets = 0; let ends = 0;
+  const bridge = new Bridge(auth,async () => {}, () => {
+    sockets++;
+    return {ev,user:{id:owner},async logout() {},end() {
+      if (++ends === 2) ev.emit('connection.update',{connection:'close'});
+    },async sendMessage() { return {}; }} as unknown as ReturnType<typeof defaultSocket>;
+  },5);
+  await bridge.start(account,generation,null,[]);
+  assert.deepEqual(await bridge.stop(account,generation,false),{state:'pending',request_sent:false});
+  await assert.rejects(bridge.start(account,generation,null,[]));
+  assert.deepEqual(await bridge.stop(account,generation,false),{state:'stopped'});
+  assert.equal(sockets,1); assert.equal(ends,2);
+});
+
+test('start failure retains a socket when closing throws, then retries it', async () => {
+  const ev = new EventEmitter(); const on = ev.on.bind(ev); let registrations = 0; let ends = 0;
+  ev.on = ((name: string | symbol, listener: (...args: unknown[]) => void) => {
+    if (++registrations === 2) throw new Error('registration failed');
+    return on(name,listener);
+  }) as typeof ev.on;
+  const bridge = new Bridge(auth,async () => {}, () => ({
+    ev,user:{id:owner},async logout() {},end() {
+      if (++ends === 1) throw new Error('close failed');
+      ev.emit('connection.update',{connection:'close'});
+    },async sendMessage() { return {}; }
+  }) as unknown as ReturnType<typeof defaultSocket>,5);
+  await assert.rejects(bridge.start(account,generation,null,[]));
+  await tick();
+  assert.deepEqual(await bridge.stop(account,generation,false),{state:'stopped'});
+  assert.equal(ends,2);
+});
+
+test('callback failure transfers its socket until closure is confirmed', async () => {
+  const ev = new EventEmitter(); let ends = 0;
+  const bridge = new Bridge(auth,async () => { throw new Error('callback failed'); }, () => ({
+    ev,user:{id:owner},async logout() {},end() {
+      if (++ends === 2) ev.emit('connection.update',{connection:'close'});
+    },async sendMessage() { return {}; }
+  }) as unknown as ReturnType<typeof defaultSocket>,5);
+  await bridge.start(account,generation,null,[]);
+  ev.emit('connection.update',{qr:'synthetic'}); await new Promise(resolve => setTimeout(resolve,10));
+  assert.deepEqual(await bridge.stop(account,generation,false),{state:'stopped'});
+  assert.equal(ends,2);
+});
+
+test('reconnect failure retains its replacement socket until close', async () => {
+  let count = 0; let ends = 0; const first = new EventEmitter(); const second = new EventEmitter();
+  const on = second.on.bind(second); let registrations = 0;
+  second.on = ((name: string | symbol, listener: (...args: unknown[]) => void) => {
+    if (++registrations === 2) throw new Error('registration failed');
+    return on(name,listener);
+  }) as typeof second.on;
+  const bridge = new Bridge(auth,async () => {}, () => {
+    const ev = ++count === 1 ? first : second;
+    return {ev,user:{id:owner},async logout() {},end() {
+      if (++ends === 2) ev.emit('connection.update',{connection:'close'});
+    },async sendMessage() { return {}; }} as unknown as ReturnType<typeof defaultSocket>;
+  },5);
+  await bridge.start(account,generation,null,[]);
+  first.emit('connection.update',{connection:'close'});
+  await new Promise(resolve => setTimeout(resolve,1020));
+  assert.deepEqual(await bridge.stop(account,generation,false),{state:'stopped'});
+  assert.equal(count,2); assert.equal(ends,2);
+});
+
+test('logout racing a local stop never reports remote removal as confirmed', async () => {
+  const ev = new EventEmitter();
+  const bridge = new Bridge(auth,async () => {}, () => ({
+    ev,user:{id:owner},async logout() {},end() {},async sendMessage() { return {}; }
+  }) as unknown as ReturnType<typeof defaultSocket>,5);
+  await bridge.start(account,generation,null,[]);
+  const localStop = bridge.stop(account,generation,false);
+  const logout = bridge.stop(account,generation,true);
+  ev.emit('connection.update',{connection:'close'});
+  assert.deepEqual(await localStop,{state:'stopped'});
+  assert.deepEqual(await logout,{state:'pending',request_sent:false});
 });

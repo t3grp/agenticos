@@ -50,6 +50,7 @@ export class Bridge {
   private readonly journal?: CommandJournal;
   private readonly cleanups = new Map<string, Cleanup>();
   private readonly revoked = new Set<string>();
+  private readonly closedSockets = new WeakSet<Socket>();
   private readonly currentGenerations = new Map<string, string>();
   constructor(
     secret: string, callback: Callback, factory: SocketFactory = defaultSocket,
@@ -88,7 +89,7 @@ export class Bridge {
   }
   private async startInner(account: string, generation: string, saved: object|null, allowed: string[]) {
     const key = this.generationKey(account,generation);
-    if (this.revoked.has(key)) throw new Refused(409);
+    if (this.revoked.has(key) || this.cleanups.has(key)) throw new Refused(409);
     const currentGeneration = this.currentGenerations.get(account);
     if (currentGeneration && currentGeneration !== generation) throw new Refused(409);
     const existing = this.sessions.get(account);
@@ -108,21 +109,23 @@ export class Bridge {
     };
     this.sessions.set(account, s);
     try { this.connect(s); } catch {
-      this.sessions.delete(account);
-      if (this.currentGenerations.get(account) === generation) this.currentGenerations.delete(account);
+      this.transferToCleanup(s);
+      void this.stopInner(account,generation,false);
       throw new Refused(502);
     }
   }
   private fail(s: Session, reason: string) {
     if (this.sessions.get(s.account) !== s) return;
     void this.call(s,'status',{state:'error',error_code:reason}).catch(() => {});
-    this.sessions.delete(s.account);
-    if (s.timer) clearTimeout(s.timer);
-    s.socket?.end(undefined);
+    this.transferToCleanup(s);
+    void this.stopInner(s.account,s.generation,false);
   }
   private connect(s: Session) {
     const socket = this.factory(s.auth.state);
     s.socket = socket;
+    socket.ev.on('connection.update', update => {
+      if (update.connection === 'close') this.closedSockets.add(socket);
+    });
     const current = () => this.sessions.get(s.account) === s && s.socket === socket;
     socket.ev.on('creds.update', partial => {
       if (!current()) return;
@@ -148,7 +151,8 @@ export class Bridge {
         const reason = (update.lastDisconnect?.error as {output?:{statusCode?:number}})?.output?.statusCode;
         if (reason === DisconnectReason.loggedOut || ++s.retries > 5) {
           await this.call(s,'status',{state:'disconnected'});
-          this.sessions.delete(s.account);
+          this.transferToCleanup(s);
+          void this.stopInner(s.account,s.generation,false);
           return;
         }
         await s.auth.flush();
@@ -246,17 +250,59 @@ export class Bridge {
     });
     return {promise,cancel};
   }
+  // Transfer ownership before removing an active session: cleanup must retain
+  // every socket until a close event proves it is no longer live.
+  private transferToCleanup(s: Session): Cleanup {
+    const key = this.generationKey(s.account,s.generation);
+    let cleanup = this.cleanups.get(key);
+    if (!cleanup) {
+      cleanup = {account:s.account,generation:s.generation,session:s};
+      this.cleanups.set(key,cleanup);
+    }
+    if (this.sessions.get(s.account) === s) this.sessions.delete(s.account);
+    if (s.timer) clearTimeout(s.timer);
+    s.timer = undefined;
+    return cleanup;
+  }
+  private async closeSocket(socket: Socket): Promise<boolean> {
+    if (this.closedSockets.has(socket)) return true;
+    return new Promise<boolean>(resolve => {
+      let settled = false;
+      let timeout: NodeJS.Timeout | undefined;
+      const finish = (closed: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (timeout) clearTimeout(timeout);
+        socket.ev.off('connection.update',onUpdate);
+        resolve(closed);
+      };
+      const onUpdate = (update: {connection?: string}) => {
+        if (update.connection === 'close') {
+          this.closedSockets.add(socket);
+          finish(true);
+        }
+      };
+      try {
+        socket.ev.on('connection.update',onUpdate);
+        timeout = setTimeout(() => finish(false),this.logoutTimeoutMs);
+        socket.end(undefined);
+      } catch { finish(false); }
+    });
+  }
+  private async closeCleanup(cleanup: Cleanup): Promise<boolean> {
+    const s = cleanup.session;
+    if (!s) return true;
+    if (s.socket && !await this.closeSocket(s.socket)) return false;
+    s.socket = undefined;
+    cleanup.session = undefined;
+    return true;
+  }
   private async attemptLogout(cleanup: Cleanup): Promise<StopOutcome> {
     const s = cleanup.session;
     if (!s) return {state:'pending',request_sent:false};
     const jid = s.auth.state.creds.me?.id;
     if (!jid || !directJid(jid)) {
-      if (s.socket) {
-        try { s.socket.end(undefined); }
-        catch { return {state:'pending',request_sent:false}; }
-        s.socket = undefined;
-      }
-      cleanup.session = undefined;
+      await this.closeCleanup(cleanup);
       return {state:'pending',request_sent:false};
     }
     let socket = s.socket;
@@ -268,10 +314,17 @@ export class Bridge {
       try {
         socket = this.factory(s.auth.state);
         s.socket = socket;
+        socket.ev.on('connection.update', update => {
+          if (update.connection === 'close') this.closedSockets.add(socket!);
+          if (update.connection === 'open') s.open = true;
+        });
       } catch {
-        cleanup.session = undefined;
         return {state:'pending',request_sent:false};
       }
+    }
+    if (this.closedSockets.has(socket)) {
+      await this.closeCleanup(cleanup);
+      return {state:'pending',request_sent:false};
     }
     let timeout: NodeJS.Timeout | undefined;
     const readiness = s.open ? undefined : this.waitForSocketOpen(socket);
@@ -295,10 +348,7 @@ export class Bridge {
       if (timeout) clearTimeout(timeout);
       readiness?.cancel();
     }
-    try { socket.end(undefined); }
-    catch { return {state:'pending',request_sent:requestSent}; }
-    if (s.socket === socket) s.socket = undefined;
-    cleanup.session = undefined;
+    await this.closeCleanup(cleanup);
     return {state:'pending',request_sent:requestSent};
   }
   async stop(account: string, generation: string, logout: boolean, saved?: object|null, boot?: string): Promise<StopOutcome> {
@@ -309,33 +359,36 @@ export class Bridge {
   private async stopInner(account: string, generation: string, logout: boolean, saved?: object|null): Promise<StopOutcome> {
     const key = this.generationKey(account,generation);
     if (!logout) {
-      const s = this.sessions.get(account);
-      if (s?.generation === generation) {
-        this.sessions.delete(account);
-        if (s.timer) clearTimeout(s.timer);
-        s.socket?.end(undefined);
-        s.socket = undefined;
+      const active = this.sessions.get(account);
+      const cleanup = active?.generation === generation
+        ? this.transferToCleanup(active) : this.cleanups.get(key);
+      if (!cleanup) return {state:'stopped'};
+      if (cleanup.inFlight) return cleanup.inFlight;
+      const operation = (async (): Promise<StopOutcome> => {
+        if (!await this.closeCleanup(cleanup)) return {state:'pending',request_sent:false};
         if (this.currentGenerations.get(account) === generation) this.currentGenerations.delete(account);
+        return {state:'stopped'};
+      })();
+      cleanup.inFlight = operation;
+      try { return await operation; }
+      finally {
+        cleanup.inFlight = undefined;
+        if (!cleanup.session) this.cleanups.delete(key);
       }
-      return {state:'stopped'};
     }
     this.revoked.add(key);
     if (this.currentGenerations.get(account) === generation) this.currentGenerations.delete(account);
     let cleanup = this.cleanups.get(key);
     if (!cleanup) {
       const active = this.sessions.get(account);
-      cleanup = {
-        account, generation,
-        session: active?.generation === generation ? active : undefined
-      };
-      if (active?.generation === generation) {
-        this.sessions.delete(account);
-        if (active.timer) clearTimeout(active.timer);
-        active.timer = undefined;
-      }
+      cleanup = active?.generation === generation
+        ? this.transferToCleanup(active) : {account,generation};
       this.cleanups.set(key,cleanup);
     }
-    if (cleanup.inFlight) return cleanup.inFlight;
+    if (cleanup.inFlight) {
+      await cleanup.inFlight;
+      return {state:'pending',request_sent:false};
+    }
     if (!cleanup.session && saved) {
       try { cleanup.session = this.logoutSession(account,generation,saved); }
       catch {

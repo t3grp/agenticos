@@ -263,12 +263,10 @@ class WhatsAppPersonalLinkingService:
         )
 
     async def erase_locally(self, ctx: AuthContext, *, confirmed: bool):
-        from app.schemas.whatsapp_personal import WhatsAppPersonalEraseAccepted
-
         user_id, _ = await self._owner(ctx, lock=True)
         if not confirmed:
             raise BadRequestError(message="Confirm manual removal from WhatsApp Linked devices")
-        account = await cleanup_repo.owner_account(
+        await cleanup_repo.owner_account(
             self.db,
             organization_id=ctx.organization_id,
             user_id=user_id,
@@ -286,14 +284,9 @@ class WhatsAppPersonalLinkingService:
             "manual_removal_required",
         }:
             raise ConflictError(message="There is no pending WhatsApp cleanup to erase")
-        cleanup.auth_state_encrypted = None
-        cleanup.status = "local_erased"
-        cleanup.last_error_code = None
-        cleanup.next_attempt_at = None
-        cleanup.expires_at = datetime.now(UTC) + _TOMBSTONE_RETENTION
-        if account is not None:
-            await self._delete_account(account)
-        return WhatsAppPersonalEraseAccepted()
+        # A manual WhatsApp removal is not proof that a paused bridge process
+        # has closed its socket. Preserve the cleanup until that proof exists.
+        raise ConflictError(message="WhatsApp unlink is awaiting local socket closure")
 
     async def _begin_unlink(
         self, account: WhatsAppPersonalAccount

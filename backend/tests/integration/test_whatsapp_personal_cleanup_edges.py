@@ -14,6 +14,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import ConflictError
 from app.core.permissions import AuthContext
 from app.db.models.channel_bot import ChannelBot
 from app.db.models.channel_identity import ChannelIdentity
@@ -353,13 +354,13 @@ async def test_local_erasure_waits_for_stop_and_survives_its_failed_result(
         assert not erase_task.done()
         release.set()
         await stop_task
-        result = await erase_task
+        with pytest.raises(ConflictError, match="awaiting local socket closure"):
+            await erase_task
         await erase_db.commit()
         stored = await cleanup_repo.cleanup_by_id(erase_db, cleanup_id=cleanup.id)
-        assert result.state == "unlinked"
         assert stored is not None
-        assert stored.status == "local_erased"
-        assert stored.auth_state_encrypted is None
+        assert stored.status == "failed"
+        assert stored.auth_state_encrypted == "synthetic-sealed-state"
 
 
 async def test_disconnected_rows_do_not_starve_sweep_selection(db: AsyncSession):

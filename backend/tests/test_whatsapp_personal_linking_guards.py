@@ -84,6 +84,19 @@ async def test_bridge_stop_refuses_before_network_when_disabled(monkeypatch):
         await client.stop(uuid4(), uuid4(), {})
 
 
+async def test_manual_removal_does_not_confirm_unlink_without_socket_closure(monkeypatch):
+    ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner")
+    cleanup = SimpleNamespace(status="pending", auth_state_encrypted="synthetic")
+    service = linking.WhatsAppPersonalLinkingService(AsyncMock())
+    service._owner = AsyncMock(return_value=(ctx.user_id, True))
+    monkeypatch.setattr(cleanup_repo, "owner_account", AsyncMock(return_value=None))
+    monkeypatch.setattr(cleanup_repo, "owner_cleanup", AsyncMock(return_value=cleanup))
+    with pytest.raises(ConflictError, match="awaiting local socket closure"):
+        await service.erase_locally(ctx, confirmed=True)
+    assert cleanup.status == "pending"
+    assert cleanup.auth_state_encrypted == "synthetic"
+
+
 async def test_status_reads_without_owner_or_account_locks(monkeypatch):
     ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role="member")
     owner_access = AsyncMock(return_value=(True, False))
