@@ -12,6 +12,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.vault import VaultScope, seal, unseal
 from app.db.models.channel_bot import ChannelBot
@@ -44,6 +45,8 @@ class WhatsAppPersonalBridgeService:
         self.db = db
 
     async def _account(self, account_id: UUID, generation: UUID) -> WhatsAppPersonalAccount:
+        if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
+            raise AuthorizationError(message="Bridge account is not authorized")
         account = await bridge_repo.get_admitted(
             self.db, account_id=account_id, generation=generation
         )
@@ -179,6 +182,8 @@ class WhatsAppPersonalBridgeService:
         await self.db.flush()
 
     async def sessions(self) -> list[dict[str, object]]:
+        if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
+            return []
         accounts = await bridge_repo.list_admitted(self.db)
         result: list[dict[str, object]] = []
         for account in accounts:

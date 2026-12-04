@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
+import { DisconnectReason } from 'baileys';
 import { Bridge } from './bridge.ts';
 import type { defaultSocket } from './bridge.ts';
 import { controlServer } from './http.ts';
@@ -13,23 +14,34 @@ const other = '00000000-0000-4000-8000-000000000003';
 const owner = '1@s.whatsapp.net';
 const peer = '2@s.whatsapp.net';
 const auth = 'synthetic-only-bridge-test-credential';
-function fixture() {
+function fixture(logoutAttempt: () => Promise<void> = async () => {}) {
   const ev = new EventEmitter();
   const calls: {route:string; body: Record<string,unknown>}[] = [];
-  let loggedOut = false;
-  const socket = {
-    ev, user: {id: owner}, async logout() { loggedOut = true; }, end() {},
-    async sendMessage() { return {}; }
-  };
+  let logoutCalled = false;
+  let socketCount = 0;
   const bridge = new Bridge(auth, async (route,body) => { calls.push({route,body}); },
-    () => socket as unknown as ReturnType<typeof defaultSocket>);
+    state => {
+      state.creds.me = {id:owner,name:'synthetic test device'};
+      const firstSocket = socketCount++ === 0;
+      const socketEv = firstSocket ? ev : new EventEmitter();
+      if (!firstSocket) {
+        queueMicrotask(() => socketEv.emit('connection.update',{connection:'open'}));
+      }
+      const socket = {
+        ev:socketEv, user: {id: owner},
+        async logout() { await logoutAttempt(); logoutCalled = true; },
+        end() {},
+        async sendMessage() { return {}; }
+      };
+      return socket as unknown as ReturnType<typeof defaultSocket>;
+    });
   function inbound(chat: string, fromMe: boolean, id: string, type = 'notify') {
     ev.emit('messages.upsert',{type,messages:[{key:{remoteJid:chat,fromMe,id},message:{conversation:'hello'}}]});
   }
-  return {bridge,ev,calls,inbound,loggedOut:() => loggedOut};
+  return {bridge,ev,calls,inbound,logoutCalled:() => logoutCalled};
 }
 test('socket admits live text from self and selected peers and fences logout and echoes', async () => {
-  const {bridge,ev,calls,inbound,loggedOut} = fixture();
+  const {bridge,ev,calls,inbound,logoutCalled} = fixture();
   await bridge.start(account,generation,null,[peer]);
   ev.emit('connection.update',{connection:'open'});
   await tick();
@@ -47,9 +59,10 @@ test('socket admits live text from self and selected peers and fences logout and
   await tick();
   assert.equal(calls.filter(c=>c.route==='message').length,2);
   await assert.rejects(bridge.send(account,generation,owner,'too fast'));
-  await assert.rejects(bridge.stop(account,other,true));
-  await bridge.stop(account,generation,true);
-  assert.ok(loggedOut());
+  assert.deepEqual(await bridge.stop(account,other,true),{state:'pending',request_sent:false});
+  assert.equal(bridge.sessions.get(account)?.generation,generation);
+  assert.deepEqual(await bridge.stop(account,generation,true),{state:'pending',request_sent:true});
+  assert.ok(logoutCalled());
   inbound(owner,true,'late');
   await tick();
   assert.equal(calls.filter(c=>c.route==='message').length,2);
@@ -84,6 +97,22 @@ test('HTTP controls reject unauthenticated callers and stale generations', async
   assert.equal((await fetch(url+other,{headers})).status,409);
   assert.deepEqual(await (await fetch(url+generation,{headers})).json(),{contacts:[]});
 });
+test('HTTP stop reports an absent session as pending instead of confirming logout', async t => {
+  const {bridge} = fixture();
+  const server = controlServer(bridge,auth).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(() => server.close());
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const response = await fetch('http://127.0.0.1:'+address.port+
+    '/internal/v1/accounts/'+account+'/stop',{
+      method:'POST',
+      headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
+      body:JSON.stringify({generation,logout:true})
+    });
+  assert.equal(response.status,202);
+  assert.deepEqual(await response.json(),{state:'pending',request_sent:false});
+});
 test('HTTP rejects non-canonical device JIDs before opening a socket', async t => {
   const {bridge} = fixture();
   const server = controlServer(bridge,auth).listen(0,'127.0.0.1');
@@ -112,6 +141,124 @@ test('a contact grant is revoked immediately and scoped to one live session', as
   await tick();
   assert.deepEqual(calls.filter(c=>c.route==='message').map(c=>c.body.message_id),['permitted']);
   await assert.rejects(bridge.send(account,generation,peer,'reply'));
+});
+test('revoked generations cannot restart and an old stop retry cannot stop a concurrent relink', async () => {
+  let releaseLogout!: () => void;
+  let startedLogout!: () => void;
+  const logoutStarted = new Promise<void>(resolve => { startedLogout = resolve; });
+  const logoutGate = new Promise<void>(resolve => { releaseLogout = resolve; });
+  let logoutCalls = 0;
+  const {bridge,ev,calls} = fixture(async () => { logoutCalls += 1; startedLogout(); await logoutGate; });
+  const relinkGeneration = '00000000-0000-4000-8000-000000000004';
+  await bridge.start(account,generation,null,[]);
+  ev.emit('connection.update',{connection:'open'});
+  await tick();
+  const saved = calls.find(call => call.route === 'auth-state')?.body.auth_state;
+  assert.ok(saved && typeof saved === 'object');
+
+  const stopping = bridge.stop(account,generation,true);
+  await logoutStarted;
+  const duplicate = bridge.stop(account,generation,true);
+  await bridge.start(account,relinkGeneration,null,[]);
+  releaseLogout();
+  assert.deepEqual(await Promise.all([stopping,duplicate]),[
+    {state:'pending',request_sent:true},{state:'pending',request_sent:true}
+  ]);
+  assert.equal(logoutCalls,1);
+
+  // The first stop response may have been lost. Its retry remains scoped to
+  // the old generation after the new session is active.
+  assert.deepEqual(await bridge.stop(account,generation,true,saved as object),{
+    state:'pending',request_sent:true
+  });
+  assert.equal(logoutCalls,2);
+  assert.equal(bridge.sessions.get(account)?.generation,relinkGeneration);
+  await assert.rejects(bridge.start(account,generation,null,[]));
+});
+test('a fresh bridge retries logout from saved auth and never confirms an offline attempt', async () => {
+  const source = fixture();
+  await source.bridge.start(account,generation,null,[]);
+  source.ev.emit('connection.update',{connection:'open'});
+  await tick();
+  const saved = source.calls.find(call => call.route === 'auth-state')?.body.auth_state;
+  assert.ok(saved && typeof saved === 'object');
+
+  let attempts = 0;
+  const factory = (() => {
+    const ev = new EventEmitter();
+    queueMicrotask(() => ev.emit('connection.update',{connection:'open'}));
+    return {
+      ev, user: {id:owner},
+      async logout() {
+        attempts += 1;
+        if (attempts === 1) throw new Error('offline');
+      },
+      end() {},
+      async sendMessage() { return {}; }
+    };
+  }) as unknown as typeof defaultSocket;
+  const restarted = new Bridge(auth,async () => {},factory);
+  assert.deepEqual(await restarted.stop(account,generation,true,saved as object),{
+    state:'pending',request_sent:false
+  });
+  assert.equal(restarted.sessions.size,0);
+  assert.deepEqual(await restarted.stop(account,generation,true,saved as object),{
+    state:'pending',request_sent:true
+  });
+  assert.deepEqual(await restarted.stop(account,generation,true,saved as object),{
+    state:'pending',request_sent:true
+  });
+  assert.equal(attempts,3);
+  await assert.rejects(restarted.start(account,generation,null,[]));
+});
+test('a timed-out logout stays pending and a retry is still unconfirmed', async () => {
+  let attempts = 0;
+  const factory = ((state: Parameters<typeof defaultSocket>[0]) => {
+    state.creds.me = {id:owner,name:'synthetic test device'};
+    const ev = new EventEmitter();
+    queueMicrotask(() => ev.emit('connection.update',{connection:'open'}));
+    return {
+      ev, user: {id:owner},
+      async logout() {
+        attempts += 1;
+        if (attempts === 1) return new Promise<void>(() => {});
+      },
+      end() {},
+      async sendMessage() { return {}; }
+    };
+  }) as unknown as typeof defaultSocket;
+  let saved: object | undefined;
+  const bridge = new Bridge(auth,async (route,body) => {
+    if (route === 'auth-state' && body.auth_state && typeof body.auth_state === 'object') {
+      saved = body.auth_state as object;
+    }
+  },factory,5);
+  await bridge.start(account,generation,null,[]);
+  await tick();
+  assert.ok(saved);
+  assert.deepEqual(await bridge.stop(account,generation,true),{state:'pending',request_sent:false});
+  assert.deepEqual(await bridge.stop(account,generation,true,saved),{state:'pending',request_sent:true});
+  assert.equal(attempts,2);
+});
+test('a local logged-out error is not proof that WhatsApp removed the device', async () => {
+  const {bridge} = fixture(async () => {
+    throw Object.assign(new Error('already logged out'), {
+      output:{statusCode:DisconnectReason.loggedOut}
+    });
+  });
+  await bridge.start(account,generation,null,[]);
+  assert.deepEqual(await bridge.stop(account,generation,true),{state:'pending',request_sent:false});
+});
+test('logout without a persisted device identity closes the local socket and stays pending', async () => {
+  let ended = false;
+  const factory = ((_state: Parameters<typeof defaultSocket>[0]) => ({
+    ev:new EventEmitter(), user:{id:owner}, async logout() {}, end() { ended = true; },
+    async sendMessage() { return {}; }
+  })) as unknown as typeof defaultSocket;
+  const bridge = new Bridge(auth,async () => {},factory);
+  await bridge.start(account,generation,null,[]);
+  assert.deepEqual(await bridge.stop(account,generation,true),{state:'pending',request_sent:false});
+  assert.equal(ended,true);
 });
 test('binary auth writes commit in order and restore byte-for-byte', async () => {
   const { memoryAuth } = await import('./auth.ts');

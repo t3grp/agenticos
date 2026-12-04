@@ -1163,6 +1163,9 @@ export const qk = {
     mine: () => ["connected-accounts", "mine"] as const,
     organization: () => ["connected-accounts", "organization"] as const,
   },
+  whatsappPersonal: {
+    status: (orgId: string | null) => ["whatsapp-personal", orgId, "status"] as const,
+  },
   mcpConnections: {
     all: () => ["mcp-connections"] as const,
     list: () => ["mcp-connections", "list"] as const,

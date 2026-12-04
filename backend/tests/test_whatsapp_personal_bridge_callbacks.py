@@ -20,6 +20,11 @@ SECRET = "synthetic-test-secret-0123456789abcdef"
 HEADERS = {"authorization": f"Bearer {SECRET}"}
 
 
+@pytest.fixture(autouse=True)
+def bridge_enabled_for_synthetic_callbacks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+
+
 @pytest.fixture
 def account() -> WhatsAppPersonalAccount:
     return WhatsAppPersonalAccount(

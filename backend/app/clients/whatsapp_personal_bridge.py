@@ -1,0 +1,127 @@
+"""Authenticated private HTTP boundary to the personal WhatsApp bridge."""
+
+from ipaddress import ip_address
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import httpx
+
+from app.core.config import settings
+
+_MIN_SECRET_BYTES = 32
+# The bridge currently keeps generation tombstones only in process memory. A
+# worker can resume after the tombstone expires or after a bridge restart, so
+# starts stay disabled until durable bridge-side generation authorization lands.
+_DURABLE_START_FENCING_IMPLEMENTED = False
+
+
+class WhatsAppPersonalBridgeError(Exception):
+    """A safe bridge failure code; never contains response bodies or credentials."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+def _origin(*, starting: bool) -> str:
+    """Require explicit HTTPS and exact private-host attestation before connecting."""
+    if starting and (
+        not _DURABLE_START_FENCING_IMPLEMENTED
+        or not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
+    ):
+        raise WhatsAppPersonalBridgeError("bridge_unavailable")
+    secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value()
+    raw_url = settings.WHATSAPP_PERSONAL_BRIDGE_URL
+    if len(secret.encode()) < _MIN_SECRET_BYTES or not raw_url:
+        raise WhatsAppPersonalBridgeError("bridge_unavailable")
+    parsed = urlsplit(raw_url)
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname is None
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise WhatsAppPersonalBridgeError("bridge_unavailable")
+    host = parsed.hostname.lower().rstrip(".")
+    allowed_hosts = {value.lower().rstrip(".") for value in settings.WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS}
+    if host not in allowed_hosts:
+        raise WhatsAppPersonalBridgeError("bridge_unavailable")
+    # DNS names are deliberately refused: an allowlisted hostname can resolve
+    # publicly or be rebound between validation and connection. Use a private
+    # IP literal with a matching TLS certificate SAN for both start and stop.
+    try:
+        address = ip_address(host)
+    except ValueError:
+        raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
+    if not (address.is_private or address.is_loopback or address.is_link_local):
+        raise WhatsAppPersonalBridgeError("bridge_unavailable")
+    return f"https://{parsed.netloc}"
+
+
+def available_for_start() -> bool:
+    """Whether protected transport and durable bridge fencing are implemented."""
+    if not _DURABLE_START_FENCING_IMPLEMENTED:
+        return False
+    try:
+        _origin(starting=True)
+    except WhatsAppPersonalBridgeError:
+        return False
+    return True
+
+
+class WhatsAppPersonalBridgeClient:
+    """Small client for generation-scoped bridge control requests."""
+
+    @staticmethod
+    def _headers() -> dict[str, str]:
+        secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value()
+        return {"Authorization": f"Bearer {secret}", "Accept": "application/json"}
+
+    async def start(self, account_id: UUID, generation: UUID) -> None:
+        origin = _origin(starting=True)
+        try:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+                response = await client.post(
+                    f"{origin}/internal/v1/accounts/{account_id}/start",
+                    headers=self._headers(),
+                    json={"generation": str(generation), "allowed_chats": []},
+                )
+        except httpx.HTTPError:
+            raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
+        if response.status_code not in {200, 202}:
+            raise WhatsAppPersonalBridgeError("bridge_unavailable")
+
+    async def stop(
+        self,
+        account_id: UUID,
+        generation: UUID,
+        auth_state: dict[str, object] | None,
+    ) -> bool:
+        """Return true only for the bridge's independently confirmed logout response."""
+        origin = _origin(starting=False)
+        body: dict[str, object] = {"generation": str(generation), "logout": True}
+        if auth_state is not None:
+            body["auth_state"] = auth_state
+        try:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+                response = await client.post(
+                    f"{origin}/internal/v1/accounts/{account_id}/stop",
+                    headers=self._headers(),
+                    json=body,
+                )
+        except httpx.HTTPError:
+            raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
+        if response.status_code == 202:
+            return False
+        if response.status_code != 200:
+            raise WhatsAppPersonalBridgeError("bridge_unavailable")
+        try:
+            result = response.json()
+        except ValueError:
+            raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
+        if not isinstance(result, dict) or result.get("state") != "logged_out":
+            raise WhatsAppPersonalBridgeError("bridge_unavailable")
+        return True

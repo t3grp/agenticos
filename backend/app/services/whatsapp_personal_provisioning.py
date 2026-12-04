@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.system_agents import refuse_system_agent
-from app.core.audit import record_audit
+from app.core.audit import current_impersonator, record_audit
 from app.core.exceptions import AlreadyExistsError, AuthorizationError, BadRequestError
 from app.core.permissions import AuthContext, Perm
 from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
@@ -32,8 +32,21 @@ class WhatsAppPersonalProvisioningService:
         """Create a channel for the authenticated owner, never a caller-selected user."""
         if (
             ctx.user_id is None
+            or ctx.api_key_id is not None
+            or ctx.key_scopes is not None
+            or ctx.key_internal
+            or ctx.source_run_id is not None
+            or ctx.source_conversation_id is not None
+            or ctx.fired_as_creator is not None
+            or ctx.routine_id is not None
+            or ctx.routine_source_policy_id is not None
+            or ctx.routine_dispatch_id is not None
+            or ctx.routine_activation_id is not None
             or ctx.subject_is_publisher_fallback
             or ctx.channel_identity_id is not None
+            or ctx.is_impersonated
+            or ctx.is_workflow
+            or current_impersonator() is not None
             or not await provisioning_repo.eligible_owner(
                 self.db, organization_id=ctx.organization_id, user_id=ctx.user_id
             )

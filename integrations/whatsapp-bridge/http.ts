@@ -58,12 +58,15 @@ export function controlServer(bridge: Bridge, secret: string) {
         return reply(res,200,{contacts:bridge.contacts(account,uuid(url.searchParams.get('generation')))});
       }
       if (req.method !== 'POST' || op === 'contacts') throw new Refused(405);
-      const data = await payload(req, op === 'start' ? MAX_STATE : 32_768);
+      const data = await payload(req, op === 'start' || op === 'stop' ? MAX_STATE : 32_768);
       const generation = uuid(data.generation);
       if (op === 'start') await start(bridge,account,data);
       if (op === 'stop') {
         if (typeof data.logout !== 'boolean') throw new Refused(400);
-        await bridge.stop(account,generation,data.logout);
+        const saved = data.auth_state;
+        if (saved != null && !record(saved)) throw new Refused(400);
+        const outcome = await bridge.stop(account,generation,data.logout,saved);
+        return reply(res,outcome.state === 'pending' ? 202 : 200,outcome);
       }
       if (op === 'send') {
         const chat = directJid(data.chat_id);

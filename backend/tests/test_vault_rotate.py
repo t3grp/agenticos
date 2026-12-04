@@ -724,3 +724,45 @@ async def test_private_browser_profile_key_rotates_under_original_person_after_d
     assert report.rotated == 1 and not report.failures
     monkeypatch.setattr(settings, "VAULT_MASTER_KEYS", {2: KEY_B})
     assert unseal(row.sealed_state, scope=scope, key_version=2) == "private-browser-profile-key"
+
+
+@pytest.mark.parametrize("label", ["whatsapp_personal_accounts", "whatsapp_personal_cleanups"])
+async def test_personal_whatsapp_rotation_keeps_owner_account_scope(monkeypatch, label):
+    from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+    from app.db.models.whatsapp_personal_cleanup import WhatsAppPersonalCleanup
+
+    org, owner, account = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    scope = VaultScope.channel_account(organization_id=org, account_id=account, owner_user_id=owner)
+    monkeypatch.setattr(settings, "VAULT_MASTER_KEYS", {1: KEY_A, 2: KEY_B})
+    envelope = seal("synthetic-session", scope=scope, key_version=1).ciphertext
+    if label == "whatsapp_personal_accounts":
+        row = WhatsAppPersonalAccount(
+            id=account,
+            organization_id=org,
+            owner_user_id=owner,
+            auth_state_encrypted=envelope,
+            allowed_chats_encrypted=seal(
+                "synthetic-allowlist", scope=scope, key_version=1
+            ).ciphertext,
+            pairing_qr_encrypted=seal("synthetic-qr", scope=scope, key_version=1).ciphertext,
+            secret_key_version=1,
+        )
+    else:
+        row = WhatsAppPersonalCleanup(
+            id=uuid.uuid4(),
+            account_id=account,
+            organization_id=org,
+            owner_user_id=owner,
+            auth_state_encrypted=envelope,
+            secret_key_version=1,
+        )
+    report = Report()
+    await _rotate_table(_db_returning([row]), _spec(label), target=2, dry_run=False, report=report)
+    assert report.rotated == 1 and not report.failures
+    assert row.secret_key_version == 2
+    assert unseal(row.auth_state_encrypted, scope=scope, key_version=2) == "synthetic-session"
+    if label == "whatsapp_personal_accounts":
+        assert (
+            unseal(row.allowed_chats_encrypted, scope=scope, key_version=2) == "synthetic-allowlist"
+        )
+        assert unseal(row.pairing_qr_encrypted, scope=scope, key_version=2) == "synthetic-qr"

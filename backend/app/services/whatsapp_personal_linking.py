@@ -1,0 +1,672 @@
+"""Owner consent, status and durable full unlink for personal WhatsApp."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.clients.whatsapp_personal_bridge import (
+    WhatsAppPersonalBridgeClient,
+    WhatsAppPersonalBridgeError,
+    available_for_start,
+)
+from app.core.audit import current_impersonator
+from app.core.config import settings
+from app.core.exceptions import (
+    AuthorizationError,
+    BadRequestError,
+    ConfigurationError,
+    ConflictError,
+)
+from app.core.permissions import AuthContext
+from app.core.vault import VaultScope, unseal
+from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+from app.db.models.whatsapp_personal_cleanup import WhatsAppPersonalCleanup
+from app.repositories import whatsapp_personal_cleanup as cleanup_repo
+from app.services.background_jobs import enqueue
+from app.services.whatsapp_personal_provisioning import (
+    CONSENT_VERSION,
+    WhatsAppPersonalProvisioningService,
+)
+from app.worker.jobs import (
+    START_WHATSAPP_PERSONAL,
+    STOP_WHATSAPP_PERSONAL,
+    StartWhatsAppPersonal,
+    StopWhatsAppPersonal,
+)
+
+_AUTH_RETENTION = timedelta(days=30)
+_TOMBSTONE_RETENTION = timedelta(days=90)
+_START_LEASE = timedelta(seconds=45)
+_START_QUIET = timedelta(seconds=15)
+
+
+def _human_session(ctx: AuthContext) -> UUID:
+    """Require a signed-in human session, not a key, run, channel, or impersonation."""
+    if (
+        ctx.user_id is None
+        or ctx.api_key_id is not None
+        or ctx.key_scopes is not None
+        or ctx.key_internal
+        or ctx.source_run_id is not None
+        or ctx.source_conversation_id is not None
+        or ctx.channel_identity_id is not None
+        or ctx.subject_is_publisher_fallback
+        or ctx.fired_as_creator is not None
+        or ctx.routine_id is not None
+        or ctx.routine_source_policy_id is not None
+        or ctx.routine_dispatch_id is not None
+        or ctx.routine_activation_id is not None
+        or ctx.is_impersonated
+        or ctx.is_workflow
+        or current_impersonator() is not None
+    ):
+        raise AuthorizationError(message="Personal WhatsApp needs your own signed-in session")
+    return ctx.user_id
+
+
+def _account_scope(account: WhatsAppPersonalAccount) -> VaultScope:
+    return VaultScope.channel_account(
+        organization_id=account.organization_id,
+        account_id=account.id,
+        owner_user_id=account.owner_user_id,
+    )
+
+
+class WhatsAppPersonalLinkingService:
+    """Coordinate one owner's personal account in the active organization."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def _owner(self, ctx: AuthContext, *, lock: bool = False) -> tuple[UUID, bool]:
+        user_id = _human_session(ctx)
+        active, enabled = await cleanup_repo.owner_access(
+            self.db,
+            organization_id=ctx.organization_id,
+            user_id=user_id,
+            for_update=lock,
+        )
+        if not active:
+            raise AuthorizationError(message="Personal WhatsApp is unavailable")
+        return user_id, enabled
+
+    async def status(self, ctx: AuthContext):
+        """Return a redacted lifecycle summary without starting or revoking anything."""
+        user_id, org_enabled = await self._owner(ctx, lock=True)
+        account = await cleanup_repo.owner_account(
+            self.db, organization_id=ctx.organization_id, user_id=user_id, for_update=True
+        )
+        available = org_enabled and available_for_start()
+        if account is not None:
+            if account.state == "disconnected":
+                cleanup = await cleanup_repo.owner_cleanup(
+                    self.db, organization_id=ctx.organization_id, user_id=user_id
+                )
+                state = "unlink_pending" if cleanup is None else self._cleanup_state(cleanup.status)
+                return self._status_read(available, state, cleanup, None)
+            valid_qr = (
+                account.pairing_qr_expires_at
+                if account.pairing_qr_encrypted is not None
+                and account.pairing_qr_expires_at is not None
+                and account.pairing_qr_expires_at > datetime.now(UTC)
+                else None
+            )
+            if account.state == "pairing":
+                state = "pairing" if available and valid_qr is not None else "starting"
+            elif account.state == "authenticated":
+                state = "linked"
+            else:
+                state = "failed"
+            return self._status_read(available, state, None, valid_qr)
+        cleanup = await cleanup_repo.owner_cleanup(
+            self.db, organization_id=ctx.organization_id, user_id=user_id
+        )
+        if cleanup is None:
+            return self._status_read(available, "unlinked", None, None)
+        return self._status_read(available, self._cleanup_state(cleanup.status), cleanup, None)
+
+    @staticmethod
+    def _cleanup_state(cleanup_status: str) -> str:
+        return {
+            "pending": "unlink_pending",
+            "failed": "unlink_failed",
+            "manual_removal_required": "manual_removal_required",
+            "local_erased": "unlinked",
+        }[cleanup_status]
+
+    @staticmethod
+    def _status_read(available: bool, state: str, cleanup, qr_expires_at):
+        from app.schemas.whatsapp_personal import WhatsAppPersonalStatus
+
+        status_by_cleanup = "none" if cleanup is None else cleanup.status
+        if status_by_cleanup not in {"none", "pending", "failed", "manual_removal_required", "local_erased"}:
+            status_by_cleanup = "none"
+        return WhatsAppPersonalStatus(
+            available=available,
+            state=state,
+            consent_version=CONSENT_VERSION,
+            qr_expires_at=qr_expires_at,
+            unlink_status=status_by_cleanup,
+            manual_removal_required=status_by_cleanup in {"failed", "manual_removal_required"},
+        )
+
+    async def start(self, ctx: AuthContext, *, agent_id: UUID, consent_version: str, warnings) -> None:
+        user_id, org_enabled = await self._owner(ctx, lock=True)
+        if not org_enabled:
+            raise ConflictError(message="Personal WhatsApp is disabled for this organization")
+        if consent_version != CONSENT_VERSION or not warnings.all_accepted():
+            raise BadRequestError(message="Accept all personal WhatsApp warnings to continue")
+        if not available_for_start():
+            raise ConfigurationError(
+                message="Personal WhatsApp needs an enabled deployment gate and private HTTPS bridge"
+            )
+        account = await cleanup_repo.owner_account(
+            self.db, organization_id=ctx.organization_id, user_id=user_id, for_update=True
+        )
+        cleanup = await cleanup_repo.owner_cleanup(
+            self.db, organization_id=ctx.organization_id, user_id=user_id, for_update=True
+        )
+        if account is not None or (cleanup is not None and cleanup.status != "local_erased"):
+            raise ConflictError(message="Finish unlinking the current personal WhatsApp account first")
+        account = await WhatsAppPersonalProvisioningService(self.db).provision(
+            ctx,
+            agent_id=agent_id,
+            consent_version=consent_version,
+            consent_accepted=True,
+        )
+        await enqueue(
+            self.db,
+            START_WHATSAPP_PERSONAL,
+            StartWhatsAppPersonal(
+                account_id=account.id,
+                organization_id=account.organization_id,
+                generation=account.authorization_generation,
+            ),
+            organization_id=account.organization_id,
+            dedupe_key=f"whatsapp-personal-start:{account.id}:{account.authorization_generation}",
+            dedupe_active=True,
+            concurrency_key=f"whatsapp-personal:{account.id}",
+        )
+
+    async def qr(self, ctx: AuthContext):
+        """Read an unexpired QR once, only while both live gates remain enabled."""
+        from app.schemas.whatsapp_personal import WhatsAppPersonalQr
+
+        user_id, org_enabled = await self._owner(ctx)
+        if not org_enabled or not available_for_start():
+            raise AuthorizationError(message="Personal WhatsApp pairing is unavailable")
+        account = await cleanup_repo.owner_account(
+            self.db, organization_id=ctx.organization_id, user_id=user_id
+        )
+        if (
+            account is None
+            or account.state != "pairing"
+            or account.pairing_qr_encrypted is None
+            or account.pairing_qr_expires_at is None
+            or account.pairing_qr_expires_at <= datetime.now(UTC)
+        ):
+            raise ConflictError(message="A current pairing QR is not available")
+        qr = unseal(
+            account.pairing_qr_encrypted,
+            scope=_account_scope(account),
+            key_version=account.secret_key_version,
+        )
+        return WhatsAppPersonalQr(qr_code=qr, expires_at=account.pairing_qr_expires_at)
+
+    async def unlink(self, ctx: AuthContext):
+        from app.schemas.whatsapp_personal import WhatsAppPersonalUnlinkAccepted
+
+        user_id, _ = await self._owner(ctx, lock=True)
+        account = await cleanup_repo.owner_account(
+            self.db, organization_id=ctx.organization_id, user_id=user_id, for_update=True
+        )
+        if account is not None:
+            cleanup = await self._begin_unlink(account)
+        else:
+            cleanup = await cleanup_repo.owner_cleanup(
+                self.db,
+                organization_id=ctx.organization_id,
+                user_id=user_id,
+                for_update=True,
+            )
+            if cleanup is not None and cleanup.status in {"pending", "failed"}:
+                cleanup.status = "pending"
+                cleanup.last_error_code = None
+                cleanup.next_attempt_at = max(
+                    datetime.now(UTC),
+                    (cleanup.start_lease_until + _START_QUIET)
+                    if cleanup.start_lease_until is not None
+                    else datetime.now(UTC),
+                )
+                await self._queue_stop(cleanup)
+        state = "unlinked" if cleanup is None else self._cleanup_state(cleanup.status)
+        unlink_status = "none" if cleanup is None else cleanup.status
+        return WhatsAppPersonalUnlinkAccepted(
+            state=state,
+            unlink_status=unlink_status,
+            manual_removal_required=unlink_status in {"failed", "manual_removal_required"},
+        )
+
+    async def erase_locally(self, ctx: AuthContext, *, confirmed: bool):
+        from app.schemas.whatsapp_personal import WhatsAppPersonalEraseAccepted
+
+        user_id, _ = await self._owner(ctx, lock=True)
+        if not confirmed:
+            raise BadRequestError(message="Confirm manual removal from WhatsApp Linked devices")
+        account = await cleanup_repo.owner_account(
+            self.db,
+            organization_id=ctx.organization_id,
+            user_id=user_id,
+            for_update=True,
+        )
+        cleanup = await cleanup_repo.owner_cleanup(
+            self.db,
+            organization_id=ctx.organization_id,
+            user_id=user_id,
+            for_update=True,
+        )
+        if cleanup is None or cleanup.status not in {"pending", "failed", "manual_removal_required"}:
+            raise ConflictError(message="There is no pending WhatsApp cleanup to erase")
+        cleanup.auth_state_encrypted = None
+        cleanup.status = "local_erased"
+        cleanup.last_error_code = None
+        cleanup.next_attempt_at = None
+        cleanup.expires_at = datetime.now(UTC) + _TOMBSTONE_RETENTION
+        if account is not None:
+            await self._delete_account(account)
+        return WhatsAppPersonalEraseAccepted()
+
+    async def _begin_unlink(
+        self, account: WhatsAppPersonalAccount
+    ) -> WhatsAppPersonalCleanup | None:
+        if account.state == "disconnected":
+            existing = await cleanup_repo.owner_cleanup(
+                self.db,
+                organization_id=account.organization_id,
+                user_id=account.owner_user_id,
+                for_update=True,
+            )
+            if existing is not None and existing.status in {"pending", "failed"}:
+                existing.status = "pending"
+                existing.last_error_code = None
+                existing.next_attempt_at = datetime.now(UTC)
+                await self._queue_stop(existing)
+                return existing
+            if existing is not None:
+                return existing
+        never_paired = (
+            account.state == "pairing"
+            and account.auth_state_encrypted is None
+            and account.pairing_qr_encrypted is None
+            and account.linked_at is None
+            and account.self_jid is None
+            and account.bridge_start_lease_until is None
+        )
+        if never_paired:
+            bot = await cleanup_repo.bot_for_update(
+                self.db, organization_id=account.organization_id, account_id=account.id
+            )
+            account.authorization_generation = uuid4()
+            if bot is not None:
+                bot.is_active = False
+                bot.authorization_generation = account.authorization_generation
+            await cleanup_repo.invalidate_owner_records(self.db, account_id=account.id)
+            await self._delete_account(account)
+            return None
+        cleanup = await cleanup_repo.cleanup_for_generation(
+            self.db, account_id=account.id, generation=account.authorization_generation, for_update=True
+        )
+        if cleanup is None:
+            now = datetime.now(UTC)
+            cleanup = WhatsAppPersonalCleanup(
+                id=uuid4(),
+                organization_id=account.organization_id,
+                owner_user_id=account.owner_user_id,
+                account_id=account.id,
+                generation=account.authorization_generation,
+                auth_state_encrypted=account.auth_state_encrypted,
+                secret_key_version=account.secret_key_version,
+                start_lease_until=account.bridge_start_lease_until,
+                status=(
+                    "pending"
+                    if account.auth_state_encrypted is not None
+                    else "manual_removal_required"
+                ),
+                attempt_count=0,
+                next_attempt_at=max(
+                    now,
+                    account.bridge_start_lease_until + _START_QUIET
+                    if account.bridge_start_lease_until is not None
+                    else now,
+                )
+                if account.auth_state_encrypted is not None
+                else None,
+                expires_at=now
+                + (
+                    _AUTH_RETENTION
+                    if account.auth_state_encrypted is not None
+                    else _TOMBSTONE_RETENTION
+                ),
+                last_error_code=(
+                    None if account.auth_state_encrypted is not None else "logout_unconfirmed"
+                ),
+            )
+            self.db.add(cleanup)
+            await self.db.flush()
+        bot = await cleanup_repo.bot_for_update(
+            self.db, organization_id=account.organization_id, account_id=account.id
+        )
+        new_generation = uuid4()
+        account.state = "disconnected"
+        account.authorization_generation = new_generation
+        account.auth_state_encrypted = None
+        account.allowed_chats_encrypted = None
+        account.pairing_qr_encrypted = None
+        account.pairing_qr_expires_at = None
+        account.self_jid = None
+        account.linked_at = None
+        account.last_error_code = None
+        if bot is not None:
+            bot.is_active = False
+            bot.authorization_generation = new_generation
+        await cleanup_repo.invalidate_owner_records(self.db, account_id=account.id)
+        if cleanup.status in {"pending", "failed"}:
+            cleanup.status = "pending"
+            cleanup.last_error_code = None
+            cleanup.next_attempt_at = max(
+                datetime.now(UTC),
+                (cleanup.start_lease_until + _START_QUIET)
+                if cleanup.start_lease_until is not None
+                else datetime.now(UTC),
+            )
+            await self._queue_stop(cleanup)
+        return cleanup
+
+    async def _queue_stop(self, cleanup: WhatsAppPersonalCleanup) -> None:
+        await enqueue(
+            self.db,
+            STOP_WHATSAPP_PERSONAL,
+            StopWhatsAppPersonal(
+                cleanup_id=cleanup.id,
+                account_id=cleanup.account_id,
+                organization_id=cleanup.organization_id,
+                generation=cleanup.generation,
+            ),
+            organization_id=cleanup.organization_id,
+            dedupe_key=f"whatsapp-personal-stop:{cleanup.id}",
+            dedupe_active=True,
+            concurrency_key=f"whatsapp-personal:{cleanup.account_id}",
+            run_after=cleanup.next_attempt_at,
+        )
+
+    async def _delete_account(self, account: WhatsAppPersonalAccount) -> None:
+        await cleanup_repo.delete_owner_records(self.db, account_id=account.id)
+        await cleanup_repo.delete_account(
+            self.db, organization_id=account.organization_id, account_id=account.id
+        )
+
+    async def prepare_owner_removal(self, *, organization_id: UUID, user_id: UUID) -> int:
+        """Persist logout before membership or account cascades remove their rows."""
+        accounts = await cleanup_repo.owner_accounts(
+            self.db, organization_id=organization_id, user_id=user_id, for_update=True
+        )
+        for account in accounts:
+            await self._begin_unlink(account)
+            await self._delete_account(account)
+        return len(accounts)
+
+    async def prepare_organization_removal(self, *, organization_id: UUID) -> int:
+        from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+
+        result = await self.db.execute(
+            select(WhatsAppPersonalAccount)
+            .where(WhatsAppPersonalAccount.organization_id == organization_id)
+            .with_for_update()
+        )
+        accounts = list(result.scalars().all())
+        for account in accounts:
+            await self._begin_unlink(account)
+            await self._delete_account(account)
+        return len(accounts)
+
+    async def prepare_user_removal(self, *, user_id: UUID) -> int:
+        from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+
+        result = await self.db.execute(
+            select(WhatsAppPersonalAccount).where(WhatsAppPersonalAccount.owner_user_id == user_id).with_for_update()
+        )
+        accounts = list(result.scalars().all())
+        for account in accounts:
+            await self._begin_unlink(account)
+            await self._delete_account(account)
+        return len(accounts)
+
+
+class WhatsAppPersonalCleanupService:
+    """Fenced bridge jobs and bounded retention for old logout generations."""
+
+    def __init__(self) -> None:
+        pass
+
+    async def start(self, job: StartWhatsAppPersonal) -> None:
+        async with _worker_db_context() as db:
+            candidate = await cleanup_repo.account(
+                db, organization_id=job.organization_id, account_id=job.account_id
+            )
+            if (
+                candidate is None
+                or candidate.authorization_generation != job.generation
+                or candidate.state != "pairing"
+            ):
+                return
+            active, enabled = await cleanup_repo.owner_access(
+                db,
+                organization_id=job.organization_id,
+                user_id=candidate.owner_user_id,
+                for_update=True,
+            )
+            account = await cleanup_repo.account_for_update(
+                db, organization_id=job.organization_id, account_id=job.account_id
+            )
+            if (
+                account is None
+                or account.owner_user_id != candidate.owner_user_id
+                or account.authorization_generation != job.generation
+                or account.state != "pairing"
+            ):
+                return
+            bot = await cleanup_repo.bot_for_update(
+                db, organization_id=job.organization_id, account_id=job.account_id
+            )
+            if not active or not enabled or bot is None or not bot.is_active or not available_for_start():
+                account.state = "error"
+                account.last_error_code = "bridge_unavailable"
+                return
+            account.bridge_start_lease_until = datetime.now(UTC) + _START_LEASE
+        try:
+            await WhatsAppPersonalBridgeClient().start(job.account_id, job.generation)
+        except WhatsAppPersonalBridgeError:
+            async with _worker_db_context() as db:
+                account = await cleanup_repo.account_for_update(
+                    db, organization_id=job.organization_id, account_id=job.account_id
+                )
+                if account is not None and account.authorization_generation == job.generation:
+                    account.state = "error"
+                    account.last_error_code = "bridge_unavailable"
+            raise RuntimeError("Personal WhatsApp bridge start failed") from None
+        async with _worker_db_context() as db:
+            account = await cleanup_repo.account_for_update(
+                db, organization_id=job.organization_id, account_id=job.account_id
+            )
+            still_current = (
+                account is not None
+                and account.authorization_generation == job.generation
+                and account.state in {"pairing", "authenticated"}
+            )
+            cleanup = await cleanup_repo.cleanup_for_generation(
+                db, account_id=job.account_id, generation=job.generation, for_update=True
+            )
+        if (
+            not still_current
+            and cleanup is not None
+            and (cleanup.next_attempt_at is None or cleanup.next_attempt_at <= datetime.now(UTC))
+        ):
+            # A revoke that committed during the HTTP call already queued the
+            # same generation's stop. Compensate now; its durable retry remains
+            # authoritative if the bridge cannot confirm logout.
+            await self.stop(
+                StopWhatsAppPersonal(
+                    cleanup_id=cleanup.id,
+                    account_id=cleanup.account_id,
+                    organization_id=cleanup.organization_id,
+                    generation=cleanup.generation,
+                )
+            )
+
+    async def stop(self, job: StopWhatsAppPersonal) -> None:
+        now = datetime.now(UTC)
+        async with _worker_db_context() as db:
+            cleanup = await cleanup_repo.cleanup_by_id(db, cleanup_id=job.cleanup_id)
+            if (
+                cleanup is None
+                or cleanup.organization_id != job.organization_id
+                or cleanup.account_id != job.account_id
+                or cleanup.generation != job.generation
+                or cleanup.status not in {"pending", "failed"}
+            ):
+                return
+            account = await cleanup_repo.account_for_update(
+                db,
+                organization_id=job.organization_id,
+                account_id=job.account_id,
+            )
+            cleanup = await cleanup_repo.cleanup_by_id(
+                db, cleanup_id=job.cleanup_id, for_update=True
+            )
+            if (
+                cleanup is None
+                or cleanup.organization_id != job.organization_id
+                or cleanup.account_id != job.account_id
+                or cleanup.generation != job.generation
+                or cleanup.status not in {"pending", "failed"}
+            ):
+                return
+            if cleanup.next_attempt_at is not None and cleanup.next_attempt_at > now:
+                return
+            if cleanup.expires_at <= now:
+                cleanup.auth_state_encrypted = None
+                cleanup.status = "manual_removal_required"
+                cleanup.last_error_code = "logout_unconfirmed"
+                cleanup.next_attempt_at = None
+                cleanup.expires_at = now + _TOMBSTONE_RETENTION
+                await self._drop_account_rows(db, cleanup, account)
+                return
+            auth_state: dict[str, object] | None = None
+            if cleanup.auth_state_encrypted is not None:
+                try:
+                    parsed = json.loads(
+                        unseal(
+                            cleanup.auth_state_encrypted,
+                            scope=VaultScope.channel_account(
+                                organization_id=cleanup.organization_id,
+                                account_id=cleanup.account_id,
+                                owner_user_id=cleanup.owner_user_id,
+                            ),
+                            key_version=cleanup.secret_key_version,
+                        )
+                    )
+                except (ValueError, TypeError):
+                    cleanup.status = "failed"
+                    cleanup.last_error_code = "auth_state_invalid"
+                    cleanup.next_attempt_at = now + timedelta(hours=1)
+                    return
+                if not isinstance(parsed, dict):
+                    cleanup.status = "failed"
+                    cleanup.last_error_code = "auth_state_invalid"
+                    cleanup.next_attempt_at = now + timedelta(hours=1)
+                    return
+                auth_state = parsed
+            attempt = cleanup.attempt_count + 1
+            cleanup.attempt_count = attempt
+            cleanup.last_attempt_at = now
+            cleanup.next_attempt_at = now + timedelta(seconds=min(60 * (2**min(attempt, 8)), 21600))
+            # Keep the row lock through the bounded bridge request. Local erase
+            # and retention sweeps take this same lock, so they cannot confirm
+            # erasure while this attempt still holds a plaintext auth snapshot.
+            try:
+                confirmed = await WhatsAppPersonalBridgeClient().stop(
+                    job.account_id, job.generation, auth_state
+                )
+            except WhatsAppPersonalBridgeError:
+                confirmed = False
+                error_code = "bridge_unavailable"
+            else:
+                error_code = "logout_unconfirmed"
+            if cleanup.status not in {"pending", "failed"}:
+                return
+            if confirmed:
+                await self._drop_account_rows(db, cleanup, account)
+                await db.delete(cleanup)
+            else:
+                cleanup.status = "failed"
+                cleanup.last_error_code = error_code
+
+    async def sweep(self) -> int:
+        """Revoke accounts after opt-out and dispatch due stop jobs with backoff."""
+        now = datetime.now(UTC)
+        enqueued = 0
+        async with _worker_db_context() as db:
+            if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
+                accounts = await cleanup_repo.accounts_for_sweep(db, disabled_orgs_only=False)
+            else:
+                accounts = await cleanup_repo.accounts_for_sweep(db, disabled_orgs_only=True)
+            linking = WhatsAppPersonalLinkingService(db)
+            for account in accounts:
+                if account.state != "disconnected":
+                    await linking._begin_unlink(account)
+                    enqueued += 1
+            for cleanup in await cleanup_repo.expired_cleanups(db, now=now):
+                account = await cleanup_repo.account_for_update(
+                    db,
+                    organization_id=cleanup.organization_id,
+                    account_id=cleanup.account_id,
+                )
+                current = await cleanup_repo.cleanup_by_id(
+                    db, cleanup_id=cleanup.id, for_update=True
+                )
+                if current is None or current.expires_at > now:
+                    continue
+                if current.status in {"pending", "failed"}:
+                    current.auth_state_encrypted = None
+                    current.status = "manual_removal_required"
+                    current.last_error_code = "logout_unconfirmed"
+                    current.next_attempt_at = None
+                    current.expires_at = now + _TOMBSTONE_RETENTION
+                    await self._drop_account_rows(db, current, account)
+                else:
+                    await db.delete(current)
+            for cleanup in await cleanup_repo.due_cleanups(db, now=now):
+                await linking._queue_stop(cleanup)
+                enqueued += 1
+        return enqueued
+
+    async def _drop_account_rows(
+        self,
+        db: AsyncSession,
+        cleanup: WhatsAppPersonalCleanup,
+        account: WhatsAppPersonalAccount | None,
+    ) -> None:
+        if account is not None and account.state == "disconnected":
+            await cleanup_repo.delete_owner_records(db, account_id=cleanup.account_id)
+            await cleanup_repo.delete_account(
+                db, organization_id=cleanup.organization_id, account_id=cleanup.account_id
+            )
+
+
+def _worker_db_context():
+    from app.db.session import get_worker_db_context
+
+    return get_worker_db_context()

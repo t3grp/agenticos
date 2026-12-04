@@ -1970,6 +1970,8 @@ class ChannelMessageRouter:
                 return "A system error occurred. Please try again later."
 
         if cmd == "/unlink":
+            if incoming.platform == "whatsapp_personal":
+                return "Use Settings → Personal WhatsApp to unlink this device safely."
             admitted, _issuer = await _admission()
             if not admitted:
                 return await self._invite_to_link(incoming, db)

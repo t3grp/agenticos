@@ -29,6 +29,7 @@ from app.api.routes.v1 import room_thread_context
 from app.api.routes.v1 import conversation_message_pins
 from app.api.routes.v1 import admin_conversations
 from app.api.routes.v1 import me_channel_link
+from app.api.routes.v1 import me_whatsapp_personal
 from app.api.routes.v1 import me_connected_accounts
 from app.api.routes.v1 import me_mcp_connections
 from app.api.routes.v1 import me_app_connections
@@ -332,6 +333,9 @@ v1_router.include_router(me_watches.router, prefix="/me/watches", tags=["me:watc
 
 v1_router.include_router(
     me_channel_link.router, prefix="/me/channel-link", tags=["me:channel-link"]
+)
+v1_router.include_router(
+    me_whatsapp_personal.router, prefix="/me/whatsapp-personal", tags=["me:whatsapp-personal"]
 )
 
 v1_router.include_router(agent.router, tags=["agent"])

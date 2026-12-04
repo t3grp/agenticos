@@ -1,0 +1,144 @@
+"""Consent linking has a human-only boundary and fail-closed bridge starts."""
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from fastapi import Response
+from pydantic import SecretStr
+
+from app.api.routes.v1 import me_whatsapp_personal
+from app.clients import whatsapp_personal_bridge as bridge
+from app.core.exceptions import (
+    AuthorizationError,
+    BadRequestError,
+    ConfigurationError,
+    ConflictError,
+)
+from app.core.permissions import AuthContext
+from app.repositories import whatsapp_personal_cleanup as cleanup_repo
+from app.schemas.whatsapp_personal import WhatsAppPersonalQr, WhatsAppPersonalWarnings
+from app.services import whatsapp_personal_linking as linking
+from app.services.whatsapp_personal_linking import _human_session
+
+pytestmark = [pytest.mark.anyio, pytest.mark.security]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"api_key_id": uuid4()},
+        {"key_internal": True},
+        {"is_impersonated": True},
+        {"fired_as_creator": "schedule"},
+        {"source_run_id": uuid4()},
+        {"source_conversation_id": uuid4()},
+        {"channel_identity_id": uuid4()},
+        {"subject_is_publisher_fallback": True},
+        {"routine_id": uuid4()},
+        {"is_workflow": True},
+    ],
+)
+def test_linking_requires_a_signed_in_human_session(changes):
+    ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role="member")
+    with pytest.raises(AuthorizationError):
+        _human_session(replace(ctx, **changes))
+
+
+async def test_delayed_start_after_worker_and_bridge_restart_stays_fail_closed(monkeypatch):
+    """A resumed pre-crash worker cannot start after revocation or restart.
+
+    The bridge currently lacks durable generation revocation, so an operator
+    setting the existing deployment flag cannot bypass this source-level gate.
+    """
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    monkeypatch.setattr(bridge, "_DURABLE_START_FENCING_IMPLEMENTED", False)
+    client = bridge.WhatsAppPersonalBridgeClient()
+    with pytest.raises(bridge.WhatsAppPersonalBridgeError) as error:
+        await client.start(uuid4(), uuid4())
+    assert error.value.code == "bridge_unavailable"
+
+
+def test_start_availability_stays_false_until_bridge_fencing_is_implemented():
+    assert bridge.available_for_start() is False
+
+
+def test_bridge_stop_rejects_dns_names_even_when_allowlisted(monkeypatch):
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr("s" * 32))
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://bridge.internal")
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"bridge.internal"})
+    with pytest.raises(bridge.WhatsAppPersonalBridgeError):
+        bridge._origin(starting=False)
+
+
+async def test_personal_start_requires_opt_in_and_explicit_warnings(monkeypatch):
+    ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner")
+    service = linking.WhatsAppPersonalLinkingService(AsyncMock())
+    service._owner = AsyncMock(return_value=(ctx.user_id, False))
+    warnings = WhatsAppPersonalWarnings(
+        terms_and_number_ban_risk=True,
+        full_server_device_access=True,
+        unofficial_protocol_breakage=True,
+    )
+    with pytest.raises(ConflictError):
+        await service.start(
+            ctx,
+            agent_id=uuid4(),
+            consent_version=linking.CONSENT_VERSION,
+            warnings=warnings,
+        )
+
+    service._owner.return_value = (ctx.user_id, True)
+    with pytest.raises(BadRequestError):
+        await service.start(
+            ctx,
+            agent_id=uuid4(),
+            consent_version=linking.CONSENT_VERSION,
+            warnings=WhatsAppPersonalWarnings(
+                terms_and_number_ban_risk=True,
+                full_server_device_access=False,
+                unofficial_protocol_breakage=True,
+            ),
+        )
+
+    monkeypatch.setattr(linking, "available_for_start", lambda: False)
+    with pytest.raises(ConfigurationError):
+        await service.start(
+            ctx,
+            agent_id=uuid4(),
+            consent_version=linking.CONSENT_VERSION,
+            warnings=warnings,
+        )
+
+
+async def test_qr_route_disables_caching(monkeypatch):
+    expires_at = datetime.now(UTC) + timedelta(seconds=30)
+    fake_service = SimpleNamespace(
+        qr=AsyncMock(return_value=WhatsAppPersonalQr(qr_code="opaque-qr", expires_at=expires_at))
+    )
+    monkeypatch.setattr(
+        me_whatsapp_personal,
+        "WhatsAppPersonalLinkingService",
+        lambda _db: fake_service,
+    )
+    response = Response()
+    result = await me_whatsapp_personal.read_qr(
+        response,
+        AsyncMock(),
+        AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner"),
+    )
+    assert result.qr_code == "opaque-qr"
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+async def test_sweep_filters_disconnected_accounts_before_limit():
+    db = AsyncMock()
+    result = SimpleNamespace(scalars=lambda: SimpleNamespace(all=list))
+    db.execute.return_value = result
+    await cleanup_repo.accounts_for_sweep(db, disabled_orgs_only=False, limit=3)
+    query = str(db.execute.await_args.args[0])
+    assert "whatsapp_personal_accounts.state != :state_1" in query
+    assert "LIMIT" in query

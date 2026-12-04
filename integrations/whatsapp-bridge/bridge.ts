@@ -12,6 +12,7 @@ const silent = {
   level: 'silent', child() { return this; },
   trace() {}, debug() {}, info() {}, warn() {}, error() {}
 };
+const DEFAULT_LOGOUT_TIMEOUT_MS = 8_000;
 export const defaultSocket = (auth: AuthenticationState) => makeWASocket({
   auth, logger: silent, emitOwnEvents: false, markOnlineOnConnect: false,
   syncFullHistory: false, shouldSyncHistoryMessage: () => false,
@@ -20,11 +21,16 @@ export const defaultSocket = (auth: AuthenticationState) => makeWASocket({
 type Socket = Pick<ReturnType<typeof defaultSocket>, 'ev'|'user'|'sendMessage'|'logout'|'end'>;
 type SocketFactory = (state: AuthenticationState) => Socket;
 type Callback = (route: 'auth-state'|'status'|'message', body: Record<string, unknown>) => Promise<void>;
+type StopOutcome = { state: 'stopped' } | { state: 'pending'; request_sent: boolean };
 type Session = {
   account: string; generation: string; allowed: Set<string>; admittedChats: Set<string>;
   contacts: Map<string, string>; auth: ReturnType<typeof memoryAuth>;
   socket?: Socket; open: boolean; retries: number; timer?: NodeJS.Timeout;
   lastSent: number; busy: boolean;
+};
+type Cleanup = {
+  account: string; generation: string; session?: Session;
+  inFlight?: Promise<StopOutcome>;
 };
 export function directJid(value: unknown): string | undefined {
   if (typeof value !== 'string') return;
@@ -39,8 +45,19 @@ export class Bridge {
   readonly factory: SocketFactory;
   readonly callback: Callback;
   readonly secret: string;
-  constructor(secret: string, callback: Callback, factory: SocketFactory = defaultSocket) {
+  private readonly logoutTimeoutMs: number;
+  private readonly cleanups = new Map<string, Cleanup>();
+  private readonly revoked = new Set<string>();
+  private readonly currentGenerations = new Map<string, string>();
+  constructor(
+    secret: string, callback: Callback, factory: SocketFactory = defaultSocket,
+    logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS
+  ) {
     this.secret = secret; this.callback = callback; this.factory = factory;
+    this.logoutTimeoutMs = logoutTimeoutMs;
+  }
+  private generationKey(account: string, generation: string) {
+    return account + ':' + generation;
   }
   private call(s: Session, route: Parameters<Callback>[0], fields: Record<string, unknown>) {
     if (this.sessions.get(s.account) !== s) throw new Refused(409);
@@ -62,12 +79,17 @@ export class Bridge {
     return jid === directJid(s.socket?.user?.id) || jid === directJid(s.socket?.user?.lid);
   }
   async start(account: string, generation: string, saved: object|null, allowed: string[]) {
+    const key = this.generationKey(account,generation);
+    if (this.revoked.has(key)) throw new Refused(409);
+    const currentGeneration = this.currentGenerations.get(account);
+    if (currentGeneration && currentGeneration !== generation) throw new Refused(409);
     const existing = this.sessions.get(account);
     if (existing) {
       if (existing.generation !== generation || !existing.socket && !existing.timer) throw new Refused(409);
       existing.allowed = new Set(allowed);
       return;
     }
+    this.currentGenerations.set(account,generation);
     const s: Session = {
       account, generation, allowed: new Set(allowed), contacts: new Map(), admittedChats: new Set(),
       open: false, retries: 0, lastSent: 0, busy: false,
@@ -77,7 +99,11 @@ export class Bridge {
       })
     };
     this.sessions.set(account, s);
-    try { this.connect(s); } catch { this.sessions.delete(account); throw new Refused(502); }
+    try { this.connect(s); } catch {
+      this.sessions.delete(account);
+      if (this.currentGenerations.get(account) === generation) this.currentGenerations.delete(account);
+      throw new Refused(502);
+    }
   }
   private fail(s: Session, reason: string) {
     if (this.sessions.get(s.account) !== s) return;
@@ -179,21 +205,129 @@ export class Bridge {
       return id;
     } finally { s.busy = false; }
   }
-  async stop(account: string, generation: string, logout: boolean) {
-    const s = this.sessions.get(account);
-    if (!s) {
-      if (logout) throw new Refused(409);
-      return;
+  private logoutSession(account: string, generation: string, saved: object): Session {
+    return {
+      account, generation, allowed: new Set(), contacts: new Map(), admittedChats: new Set(),
+      auth: memoryAuth(saved,async () => {}),
+      open: false, retries: 0, lastSent: 0, busy: false
+    };
+  }
+  private waitForSocketOpen(socket: Socket): { promise: Promise<boolean>; cancel: () => void } {
+    let cancel = () => {};
+    const promise = new Promise<boolean>(resolve => {
+      let settled = false;
+      let onUpdate: (update: {connection?: string}) => void;
+      const finish = (opened: boolean) => {
+        if (settled) return;
+        settled = true;
+        socket.ev.off('connection.update',onUpdate);
+        resolve(opened);
+      };
+      onUpdate = (update: {connection?: string}) => {
+        if (update.connection === 'open') finish(true);
+        else if (update.connection === 'close') finish(false);
+      };
+      cancel = () => finish(false);
+      socket.ev.on('connection.update',onUpdate);
+    });
+    return {promise,cancel};
+  }
+  private async attemptLogout(cleanup: Cleanup): Promise<StopOutcome> {
+    const s = cleanup.session;
+    if (!s) return {state:'pending',request_sent:false};
+    const jid = s.auth.state.creds.me?.id;
+    if (!jid || !directJid(jid)) {
+      if (s.socket) {
+        try { s.socket.end(undefined); }
+        catch { /* missing identity still cannot confirm remote logout */ }
+        s.socket = undefined;
+      }
+      cleanup.session = undefined;
+      return {state:'pending',request_sent:false};
     }
-    if (s.generation !== generation) throw new Refused(409);
-    this.sessions.delete(account);
-    if (s.timer) clearTimeout(s.timer);
-    try {
-      if (logout) {
-        if (!s.socket) throw new Refused(409);
-        await s.socket.logout();
+    let socket = s.socket;
+    if (!socket) {
+      try {
+        socket = this.factory(s.auth.state);
+        s.socket = socket;
+      } catch {
+        cleanup.session = undefined;
+        return {state:'pending',request_sent:false};
       }
     }
-    finally { s.socket?.end(undefined); }
+    let timeout: NodeJS.Timeout | undefined;
+    const readiness = s.open ? undefined : this.waitForSocketOpen(socket);
+    let requestSent = false;
+    try {
+      requestSent = await Promise.race([
+        Promise.resolve().then(async () => {
+          if (readiness && !await readiness.promise) return false;
+          await socket.logout();
+          return true;
+        }).catch(() => {
+          // Baileys may emit this locally after sending logout; it is not proof
+          // that WhatsApp removed the linked device.
+          return false;
+        }),
+        new Promise<boolean>(resolve => {
+          timeout = setTimeout(() => resolve(false),this.logoutTimeoutMs);
+        })
+      ]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+      readiness?.cancel();
+    }
+    if (s.socket === socket) s.socket = undefined;
+    try { socket.end(undefined); }
+    catch { /* the remote logout remains unconfirmed and will be retried */ }
+    cleanup.session = undefined;
+    return {state:'pending',request_sent:requestSent};
+  }
+  async stop(account: string, generation: string, logout: boolean, saved?: object|null): Promise<StopOutcome> {
+    const key = this.generationKey(account,generation);
+    if (!logout) {
+      const s = this.sessions.get(account);
+      if (s?.generation === generation) {
+        this.sessions.delete(account);
+        if (s.timer) clearTimeout(s.timer);
+        s.socket?.end(undefined);
+        s.socket = undefined;
+        if (this.currentGenerations.get(account) === generation) this.currentGenerations.delete(account);
+      }
+      return {state:'stopped'};
+    }
+    this.revoked.add(key);
+    if (this.currentGenerations.get(account) === generation) this.currentGenerations.delete(account);
+    let cleanup = this.cleanups.get(key);
+    if (!cleanup) {
+      const active = this.sessions.get(account);
+      cleanup = {
+        account, generation,
+        session: active?.generation === generation ? active : undefined
+      };
+      if (active?.generation === generation) {
+        this.sessions.delete(account);
+        if (active.timer) clearTimeout(active.timer);
+        active.timer = undefined;
+      }
+      this.cleanups.set(key,cleanup);
+    }
+    if (cleanup.inFlight) return cleanup.inFlight;
+    if (!cleanup.session && saved) {
+      try { cleanup.session = this.logoutSession(account,generation,saved); }
+      catch {
+        this.cleanups.delete(key);
+        return {state:'pending',request_sent:false};
+      }
+    }
+    const operation = Promise.resolve().then(() => this.attemptLogout(cleanup!));
+    cleanup.inFlight = operation;
+    try {
+      const outcome = await operation;
+      return outcome;
+    } finally {
+      cleanup.inFlight = undefined;
+      this.cleanups.delete(key);
+    }
   }
 }

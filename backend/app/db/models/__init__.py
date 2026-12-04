@@ -58,6 +58,7 @@ from app.db.models.channel_identity import ChannelIdentity
 from app.db.models.channel_link_request import ChannelLinkRequest
 from app.db.models.channel_session import ChannelSession
 from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+from app.db.models.whatsapp_personal_cleanup import WhatsAppPersonalCleanup
 from app.db.models.organization import Invitation, Organization, OrganizationMember
 from app.db.models.audit_log import AppAdminAuditLog
 from app.db.models.audit_checkpoint import AppAdminAuditCheckpoint
@@ -382,6 +383,7 @@ __all__ = [
     "ChannelLinkRequest",
     "ChannelSession",
     "WhatsAppPersonalAccount",
+    "WhatsAppPersonalCleanup",
     "Organization",
     "OrganizationMember",
     "Invitation",

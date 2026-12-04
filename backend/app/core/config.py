@@ -67,6 +67,15 @@ class Settings(BaseSettings):
     WHATSAPP_BRIDGE_SHARED_SECRET: SecretStr = SecretStr("")
     """Private bridge credential; unset disables all bridge endpoints."""
 
+    WHATSAPP_PERSONAL_BRIDGE_ENABLED: bool = False
+    """Deployment gate for starting personal WhatsApp sessions; off by default."""
+
+    WHATSAPP_PERSONAL_BRIDGE_URL: str | None = None
+    """HTTPS origin for the private WhatsApp bridge; never follows redirects."""
+
+    WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS: set[str] = Field(default_factory=set)
+    """Exact host allowlist for the private bridge URL; no wildcards are accepted."""
+
     # Personal provider accounts and native conversation runtimes. Each person
     # answers for their own account's terms; these switches let an operator
     # withhold a runtime or attest plan-usage eligibility.

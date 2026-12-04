@@ -169,6 +169,23 @@ class ChannelMessage(Payload):
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
 
+class StartWhatsAppPersonal(Payload):
+    """Start one consented personal account generation; no credential payload."""
+
+    account_id: UUID
+    organization_id: UUID
+    generation: UUID
+
+
+class StopWhatsAppPersonal(Payload):
+    """Retry one old-generation logout from its private cleanup record."""
+
+    cleanup_id: UUID
+    account_id: UUID
+    organization_id: UUID
+    generation: UUID
+
+
 class EmailDelivery(Payload):
     organization_id: UUID
     bot_id: UUID
@@ -1186,6 +1203,31 @@ PROCESS_CHANNEL_DELIVERY = Task(
     timeout=timedelta(hours=1),
     priority=Priority.INTERACTIVE,
 )
+START_WHATSAPP_PERSONAL = Task(
+    kind="start-whatsapp-personal",
+    payload_type=StartWhatsAppPersonal,
+    pool=Pool.SYSTEM,
+    max_attempts=3,
+    timeout=timedelta(seconds=30),
+    priority=Priority.INTERACTIVE,
+)
+STOP_WHATSAPP_PERSONAL = Task(
+    kind="stop-whatsapp-personal",
+    payload_type=StopWhatsAppPersonal,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(seconds=30),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Wait for the next cleanup sweep or remove the device in WhatsApp Linked devices",
+)
+SWEEP_WHATSAPP_PERSONAL = Task(
+    kind="sweep-whatsapp-personal",
+    payload_type=Tick,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(minutes=2),
+    priority=Priority.SCHEDULED,
+)
 
 PROCESS_EMAIL_DELIVERY = Task(
     kind="process-email-delivery",
@@ -1241,6 +1283,9 @@ TASKS: dict[str, TaskKind] = {
     task.kind: task
     for task in (
         RUN_NETWORK_CONNECTION,
+        START_WHATSAPP_PERSONAL,
+        STOP_WHATSAPP_PERSONAL,
+        SWEEP_WHATSAPP_PERSONAL,
         PROCESS_CHANNEL_CONTROL,
         PROCESS_CHANNEL_MESSAGE,
         PROCESS_CHANNEL_DELIVERY,

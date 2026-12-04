@@ -240,7 +240,11 @@ class ChannelLinkService:
 
     async def linked(self, user_id: UUID) -> list[ChannelIdentity]:
         """The chat accounts this person has connected."""
-        return await channel_identity_repo.list_for_user(self.db, user_id=user_id)
+        return [
+            identity
+            for identity in await channel_identity_repo.list_for_user(self.db, user_id=user_id)
+            if identity.platform != "whatsapp_personal"
+        ]
 
     async def places(
         self, user_id: UUID, identities: list[ChannelIdentity]

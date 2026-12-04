@@ -1,0 +1,322 @@
+"""Tenant isolation, cleanup races, and the account-delete trigger use Postgres."""
+
+import asyncio
+import importlib.util
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Session
+
+from app.core.permissions import AuthContext
+from app.db.models.channel_bot import ChannelBot
+from app.db.models.channel_identity import ChannelIdentity
+from app.db.models.organization import OrganizationMember
+from app.db.models.whatsapp_personal_cleanup import WhatsAppPersonalCleanup
+from app.repositories import whatsapp_personal_cleanup as cleanup_repo
+from app.repositories import whatsapp_personal_provisioning
+from app.services.whatsapp_personal_linking import (
+    WhatsAppPersonalCleanupService,
+    WhatsAppPersonalLinkingService,
+)
+from app.worker.jobs import StopWhatsAppPersonal
+from tests.integration.workflow_run_support import seed_member
+
+pytestmark = [pytest.mark.anyio, pytest.mark.security]
+
+
+async def test_owner_account_lookup_is_scoped_by_tenant_and_owner(db: AsyncSession):
+    owner, org = await seed_member(db)
+    other_owner, other_org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+
+    assert await cleanup_repo.owner_account(
+        db, organization_id=org.id, user_id=owner.id
+    ) is account
+    assert await cleanup_repo.owner_account(
+        db, organization_id=org.id, user_id=other_owner.id
+    ) is None
+    assert await cleanup_repo.owner_account(
+        db, organization_id=other_org.id, user_id=owner.id
+    ) is None
+
+
+def _migration():
+    path = Path(__file__).parents[2] / "alembic/versions/0397_whatsapp_personal_cleanup.py"
+    spec = importlib.util.spec_from_file_location("whatsapp_personal_cleanup_migration", path)
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    return migration
+
+
+async def test_membership_cascade_preserves_unknown_disconnected_as_manual_and_cleans_rows(
+    db: AsyncSession,
+):
+    migration = _migration()
+
+    def install(session: Session) -> None:
+        connection = session.connection()
+        connection.execute(text("DROP TRIGGER IF EXISTS whatsapp_personal_cleanup_before_delete ON whatsapp_personal_accounts"))
+        connection.execute(text("DROP FUNCTION IF EXISTS preserve_whatsapp_personal_cleanup_before_delete()"))
+        connection.execute(text("DROP TABLE IF EXISTS whatsapp_personal_cleanups CASCADE"))
+        connection.execute(text("ALTER TABLE whatsapp_personal_accounts DROP COLUMN IF EXISTS bridge_start_lease_until"))
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+
+    await db.run_sync(install)
+    owner, org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.state = "disconnected"
+    db.add(
+        ChannelIdentity(
+            platform="whatsapp_personal",
+            server_url=str(account.id),
+            platform_user_id="synthetic-device",
+            user_id=owner.id,
+        )
+    )
+    member = await db.scalar(
+        select(OrganizationMember).where(
+            OrganizationMember.organization_id == org.id,
+            OrganizationMember.user_id == owner.id,
+        )
+    )
+    await db.flush()
+    assert member is not None
+    await db.delete(member)
+    await db.flush()
+
+    cleanup = await db.scalar(
+        select(WhatsAppPersonalCleanup).where(
+            WhatsAppPersonalCleanup.account_id == account.id
+        )
+    )
+    assert cleanup is not None
+    assert cleanup.status == "manual_removal_required"
+    assert cleanup.auth_state_encrypted is None
+    assert await db.scalar(select(ChannelBot.id).where(ChannelBot.id == account.id)) is None
+    assert await db.scalar(
+        select(ChannelIdentity.id).where(
+            ChannelIdentity.platform == "whatsapp_personal",
+            ChannelIdentity.server_url == str(account.id),
+        )
+    ) is None
+
+    never_owner, never_org = await seed_member(db)
+    never = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=never_org.id,
+        user_id=never_owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    db.add(
+        ChannelIdentity(
+            platform="whatsapp_personal",
+            server_url=str(never.id),
+            platform_user_id="synthetic-never-paired",
+            user_id=never_owner.id,
+        )
+    )
+    never_member = await db.scalar(
+        select(OrganizationMember).where(
+            OrganizationMember.organization_id == never_org.id,
+            OrganizationMember.user_id == never_owner.id,
+        )
+    )
+    await db.flush()
+    assert never_member is not None
+    await db.delete(never_member)
+    await db.flush()
+    assert await db.scalar(
+        select(WhatsAppPersonalCleanup.id).where(
+            WhatsAppPersonalCleanup.account_id == never.id
+        )
+    ) is None
+    assert await db.scalar(select(ChannelBot.id).where(ChannelBot.id == never.id)) is None
+    assert await db.scalar(
+        select(ChannelIdentity.id).where(
+            ChannelIdentity.platform == "whatsapp_personal",
+            ChannelIdentity.server_url == str(never.id),
+        )
+    ) is None
+
+    erased_owner, erased_org = await seed_member(db)
+    erased = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=erased_org.id,
+        user_id=erased_owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    erased.state = "disconnected"
+    erased_generation = erased.authorization_generation
+    erased.authorization_generation = uuid4()
+    db.add(
+        WhatsAppPersonalCleanup(
+            organization_id=erased_org.id,
+            owner_user_id=erased_owner.id,
+            account_id=erased.id,
+            generation=erased_generation,
+            auth_state_encrypted=None,
+            secret_key_version=1,
+            status="local_erased",
+            expires_at=datetime.now(UTC) + timedelta(days=90),
+        )
+    )
+    erased_member = await db.scalar(
+        select(OrganizationMember).where(
+            OrganizationMember.organization_id == erased_org.id,
+            OrganizationMember.user_id == erased_owner.id,
+        )
+    )
+    await db.flush()
+    assert erased_member is not None
+    await db.delete(erased_member)
+    await db.flush()
+    assert len(
+        list(
+            (
+                await db.execute(
+                    select(WhatsAppPersonalCleanup).where(
+                        WhatsAppPersonalCleanup.account_id == erased.id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    ) == 1
+    await db.rollback()
+
+
+async def test_local_erasure_waits_for_stop_and_survives_its_failed_result(
+    db: AsyncSession, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+):
+    import app.services.whatsapp_personal_linking as linking_module
+
+    owner, org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.state = "authenticated"
+    account.linked_at = datetime.now(UTC)
+    account.auth_state_encrypted = "synthetic-sealed-state"
+    ctx = AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
+    await WhatsAppPersonalLinkingService(db).unlink(ctx)
+    cleanup = await cleanup_repo.owner_cleanup(
+        db, organization_id=org.id, user_id=owner.id
+    )
+    assert cleanup is not None
+    job = StopWhatsAppPersonal(
+        cleanup_id=cleanup.id,
+        account_id=cleanup.account_id,
+        organization_id=cleanup.organization_id,
+        generation=cleanup.generation,
+    )
+    await db.commit()
+
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def worker_db_context():
+        async with factory() as session:
+            try:
+                yield session
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
+
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def hold_stop(*_args, **_kwargs) -> bool:
+        entered.set()
+        await release.wait()
+        return False
+
+    monkeypatch.setattr(linking_module, "_worker_db_context", worker_db_context)
+    monkeypatch.setattr(linking_module, "unseal", lambda *_args, **_kwargs: "{}")
+    monkeypatch.setattr(
+        linking_module.WhatsAppPersonalBridgeClient, "stop", hold_stop
+    )
+    stop_task = asyncio.create_task(WhatsAppPersonalCleanupService().stop(job))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+
+    async with factory() as erase_db:
+        erase_task = asyncio.create_task(
+            WhatsAppPersonalLinkingService(erase_db).erase_locally(
+                ctx, confirmed=True
+            )
+        )
+        await asyncio.sleep(0.1)
+        assert not erase_task.done()
+        release.set()
+        await stop_task
+        result = await erase_task
+        await erase_db.commit()
+        stored = await cleanup_repo.cleanup_by_id(erase_db, cleanup_id=cleanup.id)
+        assert result.state == "unlinked"
+        assert stored is not None
+        assert stored.status == "local_erased"
+        assert stored.auth_state_encrypted is None
+
+
+async def test_disconnected_rows_do_not_starve_sweep_selection(db: AsyncSession):
+    from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+
+    disconnected_owner, disconnected_org = await seed_member(db)
+    active_owner, active_org = await seed_member(db)
+    disconnected = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=disconnected_org.id,
+        user_id=disconnected_owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    disconnected.state = "disconnected"
+    active = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=active_org.id,
+        user_id=active_owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    await db.flush()
+    # Disconnected rows are cleanup records, not account-sweep work; excluding
+    # them before LIMIT ensures one cannot starve the active pairing account.
+    rows = await cleanup_repo.accounts_for_sweep(db, disabled_orgs_only=False, limit=1)
+    assert [row.id for row in rows] == [active.id]
+    assert await db.scalar(
+        select(WhatsAppPersonalAccount.id).where(WhatsAppPersonalAccount.id == disconnected.id)
+    ) == disconnected.id
