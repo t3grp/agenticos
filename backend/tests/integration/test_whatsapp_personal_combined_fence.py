@@ -3,7 +3,7 @@
 import asyncio
 import os
 import socket
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
 
@@ -31,10 +31,8 @@ async def _child_diagnostics(process) -> str:
     """Read a bounded synthetic-child error without waiting for a live process to exit."""
     stderr = b""
     if process.stderr is not None:
-        try:
+        with suppress(TimeoutError):
             stderr = await asyncio.wait_for(process.stderr.read(4096), 0.25)
-        except TimeoutError:
-            pass
     detail = stderr.decode(errors="replace").replace(
         "synthetic-test-secret-0123456789-abcdef", "[redacted]"
     )
@@ -101,9 +99,11 @@ async def test_paused_owned_start_unlink_closure_death_restart(
     await harness.start_bridge_proxy(port)
     origin = f"https://127.0.0.1:{harness.bridge_port}"
     processes = []
+    harness.children = processes
     node_pids = []
 
     async def launch(*, pause: bool, script: str = "synthetic_owned_start.ts"):
+        harness.phase = "launch"
         args = [
             "sudo",
             "-n",
@@ -154,6 +154,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
             assert await bounded_helper("sudo", "-n", "kill", f"-{name}", str(pid)) == 0
 
     async def kill_group(process):
+        harness.phase = "intentional-child-kill"
         await bounded_helper("sudo", "-n", "kill", "-KILL", "--", f"-{process.pid}")
         await asyncio.wait_for(process.wait(), 10)
 
@@ -186,6 +187,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
         # Exercise the actual production entrypoint through the same mTLS and
         # PostgreSQL verifier before running the synthetic socket race.
         baseline = await launch(pause=False, script="server.ts")
+        harness.phase = "baseline-boot-poll"
         baseline_boot = None
         try:
             async with asyncio.timeout(10):
@@ -224,6 +226,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                 await raw.get(f"{origin}/internal/v1/boot", headers=replay_headers)
             ).status_code == 401
         assert await bounded_helper("sudo", "-n", "kill", "-STOP", "--", f"-{baseline.pid}") == 0
+        harness.phase = "baseline-stopped"
         rival = await launch(pause=False)
         assert await asyncio.wait_for(rival.wait(), 10) != 0
         assert rival.stderr is not None
@@ -231,6 +234,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
         await kill_group(baseline)
         first = await launch(pause=True)
         first_pid = await ready(first)
+        harness.phase = "owner-ready"
         task = asyncio.create_task(WhatsAppPersonalCleanupService().start(job))
         assert first.stdout is not None
         assert await asyncio.wait_for(first.stdout.readline(), 10) == b"factory-paused\n"
@@ -349,6 +353,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
             await kill_group(restarted)
             node_pids.remove(restarted_pid)
     finally:
+        harness.phase = "cleanup"
         failures = []
 
         async def cleanup(label, action):
@@ -473,6 +478,8 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         await harness.close()
         raise
     pending = None
+    harness.children = [process]
+    harness.phase = "owner-starting"
     writes = 0
     paused = asyncio.Event()
     resume = asyncio.Event()
@@ -535,6 +542,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         await harness.start_bridge_proxy(port, handler=forward)
         origin = f"https://127.0.0.1:{harness.bridge_port}"
         await _child_ready(process)
+        harness.phase = "owner-ready"
         async with harness.client(timeout=10) as client:
             boot = (await client.get(f"{origin}/internal/v1/boot")).json()["boot_id"]
             response = await client.post(
@@ -559,6 +567,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         )
         adapter = WhatsAppPersonalAdapter()
         with pytest.raises(bridge_client.WhatsAppPersonalBridgeError, match="send_unconfirmed"):
+            harness.phase = "intentional-response-drop"
             await adapter.send_message(token, message)
         assert await asyncio.wait_for(process.stdout.readline(), 10) == b"socket-write\n"
         with pytest.raises(bridge_client.WhatsAppPersonalBridgeError, match="send_unconfirmed"):
@@ -574,6 +583,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
             reply_to_message_id="synthetic-late",
         )
         pending = asyncio.create_task(adapter.send_message(token, late))
+        harness.phase = "paused-late-send"
         await asyncio.wait_for(paused.wait(), 10)
         async with factory() as unlink_db, unlink_db.begin():
             accepted = await WhatsAppPersonalLinkingService(unlink_db).unlink(
@@ -603,6 +613,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(process.stdout.readline(), 0.3)
     finally:
+        harness.phase = "cleanup"
         resume.set()
         failures = []
 
@@ -973,9 +984,11 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
     await harness.start_bridge_proxy(port)
     origin = f"https://127.0.0.1:{harness.bridge_port}"
     processes = []
+    harness.children = processes
     tasks = []
 
     async def launch(expect_failure=False):
+        harness.phase = "launch"
         process = await asyncio.create_subprocess_exec(
             "sudo",
             "-n",
@@ -1013,6 +1026,7 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
         return process, int(line.removeprefix(b"ready:"))
 
     async def kill_group(process):
+        harness.phase = "intentional-child-kill"
         killer = await asyncio.create_subprocess_exec(
             "sudo", "-n", "kill", "-KILL", "--", f"-{process.pid}"
         )
@@ -1026,6 +1040,7 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
 
     try:
         first, first_pid = await launch()
+        harness.phase = "owner-ready"
         async with harness.client(timeout=20) as client:
             boot = (await client.get(f"{origin}/internal/v1/boot")).json()["boot_id"]
             path = f"{origin}/internal/v1/accounts/{account_id}"
@@ -1133,6 +1148,7 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
             assert accepted.status_code == 200
             assert await asyncio.wait_for(restarted.stdout.readline(), 10) == b"socket-created\n"
     finally:
+        harness.phase = "cleanup"
         release.set()
         failures = []
         for task in tasks:

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import shutil
 import socket
 import ssl
@@ -26,6 +27,8 @@ from app.repositories import (
     whatsapp_personal_cleanup,
 )
 from app.whatsapp_private import app
+
+logger = logging.getLogger(__name__)
 
 
 class SignedControl(httpx.Auth):
@@ -66,6 +69,17 @@ class SignedMtlsHarness:
         self.proxy = None
         self.backend_proxy = None
         self.connections: set[asyncio.Task] = set()
+        self.phase = "setup"
+        self.children = []
+
+    def proxy_failure(self, stage, error):
+        logger.warning(
+            "synthetic proxy failure phase=%s stage=%s error=%s child_returncodes=%s",
+            self.phase,
+            stage,
+            type(error).__name__,
+            [child.returncode for child in self.children[-8:]],
+        )
 
     def _certificates(self):
         openssl = shutil.which("openssl")
@@ -297,6 +311,7 @@ class SignedMtlsHarness:
             task = asyncio.current_task()
             self.connections.add(task)
             upstream_writer = None
+            stage = "handler" if handler is not None else "connect"
             try:
                 if handler is not None:
                     await handler(reader, writer)
@@ -304,6 +319,7 @@ class SignedMtlsHarness:
                 upstream_reader, upstream_writer = await asyncio.open_connection(
                     "127.0.0.1", bridge_port
                 )
+                stage = "copy"
 
                 async def copy(source, destination):
                     while data := await source.read(65536):
@@ -312,6 +328,9 @@ class SignedMtlsHarness:
                     destination.close()
 
                 await asyncio.gather(copy(reader, upstream_writer), copy(upstream_reader, writer))
+            except Exception as error:
+                self.proxy_failure(stage, error)
+                raise
             finally:
                 if upstream_writer is not None:
                     upstream_writer.close()
