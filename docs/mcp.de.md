@@ -1,5 +1,5 @@
 ---
-source_sha: "e615c02f1dbb"
+source_sha: "c2db888f8405"
 ---
 
 # MCP — die Tools, die hier niemand schreiben muss { #mcp-the-tools-nobody-here-has-to-write }
@@ -1415,6 +1415,8 @@ Registrieren Sie die genaue Callback-Adresse aus dem Verbindungsdialog und geben
 Sie dort Client-ID und Geheimnis ein. Chat benötigt zusätzlich eine konfigurierte
 Chat-App, Classroom eine Testklasse und einen Testschüler.
 Siehe [Googles Anleitung](https://developers.google.com/workspace/guides/configure-mcp-servers).
+
+Solange eine Organisation ihren Google-OAuth-Client nicht gespeichert hat, werden neue von Google gehostete Einträge in den kuratierten Listen, den Registry-Listen und den Google-Triggerportalen ausgeblendet. Bereits verbundene Konten bleiben verwaltbar.
 
 Verbindungen zu Googles gehosteten MCP-Servern öffnen vor der Anmeldung die erforderliche Client-Einrichtung mit Weiterleitungs-URL und einem Link zu Googles Anleitung. Client-ID und Secret sind erforderlich; AgenticOS versucht keine automatische Client-Registrierung bei Google. Lehnen andere Anbieter die Registrierung ab, erscheinen Hinweise zur Behebung statt einer allgemeinen Ablehnung.
 

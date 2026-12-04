@@ -153,6 +153,16 @@ async def for_connections(
     return list(result.scalars().all())
 
 
+async def with_hosts(db: AsyncSession, *, hosts: frozenset[str]) -> list[tuple[str, str]]:
+    """Return IDs and URLs at exact hosts for a caller's visibility filter."""
+    result = await db.execute(
+        select(McpRegistryServer.id, McpRegistryServer.url).where(
+            func.lower(McpRegistryServer.host).in_(hosts)
+        )
+    )
+    return list(result.tuples().all())
+
+
 async def listings(db: AsyncSession) -> list[tuple[str, str]]:
     """Every mirrored server as `(id, url)` - what the catalog check calls."""
     result = await db.execute(

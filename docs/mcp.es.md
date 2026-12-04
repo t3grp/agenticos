@@ -1,5 +1,5 @@
 ---
-source_sha: "e615c02f1dbb"
+source_sha: "c2db888f8405"
 ---
 
 # MCP — las herramientas que aquí nadie tiene que escribir { #mcp-the-tools-nobody-here-has-to-write }
@@ -1400,6 +1400,8 @@ Registra la dirección callback exacta del diálogo de conexión e introduce all
 el ID y el secreto del cliente. Chat también requiere una aplicación Chat
 configurada; Classroom necesita una clase y un alumno de prueba.
 Consulta [la guía de Google](https://developers.google.com/workspace/guides/configure-mcp-servers).
+
+Hasta que una organización guarde su cliente OAuth de Google, las nuevas entradas alojadas por Google se ocultan en las listas del catálogo y del registro, así como en los portales de activadores de Google. Las cuentas ya conectadas se pueden seguir administrando.
 
 Las conexiones a los servidores MCP alojados por Google abren la configuración obligatoria del cliente antes de iniciar sesión, con la URL de redirección y un enlace a la guía de Google. El ID y el secreto son obligatorios; AgenticOS no intenta registrar el cliente automáticamente en Google. Si otro proveedor rechaza el registro, se muestran instrucciones de recuperación en lugar de un rechazo genérico.
 
