@@ -10,7 +10,7 @@ from app.db.models.user import User
 from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
 
 
-def _admitted_query() -> Select[tuple[WhatsAppPersonalAccount]]:
+def _admitted_query() -> Select[WhatsAppPersonalAccount]:
     account = WhatsAppPersonalAccount
     return (
         select(account)

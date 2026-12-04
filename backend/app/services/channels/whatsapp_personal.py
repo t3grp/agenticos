@@ -48,6 +48,7 @@ class WhatsAppPersonalAdapter(ChannelAdapter):
         if (
             not isinstance(chat, str)
             or not direct_jid(chat)
+            or not isinstance(sender, str)
             or sender != chat
             or not isinstance(message_id, str)
             or not 1 <= len(message_id) <= 200
