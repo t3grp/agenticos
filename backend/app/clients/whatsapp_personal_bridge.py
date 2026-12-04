@@ -25,9 +25,10 @@ class WhatsAppPersonalBridgeError(Exception):
 
 def _origin(*, starting: bool) -> str:
     """Require explicit HTTPS and exact private-host attestation before connecting."""
+    if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
+        raise WhatsAppPersonalBridgeError("bridge_unavailable")
     if starting and (
-        not _DURABLE_START_FENCING_IMPLEMENTED
-        or not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
+        not _DURABLE_START_FENCING_IMPLEMENTED or not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
     ):
         raise WhatsAppPersonalBridgeError("bridge_unavailable")
     secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value()
@@ -46,7 +47,9 @@ def _origin(*, starting: bool) -> str:
     ):
         raise WhatsAppPersonalBridgeError("bridge_unavailable")
     host = parsed.hostname.lower().rstrip(".")
-    allowed_hosts = {value.lower().rstrip(".") for value in settings.WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS}
+    allowed_hosts = {
+        value.lower().rstrip(".") for value in settings.WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS
+    }
     if host not in allowed_hosts:
         raise WhatsAppPersonalBridgeError("bridge_unavailable")
     # DNS names are deliberately refused: an allowlisted hostname can resolve

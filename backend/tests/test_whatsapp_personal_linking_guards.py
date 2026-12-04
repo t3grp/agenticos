@@ -67,11 +67,33 @@ def test_start_availability_stays_false_until_bridge_fencing_is_implemented():
 
 
 def test_bridge_stop_rejects_dns_names_even_when_allowlisted(monkeypatch):
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
     monkeypatch.setattr(bridge.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr("s" * 32))
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://bridge.internal")
-    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"bridge.internal"})
+    monkeypatch.setattr(
+        bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"bridge.internal"}
+    )
     with pytest.raises(bridge.WhatsAppPersonalBridgeError):
         bridge._origin(starting=False)
+
+
+async def test_bridge_stop_refuses_before_network_when_disabled(monkeypatch):
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", False)
+    client = bridge.WhatsAppPersonalBridgeClient()
+    with pytest.raises(bridge.WhatsAppPersonalBridgeError):
+        await client.stop(uuid4(), uuid4(), {})
+
+
+async def test_status_reads_without_owner_or_account_locks(monkeypatch):
+    ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role="member")
+    owner_access = AsyncMock(return_value=(True, False))
+    account = AsyncMock(return_value=None)
+    monkeypatch.setattr(cleanup_repo, "owner_access", owner_access)
+    monkeypatch.setattr(cleanup_repo, "owner_account", account)
+    monkeypatch.setattr(cleanup_repo, "owner_cleanup", AsyncMock(return_value=None))
+    await linking.WhatsAppPersonalLinkingService(AsyncMock()).status(ctx)
+    assert owner_access.await_args.kwargs["for_update"] is False
+    assert not account.await_args.kwargs.get("for_update", False)
 
 
 async def test_personal_start_requires_opt_in_and_explicit_warnings(monkeypatch):
@@ -140,5 +162,5 @@ async def test_sweep_filters_disconnected_accounts_before_limit():
     db.execute.return_value = result
     await cleanup_repo.accounts_for_sweep(db, disabled_orgs_only=False, limit=3)
     query = str(db.execute.await_args.args[0])
-    assert "whatsapp_personal_accounts.state != :state_1" in query
+    assert "NOT (EXISTS" in query
     assert "LIMIT" in query

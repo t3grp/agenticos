@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.agent_exposure import AgentExposure
@@ -80,7 +80,9 @@ async def account(
     return result.scalar_one_or_none()
 
 
-async def bot_for_update(db: AsyncSession, *, organization_id: UUID, account_id: UUID) -> ChannelBot | None:
+async def bot_for_update(
+    db: AsyncSession, *, organization_id: UUID, account_id: UUID
+) -> ChannelBot | None:
     result = await db.execute(
         select(ChannelBot)
         .where(
@@ -168,16 +170,20 @@ async def organization_accounts(
 async def accounts_for_sweep(
     db: AsyncSession, *, disabled_orgs_only: bool, limit: int = 100
 ) -> list[WhatsAppPersonalAccount]:
+    orphan = and_(
+        WhatsAppPersonalAccount.state == "disconnected",
+        ~exists().where(WhatsAppPersonalCleanup.account_id == WhatsAppPersonalAccount.id),
+    )
+    active = WhatsAppPersonalAccount.state != "disconnected"
+    if disabled_orgs_only:
+        active = and_(active, Organization.whatsapp_personal_enabled.is_(False))
     query = (
         select(WhatsAppPersonalAccount)
-        .where(WhatsAppPersonalAccount.state != "disconnected")
+        .join(Organization, Organization.id == WhatsAppPersonalAccount.organization_id)
+        .where(or_(active, orphan))
         .order_by(WhatsAppPersonalAccount.id)
         .limit(limit)
     )
-    if disabled_orgs_only:
-        query = query.join(
-            Organization, Organization.id == WhatsAppPersonalAccount.organization_id
-        ).where(Organization.whatsapp_personal_enabled.is_(False))
     query = query.with_for_update(of=WhatsAppPersonalAccount, skip_locked=True)
     result = await db.execute(query)
     return list(result.scalars().all())
