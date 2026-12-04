@@ -22,9 +22,11 @@ from app.services.whatsapp_personal_linking import (
 )
 from app.worker.jobs import StartWhatsAppPersonal
 from tests.integration.proxy_task_ownership import (
+    ResponseObservation,
     RouteFirstSend,
     accept_boot_refusal,
     close_writers_preserving_error,
+    framing_kind,
     pump_both,
     response_has_explicit_boundary,
 )
@@ -576,7 +578,10 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
                 ]
                 writer.write(b"\r\n".join(lines) + b"\r\nConnection: close\r\n\r\n" + response_body)
                 await writer.drain()
-                return response_has_explicit_boundary(response_head)
+                return ResponseObservation(
+                    framing=framing_kind(response_head), framed_read=True, drained=True,
+                    complete=response_has_explicit_boundary(response_head),
+                )
         finally:
             await close_writers_preserving_error(upstream_writer)
 

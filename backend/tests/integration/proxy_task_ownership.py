@@ -3,12 +3,42 @@
 import asyncio
 import errno
 import sys
+from dataclasses import dataclass
 
 
 class PumpDrainTimeout(TimeoutError):
     def __init__(self, pending):
         super().__init__("synthetic pump drain timed out")
         self.pending = pending
+
+
+@dataclass(frozen=True)
+class ResponseObservation:
+    framing: str
+    framed_read: bool
+    drained: bool
+    complete: bool
+
+    def __post_init__(self):
+        if self.framing not in {"content-length", "chunked", "bodyless", "unframed", "ambiguous"}:
+            raise ValueError("unsupported synthetic response framing")
+
+
+def framing_kind(head):
+    lines = head.split(b"\r\n")
+    status = lines[0].split(b" ", 2)
+    if len(status) < 2 or not status[1].isdigit():
+        return "ambiguous"
+    lengths = [line.split(b":", 1)[1].strip() for line in lines[1:] if line.lower().startswith(b"content-length:")]
+    encodings = [line.split(b":", 1)[1].strip().lower() for line in lines[1:] if line.lower().startswith(b"transfer-encoding:")]
+    if len(lengths) > 1 or len(encodings) > 1 or (lengths and encodings):
+        return "ambiguous"
+    if encodings:
+        return "chunked" if encodings == [b"chunked"] else "ambiguous"
+    if lengths:
+        return "content-length" if lengths[0].isdigit() else "ambiguous"
+    code = int(status[1])
+    return "bodyless" if 100 <= code < 200 or code in {204, 304} else "unframed"
 
 
 def _raise_pump_failures(errors):
@@ -198,7 +228,10 @@ class ProxyTasks:
             raise BaseExceptionGroup("synthetic proxy failures", failures)
 
 
-async def close_writers_preserving_error(*writers, completed_downstream=None):
+async def close_writers_preserving_error(
+    *writers, completed_downstream=None, diagnostic_roles=(), response_complete=None,
+    observation=None,
+):
     """Close both sides without replacing an in-flight forwarding exception."""
     original = sys.exception()
     failures = []
@@ -225,6 +258,16 @@ async def close_writers_preserving_error(*writers, completed_downstream=None):
             and isinstance(failures[0][1], ConnectionResetError)
         ):
             return
+        for writer, error in failures:
+            role = next(
+                (name for candidate, name in diagnostic_roles if candidate is writer), "unlabelled"
+            )
+            error.add_note(f"synthetic writer_role={role} response_complete={response_complete}")
+            if observation is not None:
+                error.add_note(
+                    f"synthetic framing={observation.framing} framed_read={observation.framed_read} "
+                    f"drained={observation.drained}"
+                )
         errors = ([original] if original is not None else []) + [error for _, error in failures]
         if len(errors) == 1:
             raise errors[0]

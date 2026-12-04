@@ -9,6 +9,7 @@ import pytest
 from tests.integration.proxy_task_ownership import (
     ProxyTasks,
     PumpDrainTimeout,
+    ResponseObservation,
     RouteFirstSend,
     accept_boot_refusal,
     close_one_shot_writer,
@@ -207,6 +208,41 @@ async def test_upstream_and_downstream_close_errors_are_both_preserved():
     with pytest.raises(ExceptionGroup) as failure:
         await close_writers_preserving_error(upstream, downstream, completed_downstream=downstream)
     assert [type(error) for error in failure.value.exceptions] == [OSError, ConnectionResetError]
+
+
+async def test_close_failure_notes_identify_role_and_completion():
+    upstream = Writer(OSError("synthetic"))
+    downstream = Writer(ConnectionResetError("synthetic"))
+    with pytest.raises(ExceptionGroup) as failure:
+        await close_writers_preserving_error(
+            upstream, downstream,
+            diagnostic_roles=((upstream, "upstream"), (downstream, "downstream")),
+            response_complete=False,
+        )
+    assert failure.value.exceptions[0].__notes__ == [
+        "synthetic writer_role=upstream response_complete=False"
+    ]
+    assert failure.value.exceptions[1].__notes__ == [
+        "synthetic writer_role=downstream response_complete=False"
+    ]
+
+
+async def test_close_failure_notes_include_only_allowlisted_observation():
+    downstream = Writer(ConnectionResetError("synthetic"))
+    observation = ResponseObservation("chunked", framed_read=True, drained=True, complete=False)
+    with pytest.raises(ConnectionResetError) as failure:
+        await close_writers_preserving_error(
+            downstream,
+            diagnostic_roles=((downstream, "downstream"),),
+            response_complete=False,
+            observation=observation,
+        )
+    assert failure.value.__notes__ == [
+        "synthetic writer_role=downstream response_complete=False",
+        "synthetic framing=chunked framed_read=True drained=True",
+    ]
+    with pytest.raises(ValueError):
+        ResponseObservation("unexpected", framed_read=True, drained=True, complete=False)
 
 
 async def test_successful_framed_response_allows_only_completed_downstream_close():

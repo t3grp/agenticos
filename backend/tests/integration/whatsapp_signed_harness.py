@@ -30,6 +30,7 @@ from app.repositories import (
 from app.whatsapp_private import app
 from tests.integration.proxy_task_ownership import (
     ProxyTasks,
+    ResponseObservation,
     close_one_shot_writer,
     close_writers_preserving_error,
     pump_both,
@@ -283,7 +284,10 @@ class SignedMtlsHarness:
                 response_complete = response_has_explicit_boundary(response_head)
             finally:
                 await close_writers_preserving_error(
-                    upstream_writer, writer, completed_downstream=writer if response_complete else None
+                    upstream_writer, writer,
+                    completed_downstream=writer if response_complete else None,
+                    diagnostic_roles=((upstream_writer, "upstream"), (writer, "downstream")),
+                    response_complete=response_complete,
                 )
 
         self.backend_proxy = await asyncio.start_server(
@@ -335,9 +339,14 @@ class SignedMtlsHarness:
             upstream_writer = None
             stage = "handler" if handler is not None else "connect"
             response_complete = False
+            observation = None
             try:
                 if handler is not None:
-                    response_complete = await handler(reader, writer) is True
+                    observation = await handler(reader, writer)
+                    response_complete = (
+                        observation.complete if isinstance(observation, ResponseObservation)
+                        else observation is True
+                    )
                     return
                 upstream_reader, upstream_writer = await asyncio.open_connection(
                     "127.0.0.1", bridge_port
@@ -356,7 +365,11 @@ class SignedMtlsHarness:
                 raise
             finally:
                 await close_writers_preserving_error(
-                    upstream_writer, writer, completed_downstream=writer if response_complete else None
+                    upstream_writer, writer,
+                    completed_downstream=writer if response_complete else None,
+                    diagnostic_roles=((upstream_writer, "upstream"), (writer, "downstream")),
+                    response_complete=response_complete,
+                    observation=observation if isinstance(observation, ResponseObservation) else None,
                 )
 
         self.proxy = await asyncio.start_server(
