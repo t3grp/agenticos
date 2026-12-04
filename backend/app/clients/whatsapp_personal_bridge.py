@@ -1,9 +1,14 @@
 """Authenticated private HTTP boundary to the personal WhatsApp bridge."""
 
 import asyncio
+import hashlib
+import hmac
+import json
+import ssl
+from datetime import UTC, datetime
 from ipaddress import ip_address
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 
@@ -67,6 +72,20 @@ def _origin(*, starting: bool) -> str:
     return f"https://{parsed.netloc}"
 
 
+def _tls_context() -> ssl.SSLContext:
+    ca = settings.WHATSAPP_PERSONAL_BRIDGE_CA_FILE
+    certificate = settings.WHATSAPP_PERSONAL_BRIDGE_CLIENT_CERT_FILE
+    key = settings.WHATSAPP_PERSONAL_BRIDGE_CLIENT_KEY_FILE
+    if not ca or not certificate or not key:
+        raise WhatsAppPersonalBridgeError("bridge_unavailable")
+    try:
+        context = ssl.create_default_context(cafile=ca)
+        context.load_cert_chain(certfile=certificate, keyfile=key)
+        return context
+    except (OSError, ssl.SSLError, ValueError):
+        raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
+
+
 def available_for_start() -> bool:
     """Whether protected transport and durable bridge fencing are implemented."""
     if not _DURABLE_START_FENCING_IMPLEMENTED:
@@ -92,27 +111,39 @@ class WhatsAppPersonalBridgeClient:
     """Small client for generation-scoped bridge control requests."""
 
     @staticmethod
-    def _headers() -> dict[str, str]:
-        secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value()
-        return {"Authorization": f"Bearer {secret}", "Accept": "application/json"}
+    def _headers(method: str, path: str, body: bytes, boot: UUID, account: UUID, generation: UUID) -> dict[str, str]:
+        secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value().encode()
+        request_id = uuid4()
+        expires = int(datetime.now(UTC).timestamp()) + 30
+        canonical = "\n".join(("whatsapp-bridge-v1", method, path, hashlib.sha256(body).hexdigest(),
+                               str(expires), str(boot), str(account), str(generation), str(request_id)))
+        return {"Content-Type":"application/json", "x-bridge-request-id":str(request_id),
+                "x-bridge-boot-id":str(boot), "x-bridge-account-id":str(account),
+                "x-bridge-generation":str(generation), "x-bridge-expires":str(expires),
+                "x-bridge-signature":hmac.new(secret, canonical.encode(), hashlib.sha256).hexdigest()}
+
+    async def _boot(self, client: httpx.AsyncClient, origin: str) -> str | None:
+        zero = UUID(int=0)
+        path = "/internal/v1/boot"
+        response = await client.get(origin + path, headers=self._headers("GET", path, b"", zero, zero, zero))
+        return _boot_id(response) if response.status_code == 200 else None
+
+    async def _post(self, client: httpx.AsyncClient, origin: str, account_id: UUID,
+                    generation: UUID, boot: str, operation: str, body: dict[str, object]) -> httpx.Response:
+        path = f"/internal/v1/accounts/{account_id}/{operation}"
+        raw = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode()
+        return await client.post(origin + path, content=raw,
+                                 headers=self._headers("POST", path, raw, UUID(boot), account_id, generation))
 
     async def start(self, account_id: UUID, generation: UUID) -> None:
         origin = _origin(starting=True)
         try:
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-                boot_response = await client.get(
-                    f"{origin}/internal/v1/boot", headers=self._headers()
-                )
-                if boot_response.status_code != 200:
-                    raise WhatsAppPersonalBridgeError("bridge_unavailable")
-                boot = _boot_id(boot_response)
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, verify=_tls_context(), trust_env=False) as client:
+                boot = await self._boot(client, origin)
                 if boot is None:
                     raise WhatsAppPersonalBridgeError("bridge_unavailable")
-                response = await client.post(
-                    f"{origin}/internal/v1/accounts/{account_id}/start",
-                    headers=self._headers(),
-                    json={"generation": str(generation), "allowed_chats": [], "boot_id": boot},
-                )
+                response = await self._post(client, origin, account_id, generation, boot, "start",
+                    {"generation": str(generation), "allowed_chats": [], "boot_id": boot})
         except httpx.HTTPError:
             raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
         if response.status_code not in {200, 202}:
@@ -124,11 +155,8 @@ class WhatsAppPersonalBridgeClient:
         """Submit once; an ambiguous transport failure is never retried here."""
         origin = _origin(starting=True)
         try:
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-                boot_response = await client.get(
-                    f"{origin}/internal/v1/boot", headers=self._headers()
-                )
-                boot = _boot_id(boot_response) if boot_response.status_code == 200 else None
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, verify=_tls_context(), trust_env=False) as client:
+                boot = await self._boot(client, origin)
                 if boot is None:
                     raise WhatsAppPersonalBridgeError("bridge_unavailable")
                 body = {
@@ -141,11 +169,7 @@ class WhatsAppPersonalBridgeClient:
                 # Only a 429 is known to precede a socket write. Retry that
                 # same inbound reservation after the bridge pacing interval.
                 for attempt in range(4):
-                    response = await client.post(
-                        f"{origin}/internal/v1/accounts/{account_id}/send",
-                        headers=self._headers(),
-                        json=body,
-                    )
+                    response = await self._post(client, origin, account_id, generation, boot, "send", body)
                     if response.status_code != 429:
                         break
                     if attempt == 3:
@@ -166,29 +190,19 @@ class WhatsAppPersonalBridgeClient:
             raise WhatsAppPersonalBridgeError("send_unconfirmed")
         return message_id
 
-    async def local_revocation_closed(self, account_id: UUID, generation: UUID) -> bool:
+    async def local_revocation_closed(
+        self, account_id: UUID, generation: UUID, operation_id: UUID, owner_epoch: int
+    ) -> bool:
         """Accept only a current-boot, generation-bound durable local closure proof."""
         origin = _origin(starting=False)
         try:
-            async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
-                boot_response = await client.get(
-                    f"{origin}/internal/v1/boot", headers=self._headers()
-                )
-                if boot_response.status_code != 200:
-                    return False
-                boot = _boot_id(boot_response)
+            async with httpx.AsyncClient(timeout=20.0, follow_redirects=False, verify=_tls_context(), trust_env=False) as client:
+                boot = await self._boot(client, origin)
                 if boot is None:
                     return False
-                response = await client.post(
-                    f"{origin}/internal/v1/accounts/{account_id}/stop",
-                    headers=self._headers(),
-                    json={
-                        "generation": str(generation),
-                        "logout": True,
-                        "boot_id": boot,
-                        "local_proof": True,
-                    },
-                )
+                response = await self._post(client, origin, account_id, generation, boot, "stop",
+                    {"generation": str(generation), "logout": True, "boot_id": boot, "local_proof": True,
+                     "operation_id": str(operation_id), "owner_epoch": owner_epoch})
         except httpx.HTTPError:
             return False
         if response.status_code != 200:
@@ -210,28 +224,22 @@ class WhatsAppPersonalBridgeClient:
         account_id: UUID,
         generation: UUID,
         auth_state: dict[str, object] | None,
+        operation_id: UUID,
+        owner_epoch: int,
     ) -> bool:
         """Return true only for the bridge's independently confirmed logout response."""
         origin = _origin(starting=False)
-        body: dict[str, object] = {"generation": str(generation), "logout": True}
+        body: dict[str, object] = {"generation": str(generation), "logout": True,
+                                   "operation_id": str(operation_id), "owner_epoch": owner_epoch}
         if auth_state is not None:
             body["auth_state"] = auth_state
         try:
-            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-                boot_response = await client.get(
-                    f"{origin}/internal/v1/boot", headers=self._headers()
-                )
-                if boot_response.status_code != 200:
-                    raise WhatsAppPersonalBridgeError("bridge_unavailable")
-                boot = _boot_id(boot_response)
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, verify=_tls_context(), trust_env=False) as client:
+                boot = await self._boot(client, origin)
                 if boot is None:
                     raise WhatsAppPersonalBridgeError("bridge_unavailable")
                 body["boot_id"] = boot
-                response = await client.post(
-                    f"{origin}/internal/v1/accounts/{account_id}/stop",
-                    headers=self._headers(),
-                    json=body,
-                )
+                response = await self._post(client, origin, account_id, generation, boot, "stop", body)
         except httpx.HTTPError:
             raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
         if response.status_code == 202:

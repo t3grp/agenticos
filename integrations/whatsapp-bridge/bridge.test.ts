@@ -4,14 +4,18 @@ import { EventEmitter, once } from 'node:events';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
 import { BufferJSON, DisconnectReason, initAuthCreds } from 'baileys';
-import { Bridge } from './bridge.ts';
+import { Bridge, Refused } from './bridge.ts';
 import type { defaultSocket } from './bridge.ts';
 import { backendClient, controlServer } from './http.ts';
 import { createServer } from 'node:http';
+import { createServer as createTlsServer } from 'node:https';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommandJournal } from './command_journal.ts';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 
 const account = '00000000-0000-4000-8000-000000000001';
 const generation = '00000000-0000-4000-8000-000000000002';
@@ -19,6 +23,59 @@ const other = '00000000-0000-4000-8000-000000000003';
 const owner = '1@s.whatsapp.net';
 const peer = '2@s.whatsapp.net';
 const auth = 'synthetic-only-bridge-test-credential';
+
+// Test-only verifier: production reserves IDs in PostgreSQL through the
+// mutually authenticated backend, never in this process-local set.
+function syntheticControl() {
+  const seen = new Set<string>();
+  const authorize = async (req:IncomingMessage, path:string, raw:Buffer, accountId:string, gen:string) => {
+    const header = (name:string) => {
+      const value = req.headers[name];
+      if (typeof value !== 'string') throw new Refused(401);
+      return value;
+    };
+    const id = header('x-bridge-request-id');
+    const boot = header('x-bridge-boot-id');
+    const expires = header('x-bridge-expires');
+    const signature = header('x-bridge-signature');
+    const canonical = ['whatsapp-bridge-v1',req.method,path,createHash('sha256').update(raw).digest('hex'),
+      expires,boot,accountId,gen,id].join('\n');
+    const expected = createHmac('sha256',auth).update(canonical).digest('hex');
+    const requestBoot = raw.length ? JSON.parse(raw.toString('utf8')).boot_id :
+      new URL(req.url ?? '/', 'http://localhost').searchParams.get('boot_id');
+    if (header('x-bridge-account-id') !== accountId || header('x-bridge-generation') !== gen ||
+        (requestBoot !== null && requestBoot !== boot) ||
+        !/^\d+$/.test(expires) || Date.now() >= Number(expires) * 1000 || seen.has(id) ||
+        !/^[0-9a-f]{64}$/.test(signature) ||
+        !timingSafeEqual(Buffer.from(signature),Buffer.from(expected))) throw new Refused(401);
+    seen.add(id);
+  };
+  const headers = (method:string, path:string, body:string, boot:string, accountId = account, gen = generation) => {
+    const id = randomUUID(); const expires = String(Math.floor(Date.now()/1000)+30);
+    const canonical = ['whatsapp-bridge-v1',method,path,createHash('sha256').update(body).digest('hex'),
+      expires,boot,accountId,gen,id].join('\n');
+    return {'content-type':'application/json','x-bridge-request-id':id,'x-bridge-boot-id':boot,
+      'x-bridge-account-id':accountId,'x-bridge-generation':gen,'x-bridge-expires':expires,
+      'x-bridge-signature':createHmac('sha256',auth).update(canonical).digest('hex')};
+  };
+  return {authorize,headers};
+}
+
+// Certificates exist only in the temporary synthetic fixture directory.
+function syntheticTls(dir:string) {
+  const file = (name:string) => join(dir,name);
+  const openssl = (...args:string[]) => execFileSync('openssl',args,{stdio:'ignore'});
+  openssl('req','-x509','-newkey','rsa:2048','-nodes','-keyout',file('ca.key'),'-out',file('ca.crt'),
+    '-days','1','-subj','/CN=synthetic-test-ca');
+  for (const role of ['server','client']) {
+    openssl('req','-newkey','rsa:2048','-nodes','-keyout',file(`${role}.key`),'-out',file(`${role}.csr`),
+      '-subj',`/CN=synthetic-${role}`);
+    writeFileSync(file(`${role}.ext`),role === 'server' ? 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' : 'extendedKeyUsage=clientAuth\n');
+    openssl('x509','-req','-in',file(`${role}.csr`),'-CA',file('ca.crt'),'-CAkey',file('ca.key'),
+      '-CAcreateserial','-out',file(`${role}.crt`),'-days','1','-extfile',file(`${role}.ext`));
+  }
+  return {file};
+}
 
 function transportFor(ev: EventEmitter) {
   const ws = Object.assign(new EventEmitter(), {isClosed:false, isClosing:false, close() {}});
@@ -102,49 +159,60 @@ test('auth state is stored before an admitted inbound message reaches the backen
   assert.ok(messageIndex > stateIndex);
 });
 test('HTTP controls reject unauthenticated callers and stale generations', async t => {
-  const {bridge} = fixture();
-  await bridge.start(account,generation,null,[]);
-  const server = controlServer(bridge,auth).listen(0,'127.0.0.1');
+  const dir = mkdtempSync(join(tmpdir(),'wa-control-test-')); const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path); const control = syntheticControl();
+  const {bridge} = fixture(undefined,journal);
+  await bridge.start(account,generation,null,[],journal.boot);
+  const server = controlServer(bridge,auth,journal,false,false,control.authorize).listen(0,'127.0.0.1');
   await once(server,'listening');
-  t.after(() => server.close());
+  t.after(() => { server.close(); journal.close(); rmSync(dir,{recursive:true,force:true}); });
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
-  const url = 'http://127.0.0.1:'+address.port+'/internal/v1/accounts/'+account+'/contacts?generation=';
-  assert.equal((await fetch(url+generation)).status,401);
-  const headers = {authorization:'Bearer '+auth};
-  assert.equal((await fetch(url+other,{headers})).status,409);
-  assert.deepEqual(await (await fetch(url+generation,{headers})).json(),{contacts:[]});
+  const pathName = `/internal/v1/accounts/${account}/contacts`;
+  const url = `http://127.0.0.1:${address.port}${pathName}`;
+  const query = (gen:string) => `?generation=${gen}&boot_id=${journal.boot}`;
+  const invalid = {...control.headers('GET',pathName,'',journal.boot), 'x-bridge-signature':'0'.repeat(64)};
+  assert.equal((await fetch(url+query(generation),{headers:invalid})).status,401);
+  assert.equal((await fetch(url+query(other),{headers:control.headers('GET',pathName,'',journal.boot,account,other)})).status,409);
+  const signed = control.headers('GET',pathName,'',journal.boot);
+  assert.deepEqual(await (await fetch(url+query(generation),{headers:signed})).json(),{contacts:[]});
+  assert.equal((await fetch(url+query(generation),{headers:signed})).status,401);
 });
 test('HTTP stop reports an absent session as pending instead of confirming logout', async t => {
   const dir = mkdtempSync(join(tmpdir(),'wa-bridge-test-')); const path = join(dir,'journal'); writeFileSync(path,'');
   const journal = new CommandJournal(path); t.after(() => {journal.close(); rmSync(dir,{recursive:true,force:true});});
   const {bridge} = fixture(async () => {},journal);
-  const server = controlServer(bridge,auth,journal).listen(0,'127.0.0.1');
+  const control = syntheticControl();
+  const server = controlServer(bridge,auth,journal,false,false,control.authorize).listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(() => server.close());
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
-  const response = await fetch('http://127.0.0.1:'+address.port+
-    '/internal/v1/accounts/'+account+'/stop',{
+  const pathName = `/internal/v1/accounts/${account}/stop`;
+  const body = JSON.stringify({generation,logout:true,boot_id:journal.boot});
+  const response = await fetch('http://127.0.0.1:'+address.port+pathName,{
       method:'POST',
-      headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
-      body:JSON.stringify({generation,logout:true,boot_id:journal.boot})
+      headers:control.headers('POST',pathName,body,journal.boot),
+      body
     });
   assert.equal(response.status,202);
   assert.deepEqual(await response.json(),{state:'pending',request_sent:false});
 });
 test('HTTP rejects non-canonical device JIDs before opening a socket', async t => {
-  const {bridge} = fixture();
-  const server = controlServer(bridge,auth).listen(0,'127.0.0.1');
+  const dir = mkdtempSync(join(tmpdir(),'wa-control-test-')); const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path); const control = syntheticControl();
+  const {bridge} = fixture(undefined,journal);
+  const server = controlServer(bridge,auth,journal,false,false,control.authorize).listen(0,'127.0.0.1');
   await once(server,'listening');
-  t.after(() => server.close());
+  t.after(() => { server.close(); journal.close(); rmSync(dir,{recursive:true,force:true}); });
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
-  const response = await fetch('http://127.0.0.1:'+address.port+
-    '/internal/v1/accounts/'+account+'/start',{
+  const pathName = `/internal/v1/accounts/${account}/start`;
+  const body = JSON.stringify({generation,boot_id:journal.boot,auth_state:null,allowed_chats:['2:7@s.whatsapp.net']});
+  const response = await fetch('http://127.0.0.1:'+address.port+pathName,{
       method:'POST',
-      headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
-      body:JSON.stringify({generation,auth_state:null,allowed_chats:['2:7@s.whatsapp.net']})
+      headers:control.headers('POST',pathName,body,journal.boot),
+      body
     });
   assert.equal(response.status,400);
   assert.equal(bridge.sessions.size,0);
@@ -167,7 +235,7 @@ test('HTTP start and a stale reconciliation snapshot cannot open a socket', asyn
     body:JSON.stringify({generation,auth_state:null,allowed_chats:[]})
   });
   assert.equal(response.status,503);
-  await assert.rejects(backendClient(`http://127.0.0.1:${backendAddress.port}`,auth).reconcile(bridge));
+  await assert.rejects(async () => backendClient(`http://127.0.0.1:${backendAddress.port}`,auth).reconcile(bridge));
   assert.equal(bridge.sessions.size,0);
 });
 test('a contact grant is revoked immediately and scoped to one live session', async () => {
@@ -392,14 +460,19 @@ test('boot-bound durable stop rejects stale commands and survives bridge restart
   const journal = new CommandJournal(path); const boot = journal.boot;
   const {bridge} = fixture(async () => {},journal);
   await bridge.start(account,generation,null,[],boot);
-  const server = controlServer(bridge,auth,journal).listen(0,'127.0.0.1');
+  const control = syntheticControl();
+  const server = controlServer(bridge,auth,journal,false,false,control.authorize).listen(0,'127.0.0.1');
   await once(server,'listening'); const address = server.address();
   assert.ok(address && typeof address !== 'string');
   const url = `http://127.0.0.1:${address.port}/internal/v1/accounts/${account}/stop`;
-  const headers = {authorization:'Bearer '+auth,'content-type':'application/json'};
-  const stale = await fetch(url,{method:'POST',headers,body:JSON.stringify({generation,logout:true,boot_id:other})});
+  const pathName = new URL(url).pathname;
+  const post = (body:object, requestBoot:string) => {
+    const raw = JSON.stringify(body);
+    return fetch(url,{method:'POST',headers:control.headers('POST',pathName,raw,requestBoot),body:raw});
+  };
+  const stale = await post({generation,logout:true,boot_id:other},other);
   assert.equal(stale.status,409); assert.equal(bridge.sessions.size,1);
-  const accepted = await fetch(url,{method:'POST',headers,body:JSON.stringify({generation,logout:true,boot_id:boot})});
+  const accepted = await post({generation,logout:true,boot_id:boot},boot);
   assert.equal(accepted.status,202); assert.equal(bridge.sessions.size,0);
   await new Promise<void>(resolve => server.close(() => resolve())); journal.close();
   const restarted = new CommandJournal(path);
@@ -649,14 +722,17 @@ test('control returns unknown for an untracked generation and rejects a stale bo
   const path = join(dir,'journal'); writeFileSync(path,'');
   const journal = new CommandJournal(path);
   const {bridge} = fixture(undefined,journal);
-  const server = controlServer(bridge,auth,journal).listen(0,'127.0.0.1');
+  const control = syntheticControl();
+  const server = controlServer(bridge,auth,journal,false,false,control.authorize).listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(() => { server.close(); journal.close(); rmSync(dir,{recursive:true,force:true}); });
   const address = server.address(); assert.ok(address && typeof address !== 'string');
   const url = `http://127.0.0.1:${address.port}/internal/v1/accounts/${account}/stop`;
-  const headers = {authorization:`Bearer ${auth}`,'content-type':'application/json'};
-  const post = (boot: string) => fetch(url,{method:'POST',headers,
-    body:JSON.stringify({generation,logout:true,boot_id:boot,local_proof:true})});
+  const pathName = new URL(url).pathname;
+  const post = (boot: string) => {
+    const body = JSON.stringify({generation,logout:true,boot_id:boot,local_proof:true});
+    return fetch(url,{method:'POST',headers:control.headers('POST',pathName,body,boot),body});
+  };
   assert.equal((await post(other)).status,409);
   const response = await post(journal.boot);
   assert.equal(response.status,202);
@@ -679,14 +755,15 @@ test('synthetic admitted HTTP start is revoked and cannot replay across owner re
       ev.emit('connection.update',{connection:'close'});
     },async sendMessage() { return {}; }} as unknown as ReturnType<typeof defaultSocket>;
   },5,journal);
-  let server = controlServer(bridge,auth,journal,true).listen(0,'127.0.0.1');
+  const control = syntheticControl();
+  let server = controlServer(bridge,auth,journal,true,false,control.authorize).listen(0,'127.0.0.1');
   await once(server,'listening');
   const address = server.address(); assert.ok(address && typeof address !== 'string');
   const root = `http://127.0.0.1:${address.port}/internal/v1/accounts/${account}`;
-  const headers = {authorization:`Bearer ${auth}`,'content-type':'application/json'};
-  const post = (op:string, body:object) => fetch(`${root}/${op}`,{
-    method:'POST',headers,body:JSON.stringify(body)
-  });
+  const post = (op:string, body:object) => {
+    const raw = JSON.stringify(body); const pathName = new URL(`${root}/${op}`).pathname;
+    return fetch(`${root}/${op}`,{method:'POST',headers:control.headers('POST',pathName,raw,journal.boot),body:raw});
+  };
   const oldBoot = journal.boot;
   // The backend approved a queued request before unlink committed.
   const approvedStart = {generation,allowed_chats:[],auth_state:null,boot_id:oldBoot};
@@ -705,12 +782,14 @@ test('synthetic admitted HTTP start is revoked and cannot replay across owner re
   journal.close();
   journal = new CommandJournal(path);
   const restarted = new Bridge(auth,async () => {},() => { throw new Error('must not open'); },5,journal);
-  server = controlServer(restarted,auth,journal,true).listen(0,'127.0.0.1');
+  server = controlServer(restarted,auth,journal,true,false,control.authorize).listen(0,'127.0.0.1');
   await once(server,'listening');
   const next = server.address(); assert.ok(next && typeof next !== 'string');
   const url = `http://127.0.0.1:${next.port}/internal/v1/accounts/${account}/start`;
-  assert.equal((await fetch(url,{method:'POST',headers,body:JSON.stringify(approvedStart)})).status,409);
-  assert.equal((await fetch(url,{method:'POST',headers,body:JSON.stringify({...approvedStart,boot_id:journal.boot})})).status,409);
+  const oldRaw = JSON.stringify(approvedStart); const freshRaw = JSON.stringify({...approvedStart,boot_id:journal.boot});
+  const pathName = new URL(url).pathname;
+  assert.equal((await fetch(url,{method:'POST',headers:control.headers('POST',pathName,oldRaw,oldBoot),body:oldRaw})).status,409);
+  assert.equal((await fetch(url,{method:'POST',headers:control.headers('POST',pathName,freshRaw,journal.boot),body:freshRaw})).status,409);
   await new Promise<void>(resolve => server.close(() => resolve()));
   journal.close(); rmSync(dir,{recursive:true,force:true});
 });
@@ -755,16 +834,28 @@ test('synthetic owner death after unlink rejects stale starts on restart', {time
   const source = `
     import { EventEmitter } from 'node:events';
     import { writeSync } from 'node:fs';
+    import { createHash, createHmac } from 'node:crypto';
     import { Bridge } from ${JSON.stringify(new URL('./bridge.ts',import.meta.url).href)};
     import { CommandJournal } from ${JSON.stringify(new URL('./command_journal.ts',import.meta.url).href)};
     import { controlServer } from ${JSON.stringify(new URL('./http.ts',import.meta.url).href)};
     const journal = new CommandJournal(process.argv[1]);
+    const seen = new Set();
+    const authorize = async (req,path,raw,account,generation) => {
+      const h = req.headers;
+      const canonical = ['whatsapp-bridge-v1',req.method,path,createHash('sha256').update(raw).digest('hex'),
+        h['x-bridge-expires'],h['x-bridge-boot-id'],account,generation,h['x-bridge-request-id']].join('\\n');
+      const expected = createHmac('sha256',${JSON.stringify(auth)}).update(canonical).digest('hex');
+      if (h['x-bridge-account-id'] !== account || h['x-bridge-generation'] !== generation ||
+          h['x-bridge-boot-id'] !== journal.boot || Date.now() >= Number(h['x-bridge-expires']) * 1000 ||
+          seen.has(h['x-bridge-request-id']) || h['x-bridge-signature'] !== expected) throw new Error('refused');
+      seen.add(h['x-bridge-request-id']);
+    };
     const bridge = new Bridge(${JSON.stringify(auth)},async () => { throw new Error('revoked backend admission'); },() => {
       const ev = new EventEmitter();
       const ws = Object.assign(new EventEmitter(),{isClosed:false,isClosing:false,close() {}});
       return {ev,ws,user:{id:'1@s.whatsapp.net'},async logout(){},end(){ws.isClosed=true;ws.emit('close');},async sendMessage(){return {};}};
     },5,journal);
-    const server = controlServer(bridge,${JSON.stringify(auth)},journal,true).listen(0,'127.0.0.1',() => {
+    const server = controlServer(bridge,${JSON.stringify(auth)},journal,true,false,authorize).listen(0,'127.0.0.1',() => {
       writeSync(1,JSON.stringify({port:server.address().port,boot:journal.boot})+'\\n');
     });
   `;
@@ -777,11 +868,15 @@ test('synthetic owner death after unlink rejects stale starts on restart', {time
     const info = JSON.parse(String(chunk)) as {port:number; boot:string};
     return {child,info};
   }
-  const headers = {authorization:`Bearer ${auth}`,'content-type':'application/json'};
+  const control = syntheticControl();
   const first = await owner();
-  const post = (port:number,op:string,body:object) => fetch(`http://127.0.0.1:${port}/internal/v1/accounts/${account}/${op}`,{
-    method:'POST',headers,body:JSON.stringify(body)
-  });
+  const post = (port:number,op:string,body:object) => {
+    const raw = JSON.stringify(body); const pathName = `/internal/v1/accounts/${account}/${op}`;
+    const boot = (body as {boot_id:string}).boot_id;
+    return fetch(`http://127.0.0.1:${port}${pathName}`,{
+      method:'POST',headers:control.headers('POST',pathName,raw,boot),body:raw
+    });
+  };
   const stale = {generation,allowed_chats:[],auth_state:null,boot_id:first.info.boot};
   // Synthetic DB approval happened before unlink; the request resumes after unlink.
   assert.equal((await post(first.info.port,'start',stale)).status,200);
@@ -847,13 +942,16 @@ test('HTTP replies require current boot and the admitted inbound chat', async t 
   const path = join(dir,'journal'); writeFileSync(path,'');
   const journal = new CommandJournal(path);
   const {bridge,ev,inbound} = fixture(undefined,journal);
-  const server = controlServer(bridge,auth,journal).listen(0,'127.0.0.1');
+  const control = syntheticControl();
+  const server = controlServer(bridge,auth,journal,false,false,control.authorize).listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(() => { server.close(); journal.close(); rmSync(dir,{recursive:true,force:true}); });
   const address = server.address(); assert.ok(address && typeof address !== 'string');
   const root = `http://127.0.0.1:${address.port}/internal/v1/accounts/${account}`;
-  const headers = {authorization:`Bearer ${auth}`,'content-type':'application/json'};
-  const post = (op:string, body:object) => fetch(`${root}/${op}`,{method:'POST',headers,body:JSON.stringify(body)});
+  const post = (op:string, body:object) => {
+    const raw = JSON.stringify(body); const pathName = new URL(`${root}/${op}`).pathname;
+    return fetch(`${root}/${op}`,{method:'POST',headers:control.headers('POST',pathName,raw,journal.boot),body:raw});
+  };
   await bridge.start(account,generation,null,[],journal.boot);
   ev.emit('connection.update',{connection:'open'}); await tick();
   inbound(owner,true,'inbound-1'); await tick();
@@ -1023,9 +1121,17 @@ test('synthetic reconciliation treats snapshots as candidates and rechecks admis
   const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-reconcile-admission-'));
   const path = join(dir,'journal'); writeFileSync(path,'');
   const journal = new CommandJournal(path);
+  const tls = syntheticTls(dir);
+  const config: Record<string,string> = {
+    WHATSAPP_BACKEND_PRIVATE_IP:'127.0.0.1', WHATSAPP_BACKEND_CA_FILE:tls.file('ca.crt'),
+    WHATSAPP_BACKEND_CLIENT_CERT_FILE:tls.file('client.crt'), WHATSAPP_BACKEND_CLIENT_KEY_FILE:tls.file('client.key')
+  };
+  const previous = Object.fromEntries(Object.keys(config).map(key => [key,process.env[key]]));
+  Object.assign(process.env,config);
   const saved = JSON.parse(JSON.stringify({creds:initAuthCreds(),keys:{}},BufferJSON.replacer));
   let requests=0; let opens=0; let includeFresh=false;
-  const backend = createServer((req,res) => {
+  const backend = createTlsServer({key:readFileSync(tls.file('server.key')),cert:readFileSync(tls.file('server.crt')),
+    ca:readFileSync(tls.file('ca.crt')),requestCert:true,rejectUnauthorized:true},(req,res) => {
     if (req.url?.endsWith('/recovery-candidates')) {
       res.writeHead(200,{'content-type':'application/json'});
       const accounts = [{account_id:account,generation,auth_state:{stale:true},allowed_chats:[]}];
@@ -1045,9 +1151,15 @@ test('synthetic reconciliation treats snapshots as candidates and rechecks admis
     res.writeHead(204); res.end();
   }).listen(0,'127.0.0.1');
   await once(backend,'listening');
-  t.after(() => { backend.close(); journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  t.after(() => {
+    backend.close(); journal.close();
+    for (const [key,value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    rmSync(dir,{recursive:true,force:true});
+  });
   const address=backend.address(); assert.ok(address && typeof address !== 'string');
-  const client=backendClient(`http://127.0.0.1:${address.port}`,auth);
+  const client=backendClient(`https://127.0.0.1:${address.port}`,auth,journal.boot);
   const bridge=new Bridge(auth,client.callback,state => {
     opens++; state.creds.me={id:owner,name:'synthetic'};
     const ev=new EventEmitter(); const ws=transportFor(ev);

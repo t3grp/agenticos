@@ -31,7 +31,7 @@ class SignedRequest:
 
 def verify_signature(
     *, envelope: SignedRequest, method: str, path: str, body: bytes,
-    secret: bytes, current_boot: UUID, now: datetime,
+    secret: bytes, current_boot: UUID, now: datetime, body_digest: str | None = None,
 ) -> None:
     """Reject malformed, stale, misbound or incorrectly signed envelopes."""
     if (
@@ -42,13 +42,14 @@ def verify_signature(
         or envelope.boot_id != current_boot
         or now.tzinfo is None
         or not _SIGNATURE.fullmatch(envelope.signature)
+        or (body_digest is not None and not _SIGNATURE.fullmatch(body_digest))
     ):
         raise AuthenticationError(message="Invalid bridge request")
     now_seconds = int(now.timestamp())
     if not now_seconds < envelope.expires <= now_seconds + _MAX_LIFETIME_SECONDS:
         raise AuthenticationError(message="Invalid bridge request")
     canonical = "\n".join((
-        "whatsapp-bridge-v1", method, path, hashlib.sha256(body).hexdigest(),
+        "whatsapp-bridge-v1", method, path, body_digest or hashlib.sha256(body).hexdigest(),
         str(envelope.expires), str(envelope.boot_id), str(envelope.account_id),
         str(envelope.generation), str(envelope.request_id),
     )).encode("utf-8")

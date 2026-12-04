@@ -14,7 +14,11 @@ try { verifyJournal(fd); } catch (error) { closeSync(fd); throw error; }
 const journal = new CommandJournal(fd);
 const secret = process.env.WHATSAPP_BRIDGE_SHARED_SECRET!;
 const backend = backendClient(process.env.BACKEND_URL!,secret,journal.boot);
-const bridge = new Bridge(secret,backend.callback,state => {
+await backend.registerOwner();
+const bridge = new Bridge(secret,async (route,body) => {
+  await backend.callback(route,body);
+  if (route === 'message' && process.env.WHATSAPP_TEST_REPLY === '1') writeSync(1,'callback-message\n');
+},state => {
   if (process.env.WHATSAPP_TEST_PAUSE_FACTORY === '1') {
     writeSync(1,'factory-paused\n');
     process.kill(process.pid,'SIGSTOP');
@@ -46,6 +50,6 @@ const bridge = new Bridge(secret,backend.callback,state => {
     ws.isClosed = true; writeSync(1,'socket-closed\n'); ws.emit('close');
   },async sendMessage() { writeSync(1,'socket-write\n'); return {}; }} as unknown as ReturnType<typeof defaultSocket>;
 },10,journal,process.env.WHATSAPP_TEST_RECOVERY === '1' ? backend.recovery : undefined);
-controlServer(bridge,secret,journal,true,process.env.WHATSAPP_TEST_RECOVERY === '1').listen(Number(process.env.WHATSAPP_BRIDGE_PORT),'127.0.0.1',() => {
+controlServer(bridge,secret,journal,true,process.env.WHATSAPP_TEST_RECOVERY === '1',backend.authorizeControl).listen(Number(process.env.WHATSAPP_BRIDGE_PORT),'127.0.0.1',() => {
   writeSync(1,`ready:${process.pid}\n`);
 });

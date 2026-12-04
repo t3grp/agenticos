@@ -92,13 +92,13 @@ export class Bridge {
   private self(s: Session, jid: string) {
     return jid === directJid(s.socket?.user?.id) || jid === directJid(s.socket?.user?.lid);
   }
-  async start(account: string, generation: string, saved: object|null, allowed: string[], boot?: string) {
+  async start(account: string, generation: string, saved: object|null, allowed: string[], boot?: string, expires?: number, authorize?: () => Promise<void>) {
     account = account.toLowerCase(); generation = generation.toLowerCase();
     if (this.journal) return this.journal.start(account,generation,boot ?? '',
-      () => this.startInner(account,generation,saved,allowed));
+      () => this.startInner(account,generation,saved,allowed),expires,authorize);
     return this.startInner(account,generation,saved,allowed);
   }
-  async recover(account: string, generation: string, boot: string) {
+  async recover(account: string, generation: string, boot: string, expires?: number, authorize?: () => Promise<void>) {
     account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
     if (!this.journal || !this.recovery) throw new Refused(503);
     const admission = this.recovery;
@@ -124,8 +124,9 @@ export class Bridge {
           !row.auth_state || typeof row.auth_state !== 'object' || Array.isArray(row.auth_state) ||
           !Array.isArray(row.allowed_chats) || row.allowed_chats.length > 100 ||
           !row.allowed_chats.every(v => typeof v === 'string' && directJid(v) === v)) throw new Refused(403);
+      if (expires !== undefined && Date.now() >= expires * 1000) throw new Refused(409);
       await this.startInner(account,generation,row.auth_state,row.allowed_chats as string[]);
-    });
+    },expires,authorize);
   }
   private async startInner(account: string, generation: string, saved: object|null, allowed: string[]) {
     const key = this.generationKey(account,generation);
@@ -147,14 +148,21 @@ export class Bridge {
     };
     this.sessions.set(account, s);
     try { this.connect(s); } catch {
-      void this.stopInner(account,generation,false);
+      await this.stopInner(account,generation,false);
       throw new Refused(502);
     }
   }
   private fail(s: Session, reason: string) {
     if (this.sessions.get(s.account) !== s) return;
     void this.call(s,'status',{state:'error',error_code:reason}).catch(() => {});
-    void this.stopInner(s.account,s.generation,false);
+    void this.closeFromEvent(s).catch(() => {});
+  }
+  private async closeFromEvent(s: Session) {
+    const close = async () => {
+      if (this.sessions.get(s.account) === s) await this.stopInner(s.account,s.generation,false);
+    };
+    if (this.journal) await this.journal.closeFromEvent(s.account,close);
+    else await close();
   }
   private openSocket(s: Session): Socket {
     this.closedGenerations.delete(this.generationKey(s.account,s.generation));
@@ -197,7 +205,7 @@ export class Bridge {
         const reason = (update.lastDisconnect?.error as {output?:{statusCode?:number}})?.output?.statusCode;
         if (reason === DisconnectReason.loggedOut || ++s.retries > 5) {
           await this.call(s,'status',{state:'disconnected'});
-          if (current()) void this.stopInner(s.account,s.generation,false);
+          if (current()) void this.closeFromEvent(s).catch(() => {});
           return;
         }
         await s.auth.flush();
@@ -269,7 +277,13 @@ export class Bridge {
   contacts(account: string, generation: string) {
     return Array.from(this.require(account,generation).contacts, ([jid,name]) => ({jid,name}));
   }
-  async send(account: string, generation: string, chat: string, text: string, replyTo: string, boot?: string) {
+  async authorizedContacts(account: string, generation: string, boot: string, expires: number,
+                           authorize: () => Promise<void>) {
+    if (!this.journal) throw new Refused(503);
+    return this.journal.start(account.toLowerCase(),generation.toLowerCase(),boot.toLowerCase(),
+      async () => this.contacts(account,generation),expires,authorize);
+  }
+  async send(account: string, generation: string, chat: string, text: string, replyTo: string, boot?: string, expires?: number, authorize?: () => Promise<void>) {
     account = account.toLowerCase(); generation = generation.toLowerCase();
     // Reject a stale owner before waiting for a potentially stalled callback.
     if (this.journal && boot?.toLowerCase() !== this.journal.boot) throw new Refused(409);
@@ -310,7 +324,7 @@ export class Bridge {
     // It excludes chat identifiers and remains stable when bridge secrets rotate.
     const sendKey = createHash('sha256').update(JSON.stringify([account,generation,replyTo])).digest('hex');
     const reserved = this.journal
-      ? await this.journal.reserveSend(account,generation,boot ?? '',sendKey,check,begin)
+      ? await this.journal.reserveSend(account,generation,boot ?? '',sendKey,check,begin,expires,authorize)
       : (check(),begin());
     return reserved.operation;
   }
@@ -458,13 +472,15 @@ export class Bridge {
     await this.closeCleanup(cleanup);
     return {state:'pending',request_sent:requestSent};
   }
-  async stop(account: string, generation: string, logout: boolean, saved?: object|null, boot?: string): Promise<StopOutcome> {
+  async stop(account: string, generation: string, logout: boolean, saved?: object|null, boot?: string, expires?: number, authorize?: () => Promise<void>): Promise<StopOutcome> {
     account = account.toLowerCase(); generation = generation.toLowerCase();
     if (logout && this.journal) return this.journal.revoke(account,generation,boot ?? '',
-      () => this.stopInner(account,generation,logout,saved));
+      () => this.stopInner(account,generation,logout,saved),expires,authorize);
+    if (this.journal) return this.journal.closeFromEvent(account,
+      () => this.stopInner(account,generation,false,saved));
     return this.stopInner(account,generation,logout,saved);
   }
-  async localRevocationProof(account: string, generation: string, boot: string): Promise<LocalProof | undefined> {
+  async localRevocationProof(account: string, generation: string, boot: string, expires?: number, authorize?: () => Promise<void>): Promise<LocalProof | undefined> {
     if (!this.journal || this.constructionAmbiguous) return;
     account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
     return this.journal.revoke(account,generation,boot,async () => {
@@ -473,7 +489,7 @@ export class Bridge {
           this.cleanups.get(account)?.has(generation) ||
           !this.closedGenerations.has(this.generationKey(account,generation))) return;
       return {account_id:account,generation,boot_id:boot,revocation:'fsynced',closure:'tracked_closed'};
-    });
+    },expires,authorize);
   }
   private async stopInner(account: string, generation: string, logout: boolean, saved?: object|null): Promise<StopOutcome> {
     if (logout) this.revoked.add(this.generationKey(account,generation));

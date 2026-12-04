@@ -3,10 +3,10 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient, Auth
 from pydantic import SecretStr
 
 from app.core.config import settings
@@ -17,7 +17,43 @@ from app.services import whatsapp_personal_bridge as bridge
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 ROOT = "/api/v1/channels/whatsapp-personal/bridge"
 SECRET = "synthetic-test-secret-0123456789abcdef"
-HEADERS = {"authorization": f"Bearer {SECRET}"}
+HEADERS = {"x-synthetic-sign-request": "1"}
+
+
+@pytest.fixture
+async def client(mock_db_session, monkeypatch):
+    """Private route unit fixture; PostgreSQL reservation is covered separately."""
+    import json
+
+    from app.api.routes.v1 import _whatsapp_personal_bridge_transport as transport
+    from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeClient
+    from app.db.session import get_db_session
+    from app.whatsapp_private import app
+
+    owner = SimpleNamespace(boot_id=uuid4())
+    monkeypatch.setattr(transport, "_BOOT_REGISTRY_FENCING_READY", True)
+    monkeypatch.setattr(transport.whatsapp_bridge_owner, "lock", AsyncMock(return_value=owner))
+    monkeypatch.setattr(transport.whatsapp_bridge_request, "reserve", AsyncMock(return_value=True))
+    monkeypatch.setitem(app.dependency_overrides, get_db_session, lambda: mock_db_session)
+
+    class SyntheticSigner(Auth):
+        def auth_flow(self, request):
+            if request.headers.pop("x-synthetic-sign-request", None) == "1":
+                payload = json.loads(request.content) if request.content else {}
+                boot = UUID(payload["boot_id"]) if "boot_id" in payload else owner.boot_id
+                owner.boot_id = boot
+                account_id = UUID(payload["account_id"]) if "account_id" in payload else UUID(int=0)
+                generation = UUID(payload["generation"]) if "generation" in payload else UUID(int=0)
+                request.headers.update(WhatsAppPersonalBridgeClient._headers(
+                    request.method, request.url.path, request.content, boot, account_id, generation
+                ))
+            yield request
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app, client=("127.0.0.1", 12345)),
+        base_url="http://test", auth=SyntheticSigner(),
+    ) as instance:
+        yield instance
 
 
 async def test_sessions_stay_disabled_when_deployment_flag_is_enabled(monkeypatch):
@@ -46,14 +82,16 @@ def test_bridge_intake_defaults_off():
         ("POST", "message"),
     ],
 )
-async def test_intake_gate_and_bearer_are_both_required(client, monkeypatch, method, path):
+async def test_intake_gate_and_signature_are_both_required(client, monkeypatch, method, path):
     monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
     monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", False)
-    response = await client.request(method, f"{ROOT}/{path}", headers=HEADERS)
+    response = await client.request(method, f"{ROOT}/{path}", headers=HEADERS,
+                                    json={} if method == "POST" else None)
     assert response.status_code == 401
     monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
     response = await client.request(
-        method, f"{ROOT}/{path}", headers={"authorization": "Bearer wrong"}
+        method, f"{ROOT}/{path}", headers={"authorization": "Bearer wrong"},
+        json={} if method == "POST" else None,
     )
     assert response.status_code == 401
 
@@ -84,7 +122,7 @@ async def test_authentication_fails_closed_before_service_access(
     monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
     get = AsyncMock(side_effect=AssertionError("unauthenticated request reached database"))
     monkeypatch.setattr(bridge.bridge_repo, "get_admitted", get)
-    for auth in (None, "Bearer wrong", "Basic " + SECRET):
+    for auth in (None, "Bearer wrong", "Bearer " + SECRET, "Basic " + SECRET):
         response = await client.post(
             f"{ROOT}/auth-state",
             json={**_ids(account), "auth_state": {"token": "synthetic"}},

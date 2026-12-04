@@ -76,6 +76,15 @@ class Settings(BaseSettings):
     WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS: set[str] = Field(default_factory=set)
     """Exact host allowlist for the private bridge URL; no wildcards are accepted."""
 
+    WHATSAPP_PERSONAL_BRIDGE_CA_FILE: str | None = None
+    """Private CA bundle path for the bridge TLS endpoint."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CLIENT_CERT_FILE: str | None = None
+    """Client certificate path for the bridge TLS endpoint."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CLIENT_KEY_FILE: str | None = None
+    """Private client key path for the bridge TLS endpoint."""
+
     # Personal provider accounts and native conversation runtimes. Each person
     # answers for their own account's terms; these switches let an operator
     # withhold a runtime or attest plan-usage eligibility.

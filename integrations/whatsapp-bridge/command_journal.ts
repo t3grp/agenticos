@@ -72,10 +72,19 @@ export class CommandJournal {
   private admit(account: string, generation: string, boot: string) {
     if (this.poisoned || !valid(account) || !valid(generation) || boot !== this.boot) throw new JournalError();
   }
-  async start<T>(account: string, generation: string, boot: string, open: () => Promise<T>): Promise<T> {
+  // Event-driven socket closure shares the account queue, including when a
+  // journal is poisoned: retaining a live transport is never a safe fallback.
+  async closeFromEvent<T>(account: string, close: () => Promise<T>): Promise<T> {
+    account = account.toLowerCase();
+    if (!valid(account)) throw new JournalError();
+    return this.serial(account, close);
+  }
+  async start<T>(account: string, generation: string, boot: string, open: () => Promise<T>, expires?: number, authorize?: () => Promise<void>): Promise<T> {
     account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
     return this.serial(account, async () => {
+      if (authorize) await authorize();
       this.admit(account,generation,boot);
+      if (expires !== undefined && Date.now() >= expires * 1000) throw new JournalError();
       if (this.revoked.has(key(account,generation))) throw new JournalError();
       return open();
     });
@@ -90,10 +99,12 @@ export class CommandJournal {
     } catch { this.poisoned = true; throw new JournalError(); }
   }
   async reserveSend<T>(account: string, generation: string, boot: string, sendKey: string,
-                       check: () => void, begin: () => {operation: Promise<T>}): Promise<{operation: Promise<T>}> {
+                       check: () => void, begin: () => {operation: Promise<T>}, expires?: number, authorize?: () => Promise<void>): Promise<{operation: Promise<T>}> {
     account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
     return this.serial(account, async () => {
+      if (authorize) await authorize();
       this.admit(account,generation,boot);
+      if (expires !== undefined && Date.now() >= expires * 1000) throw new JournalError();
       if (this.revoked.has(key(account,generation)) || !SEND_KEY.test(sendKey)) throw new JournalError();
       const attempt = key(account,generation)+':'+sendKey;
       check();
@@ -103,12 +114,14 @@ export class CommandJournal {
       return begin();
     });
   }
-  async revoke<T>(account: string, generation: string, boot: string, close: () => Promise<T>): Promise<T> {
+  async revoke<T>(account: string, generation: string, boot: string, close: () => Promise<T>, expires?: number, authorize?: () => Promise<void>): Promise<T> {
     account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
     return this.serial(account, async () => {
       // A stale caller must never close this owner. A valid stop still closes
       // its transport if the journal is full or poisoned, without a proof.
-      if (!valid(account) || !valid(generation) || boot !== this.boot) throw new JournalError();
+      if (authorize) await authorize();
+      if (!valid(account) || !valid(generation) || boot !== this.boot ||
+          (expires !== undefined && Date.now() >= expires * 1000)) throw new JournalError();
       if (this.poisoned) { await close(); throw new JournalError(); }
       const id = key(account,generation);
       if (!this.revoked.has(id)) {

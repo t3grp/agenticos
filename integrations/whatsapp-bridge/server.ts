@@ -20,9 +20,10 @@ async function main() {
   catch (error) { closeSync(fd); throw error; }
   const journal = new CommandJournal(fd);
   const backend = backendClient(origin,secret,journal.boot);
-  const bridge = new Bridge(secret,backend.callback,undefined,undefined,journal);
+  await backend.registerOwner();
+  const bridge = new Bridge(secret,backend.callback,undefined,undefined,journal,backend.recovery);
   // Recovery is disabled: do not fetch stored credentials until its gate is enabled.
-  const server = controlServer(bridge,secret,journal);
+  const server = controlServer(bridge,secret,journal,false,false,backend.authorizeControl);
   // A private proxy must terminate TLS on the same host; never expose control directly.
   const bind = process.env.WHATSAPP_BRIDGE_BIND ?? '127.0.0.1';
   if (bind !== '127.0.0.1' && bind !== '::1') throw new Error('invalid_configuration');

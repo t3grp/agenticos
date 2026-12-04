@@ -28,5 +28,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM whatsapp_bridge_requests WHERE expires_at > clock_timestamp()) THEN
+                RAISE EXCEPTION 'Cannot remove unexpired WhatsApp bridge request IDs';
+            END IF;
+        END $$
+    """)
     op.drop_index("ix_whatsapp_bridge_requests_expires_at", table_name="whatsapp_bridge_requests")
     op.drop_table("whatsapp_bridge_requests")

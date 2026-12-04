@@ -81,16 +81,25 @@ async def test_bridge_stop_refuses_before_network_when_disabled(monkeypatch):
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", False)
     client = bridge.WhatsAppPersonalBridgeClient()
     with pytest.raises(bridge.WhatsAppPersonalBridgeError):
-        await client.stop(uuid4(), uuid4(), {})
+        await client.stop(uuid4(), uuid4(), {}, uuid4(), 1)
 
 
 async def test_manual_removal_does_not_confirm_unlink_without_socket_closure(monkeypatch):
+    from contextlib import asynccontextmanager
+
     ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner")
     cleanup = SimpleNamespace(
         status="pending", auth_state_encrypted="synthetic", account_id=uuid4(), generation=uuid4()
     )
-    service = linking.WhatsAppPersonalLinkingService(AsyncMock())
-    service._owner = AsyncMock(return_value=(ctx.user_id, True))
+    db = AsyncMock()
+
+    @asynccontextmanager
+    async def worker_db():
+        yield db
+
+    service = linking.WhatsAppPersonalLinkingService(db)
+    monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    monkeypatch.setattr(linking.owner_repo, "lock", AsyncMock(return_value=SimpleNamespace(boot_id=None)))
     monkeypatch.setattr(cleanup_repo, "owner_account", AsyncMock(return_value=None))
     monkeypatch.setattr(cleanup_repo, "owner_cleanup", AsyncMock(return_value=cleanup))
     with pytest.raises(ConflictError, match="awaiting local socket closure"):

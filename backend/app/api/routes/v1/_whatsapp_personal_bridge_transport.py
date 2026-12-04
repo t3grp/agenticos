@@ -5,27 +5,29 @@ import json
 from datetime import UTC, datetime
 from uuid import UUID
 
-import httpx
 from fastapi import Request
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeError, _boot_id, _origin
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError, BadRequestError
-from app.services.whatsapp_bridge_signed_request import (
-    SignedRequest,
-    consume_request,
-    verify_signature,
-)
+from app.repositories import whatsapp_bridge_owner, whatsapp_bridge_request
+from app.services.whatsapp_bridge_signed_request import SignedRequest, verify_signature
 
 _MAX_BODY = 4 * 1024 * 1024
 _ZERO = UUID(int=0)
-# Boot lookup and DB effects are not yet fenced by one database transaction.
+# Keep intake and registration disabled until independent review and topology proof.
 _BOOT_REGISTRY_FENCING_READY = False
+_BOOT_REGISTRATION_READY = False
 
 
-async def _authenticate(request: Request, body: bytes = b"") -> None:
-    if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED or not _BOOT_REGISTRY_FENCING_READY:
+async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -> None:
+    bootstrap = request.url.path.endswith(("/owner-epoch", "/register-owner"))
+    if (
+        not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
+        or (bootstrap and not _BOOT_REGISTRATION_READY)
+        or (not bootstrap and not _BOOT_REGISTRY_FENCING_READY)
+    ):
         raise AuthenticationError(message="Bridge intake is disabled")
     try:
         if request.url.query:
@@ -56,25 +58,25 @@ async def _authenticate(request: Request, body: bytes = b"") -> None:
             envelope=envelope, method=request.method, path=request.url.path, body=body,
             secret=secret.encode(), current_boot=envelope.boot_id, now=datetime.now(UTC),
         )
-        origin = _origin(starting=False)
-        async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
-            response = await client.get(
-                f"{origin}/internal/v1/boot", headers={"Authorization": f"Bearer {secret}"}
-            )
-        current = _boot_id(response) if response.status_code == 200 else None
-        if current is None:
+        # Hold the same owner row lock through reservation and the route's DB effects.
+        owner = await whatsapp_bridge_owner.lock(db)
+        if not bootstrap and owner.boot_id != envelope.boot_id:
             raise ValueError
-        if UUID(current) != envelope.boot_id:
+        accepted = await whatsapp_bridge_request.reserve(
+            db, request_id=envelope.request_id, boot_id=envelope.boot_id,
+            account_id=envelope.account_id, generation=envelope.generation,
+            expires_at=datetime.fromtimestamp(envelope.expires, UTC),
+        )
+        if not accepted:
             raise ValueError
-        await consume_request(envelope)
+        request.state.bridge_envelope = envelope
     except (
-        KeyError, ValueError, TypeError, OverflowError, httpx.HTTPError,
-        WhatsAppPersonalBridgeError,
+        KeyError, ValueError, TypeError, OverflowError,
     ):
         raise AuthenticationError(message="Invalid bridge request") from None
 
 
-async def _body[ModelT: BaseModel](request: Request, model: type[ModelT]) -> ModelT:
+async def _body[ModelT: BaseModel](request: Request, model: type[ModelT], db: AsyncSession) -> ModelT:
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise BadRequestError(message="Invalid bridge payload")
     body = bytearray()
@@ -86,7 +88,7 @@ async def _body[ModelT: BaseModel](request: Request, model: type[ModelT]) -> Mod
                 body.extend(chunk)
     except TimeoutError:
         raise BadRequestError(message="Invalid bridge payload") from None
-    await _authenticate(request, bytes(body))
+    await _authenticate(request, db, bytes(body))
     try:
         return model.model_validate_json(body)
     except ValidationError:

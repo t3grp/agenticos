@@ -32,6 +32,19 @@ from tests.integration.workflow_run_support import seed_member
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
 
+async def register_synthetic_owner(db: AsyncSession) -> None:
+    from sqlalchemy.dialects.postgresql import insert
+
+    from app.db.models.whatsapp_bridge_owner import WhatsAppBridgeOwner
+    from app.repositories import whatsapp_bridge_owner
+
+    await db.execute(insert(WhatsAppBridgeOwner).values(id=1, epoch=0).on_conflict_do_nothing())
+    owner_fence = await whatsapp_bridge_owner.lock(db)
+    owner_fence.boot_id = uuid4()
+    owner_fence.epoch = 1
+    await db.flush()
+
+
 async def test_corrupt_vault_state_requires_manual_recovery(db, monkeypatch):
     import app.services.whatsapp_personal_linking as linking
 
@@ -56,6 +69,7 @@ async def test_corrupt_vault_state_requires_manual_recovery(db, monkeypatch):
         yield db
 
     monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    await register_synthetic_owner(db)
     await WhatsAppPersonalCleanupService().stop(
         StopWhatsAppPersonal(
             cleanup_id=cleanup.id,
@@ -386,6 +400,7 @@ async def test_local_erasure_waits_for_stop_and_survives_its_failed_result(
         organization_id=cleanup.organization_id,
         generation=cleanup.generation,
     )
+    await register_synthetic_owner(db)
     await db.commit()
 
     factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -417,12 +432,12 @@ async def test_local_erasure_waits_for_stop_and_survives_its_failed_result(
         erase_task = asyncio.create_task(
             WhatsAppPersonalLinkingService(erase_db).erase_locally(ctx, confirmed=True)
         )
-        await asyncio.sleep(0.1)
-        assert not erase_task.done()
-        release.set()
-        await stop_task
-        with pytest.raises(ConflictError, match="awaiting local socket closure"):
-            await erase_task
+        try:
+            with pytest.raises(ConflictError, match="awaiting local socket closure"):
+                await asyncio.wait_for(erase_task, timeout=5)
+        finally:
+            release.set()
+            await asyncio.wait_for(stop_task, timeout=5)
         await erase_db.commit()
         stored = await cleanup_repo.cleanup_by_id(erase_db, cleanup_id=cleanup.id)
         assert stored is not None
@@ -567,6 +582,7 @@ async def test_missing_vault_key_requires_visible_bounded_manual_recovery(db, mo
         yield db
 
     monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    await register_synthetic_owner(db)
 
     def missing_key(*args, **kwargs):
         raise ConfigurationError(message="Vault key unavailable")
@@ -613,6 +629,7 @@ async def test_expired_cleanup_keeps_snapshot_and_retries_without_closure_proof(
         yield db
 
     monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    await register_synthetic_owner(db)
     monkeypatch.setattr(linking, "unseal", lambda *args, **kwargs: "{}")
 
     async def pending(*args, **kwargs):
@@ -676,6 +693,15 @@ async def test_manual_erasure_requires_bound_local_closure_even_with_corrupt_exp
 ):
     import app.services.whatsapp_personal_linking as linking
 
+    @asynccontextmanager
+    async def worker_db():
+        # This test checks erasure binding; separate-transaction lease behavior
+        # is exercised by the concurrent worker fixture.
+        yield db
+
+    monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    await register_synthetic_owner(db)
+
     owner, org = await seed_member(db)
     account = await whatsapp_personal_provisioning.create_pair(
         db,
@@ -694,8 +720,10 @@ async def test_manual_erasure_requires_bound_local_closure_even_with_corrupt_exp
     cleanup.expires_at = datetime.now(UTC) - timedelta(days=1)
     account_id, generation = account.id, cleanup.generation
 
-    async def verify(_self, actual_account, actual_generation):
+    async def verify(_self, actual_account, actual_generation, operation_id, owner_epoch):
         assert (actual_account, actual_generation) == (account_id, generation)
+        assert operation_id is not None
+        assert owner_epoch == 1
         return local_proof
 
     monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "local_revocation_closed", verify)
