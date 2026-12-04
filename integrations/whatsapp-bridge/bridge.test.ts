@@ -8,6 +8,10 @@ import { Bridge } from './bridge.ts';
 import type { defaultSocket } from './bridge.ts';
 import { backendClient, controlServer } from './http.ts';
 import { createServer } from 'node:http';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CommandJournal } from './command_journal.ts';
 
 const account = '00000000-0000-4000-8000-000000000001';
 const generation = '00000000-0000-4000-8000-000000000002';
@@ -15,7 +19,7 @@ const other = '00000000-0000-4000-8000-000000000003';
 const owner = '1@s.whatsapp.net';
 const peer = '2@s.whatsapp.net';
 const auth = 'synthetic-only-bridge-test-credential';
-function fixture(logoutAttempt: () => Promise<void> = async () => {}) {
+function fixture(logoutAttempt: () => Promise<void> = async () => {}, journal?: CommandJournal) {
   const ev = new EventEmitter();
   const calls: {route:string; body: Record<string,unknown>}[] = [];
   let logoutCalled = false;
@@ -35,7 +39,7 @@ function fixture(logoutAttempt: () => Promise<void> = async () => {}) {
         async sendMessage() { return {}; }
       };
       return socket as unknown as ReturnType<typeof defaultSocket>;
-    });
+    }, undefined, journal);
   function inbound(chat: string, fromMe: boolean, id: string, type = 'notify') {
     ev.emit('messages.upsert',{type,messages:[{key:{remoteJid:chat,fromMe,id},message:{conversation:'hello'}}]});
   }
@@ -99,8 +103,10 @@ test('HTTP controls reject unauthenticated callers and stale generations', async
   assert.deepEqual(await (await fetch(url+generation,{headers})).json(),{contacts:[]});
 });
 test('HTTP stop reports an absent session as pending instead of confirming logout', async t => {
-  const {bridge} = fixture();
-  const server = controlServer(bridge,auth).listen(0,'127.0.0.1');
+  const dir = mkdtempSync(join(tmpdir(),'wa-bridge-test-')); const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path); t.after(() => {journal.close(); rmSync(dir,{recursive:true,force:true});});
+  const {bridge} = fixture(async () => {},journal);
+  const server = controlServer(bridge,auth,journal).listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(() => server.close());
   const address = server.address();
@@ -109,7 +115,7 @@ test('HTTP stop reports an absent session as pending instead of confirming logou
     '/internal/v1/accounts/'+account+'/stop',{
       method:'POST',
       headers:{authorization:'Bearer '+auth,'content-type':'application/json'},
-      body:JSON.stringify({generation,logout:true})
+      body:JSON.stringify({generation,logout:true,boot_id:journal.boot})
     });
   assert.equal(response.status,202);
   assert.deepEqual(await response.json(),{state:'pending',request_sent:false});
@@ -302,4 +308,28 @@ test('binary auth writes commit in order and restore byte-for-byte', async () =>
     const row = await restored.state.keys.get('session',['synthetic']);
     assert.deepEqual([...row.synthetic!],i === 0 ? [1,2] : [3,4]);
   }
+});
+
+
+test('boot-bound durable stop rejects stale commands and survives bridge restart', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'wa-bridge-test-')); const path = join(dir,'journal'); writeFileSync(path,'');
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  const journal = new CommandJournal(path); const boot = journal.boot;
+  const {bridge} = fixture(async () => {},journal);
+  await bridge.start(account,generation,null,[],boot);
+  const server = controlServer(bridge,auth,journal).listen(0,'127.0.0.1');
+  await once(server,'listening'); const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const url = `http://127.0.0.1:${address.port}/internal/v1/accounts/${account}/stop`;
+  const headers = {authorization:'Bearer '+auth,'content-type':'application/json'};
+  const stale = await fetch(url,{method:'POST',headers,body:JSON.stringify({generation,logout:true,boot_id:other})});
+  assert.equal(stale.status,409); assert.equal(bridge.sessions.size,1);
+  const accepted = await fetch(url,{method:'POST',headers,body:JSON.stringify({generation,logout:true,boot_id:boot})});
+  assert.equal(accepted.status,202); assert.equal(bridge.sessions.size,0);
+  await new Promise<void>(resolve => server.close(() => resolve())); journal.close();
+  const restarted = new CommandJournal(path);
+  const fresh = fixture(async () => {},restarted).bridge;
+  await assert.rejects(fresh.start(account,generation,null,[],boot));
+  await assert.rejects(fresh.start(account,generation,null,[],restarted.boot));
+  restarted.close();
 });

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { Bridge } from './bridge.ts';
-import { verifyOwnership } from './ownership.ts';
+import { verifyOwnership, verifyJournal } from './ownership.ts';
+import { openSync, constants, closeSync } from 'node:fs';
+import { CommandJournal } from './command_journal.ts';
 import { backendClient, controlServer } from './http.ts';
 
 async function main() {
@@ -10,10 +12,16 @@ async function main() {
   const port = Number(process.env.WHATSAPP_BRIDGE_PORT ?? 8098);
   if (!secret || Buffer.byteLength(secret) < 32 || !origin ||
       !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid_configuration');
+  const path = process.env.WHATSAPP_BRIDGE_JOURNAL_PATH;
+  if (!path) throw new Error('ownership_unavailable');
+  const fd = openSync(path, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW);
+  try { verifyJournal(fd); }
+  catch (error) { closeSync(fd); throw error; }
+  const journal = new CommandJournal(fd);
   const backend = backendClient(origin,secret);
-  const bridge = new Bridge(secret,backend.callback);
+  const bridge = new Bridge(secret,backend.callback,undefined,undefined,journal);
   await backend.reconcile(bridge);
-  const server = controlServer(bridge,secret);
+  const server = controlServer(bridge,secret,journal);
   server.listen(port,process.env.WHATSAPP_BRIDGE_BIND ?? '127.0.0.1');
   function stop() {
     server.close();

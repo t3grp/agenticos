@@ -22,10 +22,11 @@ export class CommandJournal {
   private readonly queues = new Map<string, Promise<void>>();
   private poisoned = false;
 
-  constructor(path: string) {
-    this.fd = openSync(path, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW);
+  constructor(path: string | number) {
+    this.fd = typeof path === 'number' ? path : openSync(path, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW);
     try {
-      if (!fstatSync(this.fd).isFile()) throw new JournalError();
+      const stat = fstatSync(this.fd);
+      if (!stat.isFile() || stat.size > 16 * 1024 * 1024) throw new JournalError();
       const bytes = readFileSync(this.fd);
       if (bytes.length > 16 * 1024 * 1024) throw new JournalError();
       const text = bytes.toString('utf8');
@@ -60,6 +61,7 @@ export class CommandJournal {
     if (this.poisoned || !valid(account) || !valid(generation) || boot !== this.boot) throw new JournalError();
   }
   async start<T>(account: string, generation: string, boot: string, open: () => Promise<T>): Promise<T> {
+    account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
     return this.serial(account, async () => {
       this.admit(account,generation,boot);
       if (this.revoked.has(key(account,generation))) throw new JournalError();
@@ -67,6 +69,7 @@ export class CommandJournal {
     });
   }
   async revoke<T>(account: string, generation: string, boot: string, close: () => Promise<T>): Promise<T> {
+    account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
     return this.serial(account, async () => {
       this.admit(account,generation,boot);
       const id = key(account,generation);

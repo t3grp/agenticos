@@ -63,6 +63,25 @@ class OwnershipTests(unittest.TestCase):
         finally:
             os.close(fd)
 
+    def test_journal_requires_protected_matching_inode_and_append_mode(self):
+        path = os.environ["WHATSAPP_TEST_LOCK_FILE"]
+        lock = ownership.acquire(path)
+        journal_path = path + ".journal"
+        journal = os.open(journal_path, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW)
+        try:
+            ownership.verify_journal(journal_path, journal, lock)
+            with self.assertRaises(ownership.OwnershipError):
+                ownership.verify_journal(path + ".replacement", journal, lock)
+            wrong_flags = os.open(journal_path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                with self.assertRaises(ownership.OwnershipError):
+                    ownership.verify_journal(journal_path, wrong_flags, lock)
+            finally:
+                os.close(wrong_flags)
+        finally:
+            os.close(journal)
+            os.close(lock)
+
     def test_unprivileged_user_cannot_replace_lock_inode(self):
         path = os.environ["WHATSAPP_TEST_LOCK_FILE"]
         fd = ownership.acquire(path)

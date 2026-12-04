@@ -117,11 +117,40 @@ def verify_existing(path: str, fd: int) -> None:
         raise OwnershipError(code) from None
 
 
+def verify_journal(path: str, fd: int, lock_fd: int) -> None:
+    """Verify the inherited append-only journal is the named protected local inode."""
+    if sys.platform != "linux" or not os.path.isabs(path) or min(fd, lock_fd) < 3:
+        raise OwnershipError("unsafe_journal_topology")
+    parent, name = os.path.split(path)
+    _protected_directory(parent)
+    opened = os.fstat(fd)
+    named = os.stat(path, follow_symlinks=False)
+    flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+    if (
+        not name
+        or not stat.S_ISREG(opened.st_mode)
+        or opened.st_uid != 0
+        or opened.st_nlink != 1
+        or opened.st_mode & 0o002
+        or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)
+        or opened.st_dev != os.fstat(lock_fd).st_dev
+        or flags & os.O_ACCMODE != os.O_RDWR
+        or not flags & os.O_APPEND
+    ):
+        raise OwnershipError("unsafe_journal_inode")
+
+
 if __name__ == "__main__":
     try:
         path = os.environ.get("WHATSAPP_BRIDGE_LOCK_PATH", "")
         if len(sys.argv) == 3 and sys.argv[1] == "verify":
             verify_existing(path, int(sys.argv[2]))
+        elif len(sys.argv) == 4 and sys.argv[1] == "verify-journal":
+            verify_journal(
+                os.environ.get("WHATSAPP_BRIDGE_JOURNAL_PATH", ""),
+                int(sys.argv[2]),
+                int(sys.argv[3]),
+            )
         elif len(sys.argv) >= 3 and sys.argv[1] == "exec":
             exec_owned(path, sys.argv[2:])
         else:

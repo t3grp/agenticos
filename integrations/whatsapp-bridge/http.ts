@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Bridge, directJid, fitsText, Refused } from './bridge.ts';
+import { CommandJournal, JournalError } from './command_journal.ts';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const MAX_STATE = 4 * 1024 * 1024;
@@ -12,7 +13,7 @@ function record(obj: unknown): obj is Fields {
 }
 function uuid(value: unknown): string {
   if (typeof value !== 'string' || value.length !== 36 || !UUID.test(value)) throw new Refused(400);
-  return value;
+  return value.toLowerCase();
 }
 function allowed(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 100 ||
@@ -48,31 +49,47 @@ function reply(res: ServerResponse, status: number, obj: object) {
 }
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
-export function controlServer(bridge: Bridge, secret: string) {
+export function controlServer(bridge: Bridge, secret: string, journal?: CommandJournal) {
   const expected = digest('Bearer '+secret);
   return createServer({requestTimeout:20_000, headersTimeout:10_000},async (req,res) => {
     try {
       if (!timingSafeEqual(expected,digest(req.headers.authorization ?? ''))) throw new Refused(401);
       const url = new URL(req.url ?? '/', 'http://localhost');
+      if (url.pathname === '/internal/v1/boot' && req.method === 'GET') {
+        if (!journal || !bridge.ownsJournal(journal)) throw new Refused(503);
+        return reply(res,200,{boot_id:journal.boot});
+      }
       const route = /^\/internal\/v1\/accounts\/([^/]+)\/(start|stop|send|contacts)$/.exec(url.pathname);
       if (!route) throw new Refused(404);
       const account = uuid(route[1]);
       const op = route[2];
       if (op === 'contacts' && req.method === 'GET') {
+        if (journal && (uuid(url.searchParams.get('boot_id')) !== journal.boot || !bridge.ownsJournal(journal))) throw new Refused(409);
         return reply(res,200,{contacts:bridge.contacts(account,uuid(url.searchParams.get('generation')))});
       }
       if (req.method !== 'POST' || op === 'contacts') throw new Refused(405);
       const data = await payload(req, op === 'start' || op === 'stop' ? MAX_STATE : 32_768);
       const generation = uuid(data.generation);
-      if (op === 'start') await start(bridge,account,data);
+      if (op === 'start') {
+        // Validate input before the source-level activation gate.
+        if (data.auth_state != null && !record(data.auth_state)) throw new Refused(400);
+        allowed(data.allowed_chats);
+        if (!journal || !bridge.ownsJournal(journal)) throw new Refused(503);
+        const boot = uuid(data.boot_id);
+        if (boot !== journal.boot) throw new Refused(409);
+        await start(bridge,account,data);
+      }
       if (op === 'stop') {
         if (typeof data.logout !== 'boolean') throw new Refused(400);
         const saved = data.auth_state;
         if (saved != null && !record(saved)) throw new Refused(400);
-        const outcome = await bridge.stop(account,generation,data.logout,saved);
+        if (!journal || !bridge.ownsJournal(journal) || !data.logout) throw new Refused(503);
+        const boot = uuid(data.boot_id);
+        const outcome = await bridge.stop(account,generation,data.logout,saved,boot);
         return reply(res,outcome.state === 'pending' ? 202 : 200,outcome);
       }
       if (op === 'send') {
+        if (!journal || !bridge.ownsJournal(journal) || uuid(data.boot_id) !== journal.boot) throw new Refused(409);
         const chat = directJid(data.chat_id);
         if (!chat || chat !== data.chat_id || !fitsText(data.text)) throw new Refused(400);
         return reply(res,200,{message_id:await bridge.send(account,generation,chat,data.text)});
@@ -80,7 +97,7 @@ export function controlServer(bridge: Bridge, secret: string) {
       reply(res,200,{ok:true});
     } catch (error) {
       // Vendor and validation errors can carry decrypted messages or credentials.
-      reply(res,error instanceof Refused ? error.status : 502,{error:'request_failed'});
+      reply(res,error instanceof Refused ? error.status : error instanceof JournalError ? 409 : 502,{error:'request_failed'});
     }
   });
 }

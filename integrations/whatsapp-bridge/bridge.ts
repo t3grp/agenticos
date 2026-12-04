@@ -3,6 +3,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import makeWASocket, { DisconnectReason } from 'baileys';
 import type { AuthenticationState, Contact, WAMessage } from 'baileys';
 import { memoryAuth } from './auth.ts';
+import type { CommandJournal } from './command_journal.ts';
 
 export class Refused extends Error {
   status: number;
@@ -51,11 +52,12 @@ export class Bridge {
   private readonly currentGenerations = new Map<string, string>();
   constructor(
     secret: string, callback: Callback, factory: SocketFactory = defaultSocket,
-    logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS
+    logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS, private readonly journal?: CommandJournal
   ) {
     this.secret = secret; this.callback = callback; this.factory = factory;
     this.logoutTimeoutMs = logoutTimeoutMs;
   }
+  ownsJournal(journal: CommandJournal) { return this.journal === journal; }
   private generationKey(account: string, generation: string) {
     return account + ':' + generation;
   }
@@ -78,7 +80,12 @@ export class Bridge {
   private self(s: Session, jid: string) {
     return jid === directJid(s.socket?.user?.id) || jid === directJid(s.socket?.user?.lid);
   }
-  async start(account: string, generation: string, saved: object|null, allowed: string[]) {
+  async start(account: string, generation: string, saved: object|null, allowed: string[], boot?: string) {
+    if (this.journal) return this.journal.start(account,generation,boot ?? '',
+      () => this.startInner(account,generation,saved,allowed));
+    return this.startInner(account,generation,saved,allowed);
+  }
+  private async startInner(account: string, generation: string, saved: object|null, allowed: string[]) {
     const key = this.generationKey(account,generation);
     if (this.revoked.has(key)) throw new Refused(409);
     const currentGeneration = this.currentGenerations.get(account);
@@ -149,7 +156,13 @@ export class Bridge {
         s.timer = setTimeout(() => {
           if (this.sessions.get(s.account) !== s) return;
           s.timer = undefined;
-          try { this.connect(s); } catch { this.fail(s,'reconnect_failed'); }
+          if (this.journal) {
+            void this.journal.start(s.account,s.generation,this.journal.boot,async () => {
+              if (this.sessions.get(s.account) === s) this.connect(s);
+            }).catch(() => this.fail(s,'reconnect_failed'));
+          } else {
+            try { this.connect(s); } catch { this.fail(s,'reconnect_failed'); }
+          }
         }, Math.min(20_000, 500 * 2 ** s.retries));
       }
     }));
@@ -246,6 +259,10 @@ export class Bridge {
       return {state:'pending',request_sent:false};
     }
     let socket = s.socket;
+    if (!socket && this.journal) {
+      cleanup.session = undefined;
+      return {state:'pending',request_sent:false};
+    }
     if (!socket) {
       try {
         socket = this.factory(s.auth.state);
@@ -283,7 +300,12 @@ export class Bridge {
     cleanup.session = undefined;
     return {state:'pending',request_sent:requestSent};
   }
-  async stop(account: string, generation: string, logout: boolean, saved?: object|null): Promise<StopOutcome> {
+  async stop(account: string, generation: string, logout: boolean, saved?: object|null, boot?: string): Promise<StopOutcome> {
+    if (logout && this.journal) return this.journal.revoke(account,generation,boot ?? '',
+      () => this.stopInner(account,generation,logout,saved));
+    return this.stopInner(account,generation,logout,saved);
+  }
+  private async stopInner(account: string, generation: string, logout: boolean, saved?: object|null): Promise<StopOutcome> {
     const key = this.generationKey(account,generation);
     if (!logout) {
       const s = this.sessions.get(account);

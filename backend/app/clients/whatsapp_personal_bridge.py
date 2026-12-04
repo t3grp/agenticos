@@ -110,6 +110,16 @@ class WhatsAppPersonalBridgeClient:
             body["auth_state"] = auth_state
         try:
             async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+                boot_response = await client.get(
+                    f"{origin}/internal/v1/boot", headers=self._headers()
+                )
+                if boot_response.status_code != 200:
+                    raise WhatsAppPersonalBridgeError("bridge_unavailable")
+                try:
+                    boot = str(UUID(boot_response.json()["boot_id"]))
+                except ValueError, KeyError, TypeError:
+                    raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
+                body["boot_id"] = boot
                 response = await client.post(
                     f"{origin}/internal/v1/accounts/{account_id}/stop",
                     headers=self._headers(),

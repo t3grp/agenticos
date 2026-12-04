@@ -59,6 +59,7 @@ class NodeOwnershipTests(unittest.TestCase):
         return dict(
             os.environ,
             WHATSAPP_BRIDGE_LOCK_PATH=self.path,
+            WHATSAPP_BRIDGE_JOURNAL_PATH=self.path + ".journal",
             WHATSAPP_BRIDGE_SHARED_SECRET="synthetic-test-secret-0123456789-abcdef",
             BACKEND_URL=f"http://127.0.0.1:{self.backend.server_port}",
             WHATSAPP_BRIDGE_PORT=str(unused_port()),
