@@ -495,3 +495,107 @@ async def test_callback_worker_creates_separate_owner_conversation(
     assert create_conversation.await_args.kwargs["organization_id"] == account.organization_id
     assert create_session.await_args.kwargs["conversation_id"] == conversation_id
     assert create_session.await_args.kwargs["platform_chat_id"] == account.self_jid
+
+
+async def test_self_chat_callback_reaches_router_and_one_stub_model_reply(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, account, delivery
+):
+    """Use the existing callback, conversation router and a synthetic model answer."""
+    import json
+    from contextlib import asynccontextmanager
+
+    from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeClient
+    from app.db import session as sessions
+    from app.services.channels import observation, sms_prompts
+    from app.services.channels import router as channel_router
+    from app.services.channels.ingress import normalize
+    from app.services.channels.mentions import AnsweredTurn, ChannelAgentRouter
+    from app.services.channels.prompts import ChannelPrompts
+    from app.services.channels.router import ChannelMessageRouter
+    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
+    from app.worker.tasks import channel_tasks
+
+    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    _, bot, identity, queue = delivery
+    identity.id = uuid4()
+    bot.stream_answers = False
+    bot.rate_answers = False
+    response = await client.post(
+        f"{ROOT}/message",
+        json={
+            **_ids(account),
+            "message_id": "in-1",
+            "chat_id": account.self_jid,
+            "sender_id": account.self_jid,
+            "is_self_chat": True,
+            "from_me": True,
+            "text": "synthetic question",
+        },
+        headers=HEADERS,
+    )
+    assert response.status_code == 204
+    incoming = queue.await_args.args[1]
+    job = normalize(bot, incoming)
+    db = AsyncMock()
+
+    @asynccontextmanager
+    async def session():
+        yield db
+
+    monkeypatch.setattr(channel_tasks, "get_db_context", session)
+    monkeypatch.setattr(sessions, "get_worker_db_context", session)
+    monkeypatch.setattr(channel_tasks, "ensure_channel_adapters", lambda: None)
+    monkeypatch.setattr(sms_prompts, "answer", AsyncMock(return_value=None))
+    monkeypatch.setattr(observation, "observe", AsyncMock())
+    monkeypatch.setattr(ChannelMessageRouter, "resolve_addressing", AsyncMock())
+    monkeypatch.setattr(ChannelMessageRouter, "_check_access", lambda *a, **k: None)
+    monkeypatch.setattr(ChannelMessageRouter, "_is_overheard", lambda *a: False)
+    monkeypatch.setattr(ChannelMessageRouter, "_resolve_identity", AsyncMock(return_value=identity))
+    monkeypatch.setattr(ChannelMessageRouter, "_admits_unlinked", lambda *a: False)
+    monkeypatch.setattr(ChannelMessageRouter, "_handle_command", AsyncMock(return_value=None))
+    monkeypatch.setattr(
+        ChannelMessageRouter, "_sender_is_active_member", AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(ChannelMessageRouter, "_check_rate_limit", AsyncMock())
+    conversation = SimpleNamespace(conversation_id=uuid4(), turn_count=0)
+    monkeypatch.setattr(
+        ChannelMessageRouter, "_resolve_session", AsyncMock(return_value=conversation)
+    )
+    monkeypatch.setattr(ChannelPrompts, "reply", AsyncMock(return_value=False))
+    monkeypatch.setattr(ChannelMessageRouter, "_channel_directory", lambda *a: None)
+    monkeypatch.setattr(ChannelMessageRouter, "_receive_files", AsyncMock(return_value=([], [])))
+    monkeypatch.setattr(ChannelMessageRouter, "_transcribe", AsyncMock(return_value=([], [])))
+    monkeypatch.setattr(
+        ChannelMessageRouter, "_thread_context", AsyncMock(return_value=([], [], []))
+    )
+    history = SimpleNamespace(extend_public_context=lambda _: None)
+    monkeypatch.setattr(ChannelMessageRouter, "_load_history", AsyncMock(return_value=history))
+    monkeypatch.setattr(ChannelMessageRouter, "_answer_mention", AsyncMock(return_value=False))
+    monkeypatch.setattr(ChannelMessageRouter, "_start_workflow", AsyncMock(return_value=False))
+    monkeypatch.setattr(ChannelMessageRouter, "_acknowledge", AsyncMock())
+    monkeypatch.setattr(ChannelMessageRouter, "_open_reply", AsyncMock(return_value=(None, None)))
+    model = AsyncMock(return_value=AnsweredTurn(text="synthetic answer"))
+    monkeypatch.setattr(ChannelAgentRouter, "answer_default", model)
+    token = json.dumps(
+        {
+            "version": 1,
+            "account_id": str(account.id),
+            "generation": str(account.authorization_generation),
+            "organization_id": str(account.organization_id),
+            "owner_user_id": str(account.owner_user_id),
+        }
+    )
+    monkeypatch.setattr(channel_router, "unseal_bot_token", lambda _: token)
+    monkeypatch.setattr(channel_router, "get_adapter", lambda _: WhatsAppPersonalAdapter())
+    send = AsyncMock(return_value="out-1")
+    monkeypatch.setattr(WhatsAppPersonalBridgeClient, "send", send)
+
+    async def route(self, value, session_db):
+        await self._route_inner(value, session_db)
+
+    monkeypatch.setattr(ChannelMessageRouter, "route", route)
+    await channel_tasks.process_channel_message(job)
+    model.assert_awaited_once()
+    send.assert_awaited_once_with(
+        account.id, account.authorization_generation, account.self_jid, "in-1", "synthetic answer"
+    )

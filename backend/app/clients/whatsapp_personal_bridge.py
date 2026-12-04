@@ -117,6 +117,45 @@ class WhatsAppPersonalBridgeClient:
         if response.status_code not in {200, 202}:
             raise WhatsAppPersonalBridgeError("bridge_unavailable")
 
+    async def send(
+        self, account_id: UUID, generation: UUID, chat: str, reply_to: str, text: str
+    ) -> str:
+        """Submit once; an ambiguous transport failure is never retried here."""
+        origin = _origin(starting=True)
+        try:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+                boot_response = await client.get(
+                    f"{origin}/internal/v1/boot", headers=self._headers()
+                )
+                boot = _boot_id(boot_response) if boot_response.status_code == 200 else None
+                if boot is None:
+                    raise WhatsAppPersonalBridgeError("bridge_unavailable")
+                response = await client.post(
+                    f"{origin}/internal/v1/accounts/{account_id}/send",
+                    headers=self._headers(),
+                    json={
+                        "generation": str(generation),
+                        "boot_id": boot,
+                        "chat_id": chat,
+                        "reply_to_message_id": reply_to,
+                        "text": text,
+                    },
+                )
+        except httpx.HTTPError:
+            raise WhatsAppPersonalBridgeError("send_unconfirmed") from None
+        if response.status_code != 200:
+            raise WhatsAppPersonalBridgeError("send_unconfirmed")
+        try:
+            result = response.json()
+        except ValueError:
+            raise WhatsAppPersonalBridgeError("send_unconfirmed") from None
+        if not isinstance(result, dict):
+            raise WhatsAppPersonalBridgeError("send_unconfirmed")
+        message_id = result.get("message_id")
+        if not isinstance(message_id, str) or not 1 <= len(message_id) <= 200:
+            raise WhatsAppPersonalBridgeError("send_unconfirmed")
+        return message_id
+
     async def local_revocation_closed(self, account_id: UUID, generation: UUID) -> bool:
         """Accept only a current-boot, generation-bound durable local closure proof."""
         origin = _origin(starting=False)

@@ -61,7 +61,7 @@ test('socket admits live text from self and selected peers and fences logout and
   await bridge.start(account,generation,null,[peer]);
   ev.emit('connection.update',{connection:'open'});
   await tick();
-  await assert.rejects(bridge.send(account,generation,peer,'unsolicited'));
+  await assert.rejects(bridge.send(account,generation,peer,'unsolicited','none'));
   inbound('3@s.whatsapp.net',false,'other');
   inbound('1@g.us',false,'group');
   inbound(owner,true,'history','append');
@@ -70,11 +70,13 @@ test('socket admits live text from self and selected peers and fences logout and
   inbound(peer,false,'peer');
   await tick();
   assert.deepEqual(calls.filter(c=>c.route==='message').map(c=>c.body.message_id),['self','peer']);
-  const id = await bridge.send(account,generation,owner,'reply');
+  const id = await bridge.send(account,generation,owner,'reply','self');
   inbound(owner,true,id);
   await tick();
   assert.equal(calls.filter(c=>c.route==='message').length,2);
-  await assert.rejects(bridge.send(account,generation,owner,'too fast'));
+  await assert.rejects(bridge.send(account,generation,owner,'too fast','self'));
+  await assert.rejects(bridge.send(account,generation,peer,'too fast','peer'),
+    (error: unknown) => error instanceof Error && 'status' in error && error.status === 429);
   assert.deepEqual(await bridge.stop(account,other,true),{state:'pending',request_sent:false});
   assert.equal(bridge.sessions.get(account)?.generation,generation);
   assert.deepEqual(await bridge.stop(account,generation,true),{state:'pending',request_sent:true});
@@ -179,7 +181,7 @@ test('a contact grant is revoked immediately and scoped to one live session', as
   inbound(peer,false,'withdrawn');
   await tick();
   assert.deepEqual(calls.filter(c=>c.route==='message').map(c=>c.body.message_id),['permitted']);
-  await assert.rejects(bridge.send(account,generation,peer,'reply'));
+  await assert.rejects(bridge.send(account,generation,peer,'reply','peer'));
 });
 test('revoked generations cannot restart and an old stop retry leaves a later relink intact', async () => {
   let releaseLogout!: () => void;
@@ -789,4 +791,78 @@ test('synthetic owner death after unlink rejects stale starts on restart', {time
   assert.equal((await post(next.info.port,'start',stale)).status,409);
   assert.equal((await post(next.info.port,'start',{...stale,boot_id:next.info.boot})).status,409);
   next.child.kill('SIGKILL'); await once(next.child,'exit');
+});
+
+test('reply waits for admission and consumes the exact inbound once', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-reply-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const ev = new EventEmitter(); let sent = 0; let callbacks = 0;
+  let release!: () => void; let entered!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const pending = new Promise<void>(resolve => { entered = resolve; });
+  const bridge = new Bridge(auth,async route => {
+    if (route === 'message') { callbacks++; entered(); await gate; }
+  },state => {
+    state.creds.me = {id:owner,name:'synthetic'};
+    return {ev,ws:transportFor(ev),user:{id:owner},async logout() {},end() {},
+      async sendMessage() { sent++; return {}; }} as unknown as ReturnType<typeof defaultSocket>;
+  },5,journal);
+  await bridge.start(account,generation,null,[],journal.boot);
+  ev.emit('connection.update',{connection:'open'}); await tick();
+  ev.emit('messages.upsert',{type:'notify',messages:[{key:{remoteJid:owner,fromMe:true,id:'in-1'},message:{conversation:'hello'}}]});
+  await pending;
+  await assert.rejects(bridge.send(account,generation,owner,'x','in-1',other));
+  await assert.rejects(bridge.send(account,generation,peer,'x','in-1',journal.boot));
+  const reply = bridge.send(account,generation,owner,'reply','in-1',journal.boot);
+  await tick(); assert.equal(sent,0);
+  release(); await reply; assert.equal(sent,1);
+  await assert.rejects(bridge.send(account,generation,owner,'reply again','in-1',journal.boot));
+  await assert.rejects(bridge.send(account,generation,owner,'outbound first','unknown',journal.boot));
+  ev.emit('messages.upsert',{type:'notify',messages:[{key:{remoteJid:owner,fromMe:true,id:'in-1'},message:{conversation:'hello'}}]});
+  await tick();
+  assert.equal(callbacks,1);
+  assert.equal(sent,1);
+});
+
+test('an uncertain send consumes its inbound reply rather than retrying', async () => {
+  const ev = new EventEmitter(); let attempts = 0;
+  const bridge = new Bridge(auth,async () => {},state => {
+    state.creds.me = {id:owner,name:'synthetic'};
+    return {ev,ws:transportFor(ev),user:{id:owner},async logout() {},end() {},
+      async sendMessage() { attempts++; throw new Error('unknown acceptance'); }} as unknown as ReturnType<typeof defaultSocket>;
+  },5);
+  await bridge.start(account,generation,null,[]);
+  ev.emit('connection.update',{connection:'open'}); await tick();
+  ev.emit('messages.upsert',{type:'notify',messages:[{key:{remoteJid:owner,fromMe:true,id:'uncertain'},message:{conversation:'hello'}}]});
+  await tick();
+  await assert.rejects(bridge.send(account,generation,owner,'reply','uncertain'));
+  await assert.rejects(bridge.send(account,generation,owner,'reply','uncertain'));
+  assert.equal(attempts,1);
+});
+
+test('HTTP replies require current boot and the admitted inbound chat', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-send-http-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  const {bridge,ev,inbound} = fixture(undefined,journal);
+  const server = controlServer(bridge,auth,journal).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(() => { server.close(); journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const address = server.address(); assert.ok(address && typeof address !== 'string');
+  const root = `http://127.0.0.1:${address.port}/internal/v1/accounts/${account}`;
+  const headers = {authorization:`Bearer ${auth}`,'content-type':'application/json'};
+  const post = (op:string, body:object) => fetch(`${root}/${op}`,{method:'POST',headers,body:JSON.stringify(body)});
+  await bridge.start(account,generation,null,[],journal.boot);
+  ev.emit('connection.update',{connection:'open'}); await tick();
+  inbound(owner,true,'inbound-1'); await tick();
+  const payload = {generation,boot_id:journal.boot,chat_id:owner,reply_to_message_id:'inbound-1',text:'reply'};
+  assert.equal((await post('send',{...payload,boot_id:other})).status,409);
+  assert.equal((await post('send',{...payload,chat_id:'1@g.us'})).status,400);
+  assert.equal((await post('send',{...payload,reply_to_message_id:'not-admitted'})).status,403);
+  assert.equal((await post('send',payload)).status,200);
+  assert.equal((await post('send',payload)).status,403);
+  assert.equal((await post('stop',{generation,logout:true,local_proof:true,boot_id:journal.boot})).status,200);
+  assert.equal((await post('send',payload)).status,409);
 });

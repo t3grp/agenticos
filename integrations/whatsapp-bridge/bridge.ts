@@ -24,8 +24,9 @@ type SocketFactory = (state: AuthenticationState) => Socket;
 type Callback = (route: 'auth-state'|'status'|'message', body: Record<string, unknown>) => Promise<void>;
 type StopOutcome = { state: 'stopped' } | { state: 'pending'; request_sent: boolean };
 export type LocalProof = {account_id:string; generation:string; boot_id:string; revocation:'fsynced'; closure:'tracked_closed'};
+type Admission = {ready: Promise<boolean>; consumed: boolean};
 type Session = {
-  account: string; generation: string; allowed: Set<string>; admittedChats: Set<string>;
+  account: string; generation: string; allowed: Set<string>; admittedChats: Map<string, Admission>;
   contacts: Map<string, string>; auth: ReturnType<typeof memoryAuth>;
   socket?: Socket; open: boolean; retries: number; timer?: NodeJS.Timeout;
   lastSent: number; busy: boolean;
@@ -102,7 +103,7 @@ export class Bridge {
     }
     this.closedGenerations.delete(key);
     const s: Session = {
-      account, generation, allowed: new Set(allowed), contacts: new Map(), admittedChats: new Set(),
+      account, generation, allowed: new Set(allowed), contacts: new Map(), admittedChats: new Map(),
       open: false, retries: 0, lastSent: 0, busy: false,
       auth: memoryAuth(saved, async auth_state => {
         try { await this.call(s,'auth-state',{auth_state}); }
@@ -215,21 +216,36 @@ export class Bridge {
     const body = m.message?.conversation ?? m.message?.extendedTextMessage?.text;
     if (!fitsText(body)) return;
     await s.auth.flush();
-    if (s.admittedChats.size >= 1000 && !s.admittedChats.has(chat)) {
-      s.admittedChats.delete(s.admittedChats.values().next().value!);
-    }
-    s.admittedChats.add(chat);
-    await this.call(s,'message',{message_id:id,chat_id:chat,sender_id:chat,is_self_chat:self,from_me:fromMe,text:body});
+    const key = JSON.stringify([chat,id]);
+    if (s.admittedChats.has(key)) return;
+    if (s.admittedChats.size >= 1000) s.admittedChats.delete(s.admittedChats.keys().next().value!);
+    let settle!: (ok: boolean) => void;
+    const ready = new Promise<boolean>(resolve => { settle = resolve; });
+    s.admittedChats.set(key,{ready,consumed:false});
+    try {
+      await this.call(s,'message',{message_id:id,chat_id:chat,sender_id:chat,is_self_chat:self,from_me:fromMe,text:body});
+      settle(true);
+    } catch (error) { settle(false); throw error; }
   }
   contacts(account: string, generation: string) {
     return Array.from(this.require(account,generation).contacts, ([jid,name]) => ({jid,name}));
   }
-  async send(account: string, generation: string, chat: string, text: string) {
+  async send(account: string, generation: string, chat: string, text: string, replyTo: string, boot?: string) {
+    account = account.toLowerCase(); generation = generation.toLowerCase();
+    if (this.journal) return this.journal.start(account,generation,boot ?? '',
+      () => this.sendInner(account,generation,chat,text,replyTo));
+    return this.sendInner(account,generation,chat,text,replyTo);
+  }
+  private async sendInner(account: string, generation: string, chat: string, text: string, replyTo: string) {
     const s = this.require(account,generation);
-    if (!s.open || !s.socket || this.socketIsClosed(s.socket)) throw new Refused(409);
-    if ((!this.self(s,chat) && !s.allowed.has(chat)) || !s.admittedChats.has(chat)) throw new Refused(403);
     if (!fitsText(text)) throw new Refused(400);
+    const key = JSON.stringify([chat,replyTo]);
+    const admission = s.admittedChats.get(key);
+    if (!admission || !await admission.ready || admission.consumed || s.admittedChats.get(key) !== admission) throw new Refused(403);
+    if (this.sessions.get(account) !== s || !s.open || !s.socket || this.socketIsClosed(s.socket)) throw new Refused(409);
+    if (!this.self(s,chat) && !s.allowed.has(chat)) throw new Refused(403);
     if (s.busy || Date.now() - s.lastSent < 1500) throw new Refused(429);
+    admission.consumed = true;
     s.busy = true; s.lastSent = Date.now();
     const nonce = randomBytes(12).toString('hex').toUpperCase();
     const id = 'A319'+nonce+this.mac(s,nonce);
@@ -240,7 +256,7 @@ export class Bridge {
   }
   private logoutSession(account: string, generation: string, saved: object): Session {
     return {
-      account, generation, allowed: new Set(), contacts: new Map(), admittedChats: new Set(),
+      account, generation, allowed: new Set(), contacts: new Map(), admittedChats: new Map(),
       auth: memoryAuth(saved,async () => {}),
       open: false, retries: 0, lastSent: 0, busy: false
     };

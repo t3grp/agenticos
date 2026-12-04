@@ -95,8 +95,10 @@ export function controlServer(bridge: Bridge, secret: string, journal?: CommandJ
       if (op === 'send') {
         if (!journal || !bridge.ownsJournal(journal) || uuid(data.boot_id) !== journal.boot) throw new Refused(409);
         const chat = directJid(data.chat_id);
-        if (!chat || chat !== data.chat_id || !fitsText(data.text)) throw new Refused(400);
-        return reply(res,200,{message_id:await bridge.send(account,generation,chat,data.text)});
+        if (!chat || chat !== data.chat_id || !fitsText(data.text) ||
+            typeof data.reply_to_message_id !== 'string' || data.reply_to_message_id.length < 1 ||
+            data.reply_to_message_id.length > 200) throw new Refused(400);
+        return reply(res,200,{message_id:await bridge.send(account,generation,chat,data.text,data.reply_to_message_id,uuid(data.boot_id))});
       }
       reply(res,200,{ok:true});
     } catch (error) {
