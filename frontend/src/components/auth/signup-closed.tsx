@@ -15,7 +15,7 @@ import { ROUTES } from "@/lib/constants";
  * than no input. The way back to sign-in stays, because the most likely visitor
  * here is somebody who already has an account.
  */
-export function SignupClosed() {
+export function SignupClosed({ returnTo }: { returnTo: string | null }) {
   const t = useTranslations("auth");
   const { appName } = useBranding();
 
@@ -31,7 +31,7 @@ export function SignupClosed() {
         <p className="text-foreground/65 text-sm">{t("signupClosedBody", { app: appName })}</p>
       </div>
       <Link
-        href={ROUTES.LOGIN}
+        href={returnTo ? `${ROUTES.LOGIN}?returnTo=${encodeURIComponent(returnTo)}` : ROUTES.LOGIN}
         className="text-foreground hover:text-foreground/80 text-sm font-medium underline-offset-4 hover:underline"
       >
         {t("login")}

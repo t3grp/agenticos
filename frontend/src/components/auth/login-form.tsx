@@ -32,10 +32,8 @@ export function LoginForm() {
   const search = useSearchParams();
   const router = useRouter();
   const { login, completeMfa, isAuthenticated, isLoading: checkingSession } = useAuth();
-  // Where "create an account" goes. An invitee with no account is bounced here by
-  // `AuthGuard` with the invitation in `returnTo`, and a plain link to /register
-  // would drop it - leaving an `invite_only` deployment refusing somebody who is
-  // holding a valid invitation (#916).
+  // An existing invitee can reach sign-in from registration with the staged flow
+  // in `returnTo`; returning to registration must preserve that flow.
   const signUpHref = registerHref(search.toString());
   const [email, setEmail] = useState("");
   const [challenge, setChallenge] = useState<string | null>(null);
