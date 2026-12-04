@@ -19,6 +19,10 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- Hide the three Google trigger portals and the Google-hosted MCP servers from curated and registry browse lists until the organization stores its Google OAuth client (`google_oauth_app` secret). Existing accounts and trigger subscriptions are unchanged, and the entries reappear once the client is stored.
+
 ## [1.103.1] - 2026-12-03
 
 ### Fixed
@@ -856,7 +860,6 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
-- Hide the three Google trigger portals and the Google-hosted MCP servers from curated and registry browse lists until the organization stores its Google OAuth client (`google_oauth_app` secret). Existing accounts and trigger subscriptions are unchanged, and the entries reappear once the client is stored.
 - Chat stays responsive when duplicate saved queue entries are retried while their acceptance request is still pending.
 - Direct chat links retain their unsent prompt while the initial organization selection loads, so the composer does not lose the draft when it remounts.
 - Queued chat recovery waits for the saved outbox and confirmed server receipts before sending, resumes persisted cancellation requests, and preserves pauses, cancellations and newly queued messages made during recovery. Uncertain receipts stay blocked for retry; delayed reads cannot restore cancelled rows or overwrite newer local actions.
