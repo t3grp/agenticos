@@ -28,12 +28,15 @@ async def client(mock_db_session, monkeypatch):
     from app.api.routes.v1 import _whatsapp_personal_bridge_transport as transport
     from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeClient
     from app.db.session import get_db_session
+    from app.services import whatsapp_bridge_owner as owner_service
     from app.whatsapp_private import app
 
     owner = SimpleNamespace(boot_id=uuid4())
     monkeypatch.setattr(transport, "_BOOT_REGISTRY_FENCING_READY", True)
-    monkeypatch.setattr(transport.whatsapp_bridge_owner, "lock", AsyncMock(return_value=owner))
-    monkeypatch.setattr(transport.whatsapp_bridge_request, "reserve", AsyncMock(return_value=True))
+    monkeypatch.setattr(owner_service.whatsapp_bridge_owner, "lock", AsyncMock(return_value=owner))
+    monkeypatch.setattr(
+        owner_service.whatsapp_bridge_request, "reserve", AsyncMock(return_value=True)
+    )
     monkeypatch.setitem(app.dependency_overrides, get_db_session, lambda: mock_db_session)
 
     class SyntheticSigner(Auth):
