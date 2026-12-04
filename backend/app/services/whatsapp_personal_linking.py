@@ -578,14 +578,10 @@ class WhatsAppPersonalCleanupService:
             if cleanup.next_attempt_at is not None and cleanup.next_attempt_at > now:
                 return
             if cleanup.expires_at <= now:
-                cleanup.auth_state_encrypted = None
-                cleanup.status = "manual_removal_required"
-                cleanup.last_error_code = "logout_unconfirmed"
-                cleanup.next_attempt_at = None
+                # Time alone cannot prove a paused bridge has released its socket.
                 cleanup.expires_at = now + _TOMBSTONE_RETENTION
-                await self._drop_account_rows(db, cleanup, account)
-                return
             auth_state: dict[str, object] | None = None
+            invalid_auth = False
             if cleanup.auth_state_encrypted is not None:
                 try:
                     parsed = json.loads(
@@ -600,20 +596,12 @@ class WhatsAppPersonalCleanupService:
                         )
                     )
                 except BadRequestError, ConfigurationError, ValueError, TypeError:
-                    cleanup.status = "manual_removal_required"
-                    cleanup.last_error_code = "auth_state_invalid"
-                    cleanup.next_attempt_at = None
-                    cleanup.auth_state_encrypted = None
-                    await self._drop_account_rows(db, cleanup, account)
-                    return
-                if not isinstance(parsed, dict):
-                    cleanup.status = "manual_removal_required"
-                    cleanup.last_error_code = "auth_state_invalid"
-                    cleanup.next_attempt_at = None
-                    cleanup.auth_state_encrypted = None
-                    await self._drop_account_rows(db, cleanup, account)
-                    return
-                auth_state = parsed
+                    invalid_auth = True
+                else:
+                    if isinstance(parsed, dict):
+                        auth_state = parsed
+                    else:
+                        invalid_auth = True
             attempt = cleanup.attempt_count + 1
             cleanup.attempt_count = attempt
             cleanup.last_attempt_at = now
@@ -632,6 +620,8 @@ class WhatsAppPersonalCleanupService:
                 error_code = "bridge_unavailable"
             else:
                 error_code = "logout_unconfirmed"
+            if invalid_auth:
+                error_code = "auth_state_invalid"
             if cleanup.status not in {"pending", "failed"}:
                 return
             if confirmed:
@@ -655,7 +645,7 @@ class WhatsAppPersonalCleanupService:
                 await linking._begin_unlink(account)
                 enqueued += 1
             for cleanup in await cleanup_repo.expired_cleanups(db, now=now):
-                account = await cleanup_repo.account_for_update(
+                await cleanup_repo.account_for_update(
                     db,
                     organization_id=cleanup.organization_id,
                     account_id=cleanup.account_id,
@@ -666,12 +656,9 @@ class WhatsAppPersonalCleanupService:
                 if current is None or current.expires_at > now:
                     continue
                 if current.status in {"pending", "failed"}:
-                    current.auth_state_encrypted = None
-                    current.status = "manual_removal_required"
-                    current.last_error_code = "logout_unconfirmed"
-                    current.next_attempt_at = None
                     current.expires_at = now + _TOMBSTONE_RETENTION
-                    await self._drop_account_rows(db, current, account)
+                    if current.next_attempt_at is None:
+                        current.next_attempt_at = now
                 else:
                     await db.delete(current)
             for cleanup in await cleanup_repo.due_cleanups(db, now=now):

@@ -34,3 +34,18 @@ async def test_stop_attaches_current_boot_and_preserves_pending(monkeypatch):
     body = json.loads(requests[1].content)
     assert body == {"generation": str(generation), "logout": True, "boot_id": str(boot)}
     assert str(account) in requests[1].url.path
+
+
+async def test_unbound_logged_out_response_does_not_confirm_cleanup(monkeypatch):
+    boot = uuid4()
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"boot_id": str(boot)})
+        return httpx.Response(200, json={"state": "logged_out"})
+    client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(bridge.httpx, "AsyncClient", lambda **kwargs: client)
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr("x" * 32))
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
+    assert not await bridge.WhatsAppPersonalBridgeClient().stop(uuid4(), uuid4(), None)

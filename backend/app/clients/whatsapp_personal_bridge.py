@@ -137,4 +137,6 @@ class WhatsAppPersonalBridgeClient:
             raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
         if not isinstance(result, dict) or result.get("state") != "logged_out":
             raise WhatsAppPersonalBridgeError("bridge_unavailable")
-        return True
+        # The protocol does not yet bind durable revocation and socket closure
+        # to this generation and boot, so a claimed logout is not sufficient.
+        return False
