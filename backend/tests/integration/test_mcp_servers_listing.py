@@ -585,7 +585,7 @@ async def test_mirrored_google_mcp_is_filtered_before_count_and_pagination(db, m
             },
             {
                 "id": "test/not-google",
-                "name": "B other",
+                "name": "B other service",
                 "description": "",
                 "url": "https://gmailmcp.googleapis.com.example.test/mcp/v1",
                 "host": "gmailmcp.googleapis.com.example.test",
