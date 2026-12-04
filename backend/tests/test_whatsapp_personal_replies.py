@@ -1,6 +1,7 @@
 """Synthetic personal replies remain bound to an admitted owner and inbound."""
 
 import json
+import ssl
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -123,6 +124,7 @@ async def test_uncertain_send_is_submitted_once_and_never_retried(monkeypatch):
         raise httpx.ReadTimeout("synthetic timeout", request=request)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(client_module, "_tls_context", ssl.create_default_context)
     monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(client_module, "_DURABLE_START_FENCING_IMPLEMENTED", True)
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
@@ -156,6 +158,7 @@ async def test_pacing_defers_only_definitely_unsubmitted_same_reply(monkeypatch,
         return httpx.Response(429, json={"error": "request_failed"})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(client_module, "_tls_context", ssl.create_default_context)
     monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(client_module.asyncio, "sleep", AsyncMock())
     monkeypatch.setattr(client_module, "_DURABLE_START_FENCING_IMPLEMENTED", True)
