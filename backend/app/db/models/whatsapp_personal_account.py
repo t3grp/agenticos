@@ -68,6 +68,9 @@ class WhatsAppPersonalAccount(Base, TimestampMixin):
         default=uuid.uuid4,
         server_default=text("gen_random_uuid()"),
     )
+    cleanup_generation: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    """The revoked generation whose cleanup owns this disconnected account."""
+
     state: Mapped[WhatsAppPersonalState] = mapped_column(
         String(24), nullable=False, default="pairing", server_default=text("'pairing'")
     )
@@ -75,6 +78,9 @@ class WhatsAppPersonalAccount(Base, TimestampMixin):
     consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     consent_version: Mapped[str] = mapped_column(String(32), nullable=False)
     linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bridge_start_lease_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # These ciphertexts share a key version and the Vault scope bound to org/account/owner.
     auth_state_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     allowed_chats_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -1,10 +1,12 @@
 """Normalized personal WhatsApp messages from the authenticated bridge.
 
-Outbound delivery is disabled until a separately reviewed bridge transport exists.
+Outbound delivery is gated by fresh admission and the private bridge.
 """
 
+import json
 import re
 from typing import Any
+from uuid import UUID
 
 from app.services.channels.base import ChannelAdapter, IncomingMessage, OutgoingMessage
 from app.services.channels.exceptions import ChannelNotConfigured
@@ -16,11 +18,76 @@ def direct_jid(value: str) -> bool:
     return bool(_JID.fullmatch(value))
 
 
+class _ObjectPairs(list):
+    """Distinguish JSON objects from arrays while detecting duplicate keys."""
+
+
+def _routing_claims(raw_token: str) -> tuple[UUID, UUID, UUID, UUID] | None:
+    if len(raw_token) > 1024:
+        return None
+    try:
+        pairs = json.loads(raw_token, object_pairs_hook=_ObjectPairs)
+        if not isinstance(pairs, _ObjectPairs) or len(pairs) != 5:
+            return None
+        fields = dict(pairs)
+        if (
+            len(fields) != 5
+            or set(fields)
+            != {"version", "account_id", "generation", "organization_id", "owner_user_id"}
+            or type(fields["version"]) is not int
+            or fields["version"] != 1
+        ):
+            return None
+        ids = []
+        for key in ("account_id", "generation", "organization_id", "owner_user_id"):
+            raw = fields[key]
+            if not isinstance(raw, str):
+                return None
+            value = UUID(raw)
+            if str(value) != raw:
+                return None
+            ids.append(value)
+        return ids[0], ids[1], ids[2], ids[3]
+    except ValueError, TypeError, KeyError:
+        return None
+
+
 class WhatsAppPersonalAdapter(ChannelAdapter):
     platform = "whatsapp_personal"
 
     async def send_message(self, bot_token: str, msg: OutgoingMessage) -> str | None:
-        raise ChannelNotConfigured(message="Personal WhatsApp delivery is not enabled")
+        # The framework unseals this non-secret routing envelope before calling us.
+        claims = _routing_claims(bot_token)
+        if claims is None:
+            raise ChannelNotConfigured(message="Personal WhatsApp routing is unavailable")
+        account_id, generation, organization_id, owner_user_id = claims
+        if (
+            not direct_jid(msg.platform_chat_id)
+            or not msg.reply_to_message_id
+            or len(msg.reply_to_message_id) > 200
+            or not msg.text.strip()
+            or len(msg.text.encode()) > 16384
+            or msg.image_png is not None
+            or msg.attachments
+        ):
+            raise ChannelNotConfigured(message="Personal WhatsApp reply is unavailable")
+        from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeClient
+        from app.db.session import get_worker_db_context
+        from app.services.whatsapp_personal_bridge import WhatsAppPersonalBridgeService
+
+        async with get_worker_db_context() as db:
+            service = WhatsAppPersonalBridgeService(db)
+            account = await service._account(account_id, generation)
+            if account.organization_id != organization_id or account.owner_user_id != owner_user_id:
+                raise ChannelNotConfigured(message="Personal WhatsApp routing is unavailable")
+            await service._bot(account)
+            await service._check_chat(account, msg.platform_chat_id, msg.platform_chat_id)
+        # Unlink can commit after this check. The bridge serializes the send
+        # reservation with durable revoke, and closure stays pending until an
+        # admitted in-flight write settles; database locks do not fence HTTP.
+        return await WhatsAppPersonalBridgeClient().send(
+            account_id, generation, msg.platform_chat_id, msg.reply_to_message_id, msg.text
+        )
 
     async def start_polling(self, bot_id: str, bot_token: str) -> None:
         raise ChannelNotConfigured(message="Personal WhatsApp requires an authenticated bridge")

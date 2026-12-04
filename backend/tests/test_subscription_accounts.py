@@ -332,6 +332,10 @@ async def test_ending_a_membership_wipes_the_persons_accounts() -> None:
         patch.object(
             member_module.NetworkConnectionService, "revoke_member", AsyncMock(return_value=0)
         ),
+        patch(
+            "app.services.whatsapp_personal_linking.WhatsAppPersonalLinkingService.prepare_owner_removal",
+            new=AsyncMock(),
+        ),
         patch.object(member_module, "record_audit", AsyncMock()),
         patch.multiple(
             member_module,

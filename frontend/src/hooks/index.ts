@@ -67,6 +67,7 @@ export { useReusableIntegrations } from "./use-reusable-integrations";
 export { useServiceConnections } from "./use-service-connections";
 export { useExternalAgents } from "./use-external-agents";
 export { useMcpConnections } from "./use-mcp-connections";
+export { usePersonalWhatsApp } from "./use-personal-whatsapp";
 export { useConnectionHealth } from "./use-connection-health";
 export { useAppConnections } from "./use-app-connections";
 export {

@@ -269,7 +269,14 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0403_whatsapp_personal_exposure"]
+    assert chain.get_heads() == ["0408_whatsapp_cleanup_operations"]
+    for revision, parent in (
+        ("0405_whatsapp_verified_erasure", "0404_whatsapp_personal_cleanup"),
+        ("0406_whatsapp_bridge_requests", "0405_whatsapp_verified_erasure"),
+        ("0407_whatsapp_bridge_owner", "0406_whatsapp_bridge_requests"),
+        ("0408_whatsapp_cleanup_operations", "0407_whatsapp_bridge_owner"),
+    ):
+        assert chain.get_revision(revision).down_revision == parent
     exposure = chain.get_revision("0403_whatsapp_personal_exposure")
     assert exposure is not None and exposure.down_revision == "0402_mfa_totp_carryover"
     smb_source = chain.get_revision("0392_smb_source_binding")

@@ -4,12 +4,38 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as patternsGet } from "./failure-learning/[[...path]]/route";
 import { GET as agentMessagesGet } from "./agent-messages/[[...path]]/route";
 import { GET as appConnectionsGet } from "./me/app-connections/[[...path]]/route";
+import * as personalWhatsApp from "./me/whatsapp-personal/[[...path]]/route";
 import { POST as onboardingPost } from "./onboarding/[[...path]]/route";
 
 const mounts = [
   { path: "/failure-learning/patterns", method: "GET", handler: patternsGet, body: undefined },
   { path: "/agent-messages", method: "GET", handler: agentMessagesGet, body: undefined },
   { path: "/me/app-connections", method: "GET", handler: appConnectionsGet, body: undefined },
+  { path: "/me/whatsapp-personal", method: "GET", handler: personalWhatsApp.GET, body: undefined },
+  {
+    path: "/me/whatsapp-personal/start",
+    method: "POST",
+    handler: personalWhatsApp.POST,
+    body: '{"agent_id":"synthetic-agent","consent_version":"personal-whatsapp-v1"}',
+  },
+  {
+    path: "/me/whatsapp-personal/qr",
+    method: "GET",
+    handler: personalWhatsApp.GET,
+    body: undefined,
+  },
+  {
+    path: "/me/whatsapp-personal",
+    method: "DELETE",
+    handler: personalWhatsApp.DELETE,
+    body: undefined,
+  },
+  {
+    path: "/me/whatsapp-personal/erase",
+    method: "POST",
+    handler: personalWhatsApp.POST,
+    body: '{"confirm_manual_device_removal":true}',
+  },
   { path: "/onboarding/team-proposal", method: "POST", handler: onboardingPost, body: "{}" },
 ] as const;
 
@@ -28,6 +54,10 @@ function request(mount: (typeof mounts)[number], authenticated = true) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("exposes only the status, consent, QR and cleanup methods", () => {
+  expect(Object.keys(personalWhatsApp).sort()).toEqual(["DELETE", "GET", "POST"]);
+});
 
 describe.each(mounts)("$method $path proxy mount", (mount) => {
   it("forwards the authenticated request and active organization to the existing backend route", async () => {

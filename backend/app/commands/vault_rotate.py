@@ -50,6 +50,8 @@ from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.personal_model_key import PersonalModelKey
 from app.db.models.project_filesystem import ProjectFilesystemBinding
 from app.db.models.user import User
+from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+from app.db.models.whatsapp_personal_cleanup import WhatsAppPersonalCleanup
 from app.db.models.workflow_exposure import WorkflowExposure
 from app.db.session import get_db_context
 from app.services.mcp_connection import connection_scope
@@ -102,6 +104,20 @@ def _deployment_scope(_row: DeploymentSettings | DiagnosticsIdentity) -> VaultSc
     return VaultScope.deployment()
 
 
+def _whatsapp_account_scope(row: WhatsAppPersonalAccount) -> VaultScope:
+    return VaultScope.channel_account(
+        organization_id=row.organization_id, account_id=row.id, owner_user_id=row.owner_user_id
+    )
+
+
+def _whatsapp_cleanup_scope(row: WhatsAppPersonalCleanup) -> VaultScope:
+    return VaultScope.channel_account(
+        organization_id=row.organization_id,
+        account_id=row.account_id,
+        owner_user_id=row.owner_user_id,
+    )
+
+
 @dataclass(frozen=True)
 class SealedTable:
     """One table holding vault envelopes.
@@ -135,6 +151,8 @@ class SealedTable:
         | PersonalModelKey
         | DeploymentSettings
         | DiagnosticsIdentity
+        | WhatsAppPersonalAccount
+        | WhatsAppPersonalCleanup
         | User
     ]
     columns: tuple[str, ...]
@@ -271,6 +289,20 @@ SEALED_TABLES: tuple[SealedTable, ...] = (
         columns=("resource_ciphertext",),
         version_attr="resource_key_version",
         scope=_environment_scope,
+    ),
+    SealedTable(
+        label="whatsapp_personal_accounts",
+        model=WhatsAppPersonalAccount,
+        columns=("auth_state_encrypted", "allowed_chats_encrypted", "pairing_qr_encrypted"),
+        version_attr="secret_key_version",
+        scope=_whatsapp_account_scope,
+    ),
+    SealedTable(
+        label="whatsapp_personal_cleanups",
+        model=WhatsAppPersonalCleanup,
+        columns=("auth_state_encrypted",),
+        version_attr="secret_key_version",
+        scope=_whatsapp_cleanup_scope,
     ),
     SealedTable(
         label="users (TOTP)",

@@ -421,6 +421,10 @@ class TestOrganizationService:
                 "app.services.organization.NetworkConnectionService.prepare_organization_deletion",
                 new=AsyncMock(),
             ),
+            patch(
+                "app.services.whatsapp_personal_linking.WhatsAppPersonalLinkingService.prepare_organization_removal",
+                new=AsyncMock(),
+            ),
             patch("app.services.organization.organization_repo.delete", new=AsyncMock()),
             patch(
                 "app.services.subscription_accounts.member_repo.list_user_ids",

@@ -1,0 +1,35 @@
+"""Private WhatsApp bridge ASGI application.
+
+Run only behind the independently verified internal TLS proxy. Never mount this
+application on the public router or enable proxy-header rewriting at the listener.
+"""
+
+from collections.abc import Awaitable, Callable
+from ipaddress import ip_address
+
+from fastapi import FastAPI, Request
+from fastapi.responses import Response
+
+from app.api.exception_handlers import register_exception_handlers
+from app.api.routes.v1.whatsapp_personal_bridge import router
+from app.core.config import settings
+
+app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+register_exception_handlers(app)
+
+
+@app.middleware("http")
+async def require_loopback(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Only a local TLS proxy may connect; forwarded addresses are not trusted."""
+    try:
+        peer = ip_address(request.client.host) if request.client else None
+    except ValueError:
+        peer = None
+    if peer is None or not peer.is_loopback:
+        return Response(status_code=403, headers={"Cache-Control": "no-store"})
+    return await call_next(request)
+
+
+app.include_router(router, prefix=f"{settings.API_V1_STR}/channels/whatsapp-personal/bridge")

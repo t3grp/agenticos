@@ -1,0 +1,366 @@
+"""Synthetic mTLS boundary and real database-backed bridge routes for #319."""
+
+import asyncio
+import json
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+from pathlib import Path
+from uuid import UUID
+
+import httpx
+import uvicorn
+from pydantic import SecretStr
+from sqlalchemy.dialects.postgresql import insert
+
+from app.api.routes.v1 import _whatsapp_personal_bridge_transport as transport
+from app.clients import whatsapp_personal_bridge as bridge_client
+from app.core.config import settings
+from app.db.models.whatsapp_bridge_owner import WhatsAppBridgeOwner
+from app.db.session import get_db_session
+from app.repositories import (
+    whatsapp_bridge_owner,
+    whatsapp_cleanup_operation,
+    whatsapp_personal_cleanup,
+)
+from app.whatsapp_private import app
+
+
+class SignedControl(httpx.Auth):
+    """Use the production signer for every synthetic control request."""
+
+    def auth_flow(self, request):
+        path = request.url.path
+        if path == "/internal/v1/boot":
+            boot = account = generation = UUID(int=0)
+        else:
+            account = UUID(path.split("/")[4])
+            if request.method == "GET":
+                boot = UUID(request.url.params["boot_id"])
+                generation = UUID(request.url.params["generation"])
+            else:
+                payload = json.loads(request.content)
+                boot = UUID(payload["boot_id"])
+                generation = UUID(payload["generation"])
+        request.headers.update(
+            bridge_client.WhatsAppPersonalBridgeClient._headers(
+                request.method, path, request.content, boot, account, generation
+            )
+        )
+        yield request
+
+
+class SignedMtlsHarness:
+    """Disposable identities, real private ASGI routes and loopback TLS proxy."""
+
+    def __init__(self, monkeypatch, session_factory, secret: str):
+        self.monkeypatch = monkeypatch
+        self.session_factory = session_factory
+        self.secret = secret
+        self.directory = Path(tempfile.mkdtemp(prefix="wa-synthetic-tls-"))
+        self.directory.chmod(0o755)  # Synthetic certs are read by the nobody fixture.
+        self.server = None
+        self.task = None
+        self.proxy = None
+        self.backend_proxy = None
+        self.connections: set[asyncio.Task] = set()
+
+    def _certificates(self):
+        openssl = shutil.which("openssl")
+        if openssl is None:
+            raise FileNotFoundError("openssl is required for the synthetic mTLS fixture")
+
+        def run(*args):
+            # The executable is resolved locally and every argument is fixed fixture input.
+            subprocess.run(  # noqa: S603
+                [openssl, *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+
+        def path(name):
+            return str(self.directory / name)
+
+        run(
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            path("ca.key"),
+            "-out",
+            path("ca.crt"),
+            "-days",
+            "1",
+            "-subj",
+            "/CN=synthetic-test-ca",
+        )
+        for role in ("server", "client"):
+            run(
+                "req",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-keyout",
+                path(f"{role}.key"),
+                "-out",
+                path(f"{role}.csr"),
+                "-subj",
+                f"/CN=synthetic-{role}",
+            )
+            ext = self.directory / f"{role}.ext"
+            ext.write_text(
+                "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n"
+                if role == "server"
+                else "extendedKeyUsage=clientAuth\n"
+            )
+            run(
+                "x509",
+                "-req",
+                "-in",
+                path(f"{role}.csr"),
+                "-CA",
+                path("ca.crt"),
+                "-CAkey",
+                path("ca.key"),
+                "-CAcreateserial",
+                "-out",
+                path(f"{role}.crt"),
+                "-days",
+                "1",
+                "-extfile",
+                str(ext),
+            )
+        for name in ("ca.crt", "client.crt", "client.key"):
+            (self.directory / name).chmod(0o644)
+
+    async def start_backend(self):
+        try:
+            await self._start_backend()
+        except BaseException:
+            await self.close()
+            raise
+
+    async def _start_backend(self):
+        self._certificates()
+        # Integration schemas use metadata.create_all, not the migration seed.
+        async with self.session_factory() as db, db.begin():
+            await db.execute(
+                insert(WhatsAppBridgeOwner).values(id=1, epoch=0).on_conflict_do_nothing()
+            )
+        self.monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+        self.monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(self.secret))
+        self.monkeypatch.setattr(transport, "_BOOT_REGISTRATION_READY", True)
+        self.monkeypatch.setattr(transport, "_BOOT_REGISTRY_FENCING_READY", True)
+
+        async def db_override():
+            async with self.session_factory() as session, session.begin():
+                yield session
+
+        self.monkeypatch.setitem(app.dependency_overrides, get_db_session, db_override)
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(128)
+        self.backend_port = sock.getsockname()[1]
+        p = self.directory
+        config = uvicorn.Config(
+            app,
+            log_config=None,
+            lifespan="off",
+            ssl_certfile=str(p / "server.crt"),
+            ssl_keyfile=str(p / "server.key"),
+            ssl_ca_certs=str(p / "ca.crt"),
+            ssl_cert_reqs=ssl.CERT_REQUIRED,
+            proxy_headers=False,
+        )
+        self.server = uvicorn.Server(config)
+        self.task = asyncio.create_task(self.server.serve(sockets=[sock]))
+        async with asyncio.timeout(10):
+            while not self.server.started:
+                if self.task.done():
+                    await self.task
+                    raise RuntimeError("synthetic backend stopped before startup")
+                await asyncio.sleep(0.01)
+
+    def node_environment(self):
+        p = self.directory
+        return [
+            f"BACKEND_URL=https://127.0.0.1:{self.backend_port}",
+            "WHATSAPP_BACKEND_PRIVATE_IP=127.0.0.1",
+            f"WHATSAPP_BACKEND_CA_FILE={p / 'ca.crt'}",
+            f"WHATSAPP_BACKEND_CLIENT_CERT_FILE={p / 'client.crt'}",
+            f"WHATSAPP_BACKEND_CLIENT_KEY_FILE={p / 'client.key'}",
+        ]
+
+    def client_context(self):
+        context = ssl.create_default_context(cafile=str(self.directory / "ca.crt"))
+        context.load_cert_chain(self.directory / "client.crt", self.directory / "client.key")
+        return context
+
+    def server_context(self):
+        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        context.load_cert_chain(self.directory / "server.crt", self.directory / "server.key")
+        context.load_verify_locations(self.directory / "ca.crt")
+        context.verify_mode = ssl.CERT_REQUIRED
+        return context
+
+    async def start_backend_pause_proxy(self, after_response):
+        """Pause only after the actual backend has committed its response."""
+        try:
+            await self._start_backend_pause_proxy(after_response)
+        except BaseException:
+            await self.close()
+            raise
+
+    async def _start_backend_pause_proxy(self, after_response):
+        upstream_port = self.backend_port
+
+        async def message(reader):
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)
+            lines = head.split(b"\r\n")
+            length = next(
+                (
+                    int(line.split(b":", 1)[1])
+                    for line in lines
+                    if line.lower().startswith(b"content-length:")
+                ),
+                0,
+            )
+            if any(line.lower() == b"transfer-encoding: chunked" for line in lines):
+                chunks = bytearray()
+                while True:
+                    line = await asyncio.wait_for(reader.readline(), 10)
+                    size = int(line.split(b";", 1)[0].strip(), 16)
+                    chunks.extend(line)
+                    chunks.extend(await asyncio.wait_for(reader.readexactly(size + 2), 10))
+                    if size == 0:
+                        break
+                return head, bytes(chunks)
+            return head, await asyncio.wait_for(reader.readexactly(length), 10)
+
+        async def forward(reader, writer):
+            task = asyncio.current_task()
+            self.connections.add(task)
+            upstream_writer = None
+            try:
+                head, body = await message(reader)
+                upstream_reader, upstream_writer = await asyncio.open_connection(
+                    "127.0.0.1",
+                    upstream_port,
+                    ssl=self.client_context(),
+                    server_hostname="127.0.0.1",
+                )
+                upstream_writer.write(head + body)
+                await upstream_writer.drain()
+                response_head, response_body = await message(upstream_reader)
+                await after_response(head, response_head)
+                lines = [
+                    line
+                    for line in response_head.split(b"\r\n")
+                    if line and not line.lower().startswith(b"connection:")
+                ]
+                writer.write(b"\r\n".join(lines) + b"\r\nConnection: close\r\n\r\n" + response_body)
+                await writer.drain()
+            finally:
+                if upstream_writer is not None:
+                    upstream_writer.close()
+                writer.close()
+                self.connections.discard(task)
+
+        self.backend_proxy = await asyncio.start_server(
+            forward, "127.0.0.1", 0, ssl=self.server_context()
+        )
+        self.backend_port = self.backend_proxy.sockets[0].getsockname()[1]
+
+    async def start_bridge_proxy(self, bridge_port: int, handler=None):
+        try:
+            await self._start_bridge_proxy(bridge_port, handler)
+        except BaseException:
+            await self.close()
+            raise
+
+    async def _start_bridge_proxy(self, bridge_port: int, handler=None):
+        async def forward(reader, writer):
+            task = asyncio.current_task()
+            self.connections.add(task)
+            upstream_writer = None
+            try:
+                if handler is not None:
+                    await handler(reader, writer)
+                    return
+                upstream_reader, upstream_writer = await asyncio.open_connection(
+                    "127.0.0.1", bridge_port
+                )
+
+                async def copy(source, destination):
+                    while data := await source.read(65536):
+                        destination.write(data)
+                        await destination.drain()
+                    destination.close()
+
+                await asyncio.gather(copy(reader, upstream_writer), copy(upstream_reader, writer))
+            finally:
+                if upstream_writer is not None:
+                    upstream_writer.close()
+                writer.close()
+                self.connections.discard(task)
+
+        self.proxy = await asyncio.start_server(forward, "127.0.0.1", 0, ssl=self.server_context())
+        self.bridge_port = self.proxy.sockets[0].getsockname()[1]
+
+    def client(self, timeout=10.0):
+        return httpx.AsyncClient(
+            base_url=f"https://127.0.0.1:{self.bridge_port}",
+            verify=self.client_context(),
+            trust_env=False,
+            timeout=timeout,
+            auth=SignedControl(),
+        )
+
+    async def erase_lease(self, organization_id, user_id, account_id, generation):
+        async with self.session_factory() as db, db.begin():
+            owner = await whatsapp_bridge_owner.lock(db)
+            await whatsapp_personal_cleanup.account_for_update(
+                db, organization_id=organization_id, account_id=account_id
+            )
+            cleanup = await whatsapp_personal_cleanup.owner_cleanup(
+                db, organization_id=organization_id, user_id=user_id, for_update=True
+            )
+            if (
+                cleanup is None
+                or cleanup.account_id != account_id
+                or cleanup.generation != generation
+            ):
+                raise AssertionError("synthetic cleanup generation changed")
+            operation = await whatsapp_cleanup_operation.create(
+                db,
+                cleanup_id=cleanup.id,
+                account_id=account_id,
+                generation=generation,
+                owner_epoch=owner.epoch,
+                kind="erase",
+            )
+            return operation.id, owner.epoch, cleanup.id
+
+    async def close(self):
+        import shutil
+
+        try:
+            if self.backend_proxy is not None:
+                self.backend_proxy.close()
+                await self.backend_proxy.wait_closed()
+            if self.proxy is not None:
+                self.proxy.close()
+                await self.proxy.wait_closed()
+            for task in tuple(self.connections):
+                task.cancel()
+            if self.connections:
+                await asyncio.gather(*self.connections, return_exceptions=True)
+            if self.server is not None:
+                self.server.should_exit = True
+            if self.task is not None:
+                await asyncio.wait_for(self.task, 10)
+        finally:
+            # Only synthetic identities made by this fixture are removed.
+            shutil.rmtree(self.directory)

@@ -887,6 +887,9 @@ class UserService:
         """`delete`, once `_lock_account` holds what the deletion locks."""
         user = locked.user
         user_id = user.id
+        from app.services.whatsapp_personal_linking import WhatsAppPersonalLinkingService
+
+        await WhatsAppPersonalLinkingService(self.db).prepare_user_removal(user_id=user_id)
         await NetworkConnectionService(self.db).prepare_user_deletion(user_id)
         await self._release_owned_rows(user_id, locked_heirs=locked.heirs)
         # Read before the row goes. `chat_files` cascades from `users`, so the

@@ -36,3 +36,7 @@ class PartlyDelivered(ExternalServiceError):
 
     message = "The chat platform accepted only part of the reply"
     code = "CHANNEL_REPLY_PARTLY_DELIVERED"
+
+
+class ReplyDeferred(Exception):
+    """The definite pre-write refusal was saved for a later attempt."""

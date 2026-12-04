@@ -29,6 +29,7 @@ from app.api.routes.v1 import room_thread_context
 from app.api.routes.v1 import conversation_message_pins
 from app.api.routes.v1 import admin_conversations
 from app.api.routes.v1 import me_channel_link
+from app.api.routes.v1 import me_whatsapp_personal
 from app.api.routes.v1 import me_connected_accounts
 from app.api.routes.v1 import me_mcp_connections
 from app.api.routes.v1 import me_app_connections
@@ -44,7 +45,7 @@ from app.api.routes.v1 import agent
 from app.api.routes.v1 import rag
 from app.api.routes.v1 import files
 from app.api.routes.v1 import generated_media
-from app.api.routes.v1 import channels, whatsapp_personal_bridge
+from app.api.routes.v1 import channels
 from app.api.routes.v1 import audit
 from app.api.routes.v1 import sharing
 from app.api.routes.v1 import agent_embeds
@@ -334,6 +335,9 @@ v1_router.include_router(me_watches.router, prefix="/me/watches", tags=["me:watc
 v1_router.include_router(
     me_channel_link.router, prefix="/me/channel-link", tags=["me:channel-link"]
 )
+v1_router.include_router(
+    me_whatsapp_personal.router, prefix="/me/whatsapp-personal", tags=["me:whatsapp-personal"]
+)
 
 v1_router.include_router(agent.router, tags=["agent"])
 v1_router.include_router(workflow_run_socket.router, tags=["workflow-runs"])
@@ -358,11 +362,7 @@ v1_router.include_router(
 v1_router.include_router(admin_users.router, prefix="/admin/users", tags=["admin:users"])
 
 v1_router.include_router(channels.router, prefix="/channels", tags=["channels"])
-v1_router.include_router(
-    whatsapp_personal_bridge.router,
-    prefix="/channels/whatsapp-personal/bridge",
-    tags=["channels"],
-)
+# The personal bridge needs a separately isolated listener; do not mount it here.
 
 v1_router.include_router(telegram_webhook.router, prefix="/telegram", tags=["telegram"])
 v1_router.include_router(sms_webhook.router, prefix="/sms", tags=["sms"])

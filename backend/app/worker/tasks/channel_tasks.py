@@ -13,7 +13,7 @@ from app.services import generated_media
 from app.services.channels.base import IncomingMessage, OutgoingAttachment
 from app.services.channels.continuation import ChatDelivery, deliver_in_chat
 from app.services.channels.discord_roles import sweep_discord_roles
-from app.services.channels.exceptions import PartlyDelivered
+from app.services.channels.exceptions import PartlyDelivered, ReplyDeferred
 from app.services.channels.handback import ChatNotice, ensure_channel_adapters, send_notice
 from app.services.channels.routine_answer import (
     send_routine_answer,
@@ -26,6 +26,8 @@ from app.worker.jobs import (
     ChannelDelivery,
     ChannelHandback,
     ChannelMessage,
+    DeferredWhatsAppReply,
+    DeferredWhatsAppReplyResult,
     EmailDelivery,
     RoutineChatAnswer,
 )
@@ -33,7 +35,7 @@ from app.worker.jobs import (
 logger = logging.getLogger(__name__)
 
 
-async def deliver_handback(job: ChannelHandback) -> bool:
+async def deliver_handback(job: ChannelHandback) -> bool | str:
     ensure_channel_adapters()
     destination = ChannelDestination(
         bot_id=job.bot_id,
@@ -81,6 +83,8 @@ async def deliver_handback(job: ChannelHandback) -> bool:
                     ),
                 ),
             )
+        except ReplyDeferred:
+            return "deferred"
         except PartlyDelivered:
             # Part of the answer is in the chat: not confirmed, and not retried.
             logger.warning("channel_handback_partly_delivered", extra={"run_id": str(job.run_id)})
@@ -242,6 +246,9 @@ async def process_channel_message(job: ChannelMessage) -> None:
                 incoming.platform_chat_id,
                 incoming.platform_user_id,
             )
+            # The adapter rechecks admission in its own transaction before sending.
+            # Release admission locks before the router can send a command/refusal.
+            await db.commit()
         with queued_turn(job.receipt_id):
             if incoming.platform == "discord" and incoming.discord_interaction is not None:
                 from app.services.channels import get_adapter
@@ -256,21 +263,73 @@ async def process_channel_message(job: ChannelMessage) -> None:
                 await _route_inbound(incoming, db)
 
 
-async def deliver_initial_reply(job: ChannelHandback) -> None:
+async def deliver_initial_reply(job: ChannelHandback) -> DeferredWhatsAppReplyResult | None:
     from app.core.exceptions import BadRequestError
     from app.repositories import background_job as job_repo
 
     async with get_db_context() as db:
         record = await job_repo.get_channel_reply(db, reply_id=job.initial_reply_id)
         if record is None:
-            return
+            return None
         job_id = record.id
         claimed = await job_repo.claim_channel_reply(db, job_id=job_id, running=True)
     if not claimed:
         raise BadRequestError(
             message="The original answer submission has an unknown outcome. Check the channel before sending it again."
         )
-    if not await deliver_handback(job):
+    outcome = await deliver_handback(job)
+    if outcome == "deferred":
+        return DeferredWhatsAppReplyResult(delivery="deferred")
+    if not outcome:
         raise BadRequestError(
             message="The final answer delivery was not confirmed; do not repeat the agent's actions"
         )
+    return None
+
+
+async def deliver_deferred_whatsapp_reply(
+    job: DeferredWhatsAppReply,
+) -> DeferredWhatsAppReplyResult:
+    """One attempt; only a definite pre-write pacing refusal creates a successor."""
+    from datetime import UTC, datetime
+
+    from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeError
+    from app.repositories import channel_bot_repo
+    from app.services.channel_bot import unseal_bot_token
+    from app.services.channels.base import OutgoingMessage
+    from app.services.channels.whatsapp_pacing import defer_reply
+    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
+
+    if datetime.now(UTC) >= job.expires_at:
+        return DeferredWhatsAppReplyResult(delivery="expired")
+    async with get_db_context() as db:
+        bot = await channel_bot_repo.get_for_inbound(db, job.bot_id)
+        if (
+            bot is None
+            or not bot.is_active
+            or bot.organization_id != job.organization_id
+            or bot.platform != "whatsapp_personal"
+            or bot.authorization_generation != job.generation
+        ):
+            return DeferredWhatsAppReplyResult(delivery="refused")
+        token = unseal_bot_token(bot)
+    message = OutgoingMessage(
+        platform_chat_id=job.chat_id, text=job.text, reply_to_message_id=job.reply_to
+    )
+    try:
+        await WhatsAppPersonalAdapter().send_message(token, message)
+    except WhatsAppPersonalBridgeError as exc:
+        if exc.code != "send_rate_limited":
+            raise
+        if not await defer_reply(
+            organization_id=job.organization_id,
+            bot_id=job.bot_id,
+            generation=job.generation,
+            chat_id=job.chat_id,
+            reply_to=job.reply_to,
+            text=job.text,
+            expires_at=job.expires_at,
+        ):
+            raise
+        return DeferredWhatsAppReplyResult(delivery="deferred")
+    return DeferredWhatsAppReplyResult(delivery="submitted")
