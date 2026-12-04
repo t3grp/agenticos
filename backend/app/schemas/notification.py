@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, TypeAdapter, ValidationError
 
+from app.core.currency import ReportingQuote
 from app.db.models.notification import Notification, NotificationChannel, NotificationEventType
 from app.db.models.notification_delivery import NotificationDelivery
 from app.schemas.base import BaseSchema
@@ -149,6 +150,7 @@ _WORDINGS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "artifact_owner_taken": (("by_name", "title", "new_owner_name"), ()),
     "resource_shared": (("resource_name", "group_name"), ()),
     "conversation_shared": (("shared_by",), ("conversation_title",)),
+    "invitation_received": (("inviter_name", "organization_name", "role"), ()),
     "room_mention": (("sender", "title"), ()),
     "room_thread_reply": (("sender", "title"), ()),
     "mcp_server_down": (("server_name",), ()),
@@ -232,6 +234,11 @@ class NotificationRead(BaseSchema):
         "missing values, and readers served another summary; never links or ids.",
     )
 
+    reporting_quote: ReportingQuote | None = Field(
+        default=None,
+        description="The reporting quote retained when a monetary notice was created; null for legacy USD notices.",
+    )
+
     wording_params: dict[str, str] | None = Field(
         default=None,
         description="Versioned sentence values for the current console. Kept separate from "
@@ -262,6 +269,9 @@ class NotificationRead(BaseSchema):
             outcome_id=notification.outcome_id,
             params=None if summary_override else _params_of(notification),
             wording_params=None if summary_override else _worded(notification.render_context or {}),
+            reporting_quote=None
+            if summary_override
+            else (notification.render_context or {}).get("reporting_quote"),
         )
 
 

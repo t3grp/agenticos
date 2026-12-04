@@ -13,12 +13,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Conversation } from "@/types/conversation";
+import { MainChatContext } from "./main-chat-context";
+import { ResponsiveChatShell } from "@/components/layout/responsive-chat-shell";
 import { ConversationSidebar } from "./conversation-sidebar";
 import { apiClient } from "@/lib/api-client";
+import { ChatWorkspaceProvider, useRequiredChatWorkspace } from "./chat-workspace-context";
+import { useSourcesPanelStore } from "@/stores/sources-panel-store";
 import { useChatListPreferencesStore } from "@/stores/chat-sidebar-store";
 import { toast } from "sonner";
 import * as invalidation from "@/lib/coalesced-invalidation";
@@ -115,12 +119,52 @@ function listRequests(): string[] {
     );
 }
 
-function mount() {
+let workspaceForTest: ReturnType<typeof useRequiredChatWorkspace> | null = null;
+function WorkspaceControls() {
+  const workspace = useRequiredChatWorkspace();
+  useEffect(() => {
+    workspaceForTest = workspace;
+    return () => {
+      workspaceForTest = null;
+    };
+  }, [workspace]);
+  return (
+    <>
+      <button onClick={() => workspace.openEnvironment("browser")}>Open test Browser</button>
+      <button onClick={() => workspace.openEnvironment("desktop")}>Open test Desktop</button>
+      <button onClick={() => workspace.openPanel("files")}>Open test Files</button>
+      <button onClick={workspace.close}>Close test workspace</button>
+    </>
+  );
+}
+
+function mount(withWorkspace = false, responsive = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>
+      {responsive ? (
+        <ResponsiveChatShell>
+          <MainChatContext.Provider value={true}>{children}</MainChatContext.Provider>
+        </ResponsiveChatShell>
+      ) : (
+        children
+      )}
+    </QueryClientProvider>
   );
-  return { ...render(<ConversationSidebar />, { wrapper }), client };
+  return {
+    ...render(
+      withWorkspace ? (
+        <ChatWorkspaceProvider shared environmentPanels={["browser", "desktop"]}>
+          <ConversationSidebar />
+          <WorkspaceControls />
+        </ChatWorkspaceProvider>
+      ) : (
+        <ConversationSidebar />
+      ),
+      { wrapper },
+    ),
+    client,
+  };
 }
 
 /** The desktop list. `ConversationSidebar` also renders a mobile sheet. */
@@ -1207,7 +1251,8 @@ describe("conversation row keyboard access and actions", () => {
 
     await userEvent.click(within(list()).getByRole("button", { name: "Conversation actions" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
-    const input = within(list()).getByRole("textbox", { name: "Rename" });
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    const input = within(dialog).getByRole("textbox", { name: "Rename" });
     await waitFor(() => expect(input).toHaveFocus());
     await userEvent.clear(input);
     await userEvent.type(input, "Revised quarterly numbers");
@@ -1219,7 +1264,7 @@ describe("conversation row keyboard access and actions", () => {
       }),
     );
     expect(apiClient.patch).toHaveBeenCalledTimes(1);
-    expect(within(list()).getByRole("button", { name: "Quarterly numbers" })).toHaveFocus();
+    expect(within(list()).getByRole("button", { name: "Conversation actions" })).toHaveFocus();
     expect(useConversationStore.getState().currentConversationId).toBeNull();
   });
 
@@ -1230,18 +1275,21 @@ describe("conversation row keyboard access and actions", () => {
 
     await userEvent.click(trigger);
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
-    const input = within(list()).getByRole("textbox", { name: "Rename" });
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    const input = within(dialog).getByRole("textbox", { name: "Rename" });
     await userEvent.clear(input);
     await userEvent.type(input, "Cancelled title");
     await userEvent.keyboard("{Escape}");
 
     expect(apiClient.patch).not.toHaveBeenCalled();
-    expect(within(list()).getByRole("button", { name: "Quarterly numbers" })).toHaveFocus();
+    expect(trigger).toHaveFocus();
     await userEvent.click(trigger);
     await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
-    expect(within(list()).getByRole("textbox", { name: "Rename" })).toHaveValue(
-      "Quarterly numbers",
-    );
+    expect(
+      within(screen.getByRole("dialog", { name: "Rename" })).getByRole("textbox", {
+        name: "Rename",
+      }),
+    ).toHaveValue("Quarterly numbers");
   });
 
   it.each([
@@ -1292,6 +1340,57 @@ it("keeps the small-screen chat sheet available after collapsing the desktop sid
 
   await waitFor(() => expect(useConversationStore.getState().currentConversationId).toBe("c-1"));
   expect(useChatSidebarStore.getState().isOpen).toBe(false);
+});
+
+describe("preserving the conversation list while switching workspace panels", () => {
+  it.each([1100, 1500])("preserves manual expansion and collapse at %s px", async (width) => {
+    const bounds = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, width, 800));
+    try {
+      mount(true);
+      await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+      for (const panel of ["Browser", "Desktop", "Files"]) {
+        await userEvent.click(screen.getByRole("button", { name: `Open test ${panel}` }));
+        expect(
+          screen.getByRole("button", { name: "Collapse conversations sidebar" }),
+        ).toBeVisible();
+      }
+      await userEvent.click(screen.getByRole("button", { name: "Collapse conversations sidebar" }));
+      for (const panel of ["Browser", "Desktop", "Files"]) {
+        await userEvent.click(screen.getByRole("button", { name: `Open test ${panel}` }));
+        expect(screen.getByRole("button", { name: "Expand conversations sidebar" })).toBeVisible();
+      }
+      await userEvent.click(screen.getByRole("button", { name: "Close test workspace" }));
+      expect(screen.getByRole("button", { name: "Expand conversations sidebar" })).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Expand conversations sidebar" }));
+      act(() => useSourcesPanelStore.getState().open([]));
+      expect(screen.getByRole("button", { name: "Collapse conversations sidebar" })).toBeVisible();
+      act(() => useSourcesPanelStore.getState().close());
+      expect(screen.getByRole("button", { name: "Collapse conversations sidebar" })).toBeVisible();
+    } finally {
+      bounds.mockRestore();
+    }
+  });
+
+  it("keeps the phone drawer state independent of workspace navigation", async () => {
+    const previousWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 393 });
+    try {
+      mount(true);
+      await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+      act(() => useChatSidebarStore.getState().open());
+      const workspace = workspaceForTest;
+      if (workspace === null) throw new Error("The test workspace was not mounted");
+      for (const panel of ["browser", "desktop", "files"] as const) {
+        act(() => workspace.openPanel(panel));
+        expect(useChatSidebarStore.getState().isOpen).toBe(true);
+      }
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: previousWidth });
+      act(() => useChatSidebarStore.getState().close());
+    }
+  });
 });
 
 /** A thread a named agent answered in, as the listing sends it. */
@@ -1501,4 +1600,74 @@ describe("a user-scoped flat recent list", () => {
     await userEvent.click(within(list()).getByRole("button", { name: "Group chats by project" }));
     expect(useChatListPreferencesStore.getState().groupedByUser.reader).toBe(true);
   });
+});
+
+it("opens an automatically collapsed list in a drawer and restores the list when space returns", async () => {
+  const bounds = vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 1340, 800));
+  try {
+    mount(true, true);
+    await screen.findByRole("button", { name: "Collapse conversations sidebar" });
+    await userEvent.click(screen.getByRole("button", { name: "Open test Browser" }));
+    for (const panel of ["Desktop", "Files", "Browser"]) {
+      await userEvent.click(screen.getByRole("button", { name: `Open test ${panel}` }));
+      expect(screen.getByRole("button", { name: "Expand conversations sidebar" })).toBeVisible();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Expand conversations sidebar" }));
+    const drawer = await screen.findByRole("dialog", { name: "Chats" });
+    expect(within(drawer).getByText("Quarterly numbers")).toBeVisible();
+    await userEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close test workspace" }));
+    expect(screen.getByRole("button", { name: "Collapse conversations sidebar" })).toBeVisible();
+  } finally {
+    bounds.mockRestore();
+  }
+});
+
+it("keeps an unfinished rename when a resize automatically folds the list", async () => {
+  let width = 1340;
+  let resize = () => {};
+  const bounds = vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockImplementation(() => new DOMRect(0, 0, width, 800));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class implements ResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        if (target.hasAttribute("data-chat-shell")) resize = () => this.callback([], this);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  try {
+    vi.mocked(apiClient.patch).mockResolvedValue({});
+    mount(true, true);
+    await screen.findAllByText("Quarterly numbers");
+    await userEvent.click(within(list()).getByRole("button", { name: "Conversation actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    const field = within(dialog).getByDisplayValue("Quarterly numbers");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Keep this draft");
+    act(() => {
+      width = 1000;
+      resize();
+    });
+    expect(within(dialog).getByDisplayValue("Keep this draft")).toHaveFocus();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(apiClient.patch).toHaveBeenCalledWith("/conversations/c-1", {
+        title: "Keep this draft",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Expand conversations sidebar" })).toHaveFocus(),
+    );
+  } finally {
+    bounds.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

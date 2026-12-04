@@ -1,7 +1,6 @@
 """Magic-link redemption is a one-transaction, one-session operation in PostgreSQL."""
 
 import asyncio
-import hashlib
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.exceptions import AuthenticationError
 from app.core.security import verify_special_token
-from app.db.models.session import MagicLinkClaim, Session
+from app.db.models.session import Session
 from app.db.models.user import User
 from app.services.session import SessionService
 from app.services.user import UserService
@@ -70,13 +69,13 @@ async def test_first_redemption_creates_one_session_and_sequential_replay_is_ref
     user_id = await _account(sessions)
     token = await _issue(sessions, user_id, return_to="/agents/a-1")
     payload = verify_special_token(token, expected_type="magic_link")
-    assert payload is not None and isinstance(payload.get("jti"), str)
+    assert payload is not None and isinstance(payload.get("n"), str)
 
     async with sessions() as db:
-        claim = await db.scalar(select(MagicLinkClaim).where(MagicLinkClaim.user_id == user_id))
-        assert claim is not None
-        assert claim.token_hash == hashlib.sha256(payload["jti"].encode()).hexdigest()
-        assert claim.credential_version == payload["cv"]
+        user = await db.get(User, user_id)
+        assert user is not None
+        assert user.magic_link_nonce == payload["n"]
+        assert payload.get("cv") == user.credential_version
 
     first = await _redeem(sessions, token)
     replay = await _redeem(sessions, token)
@@ -85,14 +84,9 @@ async def test_first_redemption_creates_one_session_and_sequential_replay_is_ref
     assert replay == (False, None)
     assert await _session_count(sessions, user_id) == 1
     async with sessions() as db:
-        assert (
-            await db.scalar(
-                select(func.count(MagicLinkClaim.token_hash)).where(
-                    MagicLinkClaim.user_id == user_id
-                )
-            )
-            == 0
-        )
+        user = await db.get(User, user_id)
+        assert user is not None
+        assert user.magic_link_nonce is None
 
 
 async def test_concurrent_redemptions_create_exactly_one_session(engine: AsyncEngine) -> None:

@@ -1,4 +1,4 @@
-<!-- source_sha: c9635fb705df -->
+<!-- source_sha: c0a2f21bd0fd -->
 
 <div align="center">
 
@@ -7,7 +7,8 @@
 <p>
   <b>Plataforma de agentes de IA de código abierto y autoalojada para los compañeros de IA de tu empresa.</b><br>
   Crea, ejecuta y gobierna agentes en tus propios servidores y modelos: chat compartido, RAG, skills, navegador real, MCP, presupuestos, aprobaciones y registro de auditoría.<br>
-  <sub>Apache-2.0 &middot; construido sobre Pydantic AI</sub>
+  <sub>Apache-2.0 &middot; construido sobre Pydantic AI</sub><br>
+  <sub><code>integrations/whatsapp-bridge/</code> es la excepción bajo GPL-3.0-only; consulta su <a href="integrations/whatsapp-bridge/NOTICE">NOTICE</a>.</sub>
 </p>
 
 <p>
@@ -46,7 +47,8 @@
   <a href="README.md">English</a> &middot;
   <a href="README.pl.md">Polski</a> &middot;
   <a href="README.de.md">Deutsch</a> &middot;
-  <b>Español</b>
+  <b>Español</b> &middot;
+  <a href="README.tr.md">Türkçe</a>
 </p>
 
 </div>

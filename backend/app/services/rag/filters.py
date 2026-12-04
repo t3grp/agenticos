@@ -71,6 +71,7 @@ class Source(StrEnum):
     LOCAL = "local"
     GDRIVE = "gdrive"
     S3 = "s3"
+    SMB = "smb"
 
 
 SOURCE_VOCABULARY: frozenset[str] = frozenset(Source)

@@ -4,7 +4,18 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import Boolean, DateTime, Integer, SmallInteger, String, text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -21,6 +32,31 @@ NotificationPreference = Literal[
     "notify_approval_requests",
     "notify_usage_reports",
 ]
+
+
+class UserMfaAttempts(Base):
+    """Account-bound second-factor failures, independent of challenge and seed rotation."""
+
+    __tablename__ = "user_mfa_attempts"
+    __table_args__ = (
+        CheckConstraint("totp_failures BETWEEN 0 AND 100", name="ck_mfa_totp_failures"),
+        CheckConstraint("recovery_failures BETWEEN 0 AND 100", name="ck_mfa_recovery_failures"),
+        CheckConstraint(
+            "(totp_failures = 100) = (totp_locked_at IS NOT NULL)", name="ck_mfa_totp_lock"
+        ),
+        CheckConstraint(
+            "(recovery_failures = 100) = (recovery_locked_at IS NOT NULL)",
+            name="ck_mfa_recovery_lock",
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    totp_failures: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    recovery_failures: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    totp_locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recovery_locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class User(Base, TimestampMixin):
@@ -44,6 +80,11 @@ class User(Base, TimestampMixin):
     # mid-change to an address, and strands the winner behind the loser's
     # abandoned staging.
     pending_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Both links mailed for one staging of `pending_email` carry it, so neither
+    # works for a later staging, even of the same address.
+    email_change_nonce: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # The one sign-in link that may still be used; issuing another replaces it.
+    magic_link_nonce: Mapped[str | None] = mapped_column(String(32), nullable=True)
     hashed_password: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Bumped on every password change; a refresh token carries the version it was
     # minted with, and the refresh path refuses one that is behind. That is what
@@ -51,6 +92,11 @@ class User(Base, TimestampMixin):
     credential_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    oidc_mfa_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    totp_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    totp_secret_key_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    totp_recovery_hashes: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # The one global privilege. Authorization inside an organization is a
@@ -58,25 +104,14 @@ class User(Base, TimestampMixin):
     # see `app/core/permissions.py`. This flag is deliberately outside that: it
     # administers the *deployment*, so it is not scoped to a tenant.
     is_app_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    # Time-based one-time passwords for console sign-in. The secret is sealed
-    # in the vault under the user's own scope (see `app/core/vault.py`), so a
-    # database read alone never yields it; `totp_enabled` is separate from the
-    # secret's presence because enrolment stores the secret first and only
-    # flips the flag once the authenticator has proved it can produce a code.
-    # Recovery codes are single-use ways back in when the authenticator is
-    # lost, stored as SHA-256 digests - never the codes themselves.
-    totp_secret_encrypted: Mapped[str | None] = mapped_column(String(1000), nullable=True)
-    totp_key_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    totp_last_counter: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    totp_enabled: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=text("false"), nullable=False
-    )
-    totp_recovery_hashes: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # The chosen default-avatar colour, slot 1..10 into the `--avatar-*` ramp;
     # null means auto (derived from the id). Only used when no picture is set.
     avatar_color: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     onboarding_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    desktop_install_snoozed_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     oauth_provider: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)

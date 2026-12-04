@@ -62,7 +62,10 @@ template-inherited subsystems have different coverage gates, described below.
   connects and `VoiceCallSession` commits again in its teardown (per-turn
   messages, heartbeats and approval writes use their own `get_db_context()`
   sessions); `SessionService.detect_refresh_reuse` commits the security
-  response its caller is about to raise past; and `WorkflowExposureService._answer`
+  response its caller is about to raise past; `MfaService._consume_factor` records
+  failure counters and lock-transition audits in a bounded independent NullPool
+  transaction before refusing verification, never committing request writes;
+  and `WorkflowExposureService._answer`
   commits a webhook's admission before waiting for its Respond to webhook step. See
   `docs/architecture.md#the-requests-transaction`.
 - Queue background work that must happen as a job with
@@ -242,7 +245,7 @@ retranslated is how a stale translation stops being visible.
 | What the console calls each thing, and its name in the API and spec | `docs/reference/glossary.md` |
 | MCP connections, the server catalog, OAuth, managed Composio apps | `docs/mcp.md` |
 | Tailscale connections and user-device access: design | `docs/design/tailscale-device-connections.md` (repo only) |
-| Tailscale enrollment, device snapshots, deployment and cleanup | `docs/mcp.md#tailscale-device-connections`; `docs/design/tailscale-enrollment-implementation.md` (repo only) |
+| Tailscale enrollment, device snapshots, deployment and cleanup | `docs/mcp.md#tailscale-device-connections`; `docs/design/tailscale-enrollment-implementation.md` and `docs/design/tailscale-smb-runbook.md` (repo only) |
 | AI client plugin, lifecycle operations and solution bundles | `docs/howto/operate-with-ai.md` |
 | Providers, model profiles, fallbacks, cost | `docs/models.md` |
 | Provider quota visibility and account pools: implementation and acceptance status | `docs/design/provider-quota-account-pools.md` (repo only) |
@@ -306,6 +309,8 @@ retranslated is how a stale translation stops being visible.
 | Help, contributing, extending the platform | `docs/resources/index.md` |
 | Why it exists, and what it is not | `docs/about/index.md` |
 | How it compares with other products, and its own gaps | `docs/about/comparison.md` |
+| One comparison guide per product or category: open-source platforms, self-hosted chats, European vendors, agents in Slack, a DIY stack | `docs/about/<product>.md`, linked from `docs/about/comparison.md` |
+| Which rivals' licences carry conditions, with the clauses quoted | `docs/about/licence-terms.md` |
 | The six decisions that shape the codebase | `docs/about/design.md` (repo only) |
 | Delivery state and what is left | `docs/ROADMAP.md` (repo only) |
 | Every notable change | `docs/release-notes.md` (reads `CHANGELOG.md`) |

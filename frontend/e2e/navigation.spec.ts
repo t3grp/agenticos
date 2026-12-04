@@ -53,7 +53,9 @@ const DASHBOARD_PAGES: {
     proof: (page) => agentCard(page, SEEDED_AGENT_HANDLE),
   },
   {
-    path: "/skills",
+    // The plain grid: arranged into sections, the seeded skill may sit behind
+    // its section's "show all", and the proof is that the listing loaded.
+    path: "/skills?arrange=none",
     heading: "Skills",
     proof: (page) => skillCard(page, SEEDED_SKILL_NAME),
   },
@@ -162,6 +164,11 @@ test.describe("Dashboard navigation", () => {
     // what separates "the table rendered" from "the table rendered empty".
     await expect(page.getByRole("rowheader", { name: /^agents:edit/ })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "owner" })).toBeVisible();
+    const roleFilter = page.getByRole("combobox", { name: "Filter by role", exact: true });
+    await expect(roleFilter).toHaveValue("owner");
+    expect(await scopeInMatrix(page, "owner", "agents:edit")).toBe("all");
+    await roleFilter.selectOption("all");
+    await expect(page.getByRole("columnheader", { name: "member", exact: true })).toBeVisible();
 
     // The scopes are the catalog's, not the component's: `member` may edit what
     // it owns and nothing wider. A table rendered from an empty response has the

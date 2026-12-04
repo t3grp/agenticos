@@ -45,9 +45,12 @@ ORGANIZATION = SimpleNamespace(id=uuid4())
 
 @pytest.fixture(autouse=True)
 def fresh_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each test forks against an allowance of its own; the floor is per process."""
+    """Each test exercises the local floor with an isolated allowance."""
     from app.services import rate_limit
 
+    # A configured Redis is already a metered decision and bypasses the local
+    # floor. Another test can leave a mocked client configured in this worker.
+    monkeypatch.setattr(rate_limit, "_redis", None)
     monkeypatch.setattr(rate_limit, "_floor", rate_limit.LocalWindows())
 
 

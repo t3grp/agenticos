@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { ProviderIcon } from "./provider-icon";
 import { Badge, Button, DataTable, EntityAvatar, type Column } from "@/components/ui";
 import type { Secret, SecretPurpose } from "@/types/secrets";
+import { isChatGPTSignInKind } from "@/types/secrets";
 import type { ConnectedAccount } from "@/types/mirage";
 import { useAuthStore } from "@/stores/auth-store";
 import { isBrowserSecretKind } from "./browser-secret-fields";
@@ -111,7 +112,17 @@ export function VaultTable({
               isBrowserSecretKind(row.secret.kind) ? (
                 <BrowserCredentialMetadata metadata={row.secret.browser} />
               ) : (
-                <p className="text-muted-foreground font-mono text-xs">····{row.secret.hint}</p>
+                <>
+                  <p className="text-muted-foreground font-mono text-xs">····{row.secret.hint}</p>
+                  {!!row.secret.endpoints?.length && (
+                    <p
+                      title={row.secret.endpoints.join("\n")}
+                      className="text-muted-foreground truncate text-xs"
+                    >
+                      {t("sentTo", { endpoints: row.secret.endpoints.join(", ") })}
+                    </p>
+                  )}
+                </>
               )
             ) : (
               <p
@@ -244,23 +255,25 @@ export function VaultTable({
                     >
                       <Users className="size-4" />
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t(
-                        row.secret.kind === "openai_codex"
-                          ? "chatgptReconnectNamed"
-                          : "rotateNamed",
-                        { name: row.name },
-                      )}
-                      onClick={() => onRotate(row.secret)}
-                    >
-                      <RotateCw className="size-4" />
-                    </Button>
+                    {row.secret.can_rotate !== false && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t(
+                          isChatGPTSignInKind(row.secret.kind)
+                            ? "chatgptReconnectNamed"
+                            : "rotateNamed",
+                          { name: row.name },
+                        )}
+                        onClick={() => onRotate(row.secret)}
+                      >
+                        <RotateCw className="size-4" />
+                      </Button>
+                    )}
                   </>
                 )}
                 <Button
-                  variant="ghost"
+                  variant="destructive-ghost"
                   size="icon"
                   aria-label={tc("deleteNamed", { name: row.name })}
                   onClick={() => onDelete(row.secret)}

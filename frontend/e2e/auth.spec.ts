@@ -72,6 +72,48 @@ test.describe("Authentication", () => {
       await expect(page.getByRole("button", { name: "Login" })).toBeVisible();
     });
 
+    test("shows a client-randomized orb and respects reduced motion", async ({ page }) => {
+      const hydrationErrors: string[] = [];
+      page.on("console", (message) => {
+        if (
+          message.type() === "error" &&
+          /hydration|did not match|server rendered/i.test(message.text())
+        ) {
+          hydrationErrors.push(message.text());
+        }
+      });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/login");
+
+      const orb = page.locator("main [data-state]");
+      await expect(orb).toHaveCount(1);
+      await expect(orb).toHaveAttribute("aria-hidden", "true");
+      await expect(page.getByText("Ready to sign in")).toBeVisible();
+      expect(["working", "waiting"]).toContain(await orb.getAttribute("data-state"));
+      const pose = await orb.evaluate((element) => {
+        const node = element as HTMLElement;
+        return {
+          width: Number.parseFloat(getComputedStyle(node).width),
+          accent: node.style.backgroundColor,
+          x: node.style.getPropertyValue("--orb-x"),
+          y: node.style.getPropertyValue("--orb-y"),
+          animation: getComputedStyle(node).animationName,
+        };
+      });
+      expect(pose.width).toBeGreaterThanOrEqual(56);
+      expect(pose.width).toBeLessThanOrEqual(72);
+      expect([
+        "var(--brand-300)",
+        "var(--brand-400)",
+        "var(--brand-500)",
+        "var(--brand-600)",
+      ]).toContain(pose.accent);
+      expect(pose.x).toMatch(/^\d+%$/);
+      expect(pose.y).toMatch(/^\d+%$/);
+      expect(pose.animation).toBe("none");
+      expect(hydrationErrors).toEqual([]);
+    });
+
     test("does not submit an empty form", async ({ page }) => {
       await page.goto("/login");
 

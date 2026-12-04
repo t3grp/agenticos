@@ -97,6 +97,58 @@ Frame = Annotated[
 FRAME_ADAPTER = TypeAdapter(Frame)
 
 
+class SmbEntry(BrokerFrame):
+    name: str = Field(min_length=1, max_length=1024)
+    dir: bool
+    reparse: bool
+    size: int = Field(ge=0)
+    modified_ns: int
+
+
+class SmbReadyFrame(BrokerFrame):
+    type: Literal["smb_ready"]
+
+
+class SmbEntriesFrame(BrokerFrame):
+    type: Literal["entries"]
+    id: int = Field(ge=1)
+    entries: list[SmbEntry] = Field(max_length=200)
+
+
+class SmbDataFrame(BrokerFrame):
+    type: Literal["data"]
+    id: int = Field(ge=1)
+    data: str = Field(max_length=MAX_FRAME_BYTES)
+
+
+class SmbDoneFrame(BrokerFrame):
+    type: Literal["done"]
+    id: int = Field(ge=1)
+    truncated: bool
+
+
+class SmbFailedFrame(BrokerFrame):
+    type: Literal["failed"]
+    id: int = Field(ge=1)
+    code: Literal["refused", "not_found", "too_large", "io_failed"]
+
+
+SMB_FRAME_ADAPTER = TypeAdapter(
+    Annotated[
+        StateFrame
+        | StatusFrame
+        | CompleteFrame
+        | ErrorFrame
+        | SmbReadyFrame
+        | SmbEntriesFrame
+        | SmbDataFrame
+        | SmbDoneFrame
+        | SmbFailedFrame,
+        Field(discriminator="type"),
+    ]
+)
+
+
 class NodeState(BaseModel):
     """Secrets are masked in repr; only the pipe writer reveals the values."""
 

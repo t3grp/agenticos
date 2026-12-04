@@ -39,6 +39,7 @@ const (
 	modeEnroll mode = "enroll"
 	modeStatus mode = "status"
 	modeLogout mode = "logout"
+	modeSMB    mode = "smb"
 )
 
 type startFrame struct {
@@ -48,6 +49,7 @@ type startFrame struct {
 	Hostname     string            `json:"hostname"`
 	Mode         mode              `json:"mode"`
 	State        map[string]string `json:"state"`
+	SMB          *smbTarget        `json:"smb,omitempty"`
 }
 
 type controlFrame struct {
@@ -55,6 +57,9 @@ type controlFrame struct {
 	Sequence *uint64 `json:"sequence,omitempty"`
 	OK       *bool   `json:"ok,omitempty"`
 	Error    string  `json:"error,omitempty"`
+	ID       *uint64 `json:"id,omitempty"`
+	Path     *string `json:"path,omitempty"`
+	MaxBytes *int64  `json:"max_bytes,omitempty"`
 }
 
 type stateEvent struct {
@@ -182,7 +187,8 @@ func readStart(reader *bufio.Reader) (startFrame, map[string][]byte, string) {
 	if frame.Version != protocolVersion || frame.Type != "start" ||
 		!connectionIDRE.MatchString(frame.ConnectionID) ||
 		!hostnameRE.MatchString(frame.Hostname) ||
-		(frame.Mode != modeEnroll && frame.Mode != modeStatus && frame.Mode != modeLogout) {
+		(frame.Mode != modeEnroll && frame.Mode != modeStatus && frame.Mode != modeLogout && frame.Mode != modeSMB) ||
+		(frame.Mode == modeSMB) != (frame.SMB != nil) || (frame.SMB != nil && !frame.SMB.valid()) {
 		return startFrame{}, nil, "invalid_start"
 	}
 	state, err := decodeState(frame.State)
@@ -212,7 +218,27 @@ func decodeState(encoded map[string]string) (map[string][]byte, error) {
 	return decoded, nil
 }
 
+// smbRequestFrom accepts list and read, each naming only a share-relative path.
+func smbRequestFrom(frame controlFrame) (smbRequest, bool) {
+	if frame.Sequence != nil || frame.OK != nil || frame.Error != "" ||
+		frame.ID == nil || *frame.ID == 0 || frame.Path == nil {
+		return smbRequest{}, false
+	}
+	request := smbRequest{kind: frame.Type, id: *frame.ID, path: *frame.Path}
+	switch {
+	case frame.Type == "list" && frame.MaxBytes == nil:
+		return request, true
+	case frame.Type == "read" && frame.MaxBytes != nil && *frame.MaxBytes > 0 && *frame.MaxBytes <= maxReadByteLimit:
+		request.maxBytes = *frame.MaxBytes
+		return request, true
+	}
+	return smbRequest{}, false
+}
+
 func validateControlFrame(frame controlFrame) (kind string, seq uint64, code string) {
+	if frame.ID != nil || frame.Path != nil || frame.MaxBytes != nil {
+		return "", 0, "invalid_control"
+	}
 	switch frame.Type {
 	case "heartbeat":
 		if frame.Sequence != nil || frame.OK != nil || frame.Error != "" {
@@ -291,6 +317,8 @@ type controlSession struct {
 	pendingSequence   uint64
 	pendingAck        chan error
 	config            brokerConfig
+	// requests is nil outside SMB mode, so list and read are refused there.
+	requests chan smbRequest
 }
 
 func newControlSession(reader *bufio.Reader, config brokerConfig) *controlSession {
@@ -304,6 +332,10 @@ func newControlSession(reader *bufio.Reader, config brokerConfig) *controlSessio
 	now := time.Now()
 	control.lastHeartbeat.Store(&now)
 	return control
+}
+
+func (c *controlSession) acceptRequests() {
+	c.requests = make(chan smbRequest, 1)
 }
 
 func (c *controlSession) start() {
@@ -342,6 +374,21 @@ func (c *controlSession) readLoop() {
 		if decodeStrictJSON(line, &frame) != nil {
 			c.fail("invalid_control")
 			return
+		}
+		if frame.Type == "list" || frame.Type == "read" {
+			request, ok := smbRequestFrom(frame)
+			if !ok || c.requests == nil {
+				c.fail("invalid_control")
+				return
+			}
+			// The parent waits for each answer, so a second queued request is a fault.
+			select {
+			case c.requests <- request:
+				continue
+			default:
+				c.fail("invalid_control")
+				return
+			}
 		}
 		kind, sequence, code := validateControlFrame(frame)
 		if code != "" {

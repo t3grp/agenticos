@@ -25,7 +25,7 @@ def _each_tick(sweep: Callable[[], Awaitable[object]]) -> Callable[[Tick], Await
 
 
 def ingest() -> Handlers:
-    """What an ingest child loads: its pool's three kinds, and nothing that runs an agent.
+    """What an ingest child loads: its pool's handlers and nothing that runs an agent.
 
     A child holds its imports for its whole life, once per child, so loading
     only the parsing and embedding stack - not the agent runtime the other pools
@@ -40,6 +40,19 @@ def ingest() -> Handlers:
             Handler(jobs.INGEST_DOCUMENT, rag_tasks.ingest_document),
             Handler(jobs.SYNC_COLLECTION, rag_tasks.sync_collection),
             Handler(jobs.SYNC_SOURCE, rag_tasks.sync_source),
+            Handler(jobs.SYNC_SMB_SOURCE, rag_tasks.sync_source),
+        ]
+    )
+
+
+def network() -> Handlers:
+    """Keep enrollment/status and network cleanup in-process; SMB parsing is a child job."""
+    from app.worker.tasks import network_tasks
+
+    return by_kind(
+        [
+            Handler(jobs.RUN_NETWORK_CONNECTION, network_tasks.run_connection),
+            Handler(jobs.SWEEP_NETWORK_CONNECTIONS, _each_tick(network_tasks.sweep_connections)),
         ]
     )
 
@@ -64,6 +77,7 @@ def production() -> Handlers:
         channel_observation_tasks,
         channel_tasks,
         coding_tasks,
+        conversation_environment_tasks,
         conversation_tasks,
         diagnostics_tasks,
         eval_suite_tasks,
@@ -85,6 +99,7 @@ def production() -> Handlers:
         report_tasks,
         room_tasks,
         run_tasks,
+        session_tasks,
         skill_check_tasks,
         task_tasks,
         teardown_tasks,
@@ -97,7 +112,6 @@ def production() -> Handlers:
     return by_kind(
         [
             *ingest().values(),
-            Handler(jobs.RUN_NETWORK_CONNECTION, network_tasks.run_connection),
             Handler(jobs.SWEEP_NETWORK_CONNECTIONS, _each_tick(network_tasks.sweep_connections)),
             Handler(jobs.PROCESS_CHANNEL_CONTROL, channel_tasks.process_channel_message),
             Handler(jobs.PROCESS_CHANNEL_MESSAGE, channel_tasks.process_channel_message),
@@ -114,6 +128,22 @@ def production() -> Handlers:
             ),
             Handler(jobs.WAKE_TASK, task_tasks.wake_task),
             Handler(jobs.DELIVER_ROUTINE_ANSWER, trigger_tasks.deliver_routine_answer),
+            Handler(
+                jobs.PROVISION_CONVERSATION_ENVIRONMENT,
+                conversation_environment_tasks.provision_environment,
+            ),
+            Handler(
+                jobs.CLEANUP_CONVERSATION_ENVIRONMENT,
+                conversation_environment_tasks.cleanup_environment,
+            ),
+            Handler(
+                jobs.MAINTAIN_CONVERSATION_ENVIRONMENT,
+                conversation_environment_tasks.maintain_environment,
+            ),
+            Handler(
+                jobs.SWEEP_CONVERSATION_ENVIRONMENTS,
+                _each_tick(conversation_environment_tasks.sweep_environments),
+            ),
             Handler(jobs.RUN_AGENT, run_tasks.run_agent),
             Handler(jobs.REVERT_CODING_TASK, coding_tasks.revert_coding_task),
             Handler(jobs.BUILD_TEACHING_PROPOSAL, build_teaching_proposal),
@@ -172,6 +202,7 @@ def production() -> Handlers:
             Handler(jobs.SYNC_DISCORD_ROLES, _each_tick(channel_tasks.sync_discord_roles)),
             Handler(jobs.EXPIRE_APPROVALS, _each_tick(approval_tasks.expire_approvals)),
             Handler(jobs.EXPIRE_INVITATIONS, _each_tick(invitation_tasks.expire_invitations)),
+            Handler(jobs.SWEEP_REFRESH_HISTORY, _each_tick(session_tasks.sweep_refresh_history)),
             Handler(jobs.REAP_STALE_RUNS, _each_tick(run_tasks.reap_stale_runs)),
             Handler(
                 jobs.SWEEP_TEARDOWN_RESERVATIONS,
@@ -238,6 +269,7 @@ def _settlers() -> dict[str, Settler]:
         case_generation_tasks,
         case_key_tasks,
         channel_tasks,
+        conversation_environment_tasks,
         conversation_tasks,
         eval_tasks,
         key_coverage_tasks,
@@ -253,6 +285,10 @@ def _settlers() -> dict[str, Settler]:
             jobs.RUN_NETWORK_CONNECTION, network_tasks.settle_connection
         ),
         jobs.RUN_ROOM_REQUEST.kind: _settler(jobs.RUN_ROOM_REQUEST, room_tasks.settle_lost_request),
+        jobs.PROVISION_CONVERSATION_ENVIRONMENT.kind: _settler(
+            jobs.PROVISION_CONVERSATION_ENVIRONMENT,
+            conversation_environment_tasks.settle_environment,
+        ),
         jobs.PORTABLE_TRANSFER.kind: _settler(
             jobs.PORTABLE_TRANSFER, portability_tasks.settle_transfer
         ),
@@ -279,6 +315,9 @@ def _settlers() -> dict[str, Settler]:
             jobs.SYNC_COLLECTION, rag_tasks.settle_lost_collection_sync
         ),
         jobs.SYNC_SOURCE.kind: _settler(jobs.SYNC_SOURCE, rag_tasks.settle_lost_source_sync),
+        jobs.SYNC_SMB_SOURCE.kind: _settler(
+            jobs.SYNC_SMB_SOURCE, rag_tasks.settle_lost_source_sync
+        ),
         jobs.RUN_EVAL.kind: _settler(jobs.RUN_EVAL, eval_tasks.settle_lost_eval),
         jobs.RUN_AUTHORING.kind: _settler(
             jobs.RUN_AUTHORING, authoring_tasks.settle_lost_authoring

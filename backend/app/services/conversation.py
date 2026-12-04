@@ -11,7 +11,7 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import groupby
 from typing import Any, Literal
@@ -50,7 +50,7 @@ from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, Perm
 from app.db.locks import LOCK_NOT_AVAILABLE, LockScope, hold_subject, lock_wait_within
 from app.db.models.agent_run import RunStatus
-from app.db.models.conversation import Conversation, Message, ToolCall
+from app.db.models.conversation import Conversation, Message, ScriptCalls, ToolCall
 from app.db.models.user import User
 from app.db.session import get_db_context
 from app.db.updates import writable
@@ -3069,6 +3069,8 @@ class ConversationService:
         mcp_connection_id: UUID | None = None,
         tool_id: str | None = None,
         presentation_kind: Literal["draft", "generic", "platform"] | None = None,
+        mcp_app: Mapping[str, Any] | None = None,
+        script_calls: ScriptCalls | None = None,
     ) -> ToolCall:
         """Write one tool call under a message.
 
@@ -3078,6 +3080,9 @@ class ConversationService:
         fact, not a caller's claim - as is `mcp_connection_id`, the organization
         MCP connection that served the call. `awaiting_answer` distinguishes
         parked questions from approvals without relying on an exposed tool name.
+        `mcp_app` is the page record the toolset kept for the call (#3450), the
+        runner's too: it names the connection the page is read through.
+        `script_calls`, what a `run_code` script called, is the runner's record too.
         """
         await self.get_message(message_id)
         return await conversation_repo.create_tool_call(
@@ -3093,6 +3098,8 @@ class ConversationService:
             mcp_connection_id=mcp_connection_id,
             tool_id=tool_id,
             presentation_kind=presentation_kind,
+            mcp_app=mcp_app,
+            script_calls=script_calls,
         )
 
     async def complete_tool_call(

@@ -16,6 +16,7 @@ import { BUILT_IN_BRANDING, type Branding } from "@/lib/branding";
  */
 
 const searchParams = { value: new URLSearchParams() };
+afterEach(() => { searchParams.value = new URLSearchParams(); });
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => searchParams.value,
@@ -59,6 +60,15 @@ describe("a closed deployment", () => {
     render(<RegisterForm />, { wrapper: branded({ signupMode: "closed" }) });
 
     expect(screen.getByRole("link", { name: /login/i })).toBeInTheDocument();
+  });
+
+  it("keeps a staged invitation when an existing user returns to sign in", () => {
+    const pending = "/invitations/pending?flow=0123456789abcdef0123456789abcdef";
+    searchParams.value = new URLSearchParams({ returnTo: pending });
+    render(<RegisterForm />, { wrapper: branded({ signupMode: "closed" }) });
+    expect(screen.getByRole("link", { name: /login/i })).toHaveAttribute(
+      "href", `/login?returnTo=${encodeURIComponent(pending)}`,
+    );
   });
 
   it("names the deployment as its administrator named it", () => {

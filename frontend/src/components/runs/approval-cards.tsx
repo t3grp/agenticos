@@ -20,13 +20,18 @@ import {
   type BrowserCredentialSelection,
 } from "@/lib/browser-credential-approval";
 
+/** Whether this reader may approve the call, as the server answered or implies. */
+export function mayApproveCall(approval: ToolApproval): boolean {
+  return approval.may_approve ?? !(approval.always_asks && approval.content_hidden);
+}
+
 /**
  * What the call will do in names, resolved when it was parked as the person the
  * run acts for; else, for a call still waiting, the one telling argument, as a
  * call nobody described always read. A decided row keeps its arguments folded. A
  * reader who may not see the run is told why the content is missing.
  */
-function useCallLine(approval: ToolApproval, withArguments: boolean): string | null {
+export function useCallLine(approval: ToolApproval, withArguments: boolean): string | null {
   const t = useTranslations("pages.runs");
   const tTools = useTranslations("chat.tools");
   if (browserCredentialApproval(approval).kind !== "ordinary") return null;
@@ -86,7 +91,8 @@ export function PendingApproval({
   approval: ToolApproval;
   deciding: boolean;
   onDecide: (approved: boolean, note?: string) => void;
-  onOpenRun: () => void;
+  /** Absent where the reader may not open the run's page. */
+  onOpenRun?: () => void;
   onReviewCredential?: (selection: BrowserCredentialSelection) => void;
 }) {
   const t = useTranslations("pages.runs");
@@ -104,7 +110,7 @@ export function PendingApproval({
       : null;
   const askedLine = useAskedLine(approval);
   const hiddenFromThem = Boolean(approval.always_asks && approval.content_hidden);
-  const mayApprove = approval.may_approve ?? !hiddenFromThem;
+  const mayApprove = mayApproveCall(approval);
   const browser = useTranslations("browserCredentials");
   const credential = browserCredentialApproval(approval);
   const continuation = useTranslations("browserContinuation");
@@ -137,7 +143,7 @@ export function PendingApproval({
                       ? { continuationId: credential.continuationId }
                       : {}),
                   })
-                : onOpenRun()
+                : onOpenRun?.()
             }
           >
             {continuing
@@ -184,24 +190,26 @@ export function PendingApproval({
                 {ago !== null && (
                   <span title={formatDateTime(approval.created_at as string, locale)}>{ago}</span>
                 )}
-                <button
-                  type="button"
-                  onClick={onOpenRun}
-                  className="hover:text-foreground inline-flex items-center gap-1 underline underline-offset-4"
-                >
-                  {t("openTheRun")}
-                  <ExternalLink className="h-3 w-3" aria-hidden />
-                </button>
+                {onOpenRun && (
+                  <button
+                    type="button"
+                    onClick={onOpenRun}
+                    className="hover:text-foreground inline-flex items-center gap-1 underline underline-offset-4"
+                  >
+                    {t("openTheRun")}
+                    <ExternalLink className="h-3 w-3" aria-hidden />
+                  </button>
+                )}
               </p>
             </div>
-            <ApprovalDelegate approval={approval} />
+            <ApprovalDelegate name={approval.subagent_name} agentId={approval.subagent_agent_id} />
             {isBrowserCredentialPreparation(approval.capability_tool_id ?? approval.tool_id) && (
               <p className="text-muted-foreground text-sm">{browser("requestPreparationOnly")}</p>
             )}
             <ApprovalDetails
               toolName={approval.tool_id}
               args={approval.tool_args}
-              context={approval.context}
+              platformCall={approval.platform_call}
               fallback={
                 tableLine !== null && (
                   <p className="text-foreground/80 truncate text-sm" title={tableLine}>
@@ -368,7 +376,8 @@ export function DecidedApproval({
           <ApprovalDetails
             toolName={approval.tool_id}
             args={approval.tool_args}
-            context={approval.context}
+            platformCall={approval.platform_call}
+            folded
           />
         </div>
       </div>

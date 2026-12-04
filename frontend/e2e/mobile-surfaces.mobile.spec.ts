@@ -163,11 +163,12 @@ for (const platform of ["ios", "android"] as const) {
       await expect(page.getByRole("radiogroup")).toBeVisible();
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Add to message", exact: true }).tap();
-      await expect(
-        page
-          .locator("[data-chat-popover]")
-          .getByRole("button", { name: "Attach file", exact: true }),
-      ).toBeVisible();
+      const attachmentMenu = page.locator("[data-chat-popover]");
+      const attachmentActions =
+        platform === "ios" ? ["Camera", "Photos", "Files"] : ["Attach file"];
+      for (const name of attachmentActions) {
+        await expect(attachmentMenu.getByRole("button", { name, exact: true })).toBeVisible();
+      }
       await page.keyboard.press("Escape");
       await expectContained(page);
     });
@@ -218,9 +219,9 @@ for (const platform of ["ios", "android"] as const) {
         const status = page.getByRole("combobox", { name: "Filter by status" });
         await expectTouchTarget(status);
         await status.tap();
-        await page.getByRole("option", { name: "Published", exact: true }).tap();
+        await page.getByRole("option", { name: "published", exact: true }).tap();
         await expect(status).toBeVisible();
-        await expect(status).toContainText("Published");
+        await expect(status).toContainText("published");
         const title = page.getByRole("heading", { level: 3 }).first();
         await expect(title).toBeVisible();
         expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
@@ -231,9 +232,7 @@ for (const platform of ["ios", "android"] as const) {
       }
     });
 
-    test("keeps organization primary actions together while secondary actions remain reachable", async ({
-      page,
-    }) => {
+    test("keeps organization actions and sections reachable", async ({ page }) => {
       await page.goto("/orgs");
       const open = page.getByRole("link", { name: /^Open / }).first();
       await expect(open).toBeVisible();
@@ -245,28 +244,23 @@ for (const platform of ["ios", "android"] as const) {
         await expect(page.getByRole("main").getByText(OWNER_EMAIL, { exact: true })).toBeVisible();
         const edit = page.getByRole("button", { name: "Edit workspace", exact: true });
         const invite = page.getByRole("button", { name: "Invite teammate", exact: true });
+        const inviteLink = page.getByRole("button", { name: "Invite link", exact: true });
+        const roles = page
+          .getByRole("navigation", { name: "Organizations", exact: true })
+          .getByRole("link", { name: "Roles", exact: true });
         await expectTouchTarget(edit);
         await expectTouchTarget(invite);
-        const primary = await page
-          .getByRole("button", { name: /^(Edit workspace|Invite teammate)$/ })
-          .evaluateAll((buttons) =>
-            buttons.map((button) => ({
-              top: button.getBoundingClientRect().top,
-              width: button.getBoundingClientRect().width,
-            })),
-          );
-        expect(primary).toHaveLength(2);
-        expect(primary[0]!.top).toBe(primary[1]!.top);
-        expect(primary[0]!.width).toBe(primary[1]!.width);
-        await expect(page.getByRole("link", { name: "Roles", exact: true })).toBeHidden();
-        await page.getByRole("button", { name: "More page actions", exact: true }).tap();
-        await expect(page.getByRole("link", { name: "Roles", exact: true })).toBeVisible();
-        await expect(edit).toBeVisible();
-        await expect(invite).toBeVisible();
+        await expectTouchTarget(inviteLink);
+        await expect(roles).toBeVisible();
         await expectContained(page);
         await page.screenshot({
           path: test.info().outputPath(`organization-actions-${width}.png`),
         });
+        await roles.tap();
+        await expect(
+          page.getByRole("region", { name: "Permission matrix", exact: true }),
+        ).toBeVisible();
+        await expectContained(page);
       }
     });
 
@@ -524,8 +518,10 @@ for (const platform of ["ios", "android"] as const) {
       page,
     }) => {
       for (const [width, path] of [
-        [320, "/skills"],
-        [390, "/skills"],
+        // The plain grid, where the seeded card is on the first page whatever
+        // section it would fall into.
+        [320, "/skills?arrange=none"],
+        [390, "/skills?arrange=none"],
         [320, "/context"],
         [390, "/context"],
       ] as const) {
@@ -534,7 +530,7 @@ for (const platform of ["ios", "android"] as const) {
         // The static toolbar arrives before the catalog; native scroll restoration
         // can still move it while the skeleton is replaced by the seeded rows.
         const seeded = page.locator("main .peek-card").filter({
-          hasText: path === "/skills" ? SEEDED_SKILL_NAME : SEEDED_CONTEXT_NAME,
+          hasText: path.startsWith("/skills") ? SEEDED_SKILL_NAME : SEEDED_CONTEXT_NAME,
         });
         await expect(seeded).toBeVisible();
         const filters = page.getByRole("button", { name: /^Filters/ });
@@ -558,7 +554,8 @@ for (const platform of ["ios", "android"] as const) {
         if (!content || !action) throw new Error("Expected the resource card's bounds");
         expect(action.y).toBeGreaterThanOrEqual(content.y + content.height);
         await expectContained(page);
-        await page.screenshot({ path: test.info().outputPath(`${path.slice(1)}-${width}.png`) });
+        const shot = new URL(path, "http://console").pathname.slice(1);
+        await page.screenshot({ path: test.info().outputPath(`${shot}-${width}.png`) });
       }
     });
 

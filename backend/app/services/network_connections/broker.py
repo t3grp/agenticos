@@ -53,20 +53,8 @@ class TailscaleBroker:
             and os.access(self.executable, os.X_OK)
         )
 
-    async def run(
-        self,
-        *,
-        connection_id: UUID,
-        mode: Literal["enroll", "status", "logout"],
-        state: NodeState,
-        callbacks: NodeCallbacks,
-    ) -> Literal["ready", "timeout", "logged_out", "stopped"]:
-        """Persist each state event before ACK and renew authority before heartbeat.
-
-        The environment is allowlisted rather than deleting known auth variables:
-        future Tailscale auth knobs cannot silently enroll another person's node.
-        The process never receives the platform's configuration, vault key or DB URL.
-        """
+    async def spawn(self) -> asyncio.subprocess.Process:
+        """Start one child with an allowlisted environment and bounded pipes."""
         if not self.available():
             raise BrokerFailure("runtime_unavailable")
         child_env = {
@@ -86,6 +74,23 @@ class TailscaleBroker:
             )
         except OSError:
             raise BrokerFailure("runtime_unavailable") from None
+        return process
+
+    async def run(
+        self,
+        *,
+        connection_id: UUID,
+        mode: Literal["enroll", "status", "logout"],
+        state: NodeState,
+        callbacks: NodeCallbacks,
+    ) -> Literal["ready", "timeout", "logged_out", "stopped"]:
+        """Persist each state event before ACK and renew authority before heartbeat.
+
+        The environment is allowlisted rather than deleting known auth variables:
+        future Tailscale auth knobs cannot silently enroll another person's node.
+        The process never receives the platform's configuration, vault key or DB URL.
+        """
+        process = await self.spawn()
         try:
             if process.stdin is None or process.stdout is None:
                 raise BrokerFailure("runtime_unavailable")

@@ -30,7 +30,7 @@ from app.db.session import claim_pooled_engines, close_db, get_db_context
 from app.services.background_jobs import tell_owners_paused
 from app.worker import jobs, schedules
 from app.worker.executors import ChildPool, Executor, InProcessExecutor
-from app.worker.handlers import production, settle_ended
+from app.worker.handlers import network, production, settle_ended
 from app.worker.jobs import Pool
 from app.worker.listener import asyncpg_dsn, listener
 from app.worker.runtime import Worker, WorkerSettings
@@ -47,9 +47,11 @@ def pools_from(value: str) -> list[Pool]:
 
 
 def executors_for(pools: list[Pool]) -> dict[Pool, Executor]:
-    # A worker serving only ingestion runs no handler itself; its children load
-    # their own, so the parent does not import the agent runtime for nothing.
-    handlers = production() if any(pool is not Pool.INGEST for pool in pools) else {}
+    # Ingestion runs handlers in child processes. Network enrollment and status
+    # use a separate small in-process handler map.
+    handlers = (
+        production() if any(pool not in (Pool.INGEST, Pool.NETWORK) for pool in pools) else {}
+    )
     executors: dict[Pool, Executor] = {}
     for pool in pools:
         if pool is Pool.INGEST:
@@ -73,7 +75,7 @@ def executors_for(pools: list[Pool]) -> dict[Pool, Executor]:
             )
         elif pool is Pool.NETWORK:
             executors[pool] = InProcessExecutor(
-                handlers, concurrency=settings.WORKER_NETWORK_CONCURRENCY
+                network(), concurrency=settings.WORKER_NETWORK_CONCURRENCY
             )
         else:
             executors[pool] = InProcessExecutor(

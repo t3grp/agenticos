@@ -34,7 +34,7 @@ async def test_malformed_context_never_falls_back_to_default_cookie_store(
     client = SimpleNamespace(
         send=SimpleNamespace(Target=target, Storage=storage), start=AsyncMock(), stop=AsyncMock()
     )
-    monkeypatch.setattr(cdp_use, "CDPClient", lambda socket: client)
+    monkeypatch.setattr(cdp_use, "CDPClient", lambda socket, **kwargs: client)
     state = ProtectedSignIn(
         provenance=provenance(), cookies=bounded_cookies(ORIGIN, [raw_cookie()], now=20)
     )

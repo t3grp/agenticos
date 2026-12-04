@@ -47,6 +47,7 @@ from app.core.exceptions import (
 from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, Perm
 from app.core.secret_kinds import (
+    NOT_STORED_FOR_ADDRESS,
     AwsCredentialsSecret,
     AzureOpenAISecret,
     GcpServiceAccountSecret,
@@ -55,6 +56,7 @@ from app.core.secret_kinds import (
     OpenAICodexSecret,
     SecretKind,
     SecretValue,
+    may_send,
     unseal_secret,
 )
 from app.core.vault import VaultScope
@@ -70,13 +72,16 @@ from app.repositories import (
     organization_secret_repo,
     system_agent_repo,
 )
+from app.schemas.currency import CurrencyContext
 from app.schemas.model_profile import (
     ModelProfileRead,
     ModelProfileUpdate,
     NativeRuntimeAvailability,
 )
+from app.schemas.token_pricing import TokenPricing
 from app.services.access import AGENT, SECRET, accessible_ids, resolve_access
 from app.services.claude_subscription import ClaudeSubscriptionService, subscription_owner
+from app.services.currency import CurrencyService
 from app.services.model_catalog import CUSTOM_LISTINGS, CatalogModel, models_for
 from app.services.model_outputs import model_outputs, not_chat_refusal
 from app.services.openai_codex import VaultCodexCredentials
@@ -406,6 +411,9 @@ class ModelProfileService:
             return False
         return state.available and state.connected
 
+    async def currency_context(self, ctx: AuthContext) -> CurrencyContext:
+        return await CurrencyService(self.db).context(ctx.organization_id)
+
     async def create_profile(
         self,
         ctx: AuthContext,
@@ -419,6 +427,7 @@ class ModelProfileService:
         region: ModelRegion | None = None,
         params: dict | None = None,
         fallback_profile_ids: list[UUID] | None = None,
+        custom_pricing: TokenPricing | None = None,
     ) -> ModelProfile:
         """Define a selectable model.
 
@@ -443,6 +452,7 @@ class ModelProfileService:
         neither a vault secret nor a custom endpoint.
 
         Raises:
+            AuthorizationError: If custom prices are supplied without budgets:manage.
             BadRequestError: If the key is not this organization's, is not one the
                 caller can see in the vault, or is for a
                 different provider than the profile claims - a mismatch that
@@ -450,11 +460,19 @@ class ModelProfileService:
                 provider, days later and far from its cause. Also on an endpoint
                 for a provider that has none, an API choice for a provider
                 that serves one API, a keyless provider with no endpoint, or a
-                keyed provider with no key.
+                keyed provider with no key, or custom prices in a currency
+                without a configured exchange rate.
             AlreadyExistsError: If the label is taken. Agents reference a model
                 by this name, so a duplicate is an agent nobody can point at
                 the model they meant.
         """
+        if custom_pricing is not None and not ctx.has(Perm.BUDGETS_MANAGE):
+            raise AuthorizationError(
+                message="Changing model prices requires budgets:manage",
+                details={"permission": Perm.BUDGETS_MANAGE.value},
+            )
+        if custom_pricing is not None:
+            await CurrencyService(self.db).validate_pricing(custom_pricing)
         spec = get_provider(provider)
         _validate_model_id(provider, model)
         if base_url is not None:
@@ -480,7 +498,15 @@ class ModelProfileService:
             personal_owner_user_id = owner.user_id
         await self._check_label_free(ctx, label)
         if secret_id is not None:
-            secret = await self._check_key(ctx, secret_id, provider=provider)
+            if custom_pricing is not None:
+                # Keep the validated credential stable until the approval commits.
+                await hold_subject(self.db, LockScope.MODEL_PRICING_PER_SECRET, secret_id)
+            secret = await self._check_key(
+                ctx,
+                secret_id,
+                provider=provider,
+                sent_to=spec.sent_to(base_url) if base_url is not None else None,
+            )
             if secret.usage_scope == "personal":
                 personal_owner_user_id = ctx.personal_user_id
         listed = await self._listed_model(
@@ -491,6 +517,7 @@ class ModelProfileService:
             secret_id,
             personal=personal_owner_user_id is not None,
             api=api,
+            region=region,
         )
         if not api_given and spec.api_from_model and listed is not None:
             # The model's own listing says which API it is served on (Stav.ai):
@@ -512,6 +539,9 @@ class ModelProfileService:
             context_length=listed.context_length if listed is not None else None,
             runs_without_key=secret_id is None and provider != CLAUDE_SUBSCRIPTION_PROVIDER,
             personal_owner_user_id=personal_owner_user_id,
+            custom_pricing=custom_pricing.model_dump(mode="json")
+            if custom_pricing is not None
+            else None,
         )
         await record_audit(
             self.db,
@@ -539,7 +569,13 @@ class ModelProfileService:
         *,
         personal: bool = False,
         api: ModelApi | None = None,
+        region: ModelRegion | None = None,
     ) -> CatalogModel | None:
+        """Read creation-time metadata using the selected authenticated gateway credential.
+
+        Read in the profile's region, so the model's metadata is the one its
+        runs will be served with.
+        """
         """Read creation-time metadata using the selected authenticated gateway credential."""
         if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
             return CatalogModel(
@@ -560,11 +596,18 @@ class ModelProfileService:
         endpoint = base_url if CUSTOM_LISTINGS.get(provider) else None
         secrets = OrganizationSecretService(self.db)
         api_key = (
-            await secrets.listing_key(ctx, provider, secret_id=secret_id)
+            await secrets.listing_key(
+                ctx,
+                provider,
+                secret_id=secret_id,
+                sent_to=None if endpoint is None else get_provider(provider).sent_to(endpoint),
+            )
             if personal or CUSTOM_LISTINGS.get(provider)
             else await secrets.listing_key(ctx, provider)
         )
-        models, _ = await models_for(provider, api_key=api_key, base_url=endpoint, api=api)
+        models, _ = await models_for(
+            provider, api_key=api_key, base_url=endpoint, api=api, region=region
+        )
         return next((entry for entry in models if entry.id == model), None)
 
     async def _check_label_free(self, ctx: AuthContext, label: str) -> None:
@@ -582,9 +625,10 @@ class ModelProfileService:
             )
 
     async def _check_key(
-        self, ctx: AuthContext, secret_id: UUID, *, provider: str
+        self, ctx: AuthContext, secret_id: UUID, *, provider: str, sent_to: str | None = None
     ) -> OrganizationSecret:
-        """The key has to be this organization's, the caller's to lend, and for this provider.
+        """The key has to be this organization's, the caller's to lend, for this
+        provider, and stored for the endpoint it will be sent to.
 
         A Tavily key behind an OpenAI model authenticates against nothing. And a
         model is shared with everyone who can pick it, so keying one with a secret
@@ -592,6 +636,9 @@ class ModelProfileService:
         vault themselves. The picker only offers what they can see, but the API
         takes an id. A key they cannot see is refused in the same words as one
         that does not exist, so the refusal cannot be used to map the vault.
+
+        Seeing a key is not reading it, so an endpoint of the caller's choosing
+        must be one stored with the key's value; the provider's own API needs none.
         """
         secret = await organization_secret_repo.get(
             self.db, secret_id, organization_id=ctx.organization_id
@@ -614,6 +661,8 @@ class ModelProfileService:
             raise refused_field(
                 "secret_id", "Choose a personal Anthropic or OpenAI API-key connection"
             )
+        if sent_to is not None and not may_send(secret.endpoints, sent_to):
+            raise refused_field("base_url", NOT_STORED_FOR_ADDRESS)
         return secret
 
     async def _get_profile(self, ctx: AuthContext, profile_id: UUID) -> ModelProfile:
@@ -660,8 +709,19 @@ class ModelProfileService:
                 not this organization's, not the caller's to see, or for another
                 provider.
             AlreadyExistsError: If the new label is taken.
+            AuthorizationError: If prices are changed or reset, or a profile with custom
+                prices is moved to a different key, endpoint or raw request settings,
+                without budgets:manage.
         """
+        can_manage_budgets = ctx.has(Perm.BUDGETS_MANAGE)
+        if "custom_pricing" in changes.model_fields_set and not can_manage_budgets:
+            raise AuthorizationError(
+                message="Changing model prices requires budgets:manage",
+                details={"permission": Perm.BUDGETS_MANAGE.value},
+            )
         profile = await self._get_profile(ctx, profile_id)
+        if changes.custom_pricing is not None:
+            await CurrencyService(self.db).validate_pricing(changes.custom_pricing)
         spec = get_provider(profile.provider)
         sent = changes.model_fields_set
 
@@ -713,6 +773,12 @@ class ModelProfileService:
             and profile.provider != CLAUDE_SUBSCRIPTION_PROVIDER
             and ("secret_id" in sent or profile.runs_without_key),
         }
+        if "custom_pricing" in sent:
+            wanted["custom_pricing"] = (
+                changes.custom_pricing.model_dump(mode="json")
+                if changes.custom_pricing is not None
+                else None
+            )
         if changes.label is not None:
             wanted["label"] = changes.label
         if changes.params is not None:
@@ -723,10 +789,39 @@ class ModelProfileService:
         if not update_data:
             return profile
 
+        if (
+            not can_manage_budgets
+            and profile.custom_pricing is not None
+            and (
+                update_data.keys() & {"secret_id", "base_url", "runs_without_key"}
+                or (
+                    changes.params is not None
+                    and any(
+                        profile.params.get(setting) != changes.params.get(setting)
+                        for setting in ("extra_body", "extra_headers")
+                    )
+                )
+            )
+        ):
+            raise AuthorizationError(
+                message="Changing the connection for a custom-priced model requires budgets:manage",
+                details={"permission": Perm.BUDGETS_MANAGE.value},
+            )
+
         if changes.label is not None and "label" in update_data:
             await self._check_label_free(ctx, changes.label)
+        if secret_id is not None and (
+            changes.custom_pricing is not None
+            or ("secret_id" in update_data and profile.custom_pricing is not None)
+        ):
+            await hold_subject(self.db, LockScope.MODEL_PRICING_PER_SECRET, secret_id)
         if secret_id is not None and ("secret_id" in update_data or "base_url" in update_data):
-            secret = await self._check_key(ctx, secret_id, provider=profile.provider)
+            secret = await self._check_key(
+                ctx,
+                secret_id,
+                provider=profile.provider,
+                sent_to=spec.sent_to(base_url) if base_url is not None else None,
+            )
             if (secret.usage_scope == "personal") != (profile.usage_scope == "personal"):
                 raise refused_field(
                     "secret_id",
@@ -780,7 +875,7 @@ class ModelProfileService:
         )
         if users:
             visible = await accessible_ids(
-                self.db, ctx, users, Perm.AGENTS_VIEW, resource_type=AGENT
+                self.db, ctx, users, Perm.AGENTS_CONFIGURATION, resource_type=AGENT
             )
             named = [agent for agent in users if agent.id in visible]
             hidden = len(users) - len(named)
@@ -909,6 +1004,14 @@ class ModelProfileService:
                 personal_owner_user_id=owner.user_id,
                 claude_subscription_owner=owner,
             )
+        pricing = (
+            TokenPricing.model_validate(profile.custom_pricing)
+            if profile.custom_pricing is not None
+            else None
+        )
+        exchange_rates = await CurrencyService(self.db).rates_for(
+            pricing, include_provider_rates=profile.provider == "stav"
+        )
         if profile.secret_id is None:
             if not lacks_key(
                 profile.provider,
@@ -918,6 +1021,9 @@ class ModelProfileService:
             ):
                 return ResolvedCredential(
                     provider=profile.provider,
+                    custom_pricing=pricing,
+                    exchange_rates=dict(exchange_rates),
+                    profile_id=profile.id,
                     secret=NoSecret(),
                     base_url=profile.base_url,
                     api=_stored_api(profile.api),
@@ -964,6 +1070,16 @@ class ModelProfileService:
                     details={"profile_id": str(profile.id)},
                 )
             personal_owner = ctx.personal_user_id
+        if profile.base_url is not None and not may_send(
+            secret.endpoints, get_provider(profile.provider).sent_to(profile.base_url)
+        ):
+            raise BadRequestError(
+                message=(
+                    f"Model '{profile.label}' sends its key to an endpoint the key is not "
+                    f"stored for. {NOT_STORED_FOR_ADDRESS}"
+                ),
+                details={"profile_id": str(profile.id)},
+            )
         value = unseal_secret(
             secret.sealed_secret,
             kind=SecretKind(secret.kind),
@@ -972,6 +1088,9 @@ class ModelProfileService:
         )
         return ResolvedCredential(
             provider=profile.provider,
+            custom_pricing=pricing,
+            exchange_rates=dict(exchange_rates),
+            profile_id=profile.id,
             secret=value,
             credential_id=secret.id,
             authorization_generation=secret.authorization_generation,

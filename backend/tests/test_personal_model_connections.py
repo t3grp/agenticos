@@ -22,7 +22,12 @@ from app.schemas.model_profile import ModelProfileRead, ModelProfileUpdate
 from app.schemas.secret import SecretCreate, SecretRead
 from app.services.access import SECRET, accessible_ids, resolve_access
 from app.services.agent_registry import AgentRegistryService
-from app.services.embedding_resolution import EmbeddingKeySource, _api_key_for
+from app.services.embedding_resolution import (
+    EmbeddingKeySource,
+    EmbeddingSettings,
+    identify_target,
+    open_target,
+)
 from app.services.ingestion_config import IngestionConfig, IngestionConfigService, PdfParserName
 from app.services.model_profile import ModelProfileService, choosable_for_others
 from app.services.openai_codex import OpenAICodexService
@@ -62,6 +67,7 @@ def _secret(
         sealed_secret=sealed.ciphertext,
         hint=sealed.hint,
         key_version=sealed.key_version,
+        endpoints=[],
         created_at=datetime.now(UTC),
     )
 
@@ -555,6 +561,7 @@ async def test_background_embedding_parsing_and_connectors_never_open_personal_k
     row = _secret(ctx)
     kb = KnowledgeBase(
         organization_id=ctx.organization_id,
+        embedding_provider="openai",
         embedding_secret_id=row.id,
         collection_name="test-personal",
     )
@@ -564,11 +571,24 @@ async def test_background_embedding_parsing_and_connectors_never_open_personal_k
             "app.services.embedding_resolution.organization_secret_repo.get",
             AsyncMock(return_value=row),
         ),
+        patch(
+            "app.services.embedding_resolution.organization_secret_repo.authorization_generation",
+            AsyncMock(return_value=uuid4()),
+        ),
         patch("app.services.embedding_resolution.unseal_secret") as embedding_unseal,
         patch("app.services.ingestion_config.unseal_secret") as parser_unseal,
         patch("app.worker.tasks.rag_tasks.unseal_secret") as connector_unseal,
     ):
-        assert await _api_key_for(_db(), kb) == ("", EmbeddingKeySource.SECRET_UNUSABLE)
+        # Upstream 1.98 replaced `_api_key_for` with identify + open: the
+        # personal key is still refused without ever being unsealed.
+        identity = await identify_target(
+            _db(), EmbeddingSettings.of(kb), organization_id=ctx.organization_id
+        )
+        target = await open_target(_db(), identity, collection=kb.collection_name)
+        assert (target.api_key, target.identity.key_source) == (
+            "",
+            EmbeddingKeySource.SECRET_UNUSABLE,
+        )
         with pytest.raises(BadRequestError, match="cannot spend"):
             await IngestionConfigService(_db())._llamaparse_key(ctx.organization_id, config)
         assert await _connector_credential(_db(), row.id, ctx.organization_id) is None

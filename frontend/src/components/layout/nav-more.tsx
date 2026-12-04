@@ -99,6 +99,7 @@ export function NavMore({
   pinsReady,
   onToggle,
   onNavigate,
+  mobileDrawer,
   collapsed,
 }: {
   sections: MoreSection[];
@@ -109,6 +110,8 @@ export function NavMore({
   pinsReady: boolean;
   onToggle: (id: string) => void;
   onNavigate?: () => void;
+  /** The phone drawer is too narrow for a side-by-side popover. */
+  mobileDrawer: boolean;
   collapsed: boolean;
 }) {
   const t = useTranslations("nav");
@@ -145,7 +148,7 @@ export function NavMore({
         </button>
       </PopoverTrigger>
       <PopoverContent
-        side="right"
+        side={mobileDrawer ? "bottom" : "right"}
         align="start"
         collisionPadding={12}
         aria-label={label}

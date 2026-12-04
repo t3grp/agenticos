@@ -64,6 +64,7 @@ class VaultScopeKind(StrEnum):
     DEPLOYMENT = "deployment"
     BROWSER_MEMBER = "browser_member"
     NETWORK_CONNECTION = "network_connection"
+    CHANNEL_ACCOUNT = "channel_account"
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,7 @@ class VaultScope:
 
     Browser passwords use a separate member scope that also binds the organization.
     Moving one to another tenant or changing its owner cannot transfer the credential.
+    Personal channel sessions bind the organization, account and owner together.
     """
 
     kind: VaultScopeKind
@@ -113,6 +115,16 @@ class VaultScope:
         return cls(
             kind=VaultScopeKind.NETWORK_CONNECTION,
             subject_id=uuid5(organization_id, f"{connection_id}:{owner_user_id or 'org'}"),
+        )
+
+    @classmethod
+    def channel_account(
+        cls, *, organization_id: UUID, account_id: UUID, owner_user_id: UUID
+    ) -> VaultScope:
+        """Bind a personal channel session to its tenant, linked account and owner."""
+        return cls(
+            kind=VaultScopeKind.CHANNEL_ACCOUNT,
+            subject_id=uuid5(organization_id, f"{account_id}:{owner_user_id}"),
         )
 
     def __str__(self) -> str:

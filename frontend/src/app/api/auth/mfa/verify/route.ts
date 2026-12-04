@@ -11,7 +11,7 @@ import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, secureCookies } from "@/lib/
 import type { LoginResponse } from "@/types";
 
 /**
- * Complete the second step of a sign-in: the challenge token from the
+ * Complete the second step of a sign-in: the challenge from the
  * password step, plus the authenticator code.
  *
  * The session is set the same way the password login sets it: both tokens
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
         method: "POST",
         redirect: "manual",
         headers: { ...forwardedFor(request) },
-        body: JSON.stringify({ mfa_token: body.mfa_token, code: body.code }),
+        body: JSON.stringify({ challenge: body.challenge, code: body.code }),
       },
     );
 

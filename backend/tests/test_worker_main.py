@@ -92,6 +92,22 @@ def test_a_worker_serving_only_ingestion_loads_no_handler_itself() -> None:
     assert list(executors) == [Pool.INGEST]
 
 
+def test_network_enrollment_runs_in_process_and_smb_sync_uses_ingest_child() -> None:
+    with patch.object(worker_main, "production") as production:
+        executors = worker_main.executors_for([Pool.NETWORK])
+    production.assert_not_called()
+    network = executors[Pool.NETWORK]
+    assert isinstance(network, InProcessExecutor)
+    assert set(network._handlers) == {"run-network-connection", "sweep-network-connections"}
+
+    with patch.object(worker_main, "production") as production:
+        executors = worker_main.executors_for([Pool.INGEST])
+    production.assert_not_called()
+    ingest = executors[Pool.INGEST]
+    assert isinstance(ingest, ChildPool)
+    assert ingest.handlers == "app.worker.handlers:ingest"
+
+
 def test_the_ingest_handlers_are_exactly_the_ingest_pools_kinds() -> None:
     from app.worker import handlers, jobs
 

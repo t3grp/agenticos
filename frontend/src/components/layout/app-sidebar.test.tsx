@@ -46,9 +46,14 @@ const questions = vi.fn<() => number>(() => 0);
 vi.mock("@/hooks/use-waiting-chat-questions", () => ({
   useWaitingChatQuestions: () => ({ count: questions() }),
 }));
+const sidebar = {
+  openGroups: [] as string[],
+  closedGroups: [] as string[],
+  toggleGroup: vi.fn<(key: string) => void>(),
+};
 vi.mock("@/stores", () => ({
   useAuthStore: () => ({ user: currentUser() }),
-  useSidebarStore: vi.fn(),
+  useSidebarStore: <T,>(select: (state: typeof sidebar) => T) => select(sidebar),
 }));
 
 beforeEach(() => {
@@ -63,7 +68,12 @@ beforeEach(() => {
   pins.ids = [];
   pins.ready = true;
   questions.mockReturnValue(0);
+  sidebar.closedGroups = [];
 });
+
+function renderNav() {
+  return render(<SidebarNav />);
+}
 
 const navLabels = () =>
   within(screen.getByRole("navigation", { name: "primary" }))
@@ -131,7 +141,7 @@ describe("SidebarNav", () => {
     expect(screen.getByRole("button", { name: "more" })).toBeInTheDocument();
   });
 
-  it("shows the pinned entries in the order they were pinned, without headings", () => {
+  it("groups pinned entries under the More-panel headings", () => {
     pins.ids = ["workflows", "agents"];
     render(<SidebarNav />);
 
@@ -143,7 +153,27 @@ describe("SidebarNav", () => {
       "workflows",
       "agents",
     ]);
-    expect(screen.queryByText("build")).toBeNull();
+    expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["build"]);
+    expect(
+      within(screen.getByRole("heading", { name: "build" }).parentElement!).getAllByRole("link"),
+    ).toHaveLength(2);
+  });
+
+  it("hides what the caller's role does not allow", () => {
+    // Presentation, not enforcement - but a link that can only refuse them is
+    // an invitation to try something that cannot work. This fork pins the
+    // fixed four in the column and lists the rest behind More, so the gate
+    // is asserted in the panel, not the column.
+    can.mockImplementation(
+      (permission) => permission !== "skills:view" && permission !== "event_sources:view",
+    );
+
+    renderNav();
+    openMore();
+
+    expect(within(panel()).queryByRole("link", { name: "skills" })).toBeNull();
+    expect(within(panel()).queryByRole("link", { name: "eventSources" })).toBeNull();
+    expect(within(panel()).getByRole("link", { name: "agents" })).toBeInTheDocument();
   });
 
   it("ignores pins for entries the caller may not see, unknown ids and the fixed four", () => {
@@ -198,6 +228,7 @@ describe("SidebarNav", () => {
     expect(container.querySelector("[data-unpinned]")).toContainElement(
       screen.getByRole("link", { name: "skills" }),
     );
+    expect(screen.getByRole("heading", { name: "knowledge" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "pinItem" }));
     expect(pins.toggle).toHaveBeenCalledWith("skills");
   });
@@ -236,6 +267,7 @@ describe("SidebarNav", () => {
     const { container } = render(<SidebarNav />);
 
     expect(container.querySelector("[data-unpinned]")).toBeNull();
+    expect(screen.queryByRole("heading")).toBeNull();
   });
 
   it("draws the unpinned current page and its pin on the rail", () => {
@@ -244,6 +276,8 @@ describe("SidebarNav", () => {
 
     expect(screen.getByRole("link", { name: "skills" })).toHaveAttribute("title", "skills");
     expect(screen.getByRole("button", { name: "pinItem" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByText("knowledge")).toBeNull();
   });
 
   it("draws the rail as the same list without its words", () => {

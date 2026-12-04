@@ -47,9 +47,18 @@
         <p style="margin:0;font-family:Geist, Arial, Helvetica, sans-serif;margin-bottom:24px">Hi [[name]], someone requested a change to the email address on your [[app_name]] account. The new address must be verified before the change is completed.</p>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;border-collapse:collapse"><tr><td class="detail-label" valign="top" width="42%" style="padding:12px 12px 12px 0;border-bottom:1px solid #e5e5e5;font:400 13px/20px Geist, Arial, Helvetica, sans-serif;color:#666666">Requested address</td><td class="detail-value" valign="top" style="padding:12px 0;border-bottom:1px solid #e5e5e5;text-align:right;font:400 15px/20px Geist, Arial, Helvetica, sans-serif;color:#171717;overflow-wrap:anywhere;word-wrap:break-word">[[new_email]]</td></tr><tr><td class="detail-label" valign="top" width="42%" style="padding:12px 12px 12px 0;border-bottom:1px solid #e5e5e5;font:400 13px/20px Geist, Arial, Helvetica, sans-serif;color:#666666">Status</td><td class="detail-value" valign="top" style="padding:12px 0;border-bottom:1px solid #e5e5e5;text-align:right;font:400 15px/20px Geist, Arial, Helvetica, sans-serif;color:#894b00;overflow-wrap:anywhere;word-wrap:break-word">Awaiting verification</td></tr></table>
 
-        <p style="margin:0;font-family:Geist, Arial, Helvetica, sans-serif;margin-top:24px;font-size:13px;line-height:20px;color:#666666">If this was not you, contact your administrator immediately.</p>
+        <table class="action" role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:32px">
+          <tr><td align="center" bgcolor="#155dfc" style="border-radius:8px;mso-padding-alt:14px 24px">
+            <a class="action-link" href="[[cancel_url]]" style="display:block;padding:14px 24px;border:0 solid #155dfc;border-radius:8px;font:500 15px/20px Geist, Arial, Helvetica, sans-serif;color:#ffffff;text-decoration:none;text-align:center;mso-padding-alt:0">Cancel this change</a>
+          </td></tr>
+        </table>
+        <p style="margin:0;font-family:Geist, Arial, Helvetica, sans-serif;margin-top:24px;font-size:13px;line-height:20px;color:#666666">If you did not ask for this, cancel it above. The link works without signing in, for [[expires_in]]. Then change your password and tell whoever administers this deployment. Somebody may have your session.</p>
       </td></tr>
 
+      <tr><td style="padding:20px 8px 24px;font:400 11px/16px Geist, Arial, Helvetica, sans-serif;color:#666666;word-break:break-all;word-wrap:break-word;overflow-wrap:anywhere">
+        If the button does not open, copy this link into your browser:<br>
+        <a href="[[cancel_url]]" style="color:#666666;text-decoration:underline;word-break:break-all;word-wrap:break-word;overflow-wrap:anywhere">[[cancel_url]]</a>
+      </td></tr>
       </table>
       <!--[if mso]></td></tr></table><![endif]-->
     </td></tr>

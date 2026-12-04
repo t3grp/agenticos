@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { CapabilityDetail } from "@/components/agents/capability-settings";
+import { EnvironmentConnectionStatus } from "./environment-connection-status";
 import { ImageGenerationSection } from "@/components/agents/image-generation-section";
 import { MirageSection } from "@/components/agents/mirage-section";
 import { WorkflowsSection } from "@/components/agents/workflows-section";
@@ -61,9 +62,7 @@ interface CapabilityWorkbenchProps {
   /**
    * `spec.subagents`, which delegation edits from inside its own panel.
    *
-   * A capability whose configuration is partly *not* in its config blob is the
-   * one thing that makes this workbench pass a slice of the spec through. The
-   * references live top level because they are references to other rows, like
+   * The references live top level because they are references to other rows, like
    * `collection_ids`, and that is what publish validation walks.
    */
   subagents: SubagentRef[];
@@ -71,6 +70,9 @@ interface CapabilityWorkbenchProps {
   /** `spec.external_agents`, the remote A2A delegates, for the same reason (#2092). */
   externalAgents: ExternalAgentRef[];
   onExternalAgentsChange: (externalAgents: ExternalAgentRef[]) => void;
+  /** The agent spec controls attachment staging for the Sandbox and Project chats. */
+  skipDocumentTextCompanions: boolean;
+  onSkipDocumentTextCompanionsChange: (skip: boolean) => void;
   /**
    * What the organization owns and this agent may be given - context files,
    * collections, skills.
@@ -139,6 +141,8 @@ export function CapabilityWorkbench({
   onSubagentsChange,
   externalAgents,
   onExternalAgentsChange,
+  skipDocumentTextCompanions,
+  onSkipDocumentTextCompanionsChange,
   resources,
   modelProfileId,
   disabled,
@@ -210,6 +214,8 @@ export function CapabilityWorkbench({
               binding={bound}
               onToggleEnabled={() => onToggle(focused.id)}
               onChange={onChange}
+              skipDocumentTextCompanions={skipDocumentTextCompanions}
+              onSkipDocumentTextCompanionsChange={onSkipDocumentTextCompanionsChange}
               disabled={disabled || !isOn}
               readOnly={disabled}
             />
@@ -317,6 +323,15 @@ export function CapabilityWorkbench({
                   system={system}
                 />
               ))}
+              settingsExtra={
+                focused.id === "browser_use" || focused.id === "computer_use" ? (
+                  <EnvironmentConnectionStatus
+                    binding={bound ?? unboundBinding(focused.id)}
+                    definition={focused}
+                    bindings={selected}
+                  />
+                ) : undefined
+              }
               approvals={system === undefined}
               // The one action on this panel that is not configuration: the
               // agent's notes are emptied from inside the capability that keeps

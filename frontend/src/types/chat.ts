@@ -1,4 +1,5 @@
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
+import type { McpAppData } from "@/lib/mcp-apps-api";
 import type { ChatPerson, RoomMessageMention, RoomThreadSummary } from "./conversation";
 import type { RoomMessageReactionSummary } from "./room-message-reaction";
 import type { Mentionable } from "./mention";
@@ -243,6 +244,10 @@ export interface ToolCall {
   name: string;
   args: Record<string, unknown>;
   result?: unknown;
+  /** The page its MCP server shows with the result, where the connection shows pages (#3450). */
+  mcp_app?: McpAppData | null;
+  /** How long the call took, once the stored transcript has recorded it. */
+  durationMs?: number;
   status:
     | "pending"
     | "running"
@@ -483,6 +488,8 @@ export interface BrowserFrame {
     | "browser_control_error";
   /** Which `browse_web` call this belongs to; one turn can browse twice. */
   call_id: string;
+  /** The actual retained target, when this activity adopted an owned environment. */
+  environment_id?: string | null;
   step: number;
   url?: string | null;
   title?: string | null;
@@ -607,6 +614,7 @@ export interface WSEvent {
 export interface ActionRequest {
   can_remember?: boolean;
   subagent_name?: string | null;
+  subagent_agent_id?: string | null;
   /** The `approvals` row. What a decision is recorded against. */
   id: string;
   /** The model's own id for the call, so the card drawn for it can be resolved. */
@@ -634,6 +642,8 @@ export interface ActionRequest {
   always_asks?: boolean;
   /** Whether this caller may decide this call. Absent on the live frame, which the role check covers; set on a reloaded panel, where the run may be somebody else's. */
   can_decide?: boolean;
+  /** One of the platform's own tools, as the platform binding marked it - never by its name. */
+  platform_call?: boolean;
   /** Whether this person may answer the call at all: `approvals:decide`, or it is their own platform call. */
   may_decide?: boolean;
   /** Whether an approval from this person would be accepted. */

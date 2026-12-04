@@ -142,12 +142,18 @@ async def test_guards_exist_before_optional_import_and_the_first_connection(
             logging.getLogger(name).error("initial protocol payload %s", PASSWORD)
 
     class Client:
-        def __init__(self, socket: str) -> None:
+        def __init__(self, socket: str, additional_headers: dict | None = None) -> None:
+            # Upstream passes the route's headers through to the client.
+            del additional_headers
             record("construct")
 
         async def start(self) -> None:
             record("connect")
             raise RuntimeError("synthetic startup stop")
+
+        async def stop(self) -> None:
+            # Upstream stops the client on exit; teardown, not a guarded phase.
+            return None
 
     def import_library(name, globals=None, locals=None, fromlist=(), level=0):
         if name == "cdp_use":

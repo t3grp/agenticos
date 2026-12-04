@@ -36,6 +36,7 @@ from app.services.rag.connectors import (
 )
 from app.services.rag.connectors.google_drive import GoogleDriveConnector
 from app.services.rag.connectors.s3 import S3Connector
+from app.services.rag.connectors.smb import SmbConnector
 from app.services.rag.drive_api import DRIVE_API, DriveClient
 from app.services.rag.filters import Source
 from app.services.rag.remote_names import checked_drive_folder_id, destination_within
@@ -164,10 +165,14 @@ class TestNoConnectorChoosesItsOwnDestination:
 
         assert list(sync_dir.iterdir()) == []
 
-    def test_no_shipped_connector_overrides_the_destination(self) -> None:
-        """A connector added later inherits the answer because it cannot pick a path."""
-        for connector_cls in CONNECTOR_REGISTRY.values():
-            assert connector_cls.download_file is BaseSyncConnector.download_file
+    def test_only_smb_wraps_the_base_destination_for_unique_staging_names(self) -> None:
+        """SMB hashes source paths, then delegates confinement to the base method."""
+        overrides = {
+            connector_cls
+            for connector_cls in CONNECTOR_REGISTRY.values()
+            if connector_cls.download_file is not BaseSyncConnector.download_file
+        }
+        assert overrides == {SmbConnector}
 
 
 class TestTheGoogleDriveConnector:

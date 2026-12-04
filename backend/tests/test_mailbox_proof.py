@@ -82,10 +82,28 @@ async def test_proof_does_not_cross_to_a_password_session_of_the_same_account(mo
 
 
 def test_magic_links_carry_one_time_and_credential_claims_with_optional_mailbox_binding():
+    """Upstream 1.101.0 moved magic links to the nonce flow: `n` is the
+    account's `magic_link_nonce`, spent on use, and `cv` the credential
+    version, so a password change revokes a link already sent. Both ride
+    only when the issuer passes them - a bare token carries neither, and
+    the consume path refuses it."""
+    nonce = "nonce-for-the-link"
     bound = verify_special_token(
-        create_magic_link_token("person", email="owner@example.com"), expected_type="magic_link"
+        create_magic_link_token(
+            "person",
+            email="owner@example.com",
+            nonce=nonce,
+            credential_version=0,
+        ),
+        expected_type="magic_link",
     )
-    unbound = verify_special_token(create_magic_link_token("person"), expected_type="magic_link")
+    unbound = verify_special_token(
+        create_magic_link_token("person", nonce=nonce, credential_version=0),
+        expected_type="magic_link",
+    )
     assert bound is not None and bound["email"] == "owner@example.com"
-    assert bound["cv"] == 0 and isinstance(bound["jti"], str) and bound["jti"]
+    assert bound["n"] == nonce and bound["cv"] == 0
     assert unbound is not None and "email" not in unbound
+    assert unbound["n"] == nonce and unbound["cv"] == 0
+    bare = verify_special_token(create_magic_link_token("person"), expected_type="magic_link")
+    assert bare is not None and "n" not in bare and "cv" not in bare and "jti" not in bare

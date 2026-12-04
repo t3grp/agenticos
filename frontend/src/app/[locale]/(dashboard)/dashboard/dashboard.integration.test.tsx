@@ -44,6 +44,7 @@ const auth = {
   role: "owner",
   isAppAdmin: false,
   isLoading: false,
+  isLoaded: false,
   error: null,
 };
 vi.mock("@/hooks/use-permissions", () => ({
@@ -394,6 +395,7 @@ beforeEach(() => {
   auth.role = "owner";
   auth.isAppAdmin = false;
   auth.isLoading = false;
+  auth.isLoaded = false;
   useOnboardingStore.setState({ isOpen: false, mode: "tour", index: 0 });
 });
 
@@ -447,6 +449,8 @@ describe("the steward's dashboard", () => {
   });
 
   it("a 502 on the stats endpoint costs the usage cards, not the page", async () => {
+    // The pending-approvals card reads /approvals only after permissions load.
+    auth.isLoaded = true;
     vi.mocked(apiClient.get).mockImplementation((path: string, options?: unknown) =>
       path === "/stats/usage"
         ? Promise.reject(new Error("502"))
@@ -1460,4 +1464,22 @@ it("reports a role policy read failure instead of rendering a different home lay
   expect(screen.getByRole("alert")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "common.retry" }));
   expect(retry).toHaveBeenCalledOnce();
+});
+
+it("discloses compact arrangement actions without writing a preference on open", async () => {
+  auth.role = "owner";
+  params.set("view", "org");
+  render(<DashboardPage />, { wrapper });
+  await screen.findByText("dashboard.edit.customize");
+  const before = vi.mocked(apiClient.put).mock.calls.length;
+  await userEvent.click(screen.getByRole("button", { name: "dashboard.morePageActions" }));
+  const controls = screen.getAllByRole("button", { name: "dashboard.edit.customize" });
+  expect(controls).toHaveLength(2);
+  expect(vi.mocked(apiClient.put).mock.calls).toHaveLength(before);
+  const mobile = controls.find((button) => button.closest("[data-radix-popper-content-wrapper]"));
+  expect(mobile).toBeTruthy();
+  if (!mobile) throw new Error("Missing disclosed arrangement action");
+  await userEvent.click(mobile);
+  expect(await screen.findByText("dashboard.edit.addWidget")).toBeInTheDocument();
+  expect(vi.mocked(apiClient.put).mock.calls).toHaveLength(before);
 });

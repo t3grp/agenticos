@@ -45,6 +45,8 @@ class RemoteFile(BaseModel):
     mime_type: str | None = None
     size: int | None = None
     modified_at: datetime | None = None
+    # Exact provider precision when datetime cannot retain it (SMB uses 100ns).
+    revision: str | None = None
     source_path: str  # Dedup key: "gdrive://file_id", "s3://bucket/key"
 
 
@@ -195,6 +197,11 @@ class BaseSyncConnector(ABC):
             self._download_budget = budget
         return budget
 
+    @property
+    def download_bytes_used(self) -> int:
+        """Actual bytes downloaded through the public connector interface."""
+        return self._downloads().used_bytes
+
     def _allowance(self, file: RemoteFile) -> DownloadAllowance:
         """The base call's allowance, or a safe one for a direct internal fetch."""
         allowance = self._download_allowances().get()
@@ -283,3 +290,6 @@ CONNECTOR_REGISTRY["git"] = GitConnector
 from app.services.rag.connectors.sharepoint import SharePointConnector
 
 CONNECTOR_REGISTRY["sharepoint"] = SharePointConnector
+from app.services.rag.connectors.smb import SmbConnector
+
+CONNECTOR_REGISTRY["smb"] = SmbConnector

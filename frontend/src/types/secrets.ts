@@ -28,7 +28,8 @@ export type SecretKind =
   | "openai_codex"
   | "browser_login"
   | "browser_profile"
-  | "openai_chatgpt";
+  | "openai_chatgpt"
+  | "smb_account";
 
 /**
  * Every kind a person can save. `none` is not one of them: it says "there is no
@@ -92,6 +93,18 @@ export interface SecretRequirement {
    * `required_when` and `purpose`. Optional here, always on the wire.
    */
   purposes_by?: PurposesByValue | null;
+  /**
+   * Config fields naming an address the key is sent to - the coding agent's
+   * gateway, a browser's hosted service or proxy. The key goes there only when
+   * it is stored for it. Optional here, always on the wire.
+   */
+  sent_to?: SentTo[];
+}
+
+/** A config field holding an address the key goes to. Mirrors `SentTo`. */
+export interface SentTo {
+  field: string;
+  when: SecretCondition | null;
 }
 
 /** Purposes per value of one config field. Mirrors `PurposesByValue`. */
@@ -219,6 +232,8 @@ export interface Secret {
   can_edit?: boolean;
   /** Delete access in listings: whoever can edit, or the member who added the key. */
   can_delete?: boolean;
+  /** Effective credential rotation access in vault listings. */
+  can_rotate?: boolean;
   id: string;
   name: string;
   description: string | null;
@@ -239,6 +254,11 @@ export interface Secret {
   owner_user_id?: string | null;
   /** Whose key it is, when it belongs to one person rather than the team. */
   owner_email?: string | null;
+  /**
+   * Base URLs a member may point this key at - a gateway, a self-hosted server.
+   * Set only together with the value; a provider's own API needs none.
+   */
+  endpoints?: string[];
   /**
    * Who stored it, by id - the seed the fallback avatar's colour comes from, so
    * the author wears the same hue here as in member and run lists. Still set once
@@ -279,6 +299,8 @@ export interface NewSecret {
   purpose?: string;
   visibility?: SecretVisibility;
   usage_scope?: SecretUsageScope;
+  /** Where the key may be sent when a member types the address. */
+  endpoints?: string[];
 }
 
 /**
@@ -293,10 +315,25 @@ export interface SecretEdit {
   name?: string;
   description?: string | null;
   value?: SecretPayload;
+  /** Sent only with `value`: a key's addresses change only with its value. */
+  endpoints?: string[];
 }
 
 export type ChatGPTSignInKind = "openai_codex" | "openai_chatgpt";
 
 export function isChatGPTSignInKind(value: unknown): value is ChatGPTSignInKind {
   return value === "openai_codex" || value === "openai_chatgpt";
+}
+
+/** The address a binding's configuration sends its key to, when it names one. */
+export function addressOf(
+  requirement: SecretRequirement,
+  config: Readonly<Record<string, unknown>>,
+): string | undefined {
+  for (const target of requirement.sent_to ?? []) {
+    if (target.when && !target.when.equals.includes(String(config[target.when.field]))) continue;
+    const address = config[target.field];
+    if (typeof address === "string" && address.trim()) return address.trim();
+  }
+  return undefined;
 }

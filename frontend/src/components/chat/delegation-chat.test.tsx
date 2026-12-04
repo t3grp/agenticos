@@ -142,7 +142,7 @@ describe("the team at work", () => {
     const sheet = screen.getByRole("dialog");
     expect(within(sheet).getByText("Actions")).toBeInTheDocument();
     expect(within(sheet).getByText("Knowledge Base Search")).toBeInTheDocument();
-    expect(within(sheet).getByLabelText("Failed")).toBeInTheDocument();
+    expect(within(sheet).getByText("Failed")).toBeInTheDocument();
 
     await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();

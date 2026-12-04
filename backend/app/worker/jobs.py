@@ -91,6 +91,12 @@ class DraftBrowserProcedureTeaching(Payload):
     token: UUID
 
 
+class ConversationEnvironmentPayload(Payload):
+    environment_id: UUID
+    organization_id: UUID
+    revision: int = Field(ge=1)
+
+
 class PortableTransferPayload(Payload):
     operation_id: UUID
     organization_id: UUID
@@ -237,6 +243,8 @@ class IngestDocument(Payload):
     replace: bool
     attempt: int
     """Which dispatch of the document this is (#1598) - not the job's attempt."""
+    replace_own_only: bool = False
+    """A retry's replace: only what no *other* row tracks, never another upload's copy."""
 
 
 class SyncCollection(Payload):
@@ -418,12 +426,12 @@ class ClassifyGaps(Payload):
 class DraftTopic(Payload):
     """One knowledge gap topic drafted, as the person - or through the key - that asked."""
 
-    quoted_usd: Decimal | None = Field(default=None, ge=0)
-
     organization_id: UUID
     topic_id: UUID
     user_id: UUID | None
     api_key_id: UUID | None = None
+    quoted_usd: Decimal | None = Field(default=None, ge=0)
+    """The price the person agreed to, rechecked before the drafter runs."""
 
 
 class DispatchWorkflowNode(Payload):
@@ -645,6 +653,15 @@ SYNC_SOURCE = Task(
     payload_type=SyncConnectorSource,
     pool=Pool.INGEST,
     max_attempts=2,
+    timeout=timedelta(hours=4),
+    priority=Priority.BULK,
+    cancellable=False,
+)
+SYNC_SMB_SOURCE = Task(
+    kind="sync-smb-source",
+    payload_type=SyncConnectorSource,
+    pool=Pool.INGEST,
+    max_attempts=1,
     timeout=timedelta(hours=4),
     priority=Priority.BULK,
     cancellable=False,
@@ -996,6 +1013,7 @@ SWEEP_NETWORK_CONNECTIONS = _sweep("sweep-network-connections")
 SYNC_DISCORD_ROLES = _sweep("sync-discord-roles")
 EXPIRE_APPROVALS = _sweep("expire-approvals")
 EXPIRE_INVITATIONS = _sweep("expire-invitations")
+SWEEP_REFRESH_HISTORY = _sweep("sweep-refresh-history")
 EXPIRE_CASE_KEY_DRAFTS = _sweep("expire-case-key-drafts")
 REAP_STALE_RUNS = _sweep("reap-stale-runs")
 SWEEP_TEARDOWN_RESERVATIONS = _sweep("sweep-teardown-reservations")
@@ -1074,6 +1092,40 @@ REVERT_CODING_TASK = Task(
     max_attempts=3,
     timeout=timedelta(minutes=3),
     priority=Priority.INTERACTIVE,
+)
+
+PROVISION_CONVERSATION_ENVIRONMENT = Task(
+    kind="provision-conversation-environment",
+    payload_type=ConversationEnvironmentPayload,
+    pool=Pool.WORKFLOW,
+    max_attempts=1,
+    timeout=timedelta(minutes=3),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Open the environment again; interrupted provider creation must not be replayed implicitly",
+)
+CLEANUP_CONVERSATION_ENVIRONMENT = Task(
+    kind="cleanup-conversation-environment",
+    payload_type=ConversationEnvironmentPayload,
+    pool=Pool.SYSTEM,
+    max_attempts=3,
+    timeout=timedelta(minutes=1),
+    priority=Priority.BULK,
+)
+MAINTAIN_CONVERSATION_ENVIRONMENT = Task(
+    kind="maintain-conversation-environment",
+    payload_type=ConversationEnvironmentPayload,
+    pool=Pool.WORKFLOW,
+    max_attempts=1,
+    timeout=timedelta(seconds=45),
+    priority=Priority.BULK,
+)
+SWEEP_CONVERSATION_ENVIRONMENTS = Task(
+    kind="sweep-conversation-environments",
+    payload_type=Tick,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(seconds=30),
+    priority=Priority.BULK,
 )
 
 PORTABLE_TRANSFER = Task(
@@ -1196,6 +1248,10 @@ TASKS: dict[str, TaskKind] = {
         DELIVER_CHANNEL_HANDBACK,
         ROUTINE_CHAT_ANSWER,
         MOVE_PROJECT_WORKSPACE,
+        PROVISION_CONVERSATION_ENVIRONMENT,
+        CLEANUP_CONVERSATION_ENVIRONMENT,
+        MAINTAIN_CONVERSATION_ENVIRONMENT,
+        SWEEP_CONVERSATION_ENVIRONMENTS,
         PORTABLE_TRANSFER,
         SWEEP_PORTABLE_TRANSFERS,
         REVERT_CODING_TASK,
@@ -1206,6 +1262,7 @@ TASKS: dict[str, TaskKind] = {
         INGEST_DOCUMENT,
         SYNC_COLLECTION,
         SYNC_SOURCE,
+        SYNC_SMB_SOURCE,
         FIRE_TRIGGER,
         DISPATCH_SOURCE_EVENT,
         WAKE_TASK,
@@ -1252,6 +1309,7 @@ TASKS: dict[str, TaskKind] = {
         SYNC_DISCORD_ROLES,
         EXPIRE_APPROVALS,
         EXPIRE_INVITATIONS,
+        SWEEP_REFRESH_HISTORY,
         EXPIRE_CASE_KEY_DRAFTS,
         REAP_STALE_RUNS,
         SWEEP_TEARDOWN_RESERVATIONS,
