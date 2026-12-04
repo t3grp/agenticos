@@ -24,7 +24,7 @@ from app.core.exceptions import (
     AuthorizationError,
     BadRequestError,
 )
-from app.db.models.agent_run import AgentRun, RunStatus
+from app.db.models.agent_run import AgentRun, RunStatus, RunSurface
 from app.db.models.channel_identity import ChannelIdentity
 from app.db.models.channel_session import ChannelSession
 from app.db.models.chat_file import ChatFile
@@ -405,9 +405,26 @@ class ChannelMessageRouter:
             or not bot.is_active
             or bot.organization_id != run.organization_id
             or bot.platform != incoming.platform
-            or run.surface != incoming.platform
+            or run.surface
+            != (
+                RunSurface.WHATSAPP_PERSONAL
+                if incoming.platform == "whatsapp_personal"
+                else incoming.platform
+            )
         ):
             return "bot"
+        if incoming.platform == "whatsapp_personal":
+            from app.services.whatsapp_personal_bridge import WhatsAppPersonalBridgeService
+
+            try:
+                await WhatsAppPersonalBridgeService(db).authorize_queued(
+                    bot.id,
+                    bot.authorization_generation,
+                    incoming.platform_chat_id,
+                    incoming.platform_user_id,
+                )
+            except AuthorizationError:
+                return "personal_account"
         session = await channel_session_repo.get_by_bot_and_chat(
             db, bot.id, incoming.platform_chat_id
         )
@@ -426,7 +443,7 @@ class ChannelMessageRouter:
             or identity.platform != incoming.platform
             or identity.platform_user_id != incoming.platform_user_id
             or (
-                bot.platform == "matrix"
+                bot.platform in {"matrix", "whatsapp_personal"}
                 and identity.server_url != identity_scope(bot).get("server_url")
             )
         ):

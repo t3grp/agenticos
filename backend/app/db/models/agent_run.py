@@ -130,6 +130,7 @@ class RunSurface(enum.StrEnum):
     SMS = "sms"
     EMAIL = "email"
     IMESSAGE = "imessage"
+    WHATSAPP_PERSONAL = "wa_personal"
 
     DISCORD = "discord"
     MATRIX = "matrix"
@@ -163,6 +164,7 @@ CHANNEL_SURFACES = frozenset(
         RunSurface.SMS,
         RunSurface.EMAIL,
         RunSurface.IMESSAGE,
+        RunSurface.WHATSAPP_PERSONAL,
     }
 )
 

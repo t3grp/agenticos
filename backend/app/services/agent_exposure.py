@@ -298,6 +298,7 @@ class AgentExposureService:
             # This agent's own binding stays in the list: the caller filters it
             # out to know which bots are *already* served, and dropping it here
             # would make "bound" and "taken by somebody else" the same absence.
+            and bot.platform != "whatsapp_personal"
             and taken.get(bot.id, agent.id) == agent.id
         ]
 
@@ -326,6 +327,8 @@ class AgentExposureService:
                 message="Channel bot not found",
                 details={"channel_bot_id": str(data.channel_bot_id)},
             )
+        if bot.platform == "whatsapp_personal":
+            raise BadRequestError(message="Personal WhatsApp uses its owner-bound setup")
         surface = _surface_for(bot)
 
         # Any row on this bot, by anybody, and not just an active one: a paused
@@ -492,6 +495,8 @@ class AgentExposureService:
             raise NotFoundError(
                 message="Exposure not found", details={"exposure_id": str(exposure_id)}
             )
+        if exposure.surface == "whatsapp_personal":
+            raise NotFoundError(message="Exposure not found")
         return exposure
 
     async def _bot_names(self, ctx: AuthContext) -> dict[UUID, str]:

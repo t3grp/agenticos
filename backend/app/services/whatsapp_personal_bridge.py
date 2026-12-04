@@ -14,8 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.vault import VaultScope, seal, unseal
+from app.db.models.channel_bot import ChannelBot
 from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount, WhatsAppPersonalState
+from app.repositories import channel_bot as channel_bot_repo
+from app.repositories import channel_identity as identity_repo
 from app.repositories import whatsapp_personal_bridge as bridge_repo
+from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter, direct_jid
 
 _JID = re.compile(r"[0-9]{1,20}@(s\.whatsapp\.net|lid)\Z")
 _ERRORS = frozenset(
@@ -46,6 +50,69 @@ class WhatsAppPersonalBridgeService:
         if account is None:
             raise AuthorizationError(message="Bridge account is not authorized")
         return account
+
+    async def _bot(self, account: WhatsAppPersonalAccount) -> ChannelBot:
+        bot = await channel_bot_repo.get_for_inbound(self.db, account.id)
+        if (
+            bot is None
+            or not bot.is_active
+            or not bot.webhook_mode
+            or bot.platform != "whatsapp_personal"
+            or bot.organization_id != account.organization_id
+            or bot.authorization_generation != account.authorization_generation
+        ):
+            raise AuthorizationError(message="Bridge account is not authorized")
+        return bot
+
+    @staticmethod
+    def _allowed(account: WhatsAppPersonalAccount) -> list[str]:
+        allowed = (
+            json.loads(_open(account, account.allowed_chats_encrypted))
+            if account.allowed_chats_encrypted
+            else []
+        )
+        if (
+            not isinstance(allowed, list)
+            or len(allowed) > 100
+            or any(not isinstance(jid, str) or not direct_jid(jid) for jid in allowed)
+        ):
+            raise AuthorizationError(message="Bridge session is invalid")
+        return allowed
+
+    async def _check_chat(
+        self, account: WhatsAppPersonalAccount, chat_id: str, sender_id: str
+    ) -> None:
+        if (
+            account.state != "authenticated"
+            or not account.self_jid
+            or not direct_jid(chat_id)
+            or sender_id != chat_id
+            or (chat_id != account.self_jid and chat_id not in self._allowed(account))
+        ):
+            raise AuthorizationError(message="Bridge message is not authorized")
+        identity = await identity_repo.get_by_platform_user(
+            self.db, "whatsapp_personal", sender_id, server_url=str(account.id)
+        )
+        if chat_id == account.self_jid:
+            if (
+                identity is None
+                or not identity.is_active
+                or identity.user_id != account.owner_user_id
+            ):
+                raise AuthorizationError(message="Bridge message is not authorized")
+        elif (
+            identity is None
+            or not identity.is_active
+            or identity.user_id in (None, account.owner_user_id)
+        ):
+            raise AuthorizationError(message="Bridge message is not authorized")
+
+    async def authorize_queued(
+        self, account_id: UUID, generation: UUID, chat_id: str, sender_id: str
+    ) -> None:
+        account = await self._account(account_id, generation)
+        await self._bot(account)
+        await self._check_chat(account, chat_id, sender_id)
 
     async def auth_state(
         self, account_id: UUID, generation: UUID, auth_state: dict[str, object]
@@ -92,6 +159,19 @@ class WhatsAppPersonalBridgeService:
         if state == "authenticated":
             if not account.auth_state_encrypted:
                 raise AuthorizationError(message="Bridge account is not authorized")
+            await self._bot(account)
+            if account.self_jid is not None and account.self_jid != self_jid:
+                raise AuthorizationError(message="Bridge account is not authorized")
+            assert self_jid is not None
+            identity = await identity_repo.get_or_create(
+                self.db,
+                platform="whatsapp_personal",
+                platform_user_id=self_jid,
+                server_url=str(account.id),
+                user_id=account.owner_user_id,
+            )
+            if not identity.is_active or identity.user_id != account.owner_user_id:
+                raise AuthorizationError(message="Bridge account is not authorized")
             account.self_jid = self_jid
             account.linked_at = datetime.now(UTC)
         account.state = cast(WhatsAppPersonalState, state)
@@ -132,7 +212,30 @@ class WhatsAppPersonalBridgeService:
             )
         return result
 
-    async def admit_message(self, account_id: UUID, generation: UUID) -> None:
-        await self._account(account_id, generation)
-        # No personal-channel adapter exists yet; acknowledging would silently lose a message.
-        raise AuthorizationError(message="Personal channel message routing is unavailable")
+    async def admit_message(
+        self,
+        account_id: UUID,
+        generation: UUID,
+        *,
+        message_id: str,
+        chat_id: str,
+        sender_id: str,
+        is_self_chat: bool,
+        from_me: bool,
+        text: str,
+    ) -> None:
+        account = await self._account(account_id, generation)
+        bot = await self._bot(account)
+        await self._check_chat(account, chat_id, sender_id)
+        actual_self = chat_id == account.self_jid
+        if is_self_chat != actual_self or from_me != actual_self:
+            raise AuthorizationError(message="Bridge message is not authorized")
+        incoming = WhatsAppPersonalAdapter().parse_incoming(
+            {"message_id": message_id, "chat_id": chat_id, "sender_id": sender_id, "text": text},
+            str(account.id),
+        )
+        if incoming is None:
+            raise BadRequestError(message="Invalid bridge message")
+        from app.services.channel_bot import ChannelBotService
+
+        await ChannelBotService(self.db).queue_message(bot, incoming)

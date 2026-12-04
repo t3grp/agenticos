@@ -6,7 +6,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue, StrictBool, ValidationError
 
 from app.api.deps import DBSession
 from app.core.config import settings
@@ -41,8 +41,8 @@ class Message(Callback):
     message_id: str
     chat_id: str
     sender_id: str
-    is_self_chat: bool
-    from_me: bool
+    is_self_chat: StrictBool
+    from_me: StrictBool
     text: str
 
 
@@ -107,9 +107,18 @@ async def status(request: Request, db: DBSession) -> Any:
 
 @router.post("/message", response_model=None)
 async def message(request: Request, db: DBSession) -> Any:
-    """Refuse messages until an owner-bound channel pipeline is available."""
+    """Admit an authenticated direct message to the owner-bound channel queue."""
     _authenticate(request)
     data = await _body(request, Message)
     assert isinstance(data, Message)
-    await WhatsAppPersonalBridgeService(db).admit_message(data.account_id, data.generation)
+    await WhatsAppPersonalBridgeService(db).admit_message(
+        data.account_id,
+        data.generation,
+        message_id=data.message_id,
+        chat_id=data.chat_id,
+        sender_id=data.sender_id,
+        is_self_chat=data.is_self_chat,
+        from_me=data.from_me,
+        text=data.text,
+    )
     return Response(status_code=204, headers={"Cache-Control": "no-store"})

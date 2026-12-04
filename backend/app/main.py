@@ -334,6 +334,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     from app.services.channels import teams as channel_teams
     from app.services.channels.teams import TeamsAdapter
     from app.services.channels.telegram import TelegramAdapter
+    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
 
     # A previous lifespan in this process (a test, a reload) may have declined
     # intake on its way down; this one is serving, so permit it again (#1119).
@@ -368,6 +369,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     # E-mail arrives through a relay's webhook and leaves through the e-mail provider (#2082).
     _email_adapter = EmailAdapter()
     register_adapter(_email_adapter)
+
+    register_adapter(WhatsAppPersonalAdapter())
 
     _imessage_adapter = ImessageAdapter()
     register_adapter(_imessage_adapter)
