@@ -272,7 +272,7 @@ class SignedMtlsHarness:
                 )
                 upstream_writer.write(head + body)
                 await upstream_writer.drain()
-                response_head, response_body = await read_http_message(upstream_reader)
+                response_head, response_body = await read_http_message(upstream_reader, response=True)
                 await after_response(head, response_head)
                 lines = [
                     line

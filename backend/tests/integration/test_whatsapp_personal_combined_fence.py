@@ -28,6 +28,7 @@ from tests.integration.proxy_task_ownership import (
     close_writers_preserving_error,
     framing_kind,
     pump_both,
+    read_http_message,
     response_has_explicit_boundary,
 )
 from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
@@ -548,20 +549,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
             upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", port)
             upstream_writer.write(request_head + body)
             await upstream_writer.drain()
-            response_head = await upstream_reader.readuntil(b"\r\n\r\n")
-            size = next(
-                (
-                    int(line.split(b":", 1)[1])
-                    for line in response_head.split(b"\r\n")
-                    if line.lower().startswith(b"content-length:")
-                ),
-                0,
-            )
-            response_body = (
-                await upstream_reader.readuntil(b"\r\n0\r\n\r\n")
-                if b"transfer-encoding: chunked" in response_head.lower()
-                else await upstream_reader.readexactly(size)
-            )
+            response_head, response_body = await read_http_message(upstream_reader, response=True)
             is_send = (
                 request_head.startswith(b"POST ") and b"/send " in request_head.split(b"\r\n", 1)[0]
             )

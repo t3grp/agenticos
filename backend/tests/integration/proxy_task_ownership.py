@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import re
 import sys
 from dataclasses import dataclass
 
@@ -45,22 +46,56 @@ def _raise_pump_failures(errors):
     raise BaseExceptionGroup("synthetic pump failures", errors)
 
 
-async def read_http_message(reader):
+async def read_http_message(reader, *, response=False):
     head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)
+    if len(head) > 16384:
+        raise ValueError("synthetic HTTP headers exceed limit")
+    if response and framing_kind(head) in {"ambiguous", "unframed"}:
+        raise ValueError("synthetic HTTP response framing is ambiguous")
     lines = head.split(b"\r\n")
+    lengths = [line for line in lines if line.lower().startswith(b"content-length:")]
+    encodings = [line for line in lines if line.lower().startswith(b"transfer-encoding:")]
+    if len(lengths) > 1 or len(encodings) > 1 or (lengths and encodings):
+        raise ValueError("synthetic HTTP framing is ambiguous")
     length = next(
         (int(line.split(b":", 1)[1]) for line in lines if line.lower().startswith(b"content-length:")),
         0,
     )
-    if any(line.lower() == b"transfer-encoding: chunked" for line in lines):
+    if length > 8 * 1024 * 1024:
+        raise ValueError("synthetic HTTP body exceeds limit")
+    if encodings and encodings[0].split(b":", 1)[1].strip().lower() != b"chunked":
+        raise ValueError("unsupported synthetic transfer encoding")
+    if encodings:
         chunks = bytearray()
         while True:
-            line = await asyncio.wait_for(reader.readline(), 10)
-            size = int(line.split(b";", 1)[0].strip(), 16)
+            line = await asyncio.wait_for(reader.readuntil(b"\r\n"), 10)
+            if len(line) > 8192:
+                raise ValueError("synthetic chunk line exceeds limit")
+            size_text = line[:-2].split(b";", 1)[0]
+            if not re.fullmatch(rb"[0-9A-Fa-f]+", size_text):
+                raise ValueError("invalid synthetic chunk size")
+            size = int(size_text, 16)
             chunks.extend(line)
-            chunks.extend(await asyncio.wait_for(reader.readexactly(size + 2), 10))
             if size == 0:
+                trailer_bytes = 0
+                while True:
+                    trailer = await asyncio.wait_for(reader.readuntil(b"\r\n"), 10)
+                    trailer_bytes += len(trailer)
+                    if trailer_bytes > 16384:
+                        raise ValueError("synthetic trailers exceed limit")
+                    chunks.extend(trailer)
+                    if trailer == b"\r\n":
+                        break
+                    name, separator, _ = trailer[:-2].partition(b":")
+                    if not separator or not re.fullmatch(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name):
+                        raise ValueError("invalid synthetic trailer")
                 break
+            if len(chunks) + size + 2 > 8 * 1024 * 1024:
+                raise ValueError("synthetic chunked body exceeds limit")
+            data = await asyncio.wait_for(reader.readexactly(size + 2), 10)
+            if not data.endswith(b"\r\n"):
+                raise ValueError("invalid synthetic chunk terminator")
+            chunks.extend(data)
         return head, bytes(chunks)
     return head, await asyncio.wait_for(reader.readexactly(length), 10)
 
@@ -76,8 +111,7 @@ def response_has_explicit_boundary(head):
     if len(lengths) > 1 or len(encodings) > 1 or (lengths and encodings):
         return False
     if encodings:
-        # The synthetic reader does not validate chunk terminators or trailers.
-        return False
+        return encodings == [b"chunked"]
     if lengths:
         return lengths[0].isdigit()
     return 100 <= code < 200 or code in {204, 304}

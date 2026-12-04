@@ -183,7 +183,10 @@ def test_ambiguous_or_unframed_response_is_not_complete():
     )
 
 
-@pytest.mark.parametrize("body", [b"1\r\naXX0\r\n\r\n", b"1\r\n"])
+@pytest.mark.parametrize(
+    "body",
+    [b"1\r\naXX0\r\n\r\n", b"1\r\n", b"z\r\na\r\n", b"0\r\ninvalid\r\n\r\n", b"0\r\nX-Test: ok\r\n"],
+)
 async def test_malformed_or_truncated_chunked_response_cannot_allow_reset(body):
     reader = asyncio.StreamReader()
     head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -191,15 +194,26 @@ async def test_malformed_or_truncated_chunked_response_cannot_allow_reset(body):
     reader.feed_eof()
     downstream = Writer(ConnectionResetError("close"))
     complete = False
-    with pytest.raises(BaseExceptionGroup) if body == b"1\r\n" else pytest.raises(ConnectionResetError):
+    with pytest.raises(BaseExceptionGroup):
         try:
-            response_head, _ = await read_http_message(reader)
+            response_head, _ = await read_http_message(reader, response=True)
             complete = response_has_explicit_boundary(response_head)
         finally:
             await close_writers_preserving_error(
                 downstream, completed_downstream=downstream if complete else None
             )
     assert not complete
+
+
+async def test_valid_multichunk_response_with_trailers_preserves_wire_bytes():
+    reader = asyncio.StreamReader()
+    head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+    wire = b"2\r\nok\r\n3;synthetic=1\r\nyes\r\n0\r\nX-Test: value\r\n\r\n"
+    reader.feed_data(head + wire)
+    reader.feed_eof()
+    actual_head, body = await read_http_message(reader, response=True)
+    assert actual_head == head and body == wire
+    assert response_has_explicit_boundary(actual_head)
 
 
 async def test_upstream_and_downstream_close_errors_are_both_preserved():
