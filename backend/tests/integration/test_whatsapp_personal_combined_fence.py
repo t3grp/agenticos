@@ -5,8 +5,9 @@ import http.server
 import os
 import socket
 import threading
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -122,15 +123,21 @@ async def test_paused_owned_start_unlink_closure_death_restart(
         node_pids.append(pid)
         return pid
 
+    async def bounded_helper(*args):
+        helper = await asyncio.create_subprocess_exec(*args)
+        try:
+            return await asyncio.wait_for(helper.wait(), 5)
+        except TimeoutError:
+            helper.kill()
+            await asyncio.wait_for(helper.wait(), 5)
+            raise
+
     async def signal(pid, name):
-        result = await asyncio.create_subprocess_exec("sudo", "-n", "kill", f"-{name}", str(pid))
-        assert await result.wait() == 0
+        if Path(f"/proc/{pid}").exists():
+            assert await bounded_helper("sudo", "-n", "kill", f"-{name}", str(pid)) == 0
 
     async def kill_group(process):
-        killer = await asyncio.create_subprocess_exec(
-            "sudo", "-n", "kill", "-KILL", "--", f"-{process.pid}"
-        )
-        await killer.wait()
+        await bounded_helper("sudo", "-n", "kill", "-KILL", "--", f"-{process.pid}")
         await asyncio.wait_for(process.wait(), 10)
 
     async def wait_stopped(pid):
@@ -197,6 +204,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                         "local_proof": True,
                     },
                 )
+        # DB unlink is pending: the already-admitted factory can still allocate.
         await signal(first_pid, "CONT")
         await asyncio.wait_for(task, 10)
         assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-created\n"
@@ -212,8 +220,13 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                 },
             )
             assert proof.status_code == 200
-            assert proof.json()["closure"] == "tracked_closed"
-            assert proof.json()["revocation"] == "fsynced"
+            assert proof.json() == {
+                "account_id": str(job.account_id),
+                "generation": str(job.generation),
+                "boot_id": boot_id,
+                "closure": "tracked_closed",
+                "revocation": "fsynced",
+            }
             assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-closed\n"
             await signal(first_pid, "KILL")
             await kill_group(first)
@@ -236,22 +249,63 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                 json={**body, "boot_id": next_boot},
             )
             assert old.status_code == revoked.status_code == 409
+            fresh_account, fresh_generation = uuid4(), uuid4()
+            fresh = await client.post(
+                f"{origin}/internal/v1/accounts/{fresh_account}/start",
+                headers=headers,
+                json={
+                    "generation": str(fresh_generation),
+                    "allowed_chats": [],
+                    "boot_id": next_boot,
+                },
+            )
+            assert fresh.status_code == 200
+            assert restarted.stdout is not None
+            assert await asyncio.wait_for(restarted.stdout.readline(), 10) == b"socket-created\n"
             await signal(restarted_pid, "KILL")
             await kill_group(restarted)
             node_pids.remove(restarted_pid)
     finally:
+        failures = []
+
+        async def cleanup(label, action):
+            try:
+                await asyncio.wait_for(action, 15)
+            except Exception as exc:
+                failures.append(f"{label}: {type(exc).__name__}: {exc}")
+
         for pid in node_pids:
-            with suppress(AssertionError):
-                await signal(pid, "KILL")
+            await cleanup(f"node {pid}", signal(pid, "KILL"))
         for process in processes:
             if process.returncode is None:
-                await kill_group(process)
+                await cleanup(f"process group {process.pid}", kill_group(process))
         if task is not None and not task.done():
             task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-        server.shutdown()
-        server.server_close()
-        thread.join()
+            await cleanup("start task", asyncio.gather(task, return_exceptions=True))
+
+        def bounded_thread(label, operation):
+            errors = []
+
+            def run():
+                try:
+                    operation()
+                except Exception as exc:
+                    errors.append(f"{label}: {type(exc).__name__}: {exc}")
+
+            helper = threading.Thread(target=run, daemon=True)
+            helper.start()
+            helper.join(timeout=5)
+            if helper.is_alive():
+                failures.append(f"{label}: timed out")
+            failures.extend(errors)
+
+        bounded_thread("HTTP shutdown", server.shutdown)
+        bounded_thread("HTTP close", server.server_close)
+        thread.join(timeout=5)
+        if thread.is_alive():
+            failures.append("HTTP thread: did not stop")
+        if failures:
+            pytest.fail("Synthetic cleanup failed: " + "; ".join(failures))
 
 
 @pytest.mark.skipif(
@@ -501,21 +555,57 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
             await asyncio.wait_for(process.stdout.readline(), 0.3)
     finally:
         resume.set()
-        if pending is not None and not pending.done():
-            pending.cancel()
-            await asyncio.gather(pending, return_exceptions=True)
-        if proxy is not None:
-            proxy.close()
-            await proxy.wait_closed()
-        if process.returncode is None:
+        failures = []
+
+        async def cleanup(label, action):
+            try:
+                await asyncio.wait_for(action, 15)
+            except Exception as exc:
+                failures.append(f"{label}: {type(exc).__name__}: {exc}")
+
+        async def kill_group():
             killer = await asyncio.create_subprocess_exec(
                 "sudo", "-n", "kill", "-KILL", "--", f"-{process.pid}"
             )
-            await killer.wait()
+            try:
+                await asyncio.wait_for(killer.wait(), 5)
+            except TimeoutError:
+                killer.kill()
+                await asyncio.wait_for(killer.wait(), 5)
+                raise
             await asyncio.wait_for(process.wait(), 10)
-        backend.shutdown()
-        backend.server_close()
-        thread.join()
+
+        def bounded_thread(label, operation):
+            errors = []
+
+            def run():
+                try:
+                    operation()
+                except Exception as exc:
+                    errors.append(f"{label}: {type(exc).__name__}: {exc}")
+
+            helper = threading.Thread(target=run, daemon=True)
+            helper.start()
+            helper.join(timeout=5)
+            if helper.is_alive():
+                failures.append(f"{label}: timed out")
+            failures.extend(errors)
+
+        if pending is not None and not pending.done():
+            pending.cancel()
+            await cleanup("pending send", asyncio.gather(pending, return_exceptions=True))
+        if proxy is not None:
+            proxy.close()
+            await cleanup("proxy", proxy.wait_closed())
+        if process.returncode is None:
+            await cleanup("process group", kill_group())
+        bounded_thread("HTTP shutdown", backend.shutdown)
+        bounded_thread("HTTP close", backend.server_close)
+        thread.join(timeout=5)
+        if thread.is_alive():
+            failures.append("HTTP thread: did not stop")
+        if failures:
+            pytest.fail("Synthetic cleanup failed: " + "; ".join(failures))
 
 
 @pytest.mark.parametrize("branch", ["command", "rate_limit", "turn", "turn_failure", "workflow"])
