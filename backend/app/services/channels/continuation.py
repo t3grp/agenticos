@@ -288,7 +288,7 @@ async def _post_if_admitted(
     )
     return await ChannelPrompts(db).deliver(
         bot,
-        platform=run.surface,
+        platform=bot.platform if bot.platform == "whatsapp_personal" else run.surface,
         platform_chat_id=destination.platform_chat_id,
         segment=segment,
     )

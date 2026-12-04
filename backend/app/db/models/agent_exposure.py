@@ -49,6 +49,7 @@ class ExposureSurface(enum.StrEnum):
     SMS = "sms"
     EMAIL = "email"
     IMESSAGE = "imessage"
+    WHATSAPP_PERSONAL = "whatsapp_personal"
 
     DISCORD = "discord"
     MATRIX = "matrix"
@@ -74,7 +75,7 @@ class AgentExposure(Base, TimestampMixin):
         nullable=False,
         index=True,
     )
-    surface: Mapped[str] = mapped_column(String(16), nullable=False)
+    surface: Mapped[str] = mapped_column(String(32), nullable=False)
 
     prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
     observation: Mapped[dict] = mapped_column(
@@ -210,7 +211,7 @@ class AgentExposure(Base, TimestampMixin):
         # the other rows meant.
         UniqueConstraint("channel_bot_id", name="uq_exposure_bot"),
         CheckConstraint(
-            "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix')",
+            "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', 'whatsapp_personal')",
             name="ck_exposure_surface",
         ),
     )

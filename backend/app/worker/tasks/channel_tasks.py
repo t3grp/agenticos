@@ -233,6 +233,15 @@ async def process_channel_message(job: ChannelMessage) -> None:
                 message="The channel connection changed after this message was received. Send a new message."
             )
         incoming = restore(job)
+        if job.platform == "whatsapp_personal":
+            from app.services.whatsapp_personal_bridge import WhatsAppPersonalBridgeService
+
+            await WhatsAppPersonalBridgeService(db).authorize_queued(
+                job.bot_id,
+                job.authorization_generation,
+                incoming.platform_chat_id,
+                incoming.platform_user_id,
+            )
         with queued_turn(job.receipt_id):
             if incoming.platform == "discord" and incoming.discord_interaction is not None:
                 from app.services.channels import get_adapter

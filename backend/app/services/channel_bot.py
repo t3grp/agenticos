@@ -957,6 +957,8 @@ class ChannelBotService:
         # read and this write would tag the new envelopes with a version they
         # were not sealed under.
         bot = await self.get(bot_id, for_update=True)
+        if bot.platform == "whatsapp_personal":
+            raise BadRequestError(message="Personal WhatsApp uses its owner-bound setup")
         if data.access_policy is not None:
             self._check_discord_policy(bot.platform, data.access_policy)
         # Before `writable`, which would drop it as a NOT NULL column's sentinel:
@@ -1101,6 +1103,8 @@ class ChannelBotService:
             ):
                 raise ConflictError(message="End all telephone calls before deleting this SMS bot")
         bot = await self.get(bot_id, for_update=True)
+        if bot.platform == "whatsapp_personal":
+            raise BadRequestError(message="Personal WhatsApp uses its owner-bound unlink")
         await self._refuse_unless_mappings_removable(bot, ctx)
         platform = bot.platform
         # Before the row goes: the audit reads the bot's name and platform, and
