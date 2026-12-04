@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import and_, delete, exists, or_, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.agent_exposure import AgentExposure
@@ -172,7 +172,14 @@ async def accounts_for_sweep(
 ) -> list[WhatsAppPersonalAccount]:
     orphan = and_(
         WhatsAppPersonalAccount.state == "disconnected",
-        ~exists().where(WhatsAppPersonalCleanup.account_id == WhatsAppPersonalAccount.id),
+        ~exists().where(
+            WhatsAppPersonalCleanup.account_id == WhatsAppPersonalAccount.id,
+            WhatsAppPersonalCleanup.generation
+            == func.coalesce(
+                WhatsAppPersonalAccount.cleanup_generation,
+                WhatsAppPersonalAccount.authorization_generation,
+            ),
+        ),
     )
     active = WhatsAppPersonalAccount.state != "disconnected"
     if disabled_orgs_only:

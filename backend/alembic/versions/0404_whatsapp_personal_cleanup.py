@@ -18,6 +18,10 @@ def upgrade() -> None:
         "whatsapp_personal_accounts",
         sa.Column("bridge_start_lease_until", sa.DateTime(timezone=True), nullable=True),
     )
+    op.add_column(
+        "whatsapp_personal_accounts",
+        sa.Column("cleanup_generation", postgresql.UUID(as_uuid=True), nullable=True),
+    )
     op.create_table(
         "whatsapp_personal_cleanups",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
@@ -34,13 +38,13 @@ def upgrade() -> None:
         sa.Column("next_attempt_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("last_error_code", sa.String(length=48), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
         sa.CheckConstraint(
             "status IN ('pending', 'failed', 'manual_removal_required', 'local_erased')",
-            name=op.f(
-                "whatsapp_personal_cleanups_ck_whatsapp_personal_cleanup_status_check"
-            ),
+            name=op.f("whatsapp_personal_cleanups_ck_whatsapp_personal_cleanup_status_check"),
         ),
         sa.CheckConstraint(
             "secret_key_version >= 1",
@@ -84,6 +88,7 @@ def upgrade() -> None:
             ) AND NOT EXISTS (
                 SELECT 1 FROM whatsapp_personal_cleanups
                 WHERE account_id = OLD.id
+                  AND generation = COALESCE(OLD.cleanup_generation, OLD.authorization_generation)
             ) THEN
                 cleanup_status := CASE
                     WHEN OLD.auth_state_encrypted IS NULL THEN 'manual_removal_required'
@@ -95,7 +100,7 @@ def upgrade() -> None:
                     next_attempt_at, expires_at, created_at
                 ) VALUES (
                     gen_random_uuid(), OLD.organization_id, OLD.owner_user_id, OLD.id,
-                    OLD.authorization_generation, OLD.auth_state_encrypted,
+                    COALESCE(OLD.cleanup_generation, OLD.authorization_generation), OLD.auth_state_encrypted,
                     OLD.secret_key_version, cleanup_status, 0,
                     CASE WHEN cleanup_status = 'pending' THEN now() ELSE NULL END,
                     CASE WHEN cleanup_status = 'pending'
@@ -136,9 +141,12 @@ def downgrade() -> None:
         $$
         """
     )
-    op.execute("DROP TRIGGER IF EXISTS whatsapp_personal_cleanup_before_delete ON whatsapp_personal_accounts")
+    op.execute(
+        "DROP TRIGGER IF EXISTS whatsapp_personal_cleanup_before_delete ON whatsapp_personal_accounts"
+    )
     op.execute("DROP FUNCTION IF EXISTS preserve_whatsapp_personal_cleanup_before_delete()")
     op.drop_index("ix_whatsapp_personal_cleanup_due", table_name="whatsapp_personal_cleanups")
     op.drop_index("ix_whatsapp_personal_cleanup_owner", table_name="whatsapp_personal_cleanups")
     op.drop_table("whatsapp_personal_cleanups")
+    op.drop_column("whatsapp_personal_accounts", "cleanup_generation")
     op.drop_column("whatsapp_personal_accounts", "bridge_start_lease_until")

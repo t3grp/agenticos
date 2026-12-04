@@ -68,6 +68,9 @@ class WhatsAppPersonalAccount(Base, TimestampMixin):
         default=uuid.uuid4,
         server_default=text("gen_random_uuid()"),
     )
+    cleanup_generation: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    """The revoked generation whose cleanup owns this disconnected account."""
+
     state: Mapped[WhatsAppPersonalState] = mapped_column(
         String(24), nullable=False, default="pairing", server_default=text("'pairing'")
     )

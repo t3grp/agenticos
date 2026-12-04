@@ -102,8 +102,10 @@ class WhatsAppPersonalLinkingService:
         available = org_enabled and available_for_start()
         if account is not None:
             if account.state == "disconnected":
-                cleanup = await cleanup_repo.owner_cleanup(
-                    self.db, organization_id=ctx.organization_id, user_id=user_id
+                cleanup = await cleanup_repo.cleanup_for_generation(
+                    self.db,
+                    account_id=account.id,
+                    generation=account.cleanup_generation or account.authorization_generation,
                 )
                 state = "failed" if cleanup is None else self._cleanup_state(cleanup.status)
                 return self._status_read(available, state, cleanup, None)
@@ -297,10 +299,10 @@ class WhatsAppPersonalLinkingService:
         self, account: WhatsAppPersonalAccount
     ) -> WhatsAppPersonalCleanup | None:
         if account.state == "disconnected":
-            existing = await cleanup_repo.owner_cleanup(
+            existing = await cleanup_repo.cleanup_for_generation(
                 self.db,
-                organization_id=account.organization_id,
-                user_id=account.owner_user_id,
+                account_id=account.id,
+                generation=account.cleanup_generation or account.authorization_generation,
                 for_update=True,
             )
             if existing is not None and existing.status in {"pending", "failed"}:
@@ -378,6 +380,7 @@ class WhatsAppPersonalLinkingService:
         )
         new_generation = uuid4()
         account.state = "disconnected"
+        account.cleanup_generation = cleanup.generation
         account.authorization_generation = new_generation
         account.auth_state_encrypted = None
         account.allowed_chats_encrypted = None
@@ -603,7 +606,7 @@ class WhatsAppPersonalCleanupService:
                             key_version=cleanup.secret_key_version,
                         )
                     )
-                except BadRequestError, ValueError, TypeError:
+                except BadRequestError, ConfigurationError, ValueError, TypeError:
                     cleanup.status = "manual_removal_required"
                     cleanup.last_error_code = "auth_state_invalid"
                     cleanup.next_attempt_at = None
@@ -689,7 +692,12 @@ class WhatsAppPersonalCleanupService:
         cleanup: WhatsAppPersonalCleanup,
         account: WhatsAppPersonalAccount | None,
     ) -> None:
-        if account is not None and account.state == "disconnected":
+        if (
+            account is not None
+            and account.state == "disconnected"
+            and (account.cleanup_generation or account.authorization_generation)
+            == cleanup.generation
+        ):
             await cleanup_repo.delete_owner_records(db, account_id=cleanup.account_id)
             await cleanup_repo.delete_account(
                 db, organization_id=cleanup.organization_id, account_id=cleanup.account_id

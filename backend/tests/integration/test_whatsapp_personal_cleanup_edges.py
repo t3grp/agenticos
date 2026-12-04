@@ -141,6 +141,9 @@ async def test_membership_cascade_preserves_unknown_disconnected_as_manual_and_c
                 "ALTER TABLE whatsapp_personal_accounts DROP COLUMN IF EXISTS bridge_start_lease_until"
             )
         )
+        connection.execute(
+            text("ALTER TABLE whatsapp_personal_accounts DROP COLUMN IF EXISTS cleanup_generation")
+        )
         with Operations.context(MigrationContext.configure(connection)):
             migration.upgrade()
 
@@ -283,7 +286,7 @@ async def test_membership_cascade_preserves_unknown_disconnected_as_manual_and_c
                 .all()
             )
         )
-        == 1
+        == 2
     )
     await db.rollback()
 
@@ -402,3 +405,86 @@ async def test_disconnected_rows_do_not_starve_sweep_selection(db: AsyncSession)
         )
         == disconnected.id
     )
+
+
+async def test_old_erased_tombstone_does_not_hide_new_disconnected_generation(db):
+    owner, org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.state = "disconnected"
+    account.auth_state_encrypted = "new-synthetic-ciphertext"
+    new_generation = account.authorization_generation
+    old = WhatsAppPersonalCleanup(
+        organization_id=org.id,
+        owner_user_id=owner.id,
+        account_id=account.id,
+        generation=uuid4(),
+        secret_key_version=1,
+        status="local_erased",
+        expires_at=datetime.now(UTC) + timedelta(days=90),
+    )
+    db.add(old)
+    await db.flush()
+    assert account in await cleanup_repo.accounts_for_sweep(db, disabled_orgs_only=False)
+    service = WhatsAppPersonalLinkingService(db)
+    ctx = AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
+    assert (await service.status(ctx)).state == "failed"
+    cleanup = await service._begin_unlink(account)
+    assert cleanup is not None and cleanup.generation == new_generation
+    assert cleanup.auth_state_encrypted == "new-synthetic-ciphertext"
+    assert cleanup.status == "pending"
+    assert account.cleanup_generation == new_generation
+    assert account not in await cleanup_repo.accounts_for_sweep(db, disabled_orgs_only=False)
+    assert old.status == "local_erased"
+
+
+async def test_missing_vault_key_requires_visible_bounded_manual_recovery(db, monkeypatch):
+    import app.services.whatsapp_personal_linking as linking
+    from app.core.exceptions import ConfigurationError
+
+    owner, org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.state = "authenticated"
+    account.auth_state_encrypted = "synthetic-ciphertext"
+    service = WhatsAppPersonalLinkingService(db)
+    cleanup = await service._begin_unlink(account)
+    assert cleanup is not None
+
+    @asynccontextmanager
+    async def worker_db():
+        yield db
+
+    monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+
+    def missing_key(*args, **kwargs):
+        raise ConfigurationError(message="Vault key unavailable")
+
+    monkeypatch.setattr(linking, "unseal", missing_key)
+    await WhatsAppPersonalCleanupService().stop(
+        StopWhatsAppPersonal(
+            cleanup_id=cleanup.id,
+            account_id=cleanup.account_id,
+            organization_id=cleanup.organization_id,
+            generation=cleanup.generation,
+        )
+    )
+    assert cleanup.status == "manual_removal_required"
+    assert cleanup.auth_state_encrypted is None and cleanup.next_attempt_at is None
+    assert cleanup.last_error_code == "auth_state_invalid"
+    status = await service.status(
+        AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
+    )
+    assert status.manual_removal_required
