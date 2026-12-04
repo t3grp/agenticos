@@ -48,7 +48,7 @@ function reply(res: ServerResponse, status: number, obj: object) {
 }
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
-export function controlServer(bridge: Bridge, secret: string, journal?: CommandJournal, startEnabled = false) {
+export function controlServer(bridge: Bridge, secret: string, journal?: CommandJournal, startEnabled = false, recoveryEnabled = false) {
   const expected = digest('Bearer '+secret);
   return createServer({requestTimeout:20_000, headersTimeout:10_000},async (req,res) => {
     try {
@@ -58,7 +58,7 @@ export function controlServer(bridge: Bridge, secret: string, journal?: CommandJ
         if (!journal || !bridge.ownsJournal(journal)) throw new Refused(503);
         return reply(res,200,{boot_id:journal.boot});
       }
-      const route = /^\/internal\/v1\/accounts\/([^/]+)\/(start|stop|send|contacts)$/.exec(url.pathname);
+      const route = /^\/internal\/v1\/accounts\/([^/]+)\/(start|stop|send|contacts|recover)$/.exec(url.pathname);
       if (!route) throw new Refused(404);
       const account = uuid(route[1]);
       const op = route[2];
@@ -77,6 +77,10 @@ export function controlServer(bridge: Bridge, secret: string, journal?: CommandJ
         const boot = uuid(data.boot_id);
         if (boot !== journal.boot) throw new Refused(409);
         await start(bridge,account,data,startEnabled);
+      }
+      if (op === 'recover') {
+        if (!recoveryEnabled || !journal || !bridge.ownsJournal(journal)) throw new Refused(503);
+        await bridge.recover(account,generation,uuid(data.boot_id));
       }
       if (op === 'stop') {
         if (typeof data.logout !== 'boolean') throw new Refused(400);
@@ -124,8 +128,24 @@ export function backendClient(origin: string, secret: string) {
       await response.body?.cancel();
       if (!response.ok) throw new Error('callback_refused');
     },
-    async reconcile(bridge: Bridge) {
-      const response = await fetch(new URL('sessions',root),{
+    async recovery(account: string, generation: string, boot: string, admissionId: string): Promise<unknown> {
+      const response = await fetch(new URL('recovery-admission',root), {
+        method:'POST', headers, body:JSON.stringify({account_id:account,generation,boot_id:boot,admission_id:admissionId}),
+        redirect:'error', signal:AbortSignal.timeout(10_000)
+      });
+      if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error('recovery_refused'); }
+      const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let size = 0;
+      for (;;) {
+        const part = await reader.read(); if (part.done) break;
+        size += part.value.length;
+        if (size > MAX_STATE) { await reader.cancel(); throw new Error('recovery_too_large'); }
+        chunks.push(part.value);
+      }
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    },
+    async reconcile(bridge: Bridge, boot?: string, recoveryEnabled = false) {
+      const recoveryBoot = recoveryEnabled ? uuid(boot) : undefined;
+      const response = await fetch(new URL(recoveryEnabled ? 'recovery-candidates' : 'sessions',root),{
         headers,redirect:'error',signal:AbortSignal.timeout(15_000)
       });
       if (!response.ok || !response.body) throw new Error('reconcile_refused');
@@ -141,10 +161,15 @@ export function backendClient(origin: string, secret: string) {
       }
       const data: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if (!record(data) || !Array.isArray(data.accounts)) throw new Error('invalid_sessions');
+      let recovered=0; let refused=0;
       for (const row of data.accounts) {
         if (!record(row)) throw new Error('invalid_session');
-        await start(bridge,uuid(row.account_id),row);
+        if (recoveryEnabled) {
+          try { await bridge.recover(uuid(row.account_id),uuid(row.generation),recoveryBoot!); recovered++; }
+          catch { refused++; }
+        } else await start(bridge,uuid(row.account_id),row);
       }
+      return {recovered,refused};
     }
   };
 }

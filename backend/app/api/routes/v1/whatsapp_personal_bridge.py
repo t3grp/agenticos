@@ -19,6 +19,11 @@ class Callback(BaseModel):
     generation: UUID
 
 
+class RecoveryAdmission(Callback):
+    boot_id: UUID
+    admission_id: UUID
+
+
 class AuthState(Callback):
     auth_state: dict[str, JsonValue]
 
@@ -48,6 +53,24 @@ async def sessions(request: Request, response: Response, db: DBSession) -> Any:
     _authenticate(request)
     response.headers["Cache-Control"] = "no-store"
     return {"accounts": await WhatsAppPersonalBridgeService(db).sessions()}
+
+
+@router.get("/recovery-candidates", response_model=None)
+async def recovery_candidates(request: Request, response: Response, db: DBSession) -> Any:
+    _authenticate(request)
+    response.headers["Cache-Control"] = "no-store"
+    return {"accounts": await WhatsAppPersonalBridgeService(db).recovery_candidates()}
+
+
+@router.post("/recovery-admission", response_model=None)
+async def recovery_admission(request: Request, response: Response, db: DBSession) -> Any:
+    _authenticate(request)
+    data = await _body(request, RecoveryAdmission)
+    assert isinstance(data, RecoveryAdmission)
+    response.headers["Cache-Control"] = "no-store"
+    return await WhatsAppPersonalBridgeService(db).recovery_admission(
+        data.account_id, data.generation, data.boot_id, data.admission_id
+    )
 
 
 @router.post("/auth-state", response_model=None)

@@ -875,3 +875,391 @@ async def test_real_postgres_pacing_queue_persists_and_redacts_terminal_payload(
         ).scalar_one()
         assert job.status == "succeeded"
         assert job.payload["chat_id"] == job.payload["reply_to"] == job.payload["text"] == ""
+
+
+@pytest.mark.skipif(
+    not os.environ.get("WHATSAPP_COMBINED_LOCK") or not os.environ.get("WHATSAPP_COMBINED_NODE"),
+    reason="requires the isolated protected synthetic ownership fixture",
+)
+async def test_recovery_admission_unlink_restart_and_fresh_generation(
+    db: AsyncSession, engine: AsyncEngine, monkeypatch
+):
+    import json
+
+    from app.core.config import settings
+    from app.core.vault import VaultScope, seal
+    from app.services import whatsapp_personal_bridge as bridge_service
+
+    lock = os.environ["WHATSAPP_COMBINED_LOCK"]
+    node = os.environ["WHATSAPP_COMBINED_NODE"]
+    bridge_dir = Path(lock).parent
+    assert bridge_dir == Path("/bridge-ownership-proof")
+    secret = "synthetic-test-secret-0123456789-abcdef"
+    owner, org = await seed_member(db)
+    org.whatsapp_personal_enabled = True
+
+    async def create_account(session, user_id):
+        account = await whatsapp_personal_provisioning.create_pair(
+            session,
+            organization_id=org.id,
+            user_id=user_id,
+            consent_version="synthetic-test-v1",
+            token_encrypted="synthetic-envelope",
+            secret_key_version=1,
+        )
+        account.state = "authenticated"
+        account.auth_state_encrypted = seal(
+            json.dumps({"creds": {"noiseKey": {}}, "keys": {}}),
+            scope=VaultScope.channel_account(
+                organization_id=org.id, account_id=account.id, owner_user_id=user_id
+            ),
+            key_version=account.secret_key_version,
+        ).ciphertext
+        return account
+
+    account = await create_account(db, owner.id)
+    account_id, generation = account.id, account.authorization_generation
+    await db.commit()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    monkeypatch.setattr(bridge_service, "available_for_start", lambda: True)
+    approved = asyncio.Event()
+    release = asyncio.Event()
+    first_admission = True
+    callbacks = set()
+
+    async def callback(reader, writer):
+        nonlocal first_admission
+        task = asyncio.current_task()
+        callbacks.add(task)
+        try:
+            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)
+            length = next(
+                (
+                    int(line.split(b":", 1)[1])
+                    for line in head.split(b"\r\n")
+                    if line.lower().startswith(b"content-length:")
+                ),
+                0,
+            )
+            payload = await asyncio.wait_for(reader.readexactly(length), 10)
+            route = head.split(b"\r\n", 1)[0].split(b" ")[1]
+            status, data = 204, b""
+            if route.endswith(b"/recovery-admission"):
+                request = json.loads(payload)
+                from uuid import UUID
+
+                async with factory() as session:
+                    try:
+                        result = await WhatsAppPersonalBridgeService(session).recovery_admission(
+                            UUID(request["account_id"]),
+                            UUID(request["generation"]),
+                            UUID(request["boot_id"]),
+                            UUID(request["admission_id"]),
+                        )
+                    except AuthorizationError:
+                        status, data = 403, b"{}"
+                    else:
+                        await session.commit()
+                        status, data = 200, json.dumps(result).encode()
+                        if first_admission:
+                            first_admission = False
+                            approved.set()
+                            await release.wait()
+            reason = {200: "OK", 204: "No Content", 403: "Forbidden"}[status]
+            writer.write(
+                f"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {len(data)}\r\nConnection: close\r\n\r\n".encode()
+                + data
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+            callbacks.discard(task)
+
+    callback_server = await asyncio.start_server(callback, "127.0.0.1", 0)
+    backend_port = callback_server.sockets[0].getsockname()[1]
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+    headers = {"authorization": f"Bearer {secret}"}
+    processes = []
+    tasks = []
+
+    async def launch(expect_failure=False):
+        process = await asyncio.create_subprocess_exec(
+            "sudo",
+            "-n",
+            "-u",
+            "nobody",
+            "env",
+            f"WHATSAPP_BRIDGE_LOCK_PATH={lock}",
+            f"WHATSAPP_BRIDGE_JOURNAL_PATH={lock}.journal",
+            f"WHATSAPP_BRIDGE_SHARED_SECRET={secret}",
+            f"BACKEND_URL=http://127.0.0.1:{backend_port}",
+            f"WHATSAPP_BRIDGE_PORT={port}",
+            "WHATSAPP_TEST_RECOVERY=1",
+            "WHATSAPP_TEST_AUTO_RECONNECT=1",
+            "/usr/bin/python3",
+            "process_ownership.py",
+            "exec",
+            node,
+            "--import",
+            "./quiet.ts",
+            "synthetic_owned_start.ts",
+            cwd=str(bridge_dir),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
+        processes.append(process)
+        if expect_failure:
+            assert await asyncio.wait_for(process.wait(), 10) != 0
+            assert process.stderr is not None
+            assert b"Bridge ownership unavailable" in await asyncio.wait_for(
+                process.stderr.read(), 10
+            )
+            return process, None
+        assert process.stdout is not None
+        line = await asyncio.wait_for(process.stdout.readline(), 10)
+        assert line.startswith(b"ready:"), line
+        return process, int(line.removeprefix(b"ready:"))
+
+    async def kill_group(process):
+        killer = await asyncio.create_subprocess_exec(
+            "sudo", "-n", "kill", "-KILL", "--", f"-{process.pid}"
+        )
+        try:
+            await asyncio.wait_for(killer.wait(), 5)
+        except TimeoutError:
+            killer.kill()
+            await asyncio.wait_for(killer.wait(), 5)
+            raise
+        await asyncio.wait_for(process.wait(), 10)
+
+    try:
+        first, first_pid = await launch()
+        async with httpx.AsyncClient(timeout=20) as client:
+            boot = (await client.get(f"{origin}/internal/v1/boot", headers=headers)).json()[
+                "boot_id"
+            ]
+            path = f"{origin}/internal/v1/accounts/{account_id}"
+            initial = await client.post(
+                f"{path}/start",
+                headers=headers,
+                json={"generation": str(generation), "boot_id": boot, "allowed_chats": []},
+            )
+            assert initial.status_code == 200
+            assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-created\n"
+            signal = await asyncio.create_subprocess_exec(
+                "sudo", "-n", "kill", "-USR1", str(first_pid)
+            )
+            try:
+                assert await asyncio.wait_for(signal.wait(), 5) == 0
+            except TimeoutError:
+                signal.kill()
+                await asyncio.wait_for(signal.wait(), 5)
+                raise
+            await asyncio.wait_for(approved.wait(), 10)
+            await launch(expect_failure=True)
+            async with factory() as session, session.begin():
+                result = await WhatsAppPersonalLinkingService(session).unlink(
+                    AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
+                )
+                assert result.state == "unlink_pending"
+            stopped = asyncio.create_task(
+                client.post(
+                    f"{path}/stop",
+                    headers=headers,
+                    json={
+                        "generation": str(generation),
+                        "boot_id": boot,
+                        "logout": True,
+                        "local_proof": True,
+                    },
+                )
+            )
+            tasks.append(stopped)
+            await asyncio.sleep(0.1)
+            assert not stopped.done()
+            release.set()
+            proof = await asyncio.wait_for(stopped, 10)
+            assert proof.status_code == 200
+            assert proof.json()["revocation"] == "fsynced"
+            assert proof.json()["closure"] == "tracked_closed"
+            assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-created\n"
+            assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-closed\n"
+            await kill_group(first)
+            restarted, _ = await launch()
+            next_boot = (await client.get(f"{origin}/internal/v1/boot", headers=headers)).json()[
+                "boot_id"
+            ]
+            assert next_boot != boot
+            for stale_boot in (boot, next_boot):
+                denied = await client.post(
+                    f"{path}/recover",
+                    headers=headers,
+                    json={"generation": str(generation), "boot_id": stale_boot},
+                )
+                assert denied.status_code == 409
+            fresh_owner, _ = await seed_member(db)
+            from app.db.models.organization import OrganizationMember
+
+            db.add(
+                OrganizationMember(organization_id=org.id, user_id=fresh_owner.id, role="member")
+            )
+            fresh = await create_account(db, fresh_owner.id)
+            fresh_id, fresh_gen = fresh.id, fresh.authorization_generation
+            await db.commit()
+            accepted = await client.post(
+                f"{origin}/internal/v1/accounts/{fresh_id}/recover",
+                headers=headers,
+                json={"generation": str(fresh_gen), "boot_id": next_boot},
+            )
+            assert accepted.status_code == 200
+            assert await asyncio.wait_for(restarted.stdout.readline(), 10) == b"socket-created\n"
+    finally:
+        release.set()
+        failures = []
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        if tasks:
+            try:
+                await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 10)
+            except Exception as exc:
+                failures.append(f"requests: {type(exc).__name__}")
+        for process in processes:
+            if process.returncode is None:
+                try:
+                    await asyncio.wait_for(kill_group(process), 15)
+                except Exception as exc:
+                    failures.append(f"process: {type(exc).__name__}")
+        callback_server.close()
+        try:
+            await asyncio.wait_for(callback_server.wait_closed(), 5)
+        except Exception as exc:
+            failures.append(f"callback server: {type(exc).__name__}")
+        for task in list(callbacks):
+            if task is not None:
+                task.cancel()
+        if callbacks:
+            try:
+                await asyncio.wait_for(asyncio.gather(*callbacks, return_exceptions=True), 10)
+            except Exception as exc:
+                failures.append(f"callbacks: {type(exc).__name__}")
+        if failures:
+            pytest.fail("Synthetic cleanup failed: " + "; ".join(failures))
+
+
+@pytest.mark.parametrize("reason", ["org", "member", "owner", "consent", "generation", "bot"])
+async def test_recovery_admission_requires_live_owner_org_consent_and_generation(
+    db: AsyncSession, reason: str
+):
+    from sqlalchemy import delete
+
+    from app.db.models.channel_bot import ChannelBot
+    from app.db.models.organization import OrganizationMember
+    from app.repositories import whatsapp_personal_bridge as bridge_repo
+
+    owner, org = await seed_member(db)
+    org.whatsapp_personal_enabled = True
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.state = "authenticated"
+    account.auth_state_encrypted = "synthetic-sealed"
+    await db.flush()
+    generation = account.authorization_generation
+    assert await bridge_repo.recovery_candidate(db, account_id=account.id, generation=generation)
+    if reason == "org":
+        org.whatsapp_personal_enabled = False
+    elif reason == "member":
+        await db.execute(
+            delete(OrganizationMember).where(
+                OrganizationMember.organization_id == org.id, OrganizationMember.user_id == owner.id
+            )
+        )
+    elif reason == "owner":
+        owner.is_active = False
+    elif reason == "consent":
+        account.consent_version = ""
+    elif reason == "generation":
+        generation = uuid4()
+    else:
+        bot = await db.get(ChannelBot, account.id)
+        assert bot is not None
+        bot.is_active = False
+    await db.flush()
+    assert (
+        await bridge_repo.recovery_candidate(db, account_id=account.id, generation=generation)
+        is None
+    )
+
+
+async def test_pairing_recovery_requires_a_persisted_snapshot(db: AsyncSession):
+    from app.repositories import whatsapp_personal_bridge as bridge_repo
+
+    owner, org = await seed_member(db)
+    org.whatsapp_personal_enabled = True
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    generation = account.authorization_generation
+    assert (
+        await bridge_repo.recovery_candidate(db, account_id=account.id, generation=generation)
+        is None
+    )
+    account.auth_state_encrypted = "synthetic-sealed"
+    await db.flush()
+    assert await bridge_repo.recovery_candidate(db, account_id=account.id, generation=generation)
+
+
+async def test_recovery_admission_does_not_wait_on_account_row_lock(
+    db: AsyncSession, engine: AsyncEngine
+):
+    from sqlalchemy import select
+
+    from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+    from app.repositories import whatsapp_personal_bridge as bridge_repo
+
+    owner, org = await seed_member(db)
+    org.whatsapp_personal_enabled = True
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.state = "authenticated"
+    account.auth_state_encrypted = "synthetic-sealed"
+    account_id, generation = account.id, account.authorization_generation
+    await db.commit()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as holding, holding.begin():
+        await holding.execute(
+            select(WhatsAppPersonalAccount)
+            .where(WhatsAppPersonalAccount.id == account_id)
+            .with_for_update()
+        )
+        async with factory() as reader:
+            candidate = await asyncio.wait_for(
+                bridge_repo.recovery_candidate(
+                    reader, account_id=account_id, generation=generation
+                ),
+                10,
+            )
+            assert candidate is not None

@@ -617,3 +617,64 @@ async def test_selected_contact_membership_is_rechecked_before_reply(
         await service.authorize_queued(
             account.id, account.authorization_generation, "222@s.whatsapp.net", "222@s.whatsapp.net"
         )
+
+
+async def test_recovery_admission_is_gated_and_boot_bound(client, account, monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(bridge, "available_for_start", lambda: False)
+    boot = uuid4()
+    admission_id = uuid4()
+    body = {**_ids(account), "boot_id": str(boot), "admission_id": str(admission_id)}
+    candidate = AsyncMock(return_value=account)
+    monkeypatch.setattr(bridge.bridge_repo, "recovery_candidate", candidate)
+    assert (await client.post(f"{ROOT}/recovery-admission", json=body)).status_code == 401
+    malformed = await client.post(
+        f"{ROOT}/recovery-admission", headers=HEADERS, json={**body, "admission_id": "invalid"}
+    )
+    assert malformed.status_code == 400
+    refused = await client.post(f"{ROOT}/recovery-admission", headers=HEADERS, json=body)
+    assert refused.status_code == 403
+    candidate.assert_not_awaited()
+    monkeypatch.setattr(bridge, "available_for_start", lambda: True)
+    account.state = "authenticated"
+    account.auth_state_encrypted = "synthetic-sealed"
+    monkeypatch.setattr(bridge, "_open", lambda *_: '{"creds":{},"keys":{}}')
+    accepted = await client.post(f"{ROOT}/recovery-admission", headers=HEADERS, json=body)
+    assert accepted.status_code == 200
+    result = accepted.json()
+    assert result["account_id"] == str(account.id)
+    assert result["generation"] == str(account.authorization_generation)
+    assert result["boot_id"] == str(boot)
+    assert result["admission_id"] == str(admission_id)
+    assert result["owner_user_id"] == str(account.owner_user_id)
+    assert result["organization_id"] == str(account.organization_id)
+    assert accepted.headers["cache-control"] == "no-store"
+    from app.core.exceptions import BadRequestError
+
+    monkeypatch.setattr(
+        bridge,
+        "_open",
+        lambda *_: (_ for _ in ()).throw(BadRequestError(message="synthetic corrupt state")),
+    )
+    corrupt = await client.post(f"{ROOT}/recovery-admission", headers=HEADERS, json=body)
+    assert corrupt.status_code == 403
+    assert "synthetic corrupt state" not in corrupt.text
+    candidate.return_value = None
+    assert (
+        await client.post(f"{ROOT}/recovery-admission", headers=HEADERS, json=body)
+    ).status_code == 403
+
+
+async def test_recovery_candidates_are_gated_identifiers_only(client, account, monkeypatch):
+    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    listed = AsyncMock(return_value=[account])
+    monkeypatch.setattr(bridge.bridge_repo, "list_recovery_candidates", listed)
+    monkeypatch.setattr(bridge, "available_for_start", lambda: False)
+    response = await client.get(f"{ROOT}/recovery-candidates", headers=HEADERS)
+    assert response.status_code == 200 and response.json() == {"accounts": []}
+    listed.assert_not_awaited()
+    monkeypatch.setattr(bridge, "available_for_start", lambda: True)
+    response = await client.get(f"{ROOT}/recovery-candidates", headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json() == {"accounts": [_ids(account)]}
+    assert response.headers["cache-control"] == "no-store"

@@ -23,6 +23,13 @@ const bridge = new Bridge(secret,backend.callback,state => {
   state.creds.me = {id:'1@s.whatsapp.net',name:'synthetic'};
   const ev = new EventEmitter();
   const ws = Object.assign(new EventEmitter(),{isClosed:false,isClosing:false,close() {}});
+  if (process.env.WHATSAPP_TEST_AUTO_RECONNECT === '1') {
+    process.env.WHATSAPP_TEST_AUTO_RECONNECT = '0';
+    process.once('SIGUSR1',() => {
+      ws.isClosed = true; ws.emit('close');
+      ev.emit('connection.update',{connection:'close'});
+    });
+  }
   queueMicrotask(() => {
     ev.emit('connection.update',{connection:'open'});
     if (process.env.WHATSAPP_TEST_REPLY === '1') setTimeout(() => {
@@ -38,7 +45,7 @@ const bridge = new Bridge(secret,backend.callback,state => {
   return {ev,ws,user:{id:'1@s.whatsapp.net'},async logout() {},end() {
     ws.isClosed = true; writeSync(1,'socket-closed\n'); ws.emit('close');
   },async sendMessage() { writeSync(1,'socket-write\n'); return {}; }} as unknown as ReturnType<typeof defaultSocket>;
-},10,journal);
-controlServer(bridge,secret,journal,true).listen(Number(process.env.WHATSAPP_BRIDGE_PORT),'127.0.0.1',() => {
+},10,journal,process.env.WHATSAPP_TEST_RECOVERY === '1' ? backend.recovery : undefined);
+controlServer(bridge,secret,journal,true,process.env.WHATSAPP_TEST_RECOVERY === '1').listen(Number(process.env.WHATSAPP_BRIDGE_PORT),'127.0.0.1',() => {
   writeSync(1,`ready:${process.pid}\n`);
 });

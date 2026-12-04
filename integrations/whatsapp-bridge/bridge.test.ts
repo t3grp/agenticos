@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
-import { DisconnectReason } from 'baileys';
+import { BufferJSON, DisconnectReason, initAuthCreds } from 'baileys';
 import { Bridge } from './bridge.ts';
 import type { defaultSocket } from './bridge.ts';
 import { backendClient, controlServer } from './http.ts';
@@ -956,4 +956,153 @@ test('a synchronous vendor throw keeps closure proof pending', async t => {
   assert.equal(await bridge.localRevocationProof(account,generation,journal.boot),undefined);
   assert.equal(ws.isClosed,true);
   assert.match(readFileSync(path,'utf8'), /"operation":"revoke"/);
+});
+
+test('synthetic recovery serializes fresh admission, revoke and boot fencing', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-recovery-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const saved = JSON.parse(JSON.stringify({creds:initAuthCreds(),keys:{}},BufferJSON.replacer));
+  let entered!: () => void; let resume!: () => void;
+  const approved = new Promise<void>(resolve => { entered=resolve; });
+  const pause = new Promise<void>(resolve => { resume=resolve; });
+  let opens=0; let callbacks=0; let block=true;
+  const bridge = new Bridge(auth,async () => {},state => {
+    opens++; state.creds.me = {id:owner,name:'synthetic'};
+    const ev = new EventEmitter(); const ws = transportFor(ev);
+    return {ev,ws,user:{id:owner},async logout() {},end() { ev.emit('connection.update',{connection:'close'}); },
+      async sendMessage() { return {}; }} as unknown as ReturnType<typeof defaultSocket>;
+  },5,journal,async (id,gen,boot,admissionId) => {
+    callbacks++; if (block) { entered(); await pause; }
+    return {account_id:id,generation:gen,boot_id:boot,admission_id:admissionId,organization_id:other,owner_user_id:other,
+      auth_state:saved,allowed_chats:[]};
+  });
+  await assert.rejects(bridge.recover(account,generation,other));
+  assert.equal(callbacks,0);
+  const opening = bridge.recover(account,generation,journal.boot);
+  await approved;
+  const revoking = bridge.localRevocationProof(account,generation,journal.boot);
+  await tick(); assert.equal(opens,0);
+  resume(); await opening;
+  const proof = await revoking;
+  assert.equal(opens,1); assert.equal(proof?.closure,'tracked_closed');
+  await assert.rejects(bridge.recover(account,generation,journal.boot));
+  assert.equal(callbacks,1);
+  block=false;
+  await bridge.recover(other,other,journal.boot);
+  assert.equal(opens,2);
+});
+
+test('synthetic reconnect obtains fresh admission before reopening', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-reconnect-admission-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const saved = JSON.parse(JSON.stringify({creds:initAuthCreds(),keys:{}},BufferJSON.replacer));
+  let opens=0; let checks=0; let first!: EventEmitter;
+  const bridge = new Bridge(auth,async () => {},state => {
+    opens++; state.creds.me = {id:owner,name:'synthetic'};
+    const ev = new EventEmitter(); if (opens === 1) first=ev;
+    const ws = transportFor(ev);
+    return {ev,ws,user:{id:owner},async logout() {},end() { ev.emit('connection.update',{connection:'close'}); },
+      async sendMessage() { return {}; }} as unknown as ReturnType<typeof defaultSocket>;
+  },5,journal,async (id,gen,boot,admissionId) => {
+    checks++;
+    return {account_id:id,generation:gen,boot_id:boot,admission_id:admissionId,organization_id:other,owner_user_id:other,
+      auth_state:saved,allowed_chats:[]};
+  });
+  await bridge.start(account,generation,null,[],journal.boot);
+  first.emit('connection.update',{connection:'open'}); await tick();
+  first.emit('connection.update',{connection:'close'});
+  for (let i=0;i<100 && opens<2;i++) await new Promise(resolve => setTimeout(resolve,10));
+  assert.equal(checks,1); assert.equal(opens,2);
+});
+
+test('synthetic reconciliation treats snapshots as candidates and rechecks admission', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-reconcile-admission-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  const saved = JSON.parse(JSON.stringify({creds:initAuthCreds(),keys:{}},BufferJSON.replacer));
+  let requests=0; let opens=0; let includeFresh=false;
+  const backend = createServer((req,res) => {
+    if (req.url?.endsWith('/recovery-candidates')) {
+      res.writeHead(200,{'content-type':'application/json'});
+      const accounts = [{account_id:account,generation,auth_state:{stale:true},allowed_chats:[]}];
+      if (includeFresh) accounts.push({account_id:other,generation:other,auth_state:{stale:true},allowed_chats:[]});
+      res.end(JSON.stringify({accounts}));
+      return;
+    }
+    if (req.url?.endsWith('/recovery-admission')) {
+      requests++; const chunks: Buffer[]=[];
+      req.on('data',chunk => chunks.push(chunk)); req.on('end',() => {
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        res.writeHead(200,{'content-type':'application/json'});
+        res.end(JSON.stringify({...body,organization_id:other,owner_user_id:other,auth_state:saved,allowed_chats:[]}));
+      });
+      return;
+    }
+    res.writeHead(204); res.end();
+  }).listen(0,'127.0.0.1');
+  await once(backend,'listening');
+  t.after(() => { backend.close(); journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const address=backend.address(); assert.ok(address && typeof address !== 'string');
+  const client=backendClient(`http://127.0.0.1:${address.port}`,auth);
+  const bridge=new Bridge(auth,client.callback,state => {
+    opens++; state.creds.me={id:owner,name:'synthetic'};
+    const ev=new EventEmitter(); const ws=transportFor(ev);
+    return {ev,ws,user:{id:owner},async logout() {},end() {ev.emit('connection.update',{connection:'close'});},
+      async sendMessage() {return {};}} as unknown as ReturnType<typeof defaultSocket>;
+  },5,journal,client.recovery);
+  assert.deepEqual(await client.reconcile(bridge,journal.boot,true),{recovered:1,refused:0});
+  assert.equal(requests,1); assert.equal(opens,1);
+  assert.equal((await bridge.localRevocationProof(account,generation,journal.boot))?.closure,'tracked_closed');
+  includeFresh=true;
+  assert.deepEqual(await client.reconcile(bridge,journal.boot,true),{recovered:1,refused:1});
+  assert.equal(requests,2); assert.equal(opens,2);
+});
+
+test('synthetic recovery refuses mismatched or malformed admission bindings', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-recovery-binding-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const saved = JSON.parse(JSON.stringify({creds:initAuthCreds(),keys:{}},BufferJSON.replacer));
+  let opens=0; let field='';
+  const bridge = new Bridge(auth,async () => {},() => { opens++; throw new Error('must not open'); },5,journal,
+    async (id,gen,boot,admissionId) => {
+      const row: Record<string,unknown> = {account_id:id,generation:gen,boot_id:boot,admission_id:admissionId,
+        organization_id:other,owner_user_id:other,auth_state:saved,allowed_chats:[]};
+      row[field] = field === 'organization_id' || field === 'owner_user_id' ? 'invalid' : other;
+      return row;
+    });
+  for (field of ['account_id','generation','boot_id','admission_id','organization_id','owner_user_id']) {
+    await assert.rejects(bridge.recover(account,generation,journal.boot));
+  }
+  assert.equal(opens,0);
+});
+
+test('a stalled recovery admission times out and cannot prevent durable revoke', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-recovery-timeout-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  let entered!: () => void; let resume!: () => void; let opens=0;
+  const waiting = new Promise<void>(resolve => { entered=resolve; });
+  const pending = new Promise<void>(resolve => { resume=resolve; });
+  const saved = JSON.parse(JSON.stringify({creds:initAuthCreds(),keys:{}},BufferJSON.replacer));
+  const bridge = new Bridge(auth,async () => {},() => { opens++; throw new Error('must not open'); },5,journal,
+    async (id,gen,boot,admissionId) => { entered(); await pending; return {
+      account_id:id,generation:gen,boot_id:boot,admission_id:admissionId,
+      organization_id:other,owner_user_id:other,auth_state:saved,allowed_chats:[]
+    }; },5);
+  const attempt = bridge.recover(account,generation,journal.boot);
+  await waiting;
+  const stop = bridge.localRevocationProof(account,generation,journal.boot);
+  await assert.rejects(attempt);
+  assert.equal(await stop,undefined);
+  assert.match(readFileSync(path,'utf8'), /"operation":"revoke"/);
+  resume(); await tick();
+  assert.equal(opens,0);
+  await assert.rejects(bridge.recover(account,generation,journal.boot));
 });

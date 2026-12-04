@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import makeWASocket, { DisconnectReason } from 'baileys';
 import type { AuthenticationState, Contact, WAMessage } from 'baileys';
 import { memoryAuth } from './auth.ts';
@@ -22,6 +22,8 @@ export const defaultSocket = (auth: AuthenticationState) => makeWASocket({
 type Socket = Pick<ReturnType<typeof defaultSocket>, 'ev'|'user'|'sendMessage'|'logout'|'end'|'ws'>;
 type SocketFactory = (state: AuthenticationState) => Socket;
 type Callback = (route: 'auth-state'|'status'|'message', body: Record<string, unknown>) => Promise<void>;
+type Recovery = (account: string, generation: string, boot: string, admissionId: string) => Promise<unknown>;
+const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 type StopOutcome = { state: 'stopped' } | { state: 'pending'; request_sent: boolean };
 export type LocalProof = {account_id:string; generation:string; boot_id:string; revocation:'fsynced'; closure:'tracked_closed'};
 type Admission = {ready: Promise<boolean>; consumed: boolean};
@@ -51,6 +53,8 @@ export class Bridge {
   readonly secret: string;
   private readonly logoutTimeoutMs: number;
   private readonly journal?: CommandJournal;
+  private readonly recovery?: Recovery;
+  private readonly recoveryTimeoutMs: number;
   private readonly cleanups = new Map<string, Map<string, Cleanup>>();
   private readonly revoked = new Set<string>();
   private readonly closingSockets = new WeakMap<Socket, Promise<boolean>>();
@@ -58,10 +62,12 @@ export class Bridge {
   private constructionAmbiguous = false;
   constructor(
     secret: string, callback: Callback, factory: SocketFactory = defaultSocket,
-    logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS, journal?: CommandJournal
+    logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS, journal?: CommandJournal, recovery?: Recovery,
+    recoveryTimeoutMs = 10_000
   ) {
     this.secret = secret; this.callback = callback; this.factory = factory;
-    this.logoutTimeoutMs = logoutTimeoutMs; this.journal = journal;
+    this.logoutTimeoutMs = logoutTimeoutMs; this.journal = journal; this.recovery = recovery;
+    this.recoveryTimeoutMs = recoveryTimeoutMs;
   }
   ownsJournal(journal: CommandJournal) { return this.journal === journal; }
   private generationKey(account: string, generation: string) {
@@ -91,6 +97,35 @@ export class Bridge {
     if (this.journal) return this.journal.start(account,generation,boot ?? '',
       () => this.startInner(account,generation,saved,allowed));
     return this.startInner(account,generation,saved,allowed);
+  }
+  async recover(account: string, generation: string, boot: string) {
+    account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
+    if (!this.journal || !this.recovery) throw new Refused(503);
+    const admission = this.recovery;
+    return this.journal.start(account,generation,boot,async () => {
+      // Closing first avoids overlapping transports; an unresolved handle stays pending.
+      const stopped = await this.stopInner(account,generation,false);
+      if (stopped.state !== 'stopped') throw new Refused(409);
+      const admissionId = randomUUID();
+      let timer: NodeJS.Timeout | undefined;
+      let value: unknown;
+      try {
+        value = await Promise.race([
+          admission(account,generation,boot,admissionId),
+          new Promise<never>((_,reject) => { timer = setTimeout(() => reject(new Refused(503)),this.recoveryTimeoutMs); })
+        ]);
+      } finally { if (timer) clearTimeout(timer); }
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Refused(403);
+      const row = value as Record<string,unknown>;
+      if (row.account_id !== account || row.generation !== generation || row.boot_id !== boot ||
+          row.admission_id !== admissionId ||
+          typeof row.organization_id !== 'string' || !UUID.test(row.organization_id) ||
+          typeof row.owner_user_id !== 'string' || !UUID.test(row.owner_user_id) ||
+          !row.auth_state || typeof row.auth_state !== 'object' || Array.isArray(row.auth_state) ||
+          !Array.isArray(row.allowed_chats) || row.allowed_chats.length > 100 ||
+          !row.allowed_chats.every(v => typeof v === 'string' && directJid(v) === v)) throw new Refused(403);
+      await this.startInner(account,generation,row.auth_state,row.allowed_chats as string[]);
+    });
   }
   private async startInner(account: string, generation: string, saved: object|null, allowed: string[]) {
     const key = this.generationKey(account,generation);
@@ -167,8 +202,12 @@ export class Bridge {
         }
         await s.auth.flush();
         if (!current()) return;
-        // Reconnect lacks a fresh backend admission handshake; fail closed.
-        if (this.journal) { this.fail(s,'reconnect_failed'); return; }
+        // Production supplies no recovery callback; only a verified boundary may reopen.
+        if (this.journal) {
+          if (!this.recovery) { this.fail(s,'reconnect_failed'); return; }
+          void this.recover(s.account,s.generation,this.journal.boot).catch(() => this.fail(s,'reconnect_failed'));
+          return;
+        }
         if (!await this.closeSessionSocket(s)) {
           if (current()) this.fail(s,'reconnect_failed');
           return;

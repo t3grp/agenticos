@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.whatsapp_personal_bridge import available_for_start
 from app.core.config import settings
-from app.core.exceptions import AuthorizationError, BadRequestError
+from app.core.exceptions import AuthorizationError, BadRequestError, ConfigurationError
 from app.core.vault import VaultScope, seal, unseal
 from app.db.models.channel_bot import ChannelBot
 from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
@@ -186,6 +186,45 @@ class WhatsAppPersonalBridgeService:
         account.state = state
         account.last_error_code = error_code
         await self.db.flush()
+
+    async def recovery_candidates(self) -> list[dict[str, str]]:
+        """List identifiers only; each candidate still needs a fresh admission."""
+        if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED or not available_for_start():
+            return []
+        accounts = await bridge_repo.list_recovery_candidates(self.db)
+        return [
+            {"account_id": str(account.id), "generation": str(account.authorization_generation)}
+            for account in accounts
+        ]
+
+    async def recovery_admission(
+        self, account_id: UUID, generation: UUID, boot_id: UUID, admission_id: UUID
+    ) -> dict[str, object]:
+        """Fresh read-only admission; journal ownership fences the subsequent open."""
+        if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED or not available_for_start():
+            raise AuthorizationError(message="Bridge recovery is unavailable")
+        account = await bridge_repo.recovery_candidate(
+            self.db, account_id=account_id, generation=generation
+        )
+        if account is None or account.auth_state_encrypted is None:
+            raise AuthorizationError(message="Bridge recovery is unavailable")
+        try:
+            auth = json.loads(_open(account, account.auth_state_encrypted))
+            allowed = self._allowed(account)
+        except BadRequestError, ConfigurationError, ValueError, TypeError:
+            raise AuthorizationError(message="Bridge recovery is unavailable") from None
+        if not isinstance(auth, dict):
+            raise AuthorizationError(message="Bridge recovery is unavailable")
+        return {
+            "account_id": str(account.id),
+            "generation": str(generation),
+            "boot_id": str(boot_id),
+            "admission_id": str(admission_id),
+            "organization_id": str(account.organization_id),
+            "owner_user_id": str(account.owner_user_id),
+            "auth_state": auth,
+            "allowed_chats": allowed,
+        }
 
     async def sessions(self) -> list[dict[str, object]]:
         if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED or not available_for_start():
