@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.organization import OrganizationMember
@@ -106,3 +106,41 @@ async def test_removed_member_is_never_admitted(db: AsyncSession) -> None:
     await db.flush()
     assert await bridge_repo.get_admitted(db, account_id=account_id, generation=generation) is None
     assert not await bridge_repo.list_admitted(db)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("consent_at", None),
+        ("consent_version", None),
+        ("consent_version", ""),
+        ("state", "disconnected"),
+        ("state", "error"),
+    ],
+)
+async def test_invalid_consent_or_inactive_state_is_never_admitted(
+    db: AsyncSession, field: str, value: str | None
+) -> None:
+    owner, org = await seed_member(db)
+    org.whatsapp_personal_enabled = True
+    account = _account(org.id, owner.id)
+    db.add(account)
+    await db.flush()
+    if value is None:
+        # Exercise the query defense even against legacy or corrupt nullable rows.
+        await db.execute(
+            text(f"ALTER TABLE whatsapp_personal_accounts ALTER COLUMN {field} DROP NOT NULL")
+        )
+    statements = {
+        "consent_at": "UPDATE whatsapp_personal_accounts SET consent_at = :value WHERE id = :id",
+        "consent_version": "UPDATE whatsapp_personal_accounts SET consent_version = :value WHERE id = :id",
+        "state": "UPDATE whatsapp_personal_accounts SET state = :value WHERE id = :id",
+    }
+    await db.execute(text(statements[field]), {"value": value, "id": account.id})
+    assert (
+        await bridge_repo.get_admitted(
+            db, account_id=account.id, generation=account.authorization_generation
+        )
+        is None
+    )
+    assert account not in await bridge_repo.list_admitted(db)

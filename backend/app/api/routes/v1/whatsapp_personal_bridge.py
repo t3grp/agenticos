@@ -47,6 +47,8 @@ class Message(Callback):
 
 
 def _authenticate(request: Request) -> None:
+    if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
+        raise AuthenticationError(message="Bridge intake is disabled")
     secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value()
     supplied = request.headers.get("authorization", "")
     if len(secret.encode()) < 32 or not secrets.compare_digest(

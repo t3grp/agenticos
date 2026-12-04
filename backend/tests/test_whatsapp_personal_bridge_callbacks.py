@@ -20,6 +20,36 @@ SECRET = "synthetic-test-secret-0123456789abcdef"
 HEADERS = {"authorization": f"Bearer {SECRET}"}
 
 
+@pytest.fixture(autouse=True)
+def bridge_enabled_for_synthetic_callbacks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+
+
+def test_bridge_intake_defaults_off():
+    assert type(settings).model_fields["WHATSAPP_PERSONAL_BRIDGE_ENABLED"].default is False
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("GET", "sessions"),
+        ("POST", "auth-state"),
+        ("POST", "status"),
+        ("POST", "message"),
+    ],
+)
+async def test_intake_gate_and_bearer_are_both_required(client, monkeypatch, method, path):
+    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", False)
+    response = await client.request(method, f"{ROOT}/{path}", headers=HEADERS)
+    assert response.status_code == 401
+    monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    response = await client.request(
+        method, f"{ROOT}/{path}", headers={"authorization": "Bearer wrong"}
+    )
+    assert response.status_code == 401
+
+
 @pytest.fixture
 def account() -> WhatsAppPersonalAccount:
     return WhatsAppPersonalAccount(
