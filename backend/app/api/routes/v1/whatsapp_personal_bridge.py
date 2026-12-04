@@ -50,21 +50,20 @@ class Message(Callback):
 @router.get("/sessions", response_model=None)
 async def sessions(request: Request, response: Response, db: DBSession) -> Any:
     """Return only opted-in, current sessions to the authenticated bridge."""
-    _authenticate(request)
+    await _authenticate(request)
     response.headers["Cache-Control"] = "no-store"
     return {"accounts": await WhatsAppPersonalBridgeService(db).sessions()}
 
 
 @router.get("/recovery-candidates", response_model=None)
 async def recovery_candidates(request: Request, response: Response, db: DBSession) -> Any:
-    _authenticate(request)
+    await _authenticate(request)
     response.headers["Cache-Control"] = "no-store"
     return {"accounts": await WhatsAppPersonalBridgeService(db).recovery_candidates()}
 
 
 @router.post("/recovery-admission", response_model=None)
 async def recovery_admission(request: Request, response: Response, db: DBSession) -> Any:
-    _authenticate(request)
     data = await _body(request, RecoveryAdmission)
     assert isinstance(data, RecoveryAdmission)
     response.headers["Cache-Control"] = "no-store"
@@ -76,7 +75,6 @@ async def recovery_admission(request: Request, response: Response, db: DBSession
 @router.post("/auth-state", response_model=None)
 async def auth_state(request: Request, db: DBSession) -> Any:
     """Store the current account generation's encrypted socket state."""
-    _authenticate(request)
     data = await _body(request, AuthState)
     assert isinstance(data, AuthState)
     await WhatsAppPersonalBridgeService(db).auth_state(
@@ -88,7 +86,6 @@ async def auth_state(request: Request, db: DBSession) -> Any:
 @router.post("/status", response_model=None)
 async def status(request: Request, db: DBSession) -> Any:
     """Update the current account generation's pairing or connection status."""
-    _authenticate(request)
     data = await _body(request, Status)
     assert isinstance(data, Status)
     await WhatsAppPersonalBridgeService(db).status(
@@ -100,7 +97,6 @@ async def status(request: Request, db: DBSession) -> Any:
 @router.post("/message", response_model=None)
 async def message(request: Request, db: DBSession) -> Any:
     """Admit an authenticated direct message to the owner-bound channel queue."""
-    _authenticate(request)
     data = await _body(request, Message)
     assert isinstance(data, Message)
     await WhatsAppPersonalBridgeService(db).admit_message(

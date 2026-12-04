@@ -13,7 +13,7 @@ const fd = openSync(process.env.WHATSAPP_BRIDGE_JOURNAL_PATH!, constants.O_RDWR 
 try { verifyJournal(fd); } catch (error) { closeSync(fd); throw error; }
 const journal = new CommandJournal(fd);
 const secret = process.env.WHATSAPP_BRIDGE_SHARED_SECRET!;
-const backend = backendClient(process.env.BACKEND_URL!,secret);
+const backend = backendClient(process.env.BACKEND_URL!,secret,journal.boot);
 const bridge = new Bridge(secret,backend.callback,state => {
   if (process.env.WHATSAPP_TEST_PAUSE_FACTORY === '1') {
     writeSync(1,'factory-paused\n');

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Bridge, directJid, fitsText, Refused } from './bridge.ts';
@@ -112,25 +112,40 @@ export function controlServer(bridge: Bridge, secret: string, journal?: CommandJ
   });
 }
 
-export function backendClient(origin: string, secret: string) {
+export function backendClient(origin: string, secret: string, boot?: string) {
   const url = new URL(origin);
   if (!['http:','https:'].includes(url.protocol) || url.username || url.password ||
       url.search || url.hash) throw new Error('invalid_backend_url');
   const root = new URL('/api/v1/channels/whatsapp-personal/bridge/',url);
-  const headers = {authorization:'Bearer '+secret,'content-type':'application/json'};
+  const signedHeaders = (method: string, target: URL, body: string, account: string, generation: string) => {
+    const currentBoot = uuid(boot); const requestId = randomUUID();
+    const expires = String(Math.floor(Date.now() / 1000) + 30);
+    const canonical = ['whatsapp-bridge-v1', method, target.pathname,
+      createHash('sha256').update(body).digest('hex'), expires, currentBoot,
+      account, generation, requestId].join('\n');
+    return {'content-type':'application/json', 'x-bridge-request-id':requestId,
+      'x-bridge-boot-id':currentBoot, 'x-bridge-account-id':account,
+      'x-bridge-generation':generation, 'x-bridge-expires':expires,
+      'x-bridge-signature':createHmac('sha256',secret).update(canonical).digest('hex')};
+  };
   return {
     async callback(route: 'auth-state'|'status'|'message', body: Fields) {
       const encoded = JSON.stringify(body);
       if (Buffer.byteLength(encoded) > MAX_STATE) throw new Error('callback_too_large');
-      const response = await fetch(new URL(route,root),{
+      const target = new URL(route,root);
+      const headers = signedHeaders('POST',target,encoded,uuid(body.account_id),uuid(body.generation));
+      const response = await fetch(target,{
         method:'POST',headers,body:encoded,redirect:'error',signal:AbortSignal.timeout(10_000)
       });
       await response.body?.cancel();
       if (!response.ok) throw new Error('callback_refused');
     },
     async recovery(account: string, generation: string, boot: string, admissionId: string): Promise<unknown> {
-      const response = await fetch(new URL('recovery-admission',root), {
-        method:'POST', headers, body:JSON.stringify({account_id:account,generation,boot_id:boot,admission_id:admissionId}),
+      const target = new URL('recovery-admission',root);
+      const encoded = JSON.stringify({account_id:account,generation,boot_id:boot,admission_id:admissionId});
+      const headers = signedHeaders('POST',target,encoded,uuid(account),uuid(generation));
+      const response = await fetch(target, {
+        method:'POST', headers, body:encoded,
         redirect:'error', signal:AbortSignal.timeout(10_000)
       });
       if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error('recovery_refused'); }
@@ -145,7 +160,10 @@ export function backendClient(origin: string, secret: string) {
     },
     async reconcile(bridge: Bridge, boot?: string, recoveryEnabled = false) {
       const recoveryBoot = recoveryEnabled ? uuid(boot) : undefined;
-      const response = await fetch(new URL(recoveryEnabled ? 'recovery-candidates' : 'sessions',root),{
+      const target = new URL(recoveryEnabled ? 'recovery-candidates' : 'sessions',root);
+      const zero = '00000000-0000-0000-0000-000000000000';
+      const headers = signedHeaders('GET',target,'',zero,zero);
+      const response = await fetch(target,{
         headers,redirect:'error',signal:AbortSignal.timeout(15_000)
       });
       if (!response.ok || !response.body) throw new Error('reconcile_refused');

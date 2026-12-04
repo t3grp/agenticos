@@ -12,13 +12,14 @@ async function main() {
   const port = Number(process.env.WHATSAPP_BRIDGE_PORT ?? 8098);
   if (!secret || Buffer.byteLength(secret) < 32 || !origin ||
       !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid_configuration');
+  if (new URL(origin).protocol !== 'https:') throw new Error('invalid_configuration');
   const path = process.env.WHATSAPP_BRIDGE_JOURNAL_PATH;
   if (!path) throw new Error('ownership_unavailable');
   const fd = openSync(path, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW);
   try { verifyJournal(fd); }
   catch (error) { closeSync(fd); throw error; }
   const journal = new CommandJournal(fd);
-  const backend = backendClient(origin,secret);
+  const backend = backendClient(origin,secret,journal.boot);
   const bridge = new Bridge(secret,backend.callback,undefined,undefined,journal);
   // Recovery is disabled: do not fetch stored credentials until its gate is enabled.
   const server = controlServer(bridge,secret,journal);
