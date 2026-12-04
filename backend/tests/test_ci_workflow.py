@@ -4,9 +4,8 @@
 file asks a different question about the same file: whether CI *runs at all*, and
 whether it is bounded when it does.
 
-  - Pull requests get required-check placeholders, with every job skipped before
-    a runner starts. Merge-queue candidates run the full gate; authorized manual
-    dispatches remain available for pre-checks. Push and schedule are disabled.
+  - Only merge-group candidates and authorized manual dispatches trigger this
+    workflow. Pull requests, pushes and schedules do not trigger it.
   - `changes` was the only job declaring `timeout-minutes`, so every other job
     inherited GitHub's default of 360 minutes, and a stalled required check would
     have been held for six hours with nothing in this repository ending it sooner
@@ -56,13 +55,10 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestWorkflowEvents:
-    """PR events publish placeholders; active validation stays on queue/dispatch."""
+    """The merge queue and authorized manual dispatch are the only triggers."""
 
-    def test_trigger_set_and_pr_actions_are_exact(self, triggers: dict[str, Any]) -> None:
-        assert set(triggers) == {"pull_request", "merge_group", "workflow_dispatch"}
-        assert triggers["pull_request"] == {
-            "types": ["opened", "synchronize", "reopened", "ready_for_review"]
-        }
+    def test_trigger_set_is_exact(self, triggers: dict[str, Any]) -> None:
+        assert set(triggers) == {"merge_group", "workflow_dispatch"}
 
     def test_every_job_skips_pr_events_before_starting_a_runner(
         self, workflow: dict[str, Any]
