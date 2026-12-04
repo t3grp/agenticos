@@ -76,40 +76,33 @@ def upgrade() -> None:
         """
         CREATE FUNCTION preserve_whatsapp_personal_cleanup_before_delete()
         RETURNS trigger AS $$
-        DECLARE cleanup_status text;
         BEGIN
-            IF NOT (
-                OLD.state = 'pairing'
-                AND OLD.auth_state_encrypted IS NULL
-                AND OLD.pairing_qr_encrypted IS NULL
-                AND OLD.linked_at IS NULL
-                AND OLD.self_jid IS NULL
-                AND OLD.bridge_start_lease_until IS NULL
-            ) AND NOT EXISTS (
-                SELECT 1 FROM whatsapp_personal_cleanups
-                WHERE account_id = OLD.id
-                  AND generation = COALESCE(OLD.cleanup_generation, OLD.authorization_generation)
-            ) THEN
-                cleanup_status := CASE
-                    WHEN OLD.auth_state_encrypted IS NULL THEN 'manual_removal_required'
-                    ELSE 'pending'
-                END;
-                INSERT INTO whatsapp_personal_cleanups (
-                    id, organization_id, owner_user_id, account_id, generation,
-                    auth_state_encrypted, secret_key_version, status, attempt_count,
-                    next_attempt_at, expires_at, created_at
-                ) VALUES (
-                    gen_random_uuid(), OLD.organization_id, OLD.owner_user_id, OLD.id,
-                    COALESCE(OLD.cleanup_generation, OLD.authorization_generation), OLD.auth_state_encrypted,
-                    OLD.secret_key_version, cleanup_status, 0,
-                    CASE WHEN cleanup_status = 'pending' THEN now() ELSE NULL END,
-                    CASE WHEN cleanup_status = 'pending'
-                        THEN now() + interval '30 days'
-                        ELSE now() + interval '90 days'
-                    END,
-                    now()
-                ) ON CONFLICT (account_id, generation) DO NOTHING;
-            END IF;
+            INSERT INTO whatsapp_personal_cleanups (
+                id, organization_id, owner_user_id, account_id, generation,
+                auth_state_encrypted, secret_key_version, status, attempt_count,
+                start_lease_until, next_attempt_at, expires_at, created_at
+            ) VALUES (
+                gen_random_uuid(), OLD.organization_id, OLD.owner_user_id, OLD.id,
+                COALESCE(OLD.cleanup_generation, OLD.authorization_generation), OLD.auth_state_encrypted,
+                OLD.secret_key_version, 'pending', 0, OLD.bridge_start_lease_until,
+                now(), now() + interval '30 days', now()
+            ) ON CONFLICT (account_id, generation) DO UPDATE SET
+                auth_state_encrypted = COALESCE(
+                    whatsapp_personal_cleanups.auth_state_encrypted, EXCLUDED.auth_state_encrypted
+                ),
+                secret_key_version = CASE
+                    WHEN whatsapp_personal_cleanups.auth_state_encrypted IS NULL
+                         AND EXCLUDED.auth_state_encrypted IS NOT NULL
+                    THEN EXCLUDED.secret_key_version
+                    ELSE whatsapp_personal_cleanups.secret_key_version
+                END,
+                start_lease_until = GREATEST(
+                    whatsapp_personal_cleanups.start_lease_until, EXCLUDED.start_lease_until
+                ),
+                status = 'pending',
+                next_attempt_at = now(),
+                expires_at = GREATEST(whatsapp_personal_cleanups.expires_at, EXCLUDED.expires_at),
+                last_error_code = NULL;
 
             DELETE FROM channel_identities
             WHERE platform = 'whatsapp_personal' AND server_url = OLD.id::text;

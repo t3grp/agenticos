@@ -121,7 +121,7 @@ def _migration():
     return migration
 
 
-async def test_membership_cascade_preserves_unknown_disconnected_as_manual_and_cleans_rows(
+async def test_upgrade_and_membership_cascade_retry_unknown_generations(
     db: AsyncSession,
 ):
     migration = _migration()
@@ -148,7 +148,28 @@ async def test_membership_cascade_preserves_unknown_disconnected_as_manual_and_c
         with Operations.context(MigrationContext.configure(connection)):
             migration.upgrade()
 
+    legacy_owner, legacy_org = await seed_member(db)
+    legacy = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=legacy_org.id,
+        user_id=legacy_owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    legacy_id, legacy_generation = legacy.id, legacy.authorization_generation
+    await db.flush()
     await db.run_sync(install)
+    await db.refresh(legacy)
+    assert legacy.bridge_start_lease_until is None
+    legacy_cleanup = await WhatsAppPersonalLinkingService(db)._begin_unlink(legacy)
+    assert legacy_cleanup is not None
+    assert legacy_cleanup.account_id == legacy_id
+    assert legacy_cleanup.generation == legacy_generation
+    assert legacy_cleanup.status == "pending"
+    assert legacy_cleanup.auth_state_encrypted is None
+    assert legacy_cleanup.next_attempt_at is not None
+
     owner, org = await seed_member(db)
     account = await whatsapp_personal_provisioning.create_pair(
         db,
@@ -182,8 +203,9 @@ async def test_membership_cascade_preserves_unknown_disconnected_as_manual_and_c
         select(WhatsAppPersonalCleanup).where(WhatsAppPersonalCleanup.account_id == account.id)
     )
     assert cleanup is not None
-    assert cleanup.status == "manual_removal_required"
+    assert cleanup.status == "pending"
     assert cleanup.auth_state_encrypted is None
+    assert cleanup.next_attempt_at is not None
     assert await db.scalar(select(ChannelBot.id).where(ChannelBot.id == account.id)) is None
     assert (
         await db.scalar(
@@ -219,15 +241,18 @@ async def test_membership_cascade_preserves_unknown_disconnected_as_manual_and_c
         )
     )
     await db.flush()
+    never_generation = never.authorization_generation
     assert never_member is not None
     await db.delete(never_member)
     await db.flush()
-    assert (
-        await db.scalar(
-            select(WhatsAppPersonalCleanup.id).where(WhatsAppPersonalCleanup.account_id == never.id)
-        )
-        is None
+    never_cleanup = await db.scalar(
+        select(WhatsAppPersonalCleanup).where(WhatsAppPersonalCleanup.account_id == never.id)
     )
+    assert never_cleanup is not None
+    assert never_cleanup.generation == never_generation
+    assert never_cleanup.status == "pending"
+    assert never_cleanup.auth_state_encrypted is None
+    assert never_cleanup.next_attempt_at is not None
     assert await db.scalar(select(ChannelBot.id).where(ChannelBot.id == never.id)) is None
     assert (
         await db.scalar(
@@ -238,6 +263,42 @@ async def test_membership_cascade_preserves_unknown_disconnected_as_manual_and_c
         )
         is None
     )
+
+    conflict_owner, conflict_org = await seed_member(db)
+    conflict = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=conflict_org.id,
+        user_id=conflict_owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=2,
+    )
+    conflict.auth_state_encrypted = "synthetic-sealed-state"
+    prior = WhatsAppPersonalCleanup(
+        organization_id=conflict_org.id,
+        owner_user_id=conflict_owner.id,
+        account_id=conflict.id,
+        generation=conflict.authorization_generation,
+        secret_key_version=1,
+        status="manual_removal_required",
+        expires_at=datetime.now(UTC) - timedelta(days=1),
+    )
+    db.add(prior)
+    conflict_member = await db.scalar(
+        select(OrganizationMember).where(
+            OrganizationMember.organization_id == conflict_org.id,
+            OrganizationMember.user_id == conflict_owner.id,
+        )
+    )
+    await db.flush()
+    assert conflict_member is not None
+    await db.delete(conflict_member)
+    await db.flush()
+    await db.refresh(prior)
+    assert prior.status == "pending"
+    assert prior.auth_state_encrypted == "synthetic-sealed-state"
+    assert prior.secret_key_version == 2
+    assert prior.next_attempt_at is not None
 
     erased_owner, erased_org = await seed_member(db)
     erased = await whatsapp_personal_provisioning.create_pair(

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -30,6 +32,44 @@ test('revocation survives restart, rejects stale boots and remains scoped to acc
   await assert.rejects(next.start(account,generation,next.boot,async () => {}),JournalError);
   assert.equal(await next.start(otherAccount,generation,next.boot,async () => 'allowed'),'allowed');
   next.close();
+});
+
+test('restart syncs the record left by an owner exiting before fsync', async t => {
+  const path = fixture(t);
+  const childSource = `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { CommandJournal } from ${JSON.stringify(new URL('./command_journal.ts',import.meta.url).href)};
+    const [path, account, generation] = process.argv.slice(1);
+    const journal = new CommandJournal(path);
+    fs.fsyncSync = () => process.exit(73);
+    syncBuiltinESMExports();
+    await journal.revoke(account,generation,journal.boot,async () => process.exit(74));
+  `;
+  const child = spawnSync(process.execPath,[
+    '--input-type=module','--eval',childSource,path,account,generation
+  ],{encoding:'utf8',timeout:5000});
+  assert.ifError(child.error);
+  assert.equal(child.status,73,child.stderr);
+  const replay = readFileSync(path);
+  assert.ok(replay.length > 0 && replay.at(-1) === 10);
+
+  const failedSync = t.mock.method(fs,'fsyncSync',() => { throw new Error('injected replay sync failure'); });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => new CommandJournal(path),JournalError);
+    assert.equal(failedSync.mock.callCount(),1);
+  } finally {
+    failedSync.mock.restore();
+    syncBuiltinESMExports();
+  }
+
+  const restarted = new CommandJournal(path);
+  try {
+    await assert.rejects(restarted.start(account,generation,restarted.boot,async () => assert.fail()),JournalError);
+    assert.equal(await restarted.revoke(account,generation,restarted.boot,async () => 'closed'),'closed');
+    assert.deepEqual(readFileSync(path),replay);
+  } finally { restarted.close(); }
 });
 
 test('unlink cannot pass a suspended socket open and refuses later starts', async t => {

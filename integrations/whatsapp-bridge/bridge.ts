@@ -49,10 +49,9 @@ export class Bridge {
   readonly secret: string;
   private readonly logoutTimeoutMs: number;
   private readonly journal?: CommandJournal;
-  private readonly cleanups = new Map<string, Cleanup>();
+  private readonly cleanups = new Map<string, Map<string, Cleanup>>();
   private readonly revoked = new Set<string>();
   private readonly closingSockets = new WeakMap<Socket, Promise<boolean>>();
-  private readonly currentGenerations = new Map<string, string>();
   constructor(
     secret: string, callback: Callback, factory: SocketFactory = defaultSocket,
     logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS, journal?: CommandJournal
@@ -69,8 +68,8 @@ export class Bridge {
     return this.callback(route, {account_id: s.account, generation: s.generation, ...fields});
   }
   private require(account: string, generation: string) {
-    const s = this.sessions.get(account);
-    if (!s || s.generation !== generation) throw new Refused(409);
+    const s = this.sessions.get(account.toLowerCase());
+    if (!s || s.generation !== generation.toLowerCase()) throw new Refused(409);
     return s;
   }
   private mac(s: Session, nonce: string) {
@@ -84,15 +83,14 @@ export class Bridge {
     return jid === directJid(s.socket?.user?.id) || jid === directJid(s.socket?.user?.lid);
   }
   async start(account: string, generation: string, saved: object|null, allowed: string[], boot?: string) {
+    account = account.toLowerCase(); generation = generation.toLowerCase();
     if (this.journal) return this.journal.start(account,generation,boot ?? '',
       () => this.startInner(account,generation,saved,allowed));
     return this.startInner(account,generation,saved,allowed);
   }
   private async startInner(account: string, generation: string, saved: object|null, allowed: string[]) {
     const key = this.generationKey(account,generation);
-    if (this.revoked.has(key) || this.cleanups.has(key)) throw new Refused(409);
-    const currentGeneration = this.currentGenerations.get(account);
-    if (currentGeneration && currentGeneration !== generation) throw new Refused(409);
+    if (this.revoked.has(key) || this.cleanups.has(account)) throw new Refused(409);
     const existing = this.sessions.get(account);
     if (existing) {
       if (existing.generation !== generation || !existing.socket && !existing.timer) throw new Refused(409);
@@ -107,7 +105,6 @@ export class Bridge {
         catch (error) { this.fail(s,'state_write_failed'); throw error; }
       })
     };
-    this.currentGenerations.set(account,generation);
     this.sessions.set(account, s);
     try { this.connect(s); } catch {
       void this.stopInner(account,generation,false);
@@ -254,10 +251,9 @@ export class Bridge {
     });
     return {promise,cancel};
   }
-  private transferToCleanup(s: Session): Cleanup {
-    const key = this.generationKey(s.account,s.generation);
+  private transferToCleanup(s: Session, cleanups: Map<string, Cleanup>): Cleanup {
     const cleanup: Cleanup = {session:s};
-    this.cleanups.set(key,cleanup);
+    cleanups.set(s.generation,cleanup);
     this.sessions.delete(s.account);
     if (s.timer) clearTimeout(s.timer);
     s.timer = undefined;
@@ -368,24 +364,25 @@ export class Bridge {
     return {state:'pending',request_sent:requestSent};
   }
   async stop(account: string, generation: string, logout: boolean, saved?: object|null, boot?: string): Promise<StopOutcome> {
+    account = account.toLowerCase(); generation = generation.toLowerCase();
     if (logout && this.journal) return this.journal.revoke(account,generation,boot ?? '',
       () => this.stopInner(account,generation,logout,saved));
     return this.stopInner(account,generation,logout,saved);
   }
   private async stopInner(account: string, generation: string, logout: boolean, saved?: object|null): Promise<StopOutcome> {
-    const key = this.generationKey(account,generation);
-    if (logout) {
-      this.revoked.add(key);
-      if (this.currentGenerations.get(account) === generation) this.currentGenerations.delete(account);
-    }
-    let cleanup = this.cleanups.get(key);
+    if (logout) this.revoked.add(this.generationKey(account,generation));
+    const active = this.sessions.get(account);
+    const existing = this.cleanups.get(account);
+    if (!logout && active?.generation !== generation && !existing?.has(generation)) return {state:'stopped'};
+    const cleanups = existing ?? new Map<string, Cleanup>();
+    if (!existing) this.cleanups.set(account,cleanups);
+
+    let cleanup = cleanups.get(generation);
     if (!cleanup) {
-      const active = this.sessions.get(account);
-      if (active?.generation === generation) cleanup = this.transferToCleanup(active);
-      else if (!logout) return {state:'stopped'};
+      if (active?.generation === generation) cleanup = this.transferToCleanup(active,cleanups);
       else {
         cleanup = {};
-        this.cleanups.set(key,cleanup);
+        cleanups.set(generation,cleanup);
       }
     }
     const inFlight = cleanup.inFlight;
@@ -395,18 +392,16 @@ export class Bridge {
       if (!logout && !cleanup.session) return {state:'stopped'};
       return {state:'pending',request_sent:false};
     }
-    if (logout && !cleanup.session && saved && !this.journal) {
-      try { cleanup.session = this.logoutSession(account,generation,saved); }
-      catch {
-        this.cleanups.delete(key);
-        return {state:'pending',request_sent:false};
-      }
-    }
     const target = cleanup;
     const outcome = Promise.resolve().then(async (): Promise<StopOutcome> => {
-      if (logout) return this.attemptLogout(target);
+      if (logout) {
+        if (!target.session && saved && !this.journal && !active && cleanups.size === 1) {
+          try { target.session = this.logoutSession(account,generation,saved); }
+          catch { return {state:'pending',request_sent:false}; }
+        }
+        return this.attemptLogout(target);
+      }
       if (!await this.closeCleanup(target)) return {state:'pending',request_sent:false};
-      if (this.currentGenerations.get(account) === generation) this.currentGenerations.delete(account);
       return {state:'stopped'};
     });
     target.inFlight = {logout,outcome};
@@ -414,7 +409,10 @@ export class Bridge {
       return await outcome;
     } finally {
       target.inFlight = undefined;
-      if (!target.session) this.cleanups.delete(key);
+      if (!target.session) {
+        cleanups.delete(generation);
+        if (!cleanups.size) this.cleanups.delete(account);
+      }
     }
   }
 }

@@ -181,7 +181,7 @@ test('a contact grant is revoked immediately and scoped to one live session', as
   assert.deepEqual(calls.filter(c=>c.route==='message').map(c=>c.body.message_id),['permitted']);
   await assert.rejects(bridge.send(account,generation,peer,'reply'));
 });
-test('revoked generations cannot restart and an old stop retry cannot stop a concurrent relink', async () => {
+test('revoked generations cannot restart and an old stop retry leaves a later relink intact', async () => {
   let releaseLogout!: () => void;
   let startedLogout!: () => void;
   const logoutStarted = new Promise<void>(resolve => { startedLogout = resolve; });
@@ -198,21 +198,82 @@ test('revoked generations cannot restart and an old stop retry cannot stop a con
   const stopping = bridge.stop(account,generation,true);
   await logoutStarted;
   const duplicate = bridge.stop(account,generation,true);
-  await bridge.start(account,relinkGeneration,null,[]);
+  await assert.rejects(bridge.start(account,relinkGeneration,null,[]));
   releaseLogout();
   assert.deepEqual(await Promise.all([stopping,duplicate]),[
     {state:'pending',request_sent:true},{state:'pending',request_sent:true}
   ]);
   assert.equal(logoutCalls,1);
+  await bridge.start(account,relinkGeneration,null,[]);
 
   // The first stop response may have been lost. Its retry remains scoped to
   // the old generation after the new session is active.
   assert.deepEqual(await bridge.stop(account,generation,true,saved as object),{
-    state:'pending',request_sent:true
+    state:'pending',request_sent:false
   });
-  assert.equal(logoutCalls,2);
+  assert.equal(logoutCalls,1);
   assert.equal(bridge.sessions.get(account)?.generation,relinkGeneration);
   await assert.rejects(bridge.start(account,generation,null,[]));
+});
+
+test('a timed-out logout fences every generation of the account until its transport closes', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'wa-relink-test-'));
+  const path = join(dir,'journal');
+  writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const targetAccount = 'a0000000-0000-4000-8000-000000000001';
+  const ev = new EventEmitter();
+  const ws = Object.assign(new EventEmitter(), {isClosed:false, isClosing:false, close() {}});
+  let sockets = 0;
+  let logoutAttempts = 0;
+  let closeAttempts = 0;
+  const bridge = new Bridge(auth,async () => {}, state => {
+    state.creds.me = {id:owner,name:'synthetic'};
+    if (++sockets === 1) return {
+      ev, ws, user:{id:owner},
+      async logout() { logoutAttempts++; await new Promise<void>(() => {}); },
+      async end() {
+        ws.isClosing = true;
+        ev.emit('connection.update',{connection:'close'});
+        if (++closeAttempts === 2) {
+          ws.isClosing = false;
+          ws.isClosed = true;
+          ws.emit('close');
+        }
+      },
+      async sendMessage() { return {}; }
+    } as unknown as ReturnType<typeof defaultSocket>;
+    const newEvents = new EventEmitter();
+    return {
+      ev:newEvents, ws:transportFor(newEvents), user:{id:owner}, async logout() {},
+      async end() { newEvents.emit('connection.update',{connection:'close'}); },
+      async sendMessage() { return {}; }
+    } as unknown as ReturnType<typeof defaultSocket>;
+  },5,journal);
+  await bridge.start(targetAccount,generation,null,[],journal.boot);
+  ev.emit('connection.update',{connection:'open'});
+  await tick();
+  assert.deepEqual(await bridge.stop(targetAccount,generation,true,null,journal.boot),{
+    state:'pending',request_sent:false
+  });
+  assert.equal(ws.isClosed,false);
+  await assert.rejects(bridge.start(targetAccount,other,null,[],journal.boot));
+  await assert.rejects(bridge.start(targetAccount.toUpperCase(),other,null,[],journal.boot));
+  assert.equal(sockets,1);
+  await bridge.start(account,other,null,[],journal.boot);
+  assert.deepEqual(await bridge.stop(targetAccount,generation,true,null,journal.boot),{
+    state:'pending',request_sent:false
+  });
+  assert.equal(closeAttempts,2);
+  assert.equal(logoutAttempts,1);
+  assert.equal(ws.isClosed,true);
+  assert.equal(sockets,2);
+  await assert.rejects(bridge.start(targetAccount,generation,null,[],journal.boot));
+  await assert.rejects(bridge.start(targetAccount,other,null,[],generation));
+  await bridge.start(targetAccount,other,null,[],journal.boot);
+  assert.equal(sockets,3);
+  assert.equal(bridge.sessions.get(targetAccount)?.generation,other);
 });
 test('a fresh bridge retries logout from saved auth and never confirms an offline attempt', async () => {
   const source = fixture();

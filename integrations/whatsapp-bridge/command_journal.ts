@@ -41,6 +41,8 @@ export class CommandJournal {
         if (r.checksum !== digest(JSON.stringify(entry))) throw new JournalError();
         this.revoked.add(key(entry.account,entry.generation));
       }
+      // A predecessor may have exited after write but before its fsync.
+      fsyncSync(this.fd);
     } catch {
       closeSync(this.fd);
       throw new JournalError();

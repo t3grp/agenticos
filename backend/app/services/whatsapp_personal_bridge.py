@@ -12,8 +12,8 @@ from uuid import UUID
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.clients.whatsapp_personal_bridge import available_for_start
+from app.core.config import settings
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.vault import VaultScope, seal, unseal
 from app.db.models.channel_bot import ChannelBot
