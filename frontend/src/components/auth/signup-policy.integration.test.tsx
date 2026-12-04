@@ -16,7 +16,9 @@ import { BUILT_IN_BRANDING, type Branding } from "@/lib/branding";
  */
 
 const searchParams = { value: new URLSearchParams() };
-afterEach(() => { searchParams.value = new URLSearchParams(); });
+afterEach(() => {
+  searchParams.value = new URLSearchParams();
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => searchParams.value,
@@ -67,7 +69,8 @@ describe("a closed deployment", () => {
     searchParams.value = new URLSearchParams({ returnTo: pending });
     render(<RegisterForm />, { wrapper: branded({ signupMode: "closed" }) });
     expect(screen.getByRole("link", { name: /login/i })).toHaveAttribute(
-      "href", `/login?returnTo=${encodeURIComponent(pending)}`,
+      "href",
+      `/login?returnTo=${encodeURIComponent(pending)}`,
     );
   });
 
