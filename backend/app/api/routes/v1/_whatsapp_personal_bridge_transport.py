@@ -20,10 +20,12 @@ from app.services.whatsapp_bridge_signed_request import (
 
 _MAX_BODY = 4 * 1024 * 1024
 _ZERO = UUID(int=0)
+# Boot lookup and DB effects are not yet fenced by one database transaction.
+_BOOT_REGISTRY_FENCING_READY = False
 
 
 async def _authenticate(request: Request, body: bytes = b"") -> None:
-    if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
+    if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED or not _BOOT_REGISTRY_FENCING_READY:
         raise AuthenticationError(message="Bridge intake is disabled")
     try:
         if request.url.query:
