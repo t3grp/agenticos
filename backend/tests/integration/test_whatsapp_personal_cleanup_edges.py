@@ -444,6 +444,37 @@ async def test_old_erased_tombstone_does_not_hide_new_disconnected_generation(db
     assert old.status == "local_erased"
 
 
+async def test_delayed_old_cleanup_preserves_new_disconnected_generation(db):
+    owner, org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.state = "disconnected"
+    account.auth_state_encrypted = "new-synthetic-ciphertext"
+    old = WhatsAppPersonalCleanup(
+        organization_id=org.id,
+        owner_user_id=owner.id,
+        account_id=account.id,
+        generation=uuid4(),
+        secret_key_version=1,
+        status="pending",
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+    )
+    db.add(old)
+    await db.flush()
+    await WhatsAppPersonalCleanupService()._drop_account_rows(db, old, account)
+    await db.flush()
+    persisted = await cleanup_repo.owner_account(db, organization_id=org.id, user_id=owner.id)
+    assert persisted is not None
+    assert persisted.auth_state_encrypted == "new-synthetic-ciphertext"
+    assert persisted.authorization_generation != old.generation
+
+
 async def test_missing_vault_key_requires_visible_bounded_manual_recovery(db, monkeypatch):
     import app.services.whatsapp_personal_linking as linking
     from app.core.exceptions import ConfigurationError
