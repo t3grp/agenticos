@@ -73,7 +73,9 @@ export function ChatAccounts() {
     }
   }
 
-  const ordinaryAccounts = (accounts ?? []).filter((account) => account.platform !== "whatsapp_personal");
+  const ordinaryAccounts = (accounts ?? []).filter(
+    (account) => account.platform !== "whatsapp_personal",
+  );
 
   return (
     <SectionCard title={t("chatAccounts")} description={t("chatAccountsDescription")}>

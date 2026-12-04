@@ -55,9 +55,10 @@ function mockHooks(status = STATUS, activeOrgId = "org-1") {
   vi.mocked(usePersonalWhatsApp).mockReturnValue(
     personal as unknown as ReturnType<typeof usePersonalWhatsApp>,
   );
-  vi.mocked(useAgents).mockReturnValue(
-    { agents: [agent], isLoading: false } as unknown as ReturnType<typeof useAgents>,
-  );
+  vi.mocked(useAgents).mockReturnValue({
+    agents: [agent],
+    isLoading: false,
+  } as unknown as ReturnType<typeof useAgents>);
   return personal;
 }
 
@@ -144,7 +145,11 @@ describe("personal WhatsApp settings", () => {
     const personal = mockHooks({ ...STATUS, available: false, state: "linked" });
     render(<PersonalWhatsAppCard />);
 
-    expect(screen.getByText("WhatsApp remains linked, but this feature is disabled and messages are not being processed.")).toBeVisible();
+    expect(
+      screen.getByText(
+        "WhatsApp remains linked, but this feature is disabled and messages are not being processed.",
+      ),
+    ).toBeVisible();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Unlink WhatsApp" }));
     await user.click(screen.getByRole("button", { name: "Unlink account" }));

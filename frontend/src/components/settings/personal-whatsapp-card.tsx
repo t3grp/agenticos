@@ -81,8 +81,8 @@ export function PersonalWhatsAppCard() {
             {!status.available &&
               !INACTIVE_GATE_STATES.has(status.state) &&
               status.state !== "linked" && (
-              <p className="text-muted-foreground text-sm">{t("unavailable")}</p>
-            )}
+                <p className="text-muted-foreground text-sm">{t("unavailable")}</p>
+              )}
             {status.unlink_status === "local_erased" && (
               <p className="text-muted-foreground text-sm">{t("localErasedNoProof")}</p>
             )}
@@ -129,14 +129,18 @@ export function PersonalWhatsAppCard() {
             />
           )}
           {state === "unlink_pending" && card.actionError && (
-            <p role="alert" className="text-destructive text-sm">{card.actionError}</p>
+            <p role="alert" className="text-destructive text-sm">
+              {card.actionError}
+            </p>
           )}
           {card.actionError &&
             state !== "unlinked" &&
             state !== "failed" &&
             state !== "unlink_pending" &&
             !cleanupNeeded && (
-              <p role="alert" className="text-destructive text-sm">{card.actionError}</p>
+              <p role="alert" className="text-destructive text-sm">
+                {card.actionError}
+              </p>
             )}
           {cleanupNeeded && (
             <PersonalWhatsAppRecovery

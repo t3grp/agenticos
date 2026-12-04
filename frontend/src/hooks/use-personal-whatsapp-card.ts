@@ -10,7 +10,10 @@ import {
 import { getErrorMessage } from "@/lib/api-error";
 import { useAgents } from "@/hooks/use-agents";
 import { usePersonalWhatsApp } from "@/hooks/use-personal-whatsapp";
-import type { PersonalWhatsAppWarnings, PersonalWhatsAppWarning } from "@/components/settings/personal-whatsapp-consent";
+import type {
+  PersonalWhatsAppWarnings,
+  PersonalWhatsAppWarning,
+} from "@/components/settings/personal-whatsapp-consent";
 
 const EMPTY_WARNINGS: PersonalWhatsAppWarnings = {
   terms_and_number_ban_risk: false,
@@ -96,9 +99,7 @@ export function usePersonalWhatsAppCard() {
     return () => clearInterval(timer);
   }, [qr]);
 
-  const secondsRemaining = qr
-    ? Math.max(0, Math.ceil((Date.parse(qr.expiresAt) - now) / 1000))
-    : 0;
+  const secondsRemaining = qr ? Math.max(0, Math.ceil((Date.parse(qr.expiresAt) - now) / 1000)) : 0;
 
   useEffect(() => {
     if (!qr || secondsRemaining > 0) return;

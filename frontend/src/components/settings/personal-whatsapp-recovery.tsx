@@ -32,7 +32,7 @@ export function PersonalWhatsAppRecovery({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/[0.03] p-4">
+    <div className="border-destructive/30 bg-destructive/[0.03] space-y-3 rounded-lg border p-4">
       <p className="text-destructive text-sm">{t("unlinkFailed")}</p>
       {manualRemovalRequired && (
         <div className="space-y-3">

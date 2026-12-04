@@ -74,7 +74,7 @@ class SignedMtlsHarness:
 
         def run(*args):
             # The executable is resolved locally and every argument is fixed fixture input.
-            subprocess.run(  # noqa: S603
+            subprocess.run(
                 [openssl, *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
 

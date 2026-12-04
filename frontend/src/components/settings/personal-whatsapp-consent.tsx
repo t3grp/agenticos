@@ -1,12 +1,19 @@
 import { useTranslations } from "next-intl";
 
-import { Button, Checkbox, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui";
+import {
+  Button,
+  Checkbox,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui";
 import type { Agent } from "@/types/agents";
 
 export type PersonalWhatsAppWarning =
-  | "terms_and_number_ban_risk"
-  | "full_server_device_access"
-  | "unofficial_protocol_breakage";
+  "terms_and_number_ban_risk" | "full_server_device_access" | "unofficial_protocol_breakage";
 
 export type PersonalWhatsAppWarnings = Record<PersonalWhatsAppWarning, boolean>;
 
@@ -61,7 +68,7 @@ export function PersonalWhatsAppConsent({
         {WARNING_ROWS.map(([key, warning, acceptance]) => {
           const id = `personal-whatsapp-${key}`;
           return (
-            <div key={key} className="flex items-start gap-3 rounded-md bg-muted/40 p-3">
+            <div key={key} className="bg-muted/40 flex items-start gap-3 rounded-md p-3">
               <Checkbox
                 id={id}
                 aria-describedby={`${id}-warning`}
@@ -70,7 +77,9 @@ export function PersonalWhatsAppConsent({
                 className="mt-0.5"
               />
               <div className="min-w-0 space-y-1">
-                <p id={`${id}-warning`} className="text-sm leading-5">{t(warning)}</p>
+                <p id={`${id}-warning`} className="text-sm leading-5">
+                  {t(warning)}
+                </p>
                 <Label htmlFor={id} className="text-muted-foreground text-xs leading-5">
                   {t(acceptance)}
                 </Label>
@@ -100,7 +109,9 @@ export function PersonalWhatsAppConsent({
         {agentsLoading && <p className="text-muted-foreground text-xs">{t("loadingAgents")}</p>}
         {agentsError && (
           <div className="space-y-2">
-            <p role="alert" className="text-destructive text-xs">{agentsError}</p>
+            <p role="alert" className="text-destructive text-xs">
+              {agentsError}
+            </p>
             <Button variant="outline" size="sm" onClick={onRetryAgents}>
               {t("retry")}
             </Button>

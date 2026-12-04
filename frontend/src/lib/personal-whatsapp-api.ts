@@ -13,11 +13,7 @@ export type PersonalWhatsAppState =
   | "manual_removal_required";
 
 export type PersonalWhatsAppUnlinkStatus =
-  | "none"
-  | "pending"
-  | "failed"
-  | "manual_removal_required"
-  | "local_erased";
+  "none" | "pending" | "failed" | "manual_removal_required" | "local_erased";
 
 export interface PersonalWhatsAppStatus {
   available: boolean;
