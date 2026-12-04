@@ -27,6 +27,35 @@ from tests.integration.workflow_run_support import seed_member
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
 
+async def _child_diagnostics(process) -> str:
+    """Read a bounded synthetic-child error without waiting for a live process to exit."""
+    stderr = b""
+    if process.stderr is not None:
+        try:
+            stderr = await asyncio.wait_for(process.stderr.read(4096), 0.25)
+        except TimeoutError:
+            pass
+    detail = stderr.decode(errors="replace").replace(
+        "synthetic-test-secret-0123456789-abcdef", "[redacted]"
+    )
+    return f"child returncode={process.returncode}; stderr={detail!r}"
+
+
+async def _child_ready(process) -> bytes:
+    assert process.stdout is not None
+    try:
+        line = await asyncio.wait_for(process.stdout.readline(), 10)
+    except TimeoutError as error:
+        raise AssertionError(
+            f"child readiness timed out; {await _child_diagnostics(process)}"
+        ) from error
+    if not line.startswith(b"ready:"):
+        raise AssertionError(
+            f"invalid child readiness {line!r}; {await _child_diagnostics(process)}"
+        )
+    return line
+
+
 @pytest.mark.skipif(
     not os.environ.get("WHATSAPP_COMBINED_LOCK") or not os.environ.get("WHATSAPP_COMBINED_NODE"),
     reason="requires the isolated protected synthetic ownership fixture",
@@ -106,9 +135,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
         return process
 
     async def ready(process):
-        assert process.stdout is not None
-        line = await asyncio.wait_for(process.stdout.readline(), 10)
-        assert line.startswith(b"ready:"), line
+        line = await _child_ready(process)
         pid = int(line.removeprefix(b"ready:"))
         node_pids.append(pid)
         return pid
@@ -160,19 +187,27 @@ async def test_paused_owned_start_unlink_closure_death_restart(
         # PostgreSQL verifier before running the synthetic socket race.
         baseline = await launch(pause=False, script="server.ts")
         baseline_boot = None
-        async with asyncio.timeout(10):
-            while baseline_boot is None:
-                if baseline.returncode is not None:
-                    raise AssertionError("production entrypoint exited before registration")
-                try:
-                    async with harness.client(timeout=0.5) as client:
-                        response = await client.get(f"{origin}/internal/v1/boot")
-                        if response.status_code == 200:
-                            baseline_boot = response.json()["boot_id"]
-                        else:
-                            await asyncio.sleep(0.05)
-                except httpx.HTTPError:
-                    await asyncio.sleep(0.05)
+        try:
+            async with asyncio.timeout(10):
+                while baseline_boot is None:
+                    if baseline.returncode is not None:
+                        raise AssertionError(
+                            f"production entrypoint exited before registration; "
+                            f"{await _child_diagnostics(baseline)}"
+                        )
+                    try:
+                        async with harness.client(timeout=0.5) as client:
+                            response = await client.get(f"{origin}/internal/v1/boot")
+                            if response.status_code == 200:
+                                baseline_boot = response.json()["boot_id"]
+                            else:
+                                await asyncio.sleep(0.05)
+                    except httpx.HTTPError:
+                        await asyncio.sleep(0.05)
+        except TimeoutError as error:
+            raise AssertionError(
+                f"boot registration timed out; {await _child_diagnostics(baseline)}"
+            ) from error
         from uuid import UUID
 
         from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeClient
@@ -499,9 +534,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
     try:
         await harness.start_bridge_proxy(port, handler=forward)
         origin = f"https://127.0.0.1:{harness.bridge_port}"
-        assert process.stdout is not None
-        line = await asyncio.wait_for(process.stdout.readline(), 10)
-        assert line.startswith(b"ready:"), line
+        await _child_ready(process)
         async with harness.client(timeout=10) as client:
             boot = (await client.get(f"{origin}/internal/v1/boot")).json()["boot_id"]
             response = await client.post(
@@ -976,9 +1009,7 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
                 process.stderr.read(), 10
             )
             return process, None
-        assert process.stdout is not None
-        line = await asyncio.wait_for(process.stdout.readline(), 10)
-        assert line.startswith(b"ready:"), line
+        line = await _child_ready(process)
         return process, int(line.removeprefix(b"ready:"))
 
     async def kill_group(process):

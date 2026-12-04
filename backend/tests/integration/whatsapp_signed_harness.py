@@ -95,6 +95,12 @@ class SignedMtlsHarness:
             "1",
             "-subj",
             "/CN=synthetic-test-ca",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE",
+            "-addext",
+            "keyUsage=critical,keyCertSign,cRLSign",
+            "-addext",
+            "subjectKeyIdentifier=hash",
         )
         for role in ("server", "client"):
             run(
@@ -111,9 +117,15 @@ class SignedMtlsHarness:
             )
             ext = self.directory / f"{role}.ext"
             ext.write_text(
-                "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n"
-                if role == "server"
-                else "extendedKeyUsage=clientAuth\n"
+                "basicConstraints=critical,CA:FALSE\n"
+                "keyUsage=critical,digitalSignature,keyEncipherment\n"
+                "subjectKeyIdentifier=hash\n"
+                "authorityKeyIdentifier=keyid,issuer\n"
+                + (
+                    "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n"
+                    if role == "server"
+                    else "extendedKeyUsage=clientAuth\n"
+                )
             )
             run(
                 "x509",
