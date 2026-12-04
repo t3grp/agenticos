@@ -1,20 +1,16 @@
 """Private bridge callbacks; never expose credential-bearing validation details."""
 
-import asyncio
-import secrets
 from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, ConfigDict, JsonValue, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue, StrictBool
 
 from app.api.deps import DBSession
-from app.core.config import settings
-from app.core.exceptions import AuthenticationError, BadRequestError
+from app.api.routes.v1._whatsapp_personal_bridge_transport import _authenticate, _body
 from app.services.whatsapp_personal_bridge import WhatsAppPersonalBridgeService
 
 router = APIRouter()
-_MAX_BODY = 4 * 1024 * 1024
 
 
 class Callback(BaseModel):
@@ -44,35 +40,6 @@ class Message(Callback):
     is_self_chat: StrictBool
     from_me: StrictBool
     text: str
-
-
-def _authenticate(request: Request) -> None:
-    if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
-        raise AuthenticationError(message="Bridge intake is disabled")
-    secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value()
-    supplied = request.headers.get("authorization", "")
-    if len(secret.encode()) < 32 or not secrets.compare_digest(
-        supplied.encode(), ("Bearer " + secret).encode()
-    ):
-        raise AuthenticationError(message="Invalid bridge credential")
-
-
-async def _body(request: Request, model: type[Callback]) -> Callback:
-    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-        raise BadRequestError(message="Invalid bridge payload")
-    body = bytearray()
-    try:
-        async with asyncio.timeout(10):
-            async for chunk in request.stream():
-                if len(body) + len(chunk) > _MAX_BODY:
-                    raise BadRequestError(message="Invalid bridge payload")
-                body.extend(chunk)
-    except TimeoutError:
-        raise BadRequestError(message="Invalid bridge payload") from None
-    try:
-        return model.model_validate_json(body)
-    except ValidationError:
-        raise BadRequestError(message="Invalid bridge payload") from None
 
 
 @router.get("/sessions", response_model=None)
