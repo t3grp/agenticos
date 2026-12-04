@@ -1016,3 +1016,25 @@ async def test_saving_automatic_participation_rotates_authority_and_records_the_
 def organization_model_surface(monkeypatch: pytest.MonkeyPatch) -> None:
     """This suite's fake registry represents an organization-key agent."""
     monkeypatch.setattr("app.services.agent_exposure.require_organization_agent", AsyncMock())
+
+
+@pytest.mark.security
+async def test_personal_whatsapp_exposure_cannot_be_created_or_deleted_through_shared_api():
+    agent = _agent()
+    service = _service(agent)
+    personal_bot = _bot(platform="whatsapp_personal")
+    exposure = SimpleNamespace(agent_id=agent.id, surface="whatsapp_personal")
+    with (
+        patch("app.services.agent_exposure.channel_bot_repo") as bots,
+        patch("app.services.agent_exposure.agent_exposure_repo") as exposures,
+    ):
+        bots.get_for_org = AsyncMock(return_value=personal_bot)
+        exposures.get = AsyncMock(return_value=exposure)
+        exposures.create = AsyncMock()
+        exposures.delete = AsyncMock()
+        with pytest.raises(BadRequestError, match="owner-bound setup"):
+            await service.create(_ctx(), agent.id, ExposureCreate(channel_bot_id=personal_bot.id))
+        with pytest.raises(NotFoundError):
+            await service.delete(_ctx(), agent.id, uuid.uuid4())
+        exposures.create.assert_not_awaited()
+        exposures.delete.assert_not_awaited()
