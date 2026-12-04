@@ -20,7 +20,7 @@ async function main() {
   const journal = new CommandJournal(fd);
   const backend = backendClient(origin,secret);
   const bridge = new Bridge(secret,backend.callback,undefined,undefined,journal);
-  await backend.reconcile(bridge);
+  // Recovery is disabled: do not fetch stored credentials until its gate is enabled.
   const server = controlServer(bridge,secret,journal);
   server.listen(port,process.env.WHATSAPP_BRIDGE_BIND ?? '127.0.0.1');
   function stop() {
