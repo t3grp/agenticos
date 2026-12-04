@@ -30,12 +30,12 @@ function transportFor(ev: EventEmitter) {
   return ws;
 }
 
-function fixture(logoutAttempt: () => Promise<void> = async () => {}, journal?: CommandJournal) {
+function fixture(logoutAttempt: () => Promise<void> = async () => {}, journal?: CommandJournal, secret = auth) {
   const ev = new EventEmitter();
   const calls: {route:string; body: Record<string,unknown>}[] = [];
   let logoutCalled = false;
   let socketCount = 0;
-  const bridge = new Bridge(auth, async (route,body) => { calls.push({route,body}); },
+  const bridge = new Bridge(secret, async (route,body) => { calls.push({route,body}); },
     state => {
       state.creds.me = {id:owner,name:'synthetic test device'};
       const firstSocket = socketCount++ === 0;
@@ -865,4 +865,95 @@ test('HTTP replies require current boot and the admitted inbound chat', async t 
   assert.equal((await post('send',payload)).status,403);
   assert.equal((await post('stop',{generation,logout:true,local_proof:true,boot_id:journal.boot})).status,200);
   assert.equal((await post('send',payload)).status,409);
+});
+
+test('a stalled write cannot block revoke or permit closure acknowledgement', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-stalled-send-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const ev = new EventEmitter(); const ws = transportFor(ev);
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const bridge = new Bridge(auth,async () => {},state => {
+    state.creds.me = {id:owner,name:'synthetic'};
+    return {ev,ws,user:{id:owner},async logout() { throw new Error('offline'); },
+      end() { ev.emit('connection.update',{connection:'close'}); },
+      sendMessage() { return pending; }} as unknown as ReturnType<typeof defaultSocket>;
+  },5,journal);
+  await bridge.start(account,generation,null,[],journal.boot);
+  ev.emit('connection.update',{connection:'open'}); await tick();
+  ev.emit('messages.upsert',{type:'notify',messages:[{key:{remoteJid:owner,fromMe:true,id:'in-1'},message:{conversation:'hello'}}]});
+  await tick();
+  const send = bridge.send(account,generation,owner,'reply','in-1',journal.boot);
+  await tick();
+  assert.equal(await bridge.localRevocationProof(account,generation,journal.boot),undefined);
+  assert.equal(ws.isClosed,true);
+  assert.match(readFileSync(path,'utf8'), /"operation":"revoke"/);
+  await assert.rejects(bridge.start(account,generation,null,[],journal.boot));
+  finish(); await send;
+  assert.equal((await bridge.localRevocationProof(account,generation,journal.boot))?.closure,'tracked_closed');
+});
+
+test('persisted reservation blocks redelivery after eviction and owner restart', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-reservation-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  let journal = new CommandJournal(path);
+  const first = fixture(undefined,journal);
+  await first.bridge.start(account,generation,null,[],journal.boot);
+  first.ev.emit('connection.update',{connection:'open'}); await tick();
+  first.inbound(owner,true,'same-id'); await tick();
+  await first.bridge.send(account,generation,owner,'first','same-id',journal.boot);
+  for (let i=0;i<1001;i++) first.inbound(owner,true,`other-${i}`);
+  await tick(); await tick();
+  first.inbound(owner,true,'same-id'); await tick(); await tick();
+  await assert.rejects(first.bridge.send(account,generation,owner,'duplicate','same-id',journal.boot));
+  journal.close(); journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const restarted = fixture(undefined,journal,'synthetic-rotated-secret');
+  await restarted.bridge.start(account,generation,null,[],journal.boot);
+  restarted.ev.emit('connection.update',{connection:'open'}); await tick();
+  restarted.inbound(owner,true,'same-id'); await tick();
+  await assert.rejects(restarted.bridge.send(account,generation,owner,'duplicate','same-id',journal.boot));
+  const records = readFileSync(path,'utf8');
+  assert.doesNotMatch(records,/s\.whatsapp\.net|same-id/);
+});
+
+test('pacing refusal leaves the same inbound unreserved for a later send', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-pacing-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const {bridge,ev,inbound} = fixture(undefined,journal);
+  await bridge.start(account,generation,null,[],journal.boot);
+  ev.emit('connection.update',{connection:'open'}); await tick();
+  inbound(owner,true,'first'); inbound(owner,true,'paced'); await tick(); await tick();
+  await bridge.send(account,generation,owner,'first','first',journal.boot);
+  await assert.rejects(bridge.send(account,generation,owner,'later','paced',journal.boot),
+    (error: unknown) => error instanceof Error && 'status' in error && error.status === 429);
+  assert.equal(readFileSync(path,'utf8').trim().split('\n').length,1);
+  await new Promise(resolve => setTimeout(resolve,1550));
+  await bridge.send(account,generation,owner,'later','paced',journal.boot);
+  assert.equal(readFileSync(path,'utf8').trim().split('\n').length,2);
+});
+
+test('a synchronous vendor throw keeps closure proof pending', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-send-throw-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const ev = new EventEmitter(); const ws = transportFor(ev);
+  const bridge = new Bridge(auth,async () => {},state => {
+    state.creds.me = {id:owner,name:'synthetic'};
+    return {ev,ws,user:{id:owner},async logout() {},end() { ev.emit('connection.update',{connection:'close'}); },
+      sendMessage() { throw new Error('unknown write'); }} as unknown as ReturnType<typeof defaultSocket>;
+  },5,journal);
+  await bridge.start(account,generation,null,[],journal.boot);
+  ev.emit('connection.update',{connection:'open'}); await tick();
+  ev.emit('messages.upsert',{type:'notify',messages:[{key:{remoteJid:owner,fromMe:true,id:'in-throw'},message:{conversation:'hello'}}]});
+  await tick();
+  await assert.rejects(bridge.send(account,generation,owner,'reply','in-throw',journal.boot));
+  assert.equal(await bridge.localRevocationProof(account,generation,journal.boot),undefined);
+  assert.equal(ws.isClosed,true);
+  assert.match(readFileSync(path,'utf8'), /"operation":"revoke"/);
 });

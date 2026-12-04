@@ -169,6 +169,22 @@ class ChannelMessage(Payload):
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
 
 
+class DeferredWhatsAppReply(Payload):
+    """One definitely unsubmitted personal reply, retried without rerunning the agent."""
+
+    organization_id: UUID
+    bot_id: UUID
+    generation: UUID
+    chat_id: str
+    reply_to: str
+    text: str
+    expires_at: datetime
+
+
+class DeferredWhatsAppReplyResult(BaseModel):
+    delivery: Literal["deferred", "submitted", "expired", "refused"]
+
+
 class StartWhatsAppPersonal(Payload):
     """Start one consented personal account generation; no credential payload."""
 
@@ -1249,6 +1265,16 @@ DELIVER_CHANNEL_REPLY = Task(
     retry_refusal="Check whether the answer arrived before sending the saved response again",
 )
 
+DEFERRED_WHATSAPP_REPLY = Task(
+    kind="deferred-whatsapp-reply",
+    payload_type=DeferredWhatsAppReply,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(minutes=2),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="A submitted reply may already have reached the channel",
+)
+
 DELIVER_CHANNEL_HANDBACK = Task(
     kind="deliver-channel-handback",
     payload_type=ChannelHandback,
@@ -1292,6 +1318,7 @@ TASKS: dict[str, TaskKind] = {
         PROCESS_CHANNEL_DELIVERY,
         PROCESS_EMAIL_DELIVERY,
         DELIVER_CHANNEL_REPLY,
+        DEFERRED_WHATSAPP_REPLY,
         DELIVER_CHANNEL_HANDBACK,
         ROUTINE_CHAT_ANSWER,
         MOVE_PROJECT_WORKSPACE,

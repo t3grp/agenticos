@@ -252,3 +252,536 @@ async def test_paused_owned_start_unlink_closure_death_restart(
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@pytest.mark.skipif(
+    not os.environ.get("WHATSAPP_COMBINED_LOCK") or not os.environ.get("WHATSAPP_COMBINED_NODE"),
+    reason="requires the isolated protected synthetic ownership fixture",
+)
+async def test_real_admission_http_lost_response_writes_fake_socket_once(
+    db: AsyncSession, engine: AsyncEngine, monkeypatch
+):
+    import json
+    from uuid import uuid4
+
+    from pydantic import SecretStr
+
+    from app.clients import whatsapp_personal_bridge as bridge_client
+    from app.db import session as sessions
+    from app.db.models.channel_bot import ChannelBot
+    from app.repositories import channel_identity
+    from app.services.channel_bot import seal_bot_token, unseal_bot_token
+    from app.services.channels.base import OutgoingMessage
+    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
+
+    lock = os.environ["WHATSAPP_COMBINED_LOCK"]
+    node = os.environ["WHATSAPP_COMBINED_NODE"]
+    bridge_dir = Path(lock).parent
+    assert bridge_dir == Path("/bridge-ownership-proof")
+    secret = "synthetic-test-secret-0123456789-abcdef"
+    owner, org = await seed_member(db)
+    org.whatsapp_personal_enabled = True
+    account_id, generation = uuid4(), uuid4()
+    marker = json.dumps(
+        {
+            "version": 1,
+            "account_id": str(account_id),
+            "generation": str(generation),
+            "organization_id": str(org.id),
+            "owner_user_id": str(owner.id),
+        }
+    )
+    sealed = seal_bot_token(marker, organization_id=org.id)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted=sealed.ciphertext,
+        secret_key_version=sealed.key_version,
+        account_id=account_id,
+        generation=generation,
+    )
+    account.state = "authenticated"
+    account.self_jid = "1@s.whatsapp.net"
+    await channel_identity.create(
+        db,
+        platform="whatsapp_personal",
+        platform_user_id=account.self_jid,
+        server_url=str(account_id),
+        user_id=owner.id,
+    )
+    bot = await db.get(ChannelBot, account_id)
+    assert bot is not None
+    token = unseal_bot_token(bot)
+    await db.commit()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def worker_db():
+        async with factory() as session, session.begin():
+            yield session
+
+    delivered = threading.Event()
+    message_count = 0
+
+    class Backend(SyntheticBackend):
+        def do_POST(self):
+            nonlocal message_count
+            if self.path.endswith("/message"):
+                message_count += 1
+                if message_count == 2:
+                    delivered.set()
+            self.send_response(204)
+            self.end_headers()
+
+    backend = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Backend)
+    thread = threading.Thread(target=backend.serve_forever, daemon=True)
+    thread.start()
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+    headers = {"authorization": f"Bearer {secret}"}
+    process = await asyncio.create_subprocess_exec(
+        "sudo",
+        "-n",
+        "-u",
+        "nobody",
+        "env",
+        f"WHATSAPP_BRIDGE_LOCK_PATH={lock}",
+        f"WHATSAPP_BRIDGE_JOURNAL_PATH={lock}.journal",
+        f"WHATSAPP_BRIDGE_SHARED_SECRET={secret}",
+        f"BACKEND_URL=http://127.0.0.1:{backend.server_port}",
+        f"WHATSAPP_BRIDGE_PORT={port}",
+        "WHATSAPP_TEST_REPLY=1",
+        "/usr/bin/python3",
+        "process_ownership.py",
+        "exec",
+        node,
+        "--import",
+        "./quiet.ts",
+        "synthetic_owned_start.ts",
+        cwd=str(bridge_dir),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    proxy = None
+    pending = None
+    writes = 0
+    paused = asyncio.Event()
+    resume = asyncio.Event()
+
+    async def forward(reader, writer):
+        nonlocal writes
+        upstream_writer = None
+        try:
+            request_head = await reader.readuntil(b"\r\n\r\n")
+            length = next(
+                (
+                    int(line.split(b":", 1)[1])
+                    for line in request_head.split(b"\r\n")
+                    if line.lower().startswith(b"content-length:")
+                ),
+                0,
+            )
+            body = await reader.readexactly(length)
+            if b"synthetic-late" in body:
+                paused.set()
+                await resume.wait()
+            upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", port)
+            upstream_writer.write(request_head + body)
+            await upstream_writer.drain()
+            response_head = await upstream_reader.readuntil(b"\r\n\r\n")
+            size = next(
+                (
+                    int(line.split(b":", 1)[1])
+                    for line in response_head.split(b"\r\n")
+                    if line.lower().startswith(b"content-length:")
+                ),
+                0,
+            )
+            response_body = (
+                await upstream_reader.readuntil(b"\r\n0\r\n\r\n")
+                if b"transfer-encoding: chunked" in response_head.lower()
+                else await upstream_reader.readexactly(size)
+            )
+            is_send = (
+                request_head.startswith(b"POST ") and b"/send " in request_head.split(b"\r\n", 1)[0]
+            )
+            if is_send:
+                writes += 1
+            if not is_send or writes > 1:
+                lines = [
+                    line
+                    for line in response_head.split(b"\r\n")
+                    if line and not line.lower().startswith(b"connection:")
+                ]
+                writer.write(b"\r\n".join(lines) + b"\r\nConnection: close\r\n\r\n" + response_body)
+                await writer.drain()
+        finally:
+            if upstream_writer is not None:
+                upstream_writer.close()
+                await upstream_writer.wait_closed()
+            writer.close()
+            await writer.wait_closed()
+
+    try:
+        assert process.stdout is not None
+        line = await asyncio.wait_for(process.stdout.readline(), 10)
+        assert line.startswith(b"ready:"), line
+        async with httpx.AsyncClient(timeout=10) as client:
+            boot = (await client.get(f"{origin}/internal/v1/boot", headers=headers)).json()[
+                "boot_id"
+            ]
+            response = await client.post(
+                f"{origin}/internal/v1/accounts/{account_id}/start",
+                headers=headers,
+                json={"generation": str(generation), "boot_id": boot, "allowed_chats": []},
+            )
+            assert response.status_code == 200
+        assert await asyncio.wait_for(process.stdout.readline(), 10) == b"socket-created\n"
+        assert await asyncio.to_thread(delivered.wait, 10)
+        proxy = await asyncio.start_server(forward, "127.0.0.1", 0)
+        proxy_port = proxy.sockets[0].getsockname()[1]
+        monkeypatch.setattr(sessions, "get_worker_db_context", worker_db)
+        monkeypatch.setattr(bridge_client, "_origin", lambda **_: f"http://127.0.0.1:{proxy_port}")
+        monkeypatch.setattr(bridge_client.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+        monkeypatch.setattr(
+            bridge_client.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(secret)
+        )
+        message = OutgoingMessage(
+            platform_chat_id="1@s.whatsapp.net",
+            text="synthetic reply",
+            reply_to_message_id="synthetic-inbound",
+        )
+        adapter = WhatsAppPersonalAdapter()
+        with pytest.raises(bridge_client.WhatsAppPersonalBridgeError, match="send_unconfirmed"):
+            await adapter.send_message(token, message)
+        assert await asyncio.wait_for(process.stdout.readline(), 10) == b"socket-write\n"
+        with pytest.raises(bridge_client.WhatsAppPersonalBridgeError, match="send_unconfirmed"):
+            await adapter.send_message(token, message)
+        assert writes == 2
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(process.stdout.readline(), 0.3)
+
+        # This sender passed database admission but has not reached the bridge.
+        late = OutgoingMessage(
+            platform_chat_id="1@s.whatsapp.net",
+            text="late answer",
+            reply_to_message_id="synthetic-late",
+        )
+        pending = asyncio.create_task(adapter.send_message(token, late))
+        await asyncio.wait_for(paused.wait(), 10)
+        async with factory() as unlink_db, unlink_db.begin():
+            accepted = await WhatsAppPersonalLinkingService(unlink_db).unlink(
+                AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
+            )
+            assert accepted.state == "unlink_pending"
+        async with httpx.AsyncClient(timeout=10) as client:
+            closed = await client.post(
+                f"{origin}/internal/v1/accounts/{account_id}/stop",
+                headers=headers,
+                json={
+                    "generation": str(generation),
+                    "boot_id": boot,
+                    "logout": True,
+                    "local_proof": True,
+                },
+            )
+            assert closed.status_code == 200
+            assert closed.json()["closure"] == "tracked_closed"
+            assert closed.json()["revocation"] == "fsynced"
+        assert await asyncio.wait_for(process.stdout.readline(), 10) == b"socket-closed\n"
+        resume.set()
+        with pytest.raises(bridge_client.WhatsAppPersonalBridgeError, match="send_unconfirmed"):
+            await asyncio.wait_for(pending, 10)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(process.stdout.readline(), 0.3)
+    finally:
+        resume.set()
+        if pending is not None and not pending.done():
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+        if proxy is not None:
+            proxy.close()
+            await proxy.wait_closed()
+        if process.returncode is None:
+            killer = await asyncio.create_subprocess_exec(
+                "sudo", "-n", "kill", "-KILL", "--", f"-{process.pid}"
+            )
+            await killer.wait()
+            await asyncio.wait_for(process.wait(), 10)
+        backend.shutdown()
+        backend.server_close()
+        thread.join()
+
+
+@pytest.mark.parametrize("branch", ["command", "rate_limit", "turn", "turn_failure", "workflow"])
+async def test_real_postgres_admission_releases_locks_before_reply(
+    db: AsyncSession, engine: AsyncEngine, monkeypatch, branch
+):
+    import json
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeClient
+    from app.core.config import settings
+    from app.core.exceptions import BadRequestError
+    from app.db import session as sessions
+    from app.repositories import channel_identity
+    from app.services.channel_bot import seal_bot_token
+    from app.services.channels import observation, router
+    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
+    from app.worker.jobs import ChannelMessage
+    from app.worker.tasks import channel_tasks
+
+    owner, org = await seed_member(db)
+    org.whatsapp_personal_enabled = True
+    account_id, generation = uuid4(), uuid4()
+    marker = json.dumps(
+        {
+            "version": 1,
+            "account_id": str(account_id),
+            "generation": str(generation),
+            "organization_id": str(org.id),
+            "owner_user_id": str(owner.id),
+        }
+    )
+    sealed = seal_bot_token(marker, organization_id=org.id)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted=sealed.ciphertext,
+        secret_key_version=sealed.key_version,
+        account_id=account_id,
+        generation=generation,
+    )
+    account.state = "authenticated"
+    account.self_jid = "1@s.whatsapp.net"
+    identity = await channel_identity.create(
+        db,
+        platform="whatsapp_personal",
+        platform_user_id=account.self_jid,
+        server_url=str(account_id),
+        user_id=owner.id,
+    )
+    await db.commit()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def managed():
+        async with factory() as session:
+            try:
+                yield session
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    async def lock_during_command(_self, _text, incoming, _bot, session, _identity, _admit):
+        # Simulate a command or preceding route step that takes the joined row locks.
+        await WhatsAppPersonalBridgeService(session).authorize_queued(
+            account_id, generation, incoming.platform_chat_id, incoming.platform_user_id
+        )
+        return "synthetic command" if branch == "command" else None
+
+    async def route(incoming, session):
+        instance = router.ChannelMessageRouter()
+        if branch in ("turn", "turn_failure"):
+            from app.repositories import channel_bot_repo
+            from app.services.channels.mentions import AnsweredTurn
+
+            bot = await channel_bot_repo.get_for_inbound(session, account_id)
+
+            async def answer():
+                await WhatsAppPersonalBridgeService(session).authorize_queued(
+                    account_id, generation, incoming.platform_chat_id, incoming.platform_user_id
+                )
+                if branch == "turn_failure":
+                    raise BadRequestError(message="synthetic refusal")
+                return AnsweredTurn(text="synthetic answer")
+
+            await instance._run_turn(
+                bot,
+                incoming,
+                session,
+                run=answer(),
+                handle=lambda: None,
+                files=[],
+                file_refusals=[],
+            )
+        elif branch == "workflow":
+            from app.repositories import channel_bot_repo
+            from app.services.workflow_execution.exceptions import WorkflowAdmissionQuotaError
+
+            bot = await channel_bot_repo.get_for_inbound(session, account_id)
+
+            async def refuse_workflow(_self, _bot, event, *, sender_user_id):
+                await WhatsAppPersonalBridgeService(session).authorize_queued(
+                    account_id, generation, event.platform_chat_id, event.platform_user_id
+                )
+                raise WorkflowAdmissionQuotaError(
+                    scope="organization", limit=1, outstanding=1, requested=1
+                )
+
+            monkeypatch.setattr(
+                router.WorkflowExposureService, "receive_channel_message", refuse_workflow
+            )
+            await instance._start_workflow(bot, incoming, identity, session, files=[])
+        else:
+            await instance._route_inner(incoming, session)
+
+    monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    monkeypatch.setattr(channel_tasks, "get_db_context", managed)
+    monkeypatch.setattr(sessions, "get_worker_db_context", managed)
+    monkeypatch.setattr(channel_tasks, "_route_inbound", route)
+    monkeypatch.setattr(observation, "observe", AsyncMock())
+    monkeypatch.setattr(router.ChannelMessageRouter, "resolve_addressing", AsyncMock())
+    monkeypatch.setattr(router.ChannelMessageRouter, "_check_access", lambda *_: None)
+    monkeypatch.setattr(
+        router.ChannelMessageRouter, "_resolve_identity", AsyncMock(return_value=identity)
+    )
+    monkeypatch.setattr(router.ChannelMessageRouter, "_handle_command", lock_during_command)
+    monkeypatch.setattr(
+        router.ChannelMessageRouter, "_sender_is_active_member", AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(
+        router.ChannelMessageRouter, "_resolve_session", AsyncMock(return_value=object())
+    )
+    monkeypatch.setattr(
+        router.ChannelMessageRouter,
+        "_check_rate_limit",
+        AsyncMock(side_effect=BadRequestError(message="synthetic rate limit")),
+    )
+    monkeypatch.setattr(router, "get_adapter", lambda _: WhatsAppPersonalAdapter())
+    send = AsyncMock(return_value="synthetic-outbound")
+    monkeypatch.setattr(WhatsAppPersonalBridgeClient, "send", send)
+    job = ChannelMessage(
+        receipt_id=uuid4(),
+        organization_id=org.id,
+        bot_id=account_id,
+        authorization_generation=generation,
+        platform="whatsapp_personal",
+        platform_user_id="1@s.whatsapp.net",
+        platform_chat_id="1@s.whatsapp.net",
+        chat_type="private",
+        text="synthetic",
+        message_id="synthetic-inbound",
+    )
+    await asyncio.wait_for(channel_tasks.process_channel_message(job), timeout=5)
+    send.assert_awaited_once()
+
+
+async def test_real_postgres_selected_peer_removal_blocks_later_send(db: AsyncSession, monkeypatch):
+    import json
+
+    from sqlalchemy import delete
+
+    from app.core.config import settings
+    from app.core.vault import VaultScope, seal
+    from app.db.models.organization import OrganizationMember
+    from app.repositories import channel_identity
+
+    owner, org = await seed_member(db)
+    peer, _ = await seed_member(db)
+    org.whatsapp_personal_enabled = True
+    db.add(OrganizationMember(organization_id=org.id, user_id=peer.id, role="member"))
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.state = "authenticated"
+    account.self_jid = "1@s.whatsapp.net"
+    account.allowed_chats_encrypted = seal(
+        json.dumps(["2@s.whatsapp.net"]),
+        scope=VaultScope.channel_account(
+            organization_id=org.id, account_id=account.id, owner_user_id=owner.id
+        ),
+        key_version=account.secret_key_version,
+    ).ciphertext
+    await channel_identity.create(
+        db,
+        platform="whatsapp_personal",
+        platform_user_id="2@s.whatsapp.net",
+        server_url=str(account.id),
+        user_id=peer.id,
+    )
+    monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    service = WhatsAppPersonalBridgeService(db)
+    await service.authorize_queued(
+        account.id, account.authorization_generation, "2@s.whatsapp.net", "2@s.whatsapp.net"
+    )
+    await db.execute(
+        delete(OrganizationMember).where(
+            OrganizationMember.organization_id == org.id, OrganizationMember.user_id == peer.id
+        )
+    )
+    await db.flush()
+    with pytest.raises(AuthorizationError):
+        await service.authorize_queued(
+            account.id, account.authorization_generation, "2@s.whatsapp.net", "2@s.whatsapp.net"
+        )
+
+
+async def test_real_postgres_pacing_queue_persists_and_redacts_terminal_payload(
+    db: AsyncSession, engine: AsyncEngine, monkeypatch
+):
+    from uuid import uuid4
+
+    from sqlalchemy import select
+
+    from app.db.models.background_job import BackgroundJob
+    from app.repositories import background_job as job_repo
+    from app.services.channels import whatsapp_pacing
+
+    owner, org = await seed_member(db)
+    await db.commit()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def managed():
+        async with factory() as session:
+            try:
+                yield session
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+    monkeypatch.setattr(whatsapp_pacing, "get_db_context", managed)
+    account, generation = uuid4(), uuid4()
+    assert await whatsapp_pacing.defer_reply(
+        organization_id=org.id,
+        bot_id=account,
+        generation=generation,
+        chat_id="1@s.whatsapp.net",
+        reply_to="synthetic-inbound",
+        text="synthetic answer",
+    )
+    async with managed() as session:
+        result = await session.execute(
+            select(BackgroundJob).where(BackgroundJob.kind == "deferred-whatsapp-reply")
+        )
+        job = result.scalar_one()
+        assert job.status == "queued" and job.max_attempts == 1
+        assert job.payload["reply_to"] == "synthetic-inbound"
+        job.status = "running"
+        job.attempts = 1
+        await session.flush()
+        assert await job_repo.complete(session, job.id, fence=1)
+    async with managed() as session:
+        job = (
+            await session.execute(
+                select(BackgroundJob).where(BackgroundJob.kind == "deferred-whatsapp-reply")
+            )
+        ).scalar_one()
+        assert job.status == "succeeded"
+        assert job.payload["chat_id"] == job.payload["reply_to"] == job.payload["text"] == ""

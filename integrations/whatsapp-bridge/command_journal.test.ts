@@ -101,3 +101,17 @@ test('failed socket closure remains revoked and retryable', async t => {
   assert.equal(await journal.revoke(account,generation,journal.boot,async () => 'closed'),'closed');
   journal.close();
 });
+
+test('a full journal fences starts but still attempts closure without proof', async t => {
+  const path = fixture(t); const journal = new CommandJournal(path);
+  t.after(() => journal.close());
+  fs.truncateSync(path,16 * 1024 * 1024);
+  let closed = 0;
+  await assert.rejects(journal.revoke(account,generation,journal.boot,async () => { closed++; }),JournalError);
+  assert.equal(closed,1);
+  await assert.rejects(journal.start(account,generation,journal.boot,async () => {}),JournalError);
+  await assert.rejects(journal.revoke(account,generation,journal.boot,async () => { closed++; }),JournalError);
+  assert.equal(closed,2);
+  await assert.rejects(journal.revoke(account,generation,'00000000-0000-4000-8000-000000000099',async () => { closed++; }),JournalError);
+  assert.equal(closed,2);
+});

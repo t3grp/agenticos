@@ -20,6 +20,7 @@ from app.db.models.channel_bot import ChannelBot
 from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
 from app.repositories import channel_bot as channel_bot_repo
 from app.repositories import channel_identity as identity_repo
+from app.repositories import member as member_repo
 from app.repositories import whatsapp_personal_bridge as bridge_repo
 from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter, direct_jid
 
@@ -108,6 +109,10 @@ class WhatsAppPersonalBridgeService:
             identity is None
             or not identity.is_active
             or identity.user_id in (None, account.owner_user_id)
+            or await member_repo.get_active(
+                self.db, organization_id=account.organization_id, user_id=identity.user_id
+            )
+            is None
         ):
             raise AuthorizationError(message="Bridge message is not authorized")
 

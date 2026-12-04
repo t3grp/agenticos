@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Only account/generation UUIDs and the revocation operation are persisted.
+// Persist account/generation UUIDs, revocations and send-attempt digests.
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, writeSync } from 'node:fs';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-type Operation = 'revoke';
-type Entry = {account:string; generation:string; operation:Operation};
+type Revoke = {account:string; generation:string; operation:'revoke'};
+type Send = {account:string; generation:string; operation:'send'; send_key:string};
+type Entry = Revoke | Send;
+const MAX_BYTES = 16 * 1024 * 1024;
+const SEND_KEY = /^[a-f0-9]{64}$/;
 function key(account: string, generation: string) { return `${account}:${generation}`; }
 function valid(value: unknown): value is string { return typeof value === 'string' && UUID.test(value); }
 function digest(body: string) { return createHash('sha256').update(body).digest('hex'); }
@@ -19,6 +22,7 @@ export class CommandJournal {
   readonly boot = randomUUID();
   private readonly fd: number;
   private readonly revoked = new Set<string>();
+  private readonly attempts = new Set<string>();
   private readonly queues = new Map<string, Promise<void>>();
   private poisoned = false;
 
@@ -26,20 +30,26 @@ export class CommandJournal {
     this.fd = typeof path === 'number' ? path : openSync(path, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW);
     try {
       const stat = fstatSync(this.fd);
-      if (!stat.isFile() || stat.size > 16 * 1024 * 1024) throw new JournalError();
+      if (!stat.isFile() || stat.size > MAX_BYTES) throw new JournalError();
       const bytes = readFileSync(this.fd);
-      if (bytes.length > 16 * 1024 * 1024) throw new JournalError();
+      if (bytes.length > MAX_BYTES) throw new JournalError();
       const text = bytes.toString('utf8');
       if (text && !text.endsWith('\n')) throw new JournalError();
       for (const line of text.split('\n').filter(Boolean)) {
         const record: unknown = JSON.parse(line);
         if (!record || typeof record !== 'object' || Array.isArray(record)) throw new JournalError();
         const r = record as Record<string, unknown>;
-        if (Object.keys(r).sort().join(',') !== 'account,checksum,generation,operation' ||
-            !valid(r.account) || !valid(r.generation) || r.operation !== 'revoke') throw new JournalError();
-        const entry: Entry = {account:r.account,generation:r.generation,operation:'revoke'};
+        if (!valid(r.account) || !valid(r.generation)) throw new JournalError();
+        let entry: Entry;
+        if (r.operation === 'revoke' && Object.keys(r).sort().join(',') === 'account,checksum,generation,operation') {
+          entry = {account:r.account,generation:r.generation,operation:'revoke'};
+        } else if (r.operation === 'send' && Object.keys(r).sort().join(',') === 'account,checksum,generation,operation,send_key' &&
+                   typeof r.send_key === 'string' && SEND_KEY.test(r.send_key)) {
+          entry = {account:r.account,generation:r.generation,operation:'send',send_key:r.send_key};
+        } else throw new JournalError();
         if (r.checksum !== digest(JSON.stringify(entry))) throw new JournalError();
-        this.revoked.add(key(entry.account,entry.generation));
+        if (entry.operation === 'revoke') this.revoked.add(key(entry.account,entry.generation));
+        else this.attempts.add(key(entry.account,entry.generation)+':'+entry.send_key);
       }
       // A predecessor may have exited after write but before its fsync.
       fsyncSync(this.fd);
@@ -70,20 +80,41 @@ export class CommandJournal {
       return open();
     });
   }
-  async revoke<T>(account: string, generation: string, boot: string, close: () => Promise<T>): Promise<T> {
+  private append(entry: Entry) {
+    const body = JSON.stringify(entry);
+    const bytes = Buffer.from(JSON.stringify({...entry,checksum:digest(body)})+'\n');
+    try {
+      if (fstatSync(this.fd).size + bytes.length > MAX_BYTES) throw new JournalError();
+      if (writeSync(this.fd,bytes) !== bytes.length) throw new JournalError();
+      fsyncSync(this.fd);
+    } catch { this.poisoned = true; throw new JournalError(); }
+  }
+  async reserveSend<T>(account: string, generation: string, boot: string, sendKey: string,
+                       check: () => void, begin: () => {operation: Promise<T>}): Promise<{operation: Promise<T>}> {
     account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
     return this.serial(account, async () => {
       this.admit(account,generation,boot);
+      if (this.revoked.has(key(account,generation)) || !SEND_KEY.test(sendKey)) throw new JournalError();
+      const attempt = key(account,generation)+':'+sendKey;
+      check();
+      if (this.attempts.has(attempt)) throw new JournalError();
+      this.append({account,generation,operation:'send',send_key:sendKey});
+      this.attempts.add(attempt);
+      return begin();
+    });
+  }
+  async revoke<T>(account: string, generation: string, boot: string, close: () => Promise<T>): Promise<T> {
+    account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
+    return this.serial(account, async () => {
+      // A stale caller must never close this owner. A valid stop still closes
+      // its transport if the journal is full or poisoned, without a proof.
+      if (!valid(account) || !valid(generation) || boot !== this.boot) throw new JournalError();
+      if (this.poisoned) { await close(); throw new JournalError(); }
       const id = key(account,generation);
       if (!this.revoked.has(id)) {
-        const entry: Entry = {account,generation,operation:'revoke'};
-        const body = JSON.stringify(entry);
-        const bytes = Buffer.from(JSON.stringify({...entry,checksum:digest(body)})+'\n');
-        try {
-          if (writeSync(this.fd,bytes) !== bytes.length) throw new JournalError();
-          fsyncSync(this.fd);
-          this.revoked.add(id);
-        } catch { this.poisoned = true; throw new JournalError(); }
+        try { this.append({account,generation,operation:'revoke'}); }
+        catch (error) { await close(); throw error; }
+        this.revoked.add(id);
       }
       return close();
     });

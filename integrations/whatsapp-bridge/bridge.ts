@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import makeWASocket, { DisconnectReason } from 'baileys';
 import type { AuthenticationState, Contact, WAMessage } from 'baileys';
 import { memoryAuth } from './auth.ts';
@@ -232,27 +232,48 @@ export class Bridge {
   }
   async send(account: string, generation: string, chat: string, text: string, replyTo: string, boot?: string) {
     account = account.toLowerCase(); generation = generation.toLowerCase();
-    if (this.journal) return this.journal.start(account,generation,boot ?? '',
-      () => this.sendInner(account,generation,chat,text,replyTo));
-    return this.sendInner(account,generation,chat,text,replyTo);
-  }
-  private async sendInner(account: string, generation: string, chat: string, text: string, replyTo: string) {
+    // Reject a stale owner before waiting for a potentially stalled callback.
+    if (this.journal && boot?.toLowerCase() !== this.journal.boot) throw new Refused(409);
     const s = this.require(account,generation);
     if (!fitsText(text)) throw new Refused(400);
     const key = JSON.stringify([chat,replyTo]);
     const admission = s.admittedChats.get(key);
-    if (!admission || !await admission.ready || admission.consumed || s.admittedChats.get(key) !== admission) throw new Refused(403);
-    if (this.sessions.get(account) !== s || !s.open || !s.socket || this.socketIsClosed(s.socket)) throw new Refused(409);
-    if (!this.self(s,chat) && !s.allowed.has(chat)) throw new Refused(403);
-    if (s.busy || Date.now() - s.lastSent < 1500) throw new Refused(429);
-    admission.consumed = true;
-    s.busy = true; s.lastSent = Date.now();
-    const nonce = randomBytes(12).toString('hex').toUpperCase();
-    const id = 'A319'+nonce+this.mac(s,nonce);
-    try {
-      await s.socket.sendMessage(chat,{text},{messageId:id});
-      return id;
-    } finally { s.busy = false; }
+    if (!admission || !await admission.ready) throw new Refused(403);
+    const check = () => {
+      if (admission.consumed || s.admittedChats.get(key) !== admission) throw new Refused(403);
+      if (this.sessions.get(account) !== s || !s.open || !s.socket || this.socketIsClosed(s.socket)) throw new Refused(409);
+      if (!this.self(s,chat) && !s.allowed.has(chat)) throw new Refused(403);
+      if (s.busy || Date.now() - s.lastSent < 1500) throw new Refused(429);
+    };
+    const begin = () => {
+      admission.consumed = true;
+      s.busy = true; s.lastSent = Date.now();
+      let id: string;
+      try {
+        const nonce = randomBytes(12).toString('hex').toUpperCase();
+        id = 'A319'+nonce+this.mac(s,nonce);
+      } catch (error) {
+        s.busy = false;
+        return {operation:Promise.reject(error)};
+      }
+      let operation: Promise<string>;
+      try {
+        operation = Promise.resolve(s.socket!.sendMessage(chat,{text},{messageId:id}))
+          .then(() => id).finally(() => { s.busy = false; });
+      } catch (error) {
+        // A vendor can begin a write and then throw without returning a handle.
+        // Keep this process fenced; closure alone cannot settle that operation.
+        operation = Promise.reject(error);
+      }
+      return {operation};
+    };
+    // A generation-wide message digest conservatively refuses ID collisions across chats.
+    // It excludes chat identifiers and remains stable when bridge secrets rotate.
+    const sendKey = createHash('sha256').update(JSON.stringify([account,generation,replyTo])).digest('hex');
+    const reserved = this.journal
+      ? await this.journal.reserveSend(account,generation,boot ?? '',sendKey,check,begin)
+      : (check(),begin());
+    return reserved.operation;
   }
   private logoutSession(account: string, generation: string, saved: object): Session {
     return {
@@ -348,6 +369,8 @@ export class Bridge {
     cleanup.closing = true;
     const s = cleanup.session;
     if (s && !await this.closeSessionSocket(s)) return false;
+    // The socket may be closed while a vendor write remains unresolved.
+    if (s?.busy) return false;
     cleanup.session = undefined;
     return true;
   }

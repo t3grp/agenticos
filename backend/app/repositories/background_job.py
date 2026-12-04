@@ -256,6 +256,10 @@ def _finished_reply_payload(terminal: ColumnElement[bool]) -> ColumnElement[dict
             (BackgroundJob.kind == "deliver-channel-reply") & terminal,
             BackgroundJob.payload.op("||")({"output": "", "tool_calls": [], "generated_files": []}),
         ),
+        (
+            (BackgroundJob.kind == "deferred-whatsapp-reply") & terminal,
+            BackgroundJob.payload.op("||")({"text": "", "chat_id": "", "reply_to": ""}),
+        ),
         else_=BackgroundJob.payload,
     )
 
@@ -1103,7 +1107,9 @@ async def render_channel_reply(db: AsyncSession, *, job_id: UUID, output: str) -
     )
 
 
-async def settle_channel_reply(db: AsyncSession, *, job_id: UUID, delivered: bool) -> None:
+async def settle_channel_reply(
+    db: AsyncSession, *, job_id: UUID, delivered: bool, deferred: bool = False
+) -> None:
     await db.execute(
         update(BackgroundJob)
         .where(
@@ -1114,13 +1120,15 @@ async def settle_channel_reply(db: AsyncSession, *, job_id: UUID, delivered: boo
         )
         .values(
             payload=_finished_reply_payload(true()),
-            status="succeeded" if delivered else "dead",
+            status="succeeded" if delivered or deferred else "dead",
             finished_at=func.now(),
-            result={"delivery": "delivered" if delivered else "unconfirmed"},
+            result={
+                "delivery": "deferred" if deferred else "delivered" if delivered else "unconfirmed"
+            },
             worker_id=None,
             lease_until=None,
             last_error=None
-            if delivered
+            if delivered or deferred
             else "The final answer submission could not be confirmed; do not repeat the agent's actions",
         )
     )

@@ -82,6 +82,9 @@ class WhatsAppPersonalAdapter(ChannelAdapter):
                 raise ChannelNotConfigured(message="Personal WhatsApp routing is unavailable")
             await service._bot(account)
             await service._check_chat(account, msg.platform_chat_id, msg.platform_chat_id)
+        # Unlink can commit after this check. The bridge serializes the send
+        # reservation with durable revoke, and closure stays pending until an
+        # admitted in-flight write settles; database locks do not fence HTTP.
         return await WhatsAppPersonalBridgeClient().send(
             account_id, generation, msg.platform_chat_id, msg.reply_to_message_id, msg.text
         )

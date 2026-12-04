@@ -1,5 +1,6 @@
 """Authenticated private HTTP boundary to the personal WhatsApp bridge."""
 
+import asyncio
 from ipaddress import ip_address
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -130,17 +131,26 @@ class WhatsAppPersonalBridgeClient:
                 boot = _boot_id(boot_response) if boot_response.status_code == 200 else None
                 if boot is None:
                     raise WhatsAppPersonalBridgeError("bridge_unavailable")
-                response = await client.post(
-                    f"{origin}/internal/v1/accounts/{account_id}/send",
-                    headers=self._headers(),
-                    json={
-                        "generation": str(generation),
-                        "boot_id": boot,
-                        "chat_id": chat,
-                        "reply_to_message_id": reply_to,
-                        "text": text,
-                    },
-                )
+                body = {
+                    "generation": str(generation),
+                    "boot_id": boot,
+                    "chat_id": chat,
+                    "reply_to_message_id": reply_to,
+                    "text": text,
+                }
+                # Only a 429 is known to precede a socket write. Retry that
+                # same inbound reservation after the bridge pacing interval.
+                for attempt in range(4):
+                    response = await client.post(
+                        f"{origin}/internal/v1/accounts/{account_id}/send",
+                        headers=self._headers(),
+                        json=body,
+                    )
+                    if response.status_code != 429:
+                        break
+                    if attempt == 3:
+                        raise WhatsAppPersonalBridgeError("send_rate_limited")
+                    await asyncio.sleep(1.5)
         except httpx.HTTPError:
             raise WhatsAppPersonalBridgeError("send_unconfirmed") from None
         if response.status_code != 200:

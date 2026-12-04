@@ -228,6 +228,7 @@ def delivery(monkeypatch: pytest.MonkeyPatch, account: WhatsAppPersonalAccount):
     identity = SimpleNamespace(user_id=account.owner_user_id, is_active=True)
     identity_get = AsyncMock(return_value=identity)
     monkeypatch.setattr(bridge.identity_repo, "get_by_platform_user", identity_get)
+    monkeypatch.setattr(bridge.member_repo, "get_active", AsyncMock(return_value=object()))
     queue = AsyncMock()
     monkeypatch.setattr(ChannelBotService, "queue_message", queue)
     return bridge.WhatsAppPersonalBridgeService(AsyncMock()), bot, identity, queue
@@ -599,3 +600,20 @@ async def test_self_chat_callback_reaches_router_and_one_stub_model_reply(
     send.assert_awaited_once_with(
         account.id, account.authorization_generation, account.self_jid, "in-1", "synthetic answer"
     )
+
+
+async def test_selected_contact_membership_is_rechecked_before_reply(
+    account, delivery, monkeypatch
+):
+    service, _, identity, _ = delivery
+    identity.user_id = uuid4()
+    member = AsyncMock(return_value=object())
+    monkeypatch.setattr(bridge.member_repo, "get_active", member)
+    await service.authorize_queued(
+        account.id, account.authorization_generation, "222@s.whatsapp.net", "222@s.whatsapp.net"
+    )
+    member.return_value = None
+    with pytest.raises(AuthorizationError):
+        await service.authorize_queued(
+            account.id, account.authorization_generation, "222@s.whatsapp.net", "222@s.whatsapp.net"
+        )
