@@ -1,0 +1,300 @@
+"""Negative proofs for synthetic proxy failure ownership."""
+
+import asyncio
+import errno
+from types import SimpleNamespace
+
+import pytest
+
+from tests.integration.proxy_task_ownership import (
+    PumpDrainTimeout,
+    ProxyTasks,
+    RouteFirstSend,
+    accept_boot_refusal,
+    close_one_shot_writer,
+    close_writers_preserving_error,
+    pump_both,
+)
+
+pytestmark = pytest.mark.anyio
+
+
+def state(operation, outcome=None):
+    return {"identity": SimpleNamespace(operation=operation), "outcome": outcome}
+
+
+class Writer:
+    def __init__(self, close_error=None):
+        self.close_error = close_error
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+    async def wait_closed(self):
+        if self.close_error:
+            raise self.close_error
+
+
+@pytest.mark.parametrize("error_type", [ConnectionRefusedError, ConnectionResetError])
+async def test_unexpected_connection_failure_is_surfaced(error_type):
+    owner = ProxyTasks()
+
+    async def forward(_reader, _writer):
+        raise error_type("synthetic")
+
+    owner.start(None, Writer(), forward)
+    await asyncio.gather(*owner.tasks, return_exceptions=True)
+    with pytest.raises(ExceptionGroup) as failure:
+        await owner.close()
+    assert isinstance(failure.value.exceptions[0], error_type)
+    assert not owner.tasks
+
+
+@pytest.mark.parametrize("stage,code", [("copy", errno.ECONNREFUSED), ("connect", errno.EACCES)])
+async def test_boot_refusal_rejects_wrong_stage_or_errno(stage, code):
+    with pytest.raises(ConnectionRefusedError):
+        accept_boot_refusal(state("boot-probe"), stage, ConnectionRefusedError(code, "synthetic"))
+
+
+async def test_clean_drop_and_unrelated_close_errors():
+    drop = state("first-send-drop", "response-omitted")
+    writer = Writer()
+    await close_one_shot_writer(drop, writer)
+    assert writer.closed and "downstream_reset" not in drop
+    with pytest.raises(ConnectionResetError):
+        await close_one_shot_writer(state("owner-ready"), Writer(ConnectionResetError("unexpected")))
+    with pytest.raises(OSError):
+        await close_one_shot_writer(drop, Writer(OSError("unrelated")))
+    await close_one_shot_writer(drop, Writer(ConnectionResetError("expected")))
+    assert drop["downstream_reset"]
+    with pytest.raises(ConnectionResetError):
+        await close_one_shot_writer(drop, Writer(ConnectionResetError("extra")))
+
+
+async def test_only_first_send_is_redirected():
+    calls = []
+
+    async def original(*args):
+        calls.append(args)
+
+    route = RouteFirstSend(original, "drop")
+    for operation in ("start", "send", "send", "stop"):
+        await route(None, None, "strict", 1, 2, 3, operation, {"same": True})
+    assert [call[2] for call in calls] == ["strict", "drop", "strict", "strict"]
+    assert [call[6] for call in calls] == ["start", "send", "send", "stop"]
+    assert all(call[7] == {"same": True} for call in calls)
+    assert route.redirects == 1
+
+
+async def test_one_shot_rejects_extra_accept(monkeypatch):
+    from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
+
+    class Socket:
+        def getsockname(self):
+            return ("127.0.0.1", 1234)
+
+    class Server:
+        sockets = [Socket()]
+
+        def close(self):
+            pass
+
+    callback = None
+
+    async def start_server(handler, *_args, **_kwargs):
+        nonlocal callback
+        callback = handler
+        return Server()
+
+    monkeypatch.setattr(asyncio, "start_server", start_server)
+    harness = SimpleNamespace(connections=ProxyTasks(), one_shots=[], server_context=lambda: None)
+
+    async def handler(_reader, _writer, result):
+        result["outcome"] = "complete"
+
+    _, result = await SignedMtlsHarness.start_one_shot(harness, "test", handler)
+    callback(None, Writer())
+    callback(None, Writer())
+    with pytest.raises(ExceptionGroup) as failure:
+        await harness.connections.drain()
+    assert any(isinstance(error, AssertionError) for error in failure.value.exceptions)
+    assert result["accepted"] == 2 and result["outcome"] == "complete"
+    assert not harness.connections.tasks
+
+
+async def test_forward_and_close_errors_are_both_preserved():
+    upstream = Writer(close_error=ConnectionResetError("close"))
+    downstream = Writer()
+    with pytest.raises(ExceptionGroup) as failure:
+        try:
+            raise ValueError("forward")
+        finally:
+            await close_writers_preserving_error(upstream, downstream)
+    assert [type(error) for error in failure.value.exceptions] == [ValueError, ConnectionResetError]
+    assert upstream.closed and downstream.closed
+
+
+async def test_first_close_timeout_still_closes_second_writer():
+    class HungWriter(Writer):
+        async def wait_closed(self):
+            await asyncio.Event().wait()
+
+    first, second = HungWriter(), Writer()
+    with pytest.raises(TimeoutError):
+        await close_writers_preserving_error(first, second)
+    assert first.closed and second.closed
+
+
+async def test_close_cancels_and_awaits_pending_connection():
+    owner = ProxyTasks()
+    started = asyncio.Event()
+    finished = asyncio.Event()
+
+    async def forward(_reader, _writer):
+        try:
+            started.set()
+            await asyncio.Event().wait()
+        finally:
+            finished.set()
+
+    owner.start(None, Writer(), forward)
+    await started.wait()
+    await owner.close()
+    assert finished.is_set()
+    assert not owner.tasks
+
+
+async def test_failed_pump_cancels_and_awaits_sibling():
+    started, finished = asyncio.Event(), asyncio.Event()
+
+    async def failing():
+        await started.wait()
+        raise ConnectionResetError("synthetic")
+
+    async def sibling():
+        try:
+            started.set()
+            await asyncio.Event().wait()
+        finally:
+            finished.set()
+
+    with pytest.raises(ExceptionGroup) as failure:
+        await pump_both(failing(), sibling())
+    assert isinstance(failure.value.exceptions[0], ConnectionResetError)
+    assert finished.is_set()
+
+
+async def test_resistant_pump_exposes_pending_for_eventual_cleanup():
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def failing():
+        await started.wait()
+        raise ConnectionResetError("synthetic")
+
+    async def resistant():
+        started.set()
+        while not release.is_set():
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                continue
+
+    with pytest.raises(ExceptionGroup) as failure:
+        await pump_both(failing(), resistant())
+    timeout = next(error for error in failure.value.exceptions if isinstance(error, PumpDrainTimeout))
+    assert len(timeout.pending) == 1
+    release.set()
+    await asyncio.gather(*timeout.pending)
+    assert all(task.done() for task in timeout.pending)
+
+
+async def test_caller_cancellation_preserves_sibling_cleanup_error():
+    started = asyncio.Event()
+
+    async def failing_cleanup():
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            raise ValueError("synthetic sibling cleanup")
+
+    async def other():
+        await asyncio.Event().wait()
+
+    task = asyncio.create_task(pump_both(failing_cleanup(), other()))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(BaseExceptionGroup) as failure:
+        await task
+    assert any(isinstance(error, asyncio.CancelledError) for error in failure.value.exceptions)
+    assert any(isinstance(error, ValueError) for error in failure.value.exceptions)
+
+
+async def test_existing_external_cancellation_is_surfaced():
+    owner = ProxyTasks()
+    started = asyncio.Event()
+
+    async def forward(_reader, _writer):
+        started.set()
+        await asyncio.Event().wait()
+
+    owner.start(None, Writer(), forward)
+    await started.wait()
+    task = next(iter(owner.tasks))
+    task.cancel()
+    with pytest.raises(BaseExceptionGroup) as failure:
+        await owner.close()
+    assert isinstance(failure.value.exceptions[0], asyncio.CancelledError)
+    assert not owner.tasks
+
+
+async def test_caller_cancellation_preserves_pending_task_ownership():
+    owner = ProxyTasks()
+    started, cancelled, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def forward(_reader, _writer):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            await release.wait()
+
+    owner.start(None, Writer(), forward)
+    await started.wait()
+    close_task = asyncio.create_task(owner.close())
+    await cancelled.wait()
+    close_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await close_task
+    assert len(owner.tasks) == 1
+    release.set()
+    await asyncio.gather(*owner.tasks)
+    await owner.close()
+    assert not owner.tasks
+
+
+async def test_drain_timeout_retains_task_until_eventual_cleanup():
+    owner = ProxyTasks()
+    started, cancelled, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def forward(_reader, _writer):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            await release.wait()
+
+    owner.start(None, Writer(), forward)
+    await started.wait()
+    with pytest.raises(ExceptionGroup) as failure:
+        await owner.close()
+    assert cancelled.is_set()
+    assert any(isinstance(error, TimeoutError) for error in failure.value.exceptions)
+    assert len(owner.tasks) == 1
+    release.set()
+    await asyncio.gather(*owner.tasks)
+    await owner.close()
+    assert not owner.tasks

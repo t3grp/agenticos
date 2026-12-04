@@ -3,7 +3,7 @@
 import asyncio
 import os
 import socket
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
 
@@ -22,6 +22,12 @@ from app.services.whatsapp_personal_linking import (
 )
 from app.worker.jobs import StartWhatsAppPersonal
 from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
+from tests.integration.proxy_task_ownership import (
+    RouteFirstSend,
+    accept_boot_refusal,
+    close_writers_preserving_error,
+    pump_both,
+)
 from tests.integration.workflow_run_support import seed_member
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
@@ -189,6 +195,26 @@ async def test_paused_owned_start_unlink_closure_death_restart(
         baseline = await launch(pause=False, script="server.ts")
         harness.phase = "baseline-boot-poll"
         baseline_boot = None
+
+        async def boot_probe(reader, writer, state):
+            try:
+                upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", port)
+            except ConnectionRefusedError as error:
+                accept_boot_refusal(state, "connect", error)
+                return
+            state["outcome"] = "forwarded"
+
+            async def copy(source, destination):
+                while data := await source.read(65536):
+                    destination.write(data)
+                    await destination.drain()
+                destination.close()
+
+            try:
+                await pump_both(copy(reader, upstream_writer), copy(upstream_reader, writer))
+            finally:
+                await close_writers_preserving_error(upstream_writer)
+
         try:
             async with asyncio.timeout(10):
                 while baseline_boot is None:
@@ -198,13 +224,21 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                             f"{await _child_diagnostics(baseline)}"
                         )
                     try:
+                        probe_origin, probe = await harness.start_one_shot("boot-probe", boot_probe)
                         async with harness.client(timeout=0.5) as client:
-                            response = await client.get(f"{origin}/internal/v1/boot")
+                            response = await client.get(f"{probe_origin}/internal/v1/boot")
+                            await client.aclose()
+                            await harness.connections.drain()
+                            assert probe["accepted"] == 1 and probe["identity"].operation == "boot-probe"
+                            assert probe["outcome"] == "forwarded"
                             if response.status_code == 200:
                                 baseline_boot = response.json()["boot_id"]
                             else:
                                 await asyncio.sleep(0.05)
                     except httpx.HTTPError:
+                        await harness.connections.drain()
+                        assert probe["accepted"] == 1 and probe["identity"].operation == "boot-probe"
+                        assert probe["outcome"] == "refused"
                         await asyncio.sleep(0.05)
         except TimeoutError as error:
             raise AssertionError(
@@ -231,6 +265,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
         assert await asyncio.wait_for(rival.wait(), 10) != 0
         assert rival.stderr is not None
         assert b"Bridge ownership unavailable" in await rival.stderr.read()
+        await harness.connections.drain()
         await kill_group(baseline)
         first = await launch(pause=True)
         first_pid = await ready(first)
@@ -287,7 +322,8 @@ async def test_paused_owned_start_unlink_closure_death_restart(
         await signal(first_pid, "CONT")
         await asyncio.wait_for(task, 10)
         assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-created\n"
-        async with harness.client(timeout=10.0) as client:
+        async with AsyncExitStack() as clients:
+            client = await clients.enter_async_context(harness.client(timeout=10.0))
             proof = await client.post(
                 f"{origin}/internal/v1/accounts/{job.account_id}/stop",
                 json={
@@ -308,11 +344,14 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                 "revocation": "fsynced",
             }
             assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-closed\n"
+            await client.aclose()
+            await harness.connections.drain()
             await signal(first_pid, "KILL")
             await kill_group(first)
             node_pids.remove(first_pid)
             restarted = await launch(pause=False)
             restarted_pid = await ready(restarted)
+            client = await clients.enter_async_context(harness.client(timeout=10.0))
             next_boot = (await client.get(f"{origin}/internal/v1/boot")).json()["boot_id"]
             assert next_boot != boot_id
             body = {"generation": str(job.generation), "allowed_chats": []}
@@ -349,6 +388,8 @@ async def test_paused_owned_start_unlink_closure_death_restart(
             assert fresh.status_code == 200
             assert restarted.stdout is not None
             assert await asyncio.wait_for(restarted.stdout.readline(), 10) == b"socket-created\n"
+            await client.aclose()
+            await harness.connections.drain()
             await signal(restarted_pid, "KILL")
             await kill_group(restarted)
             node_pids.remove(restarted_pid)
@@ -484,7 +525,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
     paused = asyncio.Event()
     resume = asyncio.Event()
 
-    async def forward(reader, writer):
+    async def forward(reader, writer, drop_state=None):
         nonlocal writes
         upstream_writer = None
         try:
@@ -523,7 +564,10 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
             )
             if is_send:
                 writes += 1
-            if not is_send or writes > 1:
+            if drop_state is not None:
+                assert is_send and writes == 1 and drop_state["outcome"] is None
+                drop_state["outcome"] = "response-omitted"
+            else:
                 lines = [
                     line
                     for line in response_head.split(b"\r\n")
@@ -532,11 +576,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
                 writer.write(b"\r\n".join(lines) + b"\r\nConnection: close\r\n\r\n" + response_body)
                 await writer.drain()
         finally:
-            if upstream_writer is not None:
-                upstream_writer.close()
-                await upstream_writer.wait_closed()
-            writer.close()
-            await writer.wait_closed()
+            await close_writers_preserving_error(upstream_writer)
 
     try:
         await harness.start_bridge_proxy(port, handler=forward)
@@ -566,9 +606,19 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
             reply_to_message_id="synthetic-inbound",
         )
         adapter = WhatsAppPersonalAdapter()
+        drop_origin, drop = await harness.start_one_shot("first-send-drop", forward)
+        original_post = bridge_client.WhatsAppPersonalBridgeClient._post
+        route_first_send = RouteFirstSend(original_post, drop_origin)
+        async def route(self, *args):
+            return await route_first_send(self, *args)
+        monkeypatch.setattr(bridge_client.WhatsAppPersonalBridgeClient, "_post", route)
         with pytest.raises(bridge_client.WhatsAppPersonalBridgeError, match="send_unconfirmed"):
             harness.phase = "intentional-response-drop"
             await adapter.send_message(token, message)
+        await harness.connections.drain()
+        assert route_first_send.redirects == 1 and drop["accepted"] == 1
+        assert drop["identity"].operation == "first-send-drop"
+        assert drop["outcome"] == "response-omitted"
         assert await asyncio.wait_for(process.stdout.readline(), 10) == b"socket-write\n"
         with pytest.raises(bridge_client.WhatsAppPersonalBridgeError, match="send_unconfirmed"):
             await adapter.send_message(token, message)
@@ -1041,7 +1091,8 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
     try:
         first, first_pid = await launch()
         harness.phase = "owner-ready"
-        async with harness.client(timeout=20) as client:
+        async with AsyncExitStack() as clients:
+            client = await clients.enter_async_context(harness.client(timeout=20))
             boot = (await client.get(f"{origin}/internal/v1/boot")).json()["boot_id"]
             path = f"{origin}/internal/v1/accounts/{account_id}"
             from uuid import UUID
@@ -1122,8 +1173,11 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
             assert stale.status_code == 401
             assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-created\n"
             assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-closed\n"
+            await client.aclose()
+            await harness.connections.drain()
             await kill_group(first)
             restarted, _ = await launch()
+            client = await clients.enter_async_context(harness.client(timeout=20))
             next_boot = (await client.get(f"{origin}/internal/v1/boot")).json()["boot_id"]
             assert next_boot != boot
             for stale_boot in (boot, next_boot):

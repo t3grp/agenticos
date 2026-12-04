@@ -8,6 +8,7 @@ import socket
 import ssl
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
@@ -27,8 +28,20 @@ from app.repositories import (
     whatsapp_personal_cleanup,
 )
 from app.whatsapp_private import app
+from tests.integration.proxy_task_ownership import (
+    ProxyTasks,
+    close_one_shot_writer,
+    close_writers_preserving_error,
+    pump_both,
+)
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class OneShotIdentity:
+    operation: str
+    connection_id: str
 
 
 class SignedControl(httpx.Auth):
@@ -68,7 +81,8 @@ class SignedMtlsHarness:
         self.task = None
         self.proxy = None
         self.backend_proxy = None
-        self.connections: set[asyncio.Task] = set()
+        self.one_shots = []
+        self.connections = ProxyTasks()
         self.phase = "setup"
         self.children = []
 
@@ -266,8 +280,6 @@ class SignedMtlsHarness:
             return head, await asyncio.wait_for(reader.readexactly(length), 10)
 
         async def forward(reader, writer):
-            task = asyncio.current_task()
-            self.connections.add(task)
             upstream_writer = None
             try:
                 head, body = await message(reader)
@@ -289,13 +301,11 @@ class SignedMtlsHarness:
                 writer.write(b"\r\n".join(lines) + b"\r\nConnection: close\r\n\r\n" + response_body)
                 await writer.drain()
             finally:
-                if upstream_writer is not None:
-                    upstream_writer.close()
-                writer.close()
-                self.connections.discard(task)
+                await close_writers_preserving_error(upstream_writer, writer)
 
         self.backend_proxy = await asyncio.start_server(
-            forward, "127.0.0.1", 0, ssl=self.server_context()
+            lambda reader, writer: self.connections.start(reader, writer, forward),
+            "127.0.0.1", 0, ssl=self.server_context()
         )
         self.backend_port = self.backend_proxy.sockets[0].getsockname()[1]
 
@@ -306,10 +316,39 @@ class SignedMtlsHarness:
             await self.close()
             raise
 
+    async def start_one_shot(self, operation, handler):
+        """Bind exactly one accepted TLS connection to an immutable operation."""
+        from uuid import uuid4
+
+        state = {"identity": None, "accepted": 0, "outcome": None}
+        server = None
+
+        async def forward(reader, writer):
+            try:
+                await handler(reader, writer, state)
+            finally:
+                await close_one_shot_writer(state, writer)
+
+        def accepted(reader, writer):
+            state["accepted"] += 1
+            if state["accepted"] != 1:
+                async def reject(_reader, _writer):
+                    try:
+                        raise AssertionError("one-shot listener accepted an extra connection")
+                    finally:
+                        await close_writers_preserving_error(_writer)
+                self.connections.start(reader, writer, reject)
+                return
+            state["identity"] = OneShotIdentity(operation, str(uuid4()))
+            server.close()
+            self.connections.start(reader, writer, forward)
+
+        server = await asyncio.start_server(accepted, "127.0.0.1", 0, ssl=self.server_context())
+        self.one_shots.append(server)
+        return f"https://127.0.0.1:{server.sockets[0].getsockname()[1]}", state
+
     async def _start_bridge_proxy(self, bridge_port: int, handler=None):
         async def forward(reader, writer):
-            task = asyncio.current_task()
-            self.connections.add(task)
             upstream_writer = None
             stage = "handler" if handler is not None else "connect"
             try:
@@ -327,17 +366,17 @@ class SignedMtlsHarness:
                         await destination.drain()
                     destination.close()
 
-                await asyncio.gather(copy(reader, upstream_writer), copy(upstream_reader, writer))
+                await pump_both(copy(reader, upstream_writer), copy(upstream_reader, writer))
             except Exception as error:
                 self.proxy_failure(stage, error)
                 raise
             finally:
-                if upstream_writer is not None:
-                    upstream_writer.close()
-                writer.close()
-                self.connections.discard(task)
+                await close_writers_preserving_error(upstream_writer, writer)
 
-        self.proxy = await asyncio.start_server(forward, "127.0.0.1", 0, ssl=self.server_context())
+        self.proxy = await asyncio.start_server(
+            lambda reader, writer: self.connections.start(reader, writer, forward),
+            "127.0.0.1", 0, ssl=self.server_context()
+        )
         self.bridge_port = self.proxy.sockets[0].getsockname()[1]
 
     def client(self, timeout=10.0):
@@ -376,22 +415,39 @@ class SignedMtlsHarness:
 
     async def close(self):
         import shutil
+        import sys
 
+        original = sys.exception()
+        failures = []
         try:
-            if self.backend_proxy is not None:
-                self.backend_proxy.close()
-                await self.backend_proxy.wait_closed()
-            if self.proxy is not None:
-                self.proxy.close()
-                await self.proxy.wait_closed()
-            for task in tuple(self.connections):
-                task.cancel()
-            if self.connections:
-                await asyncio.gather(*self.connections, return_exceptions=True)
+            servers = [server for server in (self.backend_proxy, self.proxy, *self.one_shots) if server]
+            for server in servers:
+                try:
+                    server.close()
+                except BaseException as error:
+                    failures.append(error)
+            for server in servers:
+                try:
+                    await asyncio.wait_for(server.wait_closed(), 2)
+                except BaseException as error:
+                    failures.append(error)
+            try:
+                await self.connections.close()
+            except BaseException as error:
+                failures.append(error)
             if self.server is not None:
                 self.server.should_exit = True
             if self.task is not None:
-                await asyncio.wait_for(self.task, 10)
+                try:
+                    await asyncio.wait_for(self.task, 10)
+                except BaseException as error:
+                    failures.append(error)
         finally:
             # Only synthetic identities made by this fixture are removed.
-            shutil.rmtree(self.directory)
+            try:
+                shutil.rmtree(self.directory)
+            except BaseException as error:
+                failures.append(error)
+        if failures:
+            errors = [original, *failures] if original is not None else failures
+            raise BaseExceptionGroup("synthetic harness cleanup failed", errors) from None
