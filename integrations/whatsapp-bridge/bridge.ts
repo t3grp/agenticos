@@ -31,7 +31,7 @@ type Session = {
 };
 type Cleanup = {
   account: string; generation: string; session?: Session;
-  inFlight?: Promise<StopOutcome>;
+  inFlight?: Promise<StopOutcome>; inFlightLogout?: boolean;
 };
 export function directJid(value: unknown): string | undefined {
   if (typeof value !== 'string') return;
@@ -370,9 +370,11 @@ export class Bridge {
         return {state:'stopped'};
       })();
       cleanup.inFlight = operation;
+      cleanup.inFlightLogout = false;
       try { return await operation; }
       finally {
         cleanup.inFlight = undefined;
+        cleanup.inFlightLogout = undefined;
         if (!cleanup.session) this.cleanups.delete(key);
       }
     }
@@ -386,6 +388,7 @@ export class Bridge {
       this.cleanups.set(key,cleanup);
     }
     if (cleanup.inFlight) {
+      if (cleanup.inFlightLogout) return cleanup.inFlight;
       await cleanup.inFlight;
       return {state:'pending',request_sent:false};
     }
@@ -398,11 +401,13 @@ export class Bridge {
     }
     const operation = Promise.resolve().then(() => this.attemptLogout(cleanup!));
     cleanup.inFlight = operation;
+    cleanup.inFlightLogout = true;
     try {
       const outcome = await operation;
       return outcome;
     } finally {
       cleanup.inFlight = undefined;
+      cleanup.inFlightLogout = undefined;
       if (!cleanup.session) this.cleanups.delete(key);
     }
   }
