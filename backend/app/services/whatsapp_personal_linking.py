@@ -754,8 +754,12 @@ class WhatsAppPersonalCleanupService:
             if locally_closed:
                 operation.state = "settled"
                 await db.flush()
-            if confirmed and locally_closed and not await operation_repo.has_unsettled(
-                db, account_id=job.account_id, generation=job.generation
+            if (
+                confirmed
+                and locally_closed
+                and not await operation_repo.has_unsettled(
+                    db, account_id=job.account_id, generation=job.generation
+                )
             ):
                 await self._drop_account_rows(db, cleanup, account)
                 await db.delete(cleanup)

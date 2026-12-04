@@ -11,8 +11,13 @@ from app.db.models.whatsapp_bridge_request import WhatsAppBridgeRequest
 
 
 async def reserve(
-    db: AsyncSession, *, request_id: UUID, boot_id: UUID, account_id: UUID,
-    generation: UUID, expires_at: datetime,
+    db: AsyncSession,
+    *,
+    request_id: UUID,
+    boot_id: UUID,
+    account_id: UUID,
+    generation: UUID,
+    expires_at: datetime,
 ) -> bool:
     # Serialize cleanup and reservations. Rechecking expiry after this lock
     # prevents a request paused before expiry from reusing a deleted ID.
@@ -23,12 +28,15 @@ async def reserve(
         .order_by(WhatsAppBridgeRequest.expires_at)
         .limit(256)
     )
-    await db.execute(delete(WhatsAppBridgeRequest).where(
-        WhatsAppBridgeRequest.request_id.in_(expired)
-    ))
+    await db.execute(
+        delete(WhatsAppBridgeRequest).where(WhatsAppBridgeRequest.request_id.in_(expired))
+    )
     values = select(
-        literal(request_id), literal(boot_id), literal(account_id),
-        literal(generation), literal(expires_at),
+        literal(request_id),
+        literal(boot_id),
+        literal(account_id),
+        literal(generation),
+        literal(expires_at),
     ).where(func.clock_timestamp() < expires_at)
     statement = (
         insert(WhatsAppBridgeRequest)

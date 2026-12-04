@@ -201,7 +201,7 @@ class WhatsAppPersonalBridgeClient:
                 boot = await self._boot(client, origin)
                 if boot is None:
                     raise WhatsAppPersonalBridgeError("bridge_unavailable")
-                body = {
+                body: dict[str, object] = {
                     "generation": str(generation),
                     "boot_id": boot,
                     "chat_id": chat,
