@@ -47,15 +47,16 @@ export class Bridge {
   readonly callback: Callback;
   readonly secret: string;
   private readonly logoutTimeoutMs: number;
+  private readonly journal?: CommandJournal;
   private readonly cleanups = new Map<string, Cleanup>();
   private readonly revoked = new Set<string>();
   private readonly currentGenerations = new Map<string, string>();
   constructor(
     secret: string, callback: Callback, factory: SocketFactory = defaultSocket,
-    logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS, private readonly journal?: CommandJournal
+    logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS, journal?: CommandJournal
   ) {
     this.secret = secret; this.callback = callback; this.factory = factory;
-    this.logoutTimeoutMs = logoutTimeoutMs;
+    this.logoutTimeoutMs = logoutTimeoutMs; this.journal = journal;
   }
   ownsJournal(journal: CommandJournal) { return this.journal === journal; }
   private generationKey(account: string, generation: string) {
