@@ -179,7 +179,7 @@ async def test_sessions_require_auth_and_are_not_cacheable(
     assert response.status_code == 200
     assert response.json() == {"accounts": []}
     assert response.headers["cache-control"] == "no-store"
-    listed.assert_awaited_once()
+    listed.assert_not_awaited()
 
 
 @pytest.fixture
