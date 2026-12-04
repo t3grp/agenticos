@@ -1,13 +1,16 @@
 name: CI
 
-# The merge queue runs the full gate; authorized manual dispatches remain
-# available for pre-checks. Pull requests, pushes and schedules do not trigger it.
-# Image publishing stays in images.yml.
+# Pull requests get required-check placeholders only: every job skips before a
+# runner starts. The merge queue runs the full gate; authorized manual dispatches
+# remain available for pre-checks. Image publishing stays in `images.yml`.
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
   workflow_dispatch:
 
-# Queue and dispatch runs are isolated by commit and never cancel each other.
+# Superseded PR placeholders may cancel by PR ref. Queue and dispatch runs are
+# isolated by commit and never cancel each other.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -43,7 +46,7 @@ env:
 # and that none is so generous it bounds nothing.
 jobs:
   changes:
-    # Keep a fail-closed guard if a PR trigger is intentionally restored later.
+    # PR events stop here at the job condition, before a runner or step starts.
     # Queue and dispatch runs retain the same full-suite outputs. Do not add a
     # workflow-level path filter: required queue checks must always be present.
     if: github.event_name != 'pull_request'
@@ -87,8 +90,8 @@ jobs:
 
       - name: Work out which suites the changed paths require
         id: scope
-        # The PR-only path classifier is dormant while no PR event is configured.
-        # Merge-group and dispatch runs keep the full-suite outputs.
+        # Retained classifier logic is unreachable on PR placeholders because
+        # the enclosing job skips; active queue and dispatch runs skip this step.
         #
         # That covers a *skipped step*. It does not cover this *job* failing - a 502
         # from the API, a rate limit, `set -euo pipefail` catching anything - because
@@ -141,7 +144,8 @@ jobs:
           retention-days: 1
 
   lint:
-    # The configured merge-group and dispatch events run this tree-wide lint gate.
+    # Runs on queue and authorized dispatch events. PR placeholder checks must
+    # not start a runner, even for this tree-wide lint job.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -433,8 +437,8 @@ jobs:
     # The required context, kept under its name: `main`'s ruleset requires `test`,
     # and the suite itself now runs in `test-shard`. This aggregate waits on every
     # suite it summarizes; `!cancelled()` keeps it active when a suite fails, and
-    # the first step refuses a failed shard or bridge suite.
-    # The retained PR guard keeps this job fail-closed if that trigger returns.
+    # the first step refuses a failed shard or bridge suite. The PR placeholder
+    # policy skips this job before a runner starts.
     needs: [changes, test-shard, test-whatsapp-bridge]
     if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
