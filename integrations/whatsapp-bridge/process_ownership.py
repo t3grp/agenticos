@@ -1,0 +1,115 @@
+"""Fail-closed Linux process ownership for the personal bridge.
+
+Deployment must independently establish that all bridge containers see this
+same local inode. Checking a path inside one container cannot establish that.
+"""
+
+import ctypes
+import errno
+import fcntl
+import os
+import stat
+import sys
+
+_LOCAL_FILESYSTEMS = {0xEF53, 0x58465342, 0x9123683E}  # ext, XFS, Btrfs
+
+
+class OwnershipError(RuntimeError):
+    pass
+
+
+def _protected_directory(path: str) -> None:
+    """Require root-owned, non-writable, non-symlink ancestors."""
+    if not os.path.isabs(path) or os.geteuid() == 0:
+        raise OwnershipError("unsafe_lock_topology")
+    current = "/"
+    for part in [""] + [p for p in path.split("/") if p]:
+        if part in {".", ".."}:
+            raise OwnershipError("unsafe_lock_topology")
+        if part:
+            current = os.path.join(current, part)
+        info = os.lstat(current)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise OwnershipError("unsafe_lock_topology")
+
+
+def _verify_topology(fd: int, parent: str, name: str) -> None:
+    _protected_directory(parent)
+    opened = os.fstat(fd)
+    directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        named = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    finally:
+        os.close(directory)
+    if (not stat.S_ISREG(opened.st_mode) or opened.st_uid != 0 or opened.st_nlink != 1
+            or opened.st_mode & 0o022 or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)):
+        raise OwnershipError("unsafe_lock_inode")
+    # fstatfs begins with a native long f_type on Linux; the buffer is larger
+    # than every supported Linux statfs structure.
+    buffer = ctypes.create_string_buffer(256)
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.fstatfs(fd, buffer) != 0:
+        raise OwnershipError("lock_filesystem_unavailable")
+    if ctypes.cast(buffer, ctypes.POINTER(ctypes.c_long)).contents.value not in _LOCAL_FILESYSTEMS:
+        raise OwnershipError("unsupported_lock_filesystem")
+
+
+def acquire(path: str) -> int:
+    """Acquire without expiry or stealing; caller must retain the returned fd."""
+    if sys.platform != "linux" or not os.path.isabs(path):
+        raise OwnershipError("unsafe_lock_topology")
+    parent, name = os.path.split(path)
+    if not name or name in {".", ".."}:
+        raise OwnershipError("unsafe_lock_topology")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+        try:
+            _verify_topology(fd, parent, name)
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.set_inheritable(fd, True)
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+    except OSError as exc:
+        code = "ownership_busy" if exc.errno in {errno.EAGAIN, errno.EACCES} else "lock_unavailable"
+        raise OwnershipError(code) from None
+
+
+def exec_owned(path: str, command: list[str]) -> None:
+    """Replace this process while retaining ownership until it exits."""
+    if not command:
+        raise OwnershipError("missing_command")
+    fd = acquire(path)
+    os.environ["WHATSAPP_BRIDGE_OWNERSHIP_FD"] = str(fd)
+    try:
+        os.execvp(command[0], command)
+    finally:
+        os.close(fd)
+
+
+def verify_existing(path: str, fd: int) -> None:
+    """Verify topology and acquire the inherited open-file lock, or fail closed."""
+    if sys.platform != "linux" or not os.path.isabs(path) or fd < 3:
+        raise OwnershipError("unsafe_lock_topology")
+    parent, name = os.path.split(path)
+    try:
+        _verify_topology(fd, parent, name)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        code = "ownership_busy" if exc.errno in {errno.EAGAIN, errno.EACCES} else "lock_unavailable"
+        raise OwnershipError(code) from None
+
+
+if __name__ == "__main__":
+    try:
+        path = os.environ.get("WHATSAPP_BRIDGE_LOCK_PATH", "")
+        if len(sys.argv) == 3 and sys.argv[1] == "verify":
+            verify_existing(path, int(sys.argv[2]))
+        elif len(sys.argv) >= 3 and sys.argv[1] == "exec":
+            exec_owned(path, sys.argv[2:])
+        else:
+            raise OwnershipError("invalid_ownership_command")
+    except (OwnershipError, ValueError):
+        print("Bridge ownership unavailable", file=sys.stderr)
+        sys.exit(1)
