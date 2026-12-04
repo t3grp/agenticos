@@ -30,8 +30,16 @@ def framing_kind(head):
     status = lines[0].split(b" ", 2)
     if len(status) < 2 or not status[1].isdigit():
         return "ambiguous"
-    lengths = [line.split(b":", 1)[1].strip() for line in lines[1:] if line.lower().startswith(b"content-length:")]
-    encodings = [line.split(b":", 1)[1].strip().lower() for line in lines[1:] if line.lower().startswith(b"transfer-encoding:")]
+    lengths = [
+        line.split(b":", 1)[1].strip()
+        for line in lines[1:]
+        if line.lower().startswith(b"content-length:")
+    ]
+    encodings = [
+        line.split(b":", 1)[1].strip().lower()
+        for line in lines[1:]
+        if line.lower().startswith(b"transfer-encoding:")
+    ]
     if len(lengths) > 1 or len(encodings) > 1 or (lengths and encodings):
         return "ambiguous"
     if encodings:
@@ -58,7 +66,11 @@ async def read_http_message(reader, *, response=False):
     if len(lengths) > 1 or len(encodings) > 1 or (lengths and encodings):
         raise ValueError("synthetic HTTP framing is ambiguous")
     length = next(
-        (int(line.split(b":", 1)[1]) for line in lines if line.lower().startswith(b"content-length:")),
+        (
+            int(line.split(b":", 1)[1])
+            for line in lines
+            if line.lower().startswith(b"content-length:")
+        ),
         0,
     )
     if length > 8 * 1024 * 1024:
@@ -106,8 +118,16 @@ def response_has_explicit_boundary(head):
     if len(status) < 2 or not status[1].isdigit():
         return False
     code = int(status[1])
-    lengths = [line.split(b":", 1)[1].strip() for line in lines[1:] if line.lower().startswith(b"content-length:")]
-    encodings = [line.split(b":", 1)[1].strip().lower() for line in lines[1:] if line.lower().startswith(b"transfer-encoding:")]
+    lengths = [
+        line.split(b":", 1)[1].strip()
+        for line in lines[1:]
+        if line.lower().startswith(b"content-length:")
+    ]
+    encodings = [
+        line.split(b":", 1)[1].strip().lower()
+        for line in lines[1:]
+        if line.lower().startswith(b"transfer-encoding:")
+    ]
     if len(lengths) > 1 or len(encodings) > 1 or (lengths and encodings):
         return False
     if encodings:
@@ -152,11 +172,15 @@ class RouteFirstSend:
         self.drop_origin = drop_origin
         self.redirects = 0
 
-    async def __call__(self, client_instance, client, target, account_id, generation, boot, operation, body):
+    async def __call__(
+        self, client_instance, client, target, account_id, generation, boot, operation, body
+    ):
         if operation == "send" and self.redirects == 0:
             self.redirects += 1
             target = self.drop_origin
-        return await self.original_post(client_instance, client, target, account_id, generation, boot, operation, body)
+        return await self.original_post(
+            client_instance, client, target, account_id, generation, boot, operation, body
+        )
 
 
 async def pump_both(first, second):
@@ -212,7 +236,9 @@ async def pump_both(first, second):
         if remaining:
             cleanup_errors.append(PumpDrainTimeout(remaining))
         if cleanup_errors:
-            raise BaseExceptionGroup("synthetic pump cancellation failed", [original, *cleanup_errors]) from None
+            raise BaseExceptionGroup(
+                "synthetic pump cancellation failed", [original, *cleanup_errors]
+            ) from None
         raise
 
 
@@ -263,7 +289,10 @@ class ProxyTasks:
 
 
 async def close_writers_preserving_error(
-    *writers, completed_downstream=None, diagnostic_roles=(), response_complete=None,
+    *writers,
+    completed_downstream=None,
+    diagnostic_roles=(),
+    response_complete=None,
     observation=None,
 ):
     """Close both sides without replacing an in-flight forwarding exception."""

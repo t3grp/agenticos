@@ -272,7 +272,9 @@ class SignedMtlsHarness:
                 )
                 upstream_writer.write(head + body)
                 await upstream_writer.drain()
-                response_head, response_body = await read_http_message(upstream_reader, response=True)
+                response_head, response_body = await read_http_message(
+                    upstream_reader, response=True
+                )
                 await after_response(head, response_head)
                 lines = [
                     line
@@ -284,7 +286,8 @@ class SignedMtlsHarness:
                 response_complete = response_has_explicit_boundary(response_head)
             finally:
                 await close_writers_preserving_error(
-                    upstream_writer, writer,
+                    upstream_writer,
+                    writer,
                     completed_downstream=writer if response_complete else None,
                     diagnostic_roles=((upstream_writer, "upstream"), (writer, "downstream")),
                     response_complete=response_complete,
@@ -292,7 +295,9 @@ class SignedMtlsHarness:
 
         self.backend_proxy = await asyncio.start_server(
             lambda reader, writer: self.connections.start(reader, writer, forward),
-            "127.0.0.1", 0, ssl=self.server_context()
+            "127.0.0.1",
+            0,
+            ssl=self.server_context(),
         )
         self.backend_port = self.backend_proxy.sockets[0].getsockname()[1]
 
@@ -319,11 +324,13 @@ class SignedMtlsHarness:
         def accepted(reader, writer):
             state["accepted"] += 1
             if state["accepted"] != 1:
+
                 async def reject(_reader, _writer):
                     try:
                         raise AssertionError("one-shot listener accepted an extra connection")
                     finally:
                         await close_writers_preserving_error(_writer)
+
                 self.connections.start(reader, writer, reject)
                 return
             state["identity"] = OneShotIdentity(operation, str(uuid4()))
@@ -344,7 +351,8 @@ class SignedMtlsHarness:
                 if handler is not None:
                     observation = await handler(reader, writer)
                     response_complete = (
-                        observation.complete if isinstance(observation, ResponseObservation)
+                        observation.complete
+                        if isinstance(observation, ResponseObservation)
                         else observation is True
                     )
                     return
@@ -365,16 +373,21 @@ class SignedMtlsHarness:
                 raise
             finally:
                 await close_writers_preserving_error(
-                    upstream_writer, writer,
+                    upstream_writer,
+                    writer,
                     completed_downstream=writer if response_complete else None,
                     diagnostic_roles=((upstream_writer, "upstream"), (writer, "downstream")),
                     response_complete=response_complete,
-                    observation=observation if isinstance(observation, ResponseObservation) else None,
+                    observation=observation
+                    if isinstance(observation, ResponseObservation)
+                    else None,
                 )
 
         self.proxy = await asyncio.start_server(
             lambda reader, writer: self.connections.start(reader, writer, forward),
-            "127.0.0.1", 0, ssl=self.server_context()
+            "127.0.0.1",
+            0,
+            ssl=self.server_context(),
         )
         self.bridge_port = self.proxy.sockets[0].getsockname()[1]
 
@@ -419,7 +432,9 @@ class SignedMtlsHarness:
         original = sys.exception()
         failures = []
         try:
-            servers = [server for server in (self.backend_proxy, self.proxy, *self.one_shots) if server]
+            servers = [
+                server for server in (self.backend_proxy, self.proxy, *self.one_shots) if server
+            ]
             for server in servers:
                 try:
                     server.close()

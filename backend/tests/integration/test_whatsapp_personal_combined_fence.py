@@ -233,7 +233,10 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                             response = await client.get(f"{probe_origin}/internal/v1/boot")
                             await client.aclose()
                             await harness.connections.drain()
-                            assert probe["accepted"] == 1 and probe["identity"].operation == "boot-probe"
+                            assert (
+                                probe["accepted"] == 1
+                                and probe["identity"].operation == "boot-probe"
+                            )
                             assert probe["outcome"] == "forwarded"
                             if response.status_code == 200:
                                 baseline_boot = response.json()["boot_id"]
@@ -241,7 +244,9 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                                 await asyncio.sleep(0.05)
                     except httpx.HTTPError:
                         await harness.connections.drain()
-                        assert probe["accepted"] == 1 and probe["identity"].operation == "boot-probe"
+                        assert (
+                            probe["accepted"] == 1 and probe["identity"].operation == "boot-probe"
+                        )
                         assert probe["outcome"] == "refused"
                         await asyncio.sleep(0.05)
         except TimeoutError as error:
@@ -567,7 +572,9 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
                 writer.write(b"\r\n".join(lines) + b"\r\nConnection: close\r\n\r\n" + response_body)
                 await writer.drain()
                 return ResponseObservation(
-                    framing=framing_kind(response_head), framed_read=True, drained=True,
+                    framing=framing_kind(response_head),
+                    framed_read=True,
+                    drained=True,
                     complete=response_has_explicit_boundary(response_head),
                 )
         finally:
@@ -604,8 +611,10 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         drop_origin, drop = await harness.start_one_shot("first-send-drop", forward)
         original_post = bridge_client.WhatsAppPersonalBridgeClient._post
         route_first_send = RouteFirstSend(original_post, drop_origin)
+
         async def route(self, *args):
             return await route_first_send(self, *args)
+
         monkeypatch.setattr(bridge_client.WhatsAppPersonalBridgeClient, "_post", route)
         with pytest.raises(bridge_client.WhatsAppPersonalBridgeError, match="send_unconfirmed"):
             harness.phase = "intentional-response-drop"

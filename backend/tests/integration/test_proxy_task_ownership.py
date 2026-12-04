@@ -66,7 +66,9 @@ async def test_clean_drop_and_unrelated_close_errors():
     await close_one_shot_writer(drop, writer)
     assert writer.closed and "downstream_reset" not in drop
     with pytest.raises(ConnectionResetError):
-        await close_one_shot_writer(state("owner-ready"), Writer(ConnectionResetError("unexpected")))
+        await close_one_shot_writer(
+            state("owner-ready"), Writer(ConnectionResetError("unexpected"))
+        )
     with pytest.raises(OSError):
         await close_one_shot_writer(drop, Writer(OSError("unrelated")))
     await close_one_shot_writer(drop, Writer(ConnectionResetError("expected")))
@@ -153,7 +155,10 @@ async def test_peer_close_before_response_completion_is_not_suppressed():
             raise BrokenPipeError("peer closed before response drain")
         finally:
             await close_writers_preserving_error(downstream)
-    assert {type(error) for error in failure.value.exceptions} == {BrokenPipeError, ConnectionResetError}
+    assert {type(error) for error in failure.value.exceptions} == {
+        BrokenPipeError,
+        ConnectionResetError,
+    }
 
 
 async def test_truncated_response_cannot_be_marked_complete():
@@ -185,7 +190,13 @@ def test_ambiguous_or_unframed_response_is_not_complete():
 
 @pytest.mark.parametrize(
     "body",
-    [b"1\r\naXX0\r\n\r\n", b"1\r\n", b"z\r\na\r\n", b"0\r\ninvalid\r\n\r\n", b"0\r\nX-Test: ok\r\n"],
+    [
+        b"1\r\naXX0\r\n\r\n",
+        b"1\r\n",
+        b"z\r\na\r\n",
+        b"0\r\ninvalid\r\n\r\n",
+        b"0\r\nX-Test: ok\r\n",
+    ],
 )
 async def test_malformed_or_truncated_chunked_response_cannot_allow_reset(body):
     reader = asyncio.StreamReader()
@@ -229,7 +240,8 @@ async def test_close_failure_notes_identify_role_and_completion():
     downstream = Writer(ConnectionResetError("synthetic"))
     with pytest.raises(ExceptionGroup) as failure:
         await close_writers_preserving_error(
-            upstream, downstream,
+            upstream,
+            downstream,
             diagnostic_roles=((upstream, "upstream"), (downstream, "downstream")),
             response_complete=False,
         )
@@ -337,7 +349,9 @@ async def test_resistant_pump_exposes_pending_for_eventual_cleanup():
 
     with pytest.raises(ExceptionGroup) as failure:
         await pump_both(failing(), resistant())
-    timeout = next(error for error in failure.value.exceptions if isinstance(error, PumpDrainTimeout))
+    timeout = next(
+        error for error in failure.value.exceptions if isinstance(error, PumpDrainTimeout)
+    )
     assert len(timeout.pending) == 1
     release.set()
     await asyncio.gather(*timeout.pending)
