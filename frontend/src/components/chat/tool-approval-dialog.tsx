@@ -19,12 +19,14 @@ import {
   ToolMark,
   useActionPhrase,
 } from "@/components/runs/approval-request";
+import { ApprovalDelegate } from "@/components/runs/approval-delegate";
 import { RejectionFeedback } from "@/components/runs/rejection-feedback";
 import { Button } from "@/components/ui";
 import { usePermissions } from "@/hooks";
 import { approvalSummary } from "@/lib/agent-step-captions";
 import { callSummary } from "@/lib/approval-view";
 import { isBrowserCredentialPreparation } from "@/lib/browser-credential-approval";
+import { writtenOut } from "@/lib/hidden-characters";
 import { cn } from "@/lib/utils";
 import type { ActionRequest, ReviewConfig, Decision, PendingApproval } from "@/types";
 import { Perm } from "@/types/permissions";
@@ -190,10 +192,21 @@ export function ToolApprovalDialog({
                       {browser("requestPreparationOnly")}
                     </p>
                   )}
+                  <ApprovalDelegate
+                    name={action.subagent_name}
+                    agentId={action.subagent_agent_id}
+                  />
                   {/* Why the agent asks, in its own words, first: a request to share a
                     view mid-way through "publish a page" reads as unrelated without it. */}
                   {typeof reason === "string" && reason !== "" && (
-                    <p className="text-sm leading-relaxed">{reason}</p>
+                    <p className="text-sm leading-relaxed">
+                      <span className="text-muted-foreground text-xs font-medium">
+                        {t("approvalAgentSays")}{" "}
+                      </span>
+                      <bdi dir="auto" className="[unicode-bidi:plaintext]">
+                        {writtenOut(reason)}
+                      </bdi>
+                    </p>
                   )}
                   {/* The one argument that says what the call is about. A command
                     is read by its characters, so it keeps a code face. */}

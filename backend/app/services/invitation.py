@@ -21,6 +21,7 @@ from app.schemas.organization import ReceivedInvitation
 from app.services.deployment_settings import DeploymentSettingsService
 from app.services.email.service import get_email_service
 from app.services.invitation_admission import admits_anyone
+from app.services.mfa import require_organization_session
 from app.services.notifications import NotificationService
 from app.services.proactive import ProactiveService
 from app.services.session import SessionService
@@ -287,7 +288,11 @@ class InvitationService:
             action="invitation.link_created",
             target_type="invitation",
             target_id=str(invite.id),
-            details={"role": role, "max_uses": max_uses, "email_domain": email_domain},
+            details={
+                "role": role,
+                "max_uses": max_uses,
+                "email_domain": invite.email_domain,
+            },
         )
         logger.info(
             "Invite link created for org %s (role=%s, max_uses=%s, domain=%s) by user %s",
@@ -429,7 +434,16 @@ class InvitationService:
             action="invitation.accepted",
             target_type="invitation",
             target_id=str(invite.id),
-            details={"role": invite.role, "invited_by": str(invite.invited_by_user_id)},
+            details={"role": invite.role, "link": invite.email is None},
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=accepting_user_id,
+            organization_id=invite.organization_id,
+            action="member.added",
+            target_type="member",
+            target_id=str(accepting_user_id),
+            details={"role": invite.role, "invitation_id": str(invite.id)},
         )
         logger.info(
             "Invitation %s accepted by user %s (org %s)",
@@ -486,21 +500,12 @@ class InvitationService:
             )
 
         await invitation_repo.revoke(self.db, invite)
-        await record_audit(
-            self.db,
-            actor_user_id=requester_id,
-            organization_id=organization_id,
-            action="invitation.revoked",
-            target_type="invitation",
-            target_id=str(invite.id),
-            details={"email": invite.email, "role": invite.role},
-        )
-        logger.info(
-            "Invitation %s revoked by user %s (org %s)", invite.id, requester_id, organization_id
-        )
+        await self._record_revoked(invite, requester_id)
         return invite
 
-    async def revoke(self, token: str, requester_id: UUID):
+    async def revoke(
+        self, token: str, requester_id: UUID, *, mfa_verified: bool = False
+    ) -> Invitation:
         """Revoke by token, which is all an invitee has.
 
         Invitees can revoke their own invitation - not just OWNER/ADMIN. The
@@ -528,7 +533,16 @@ class InvitationService:
         ):
             raise AuthorizationError(message="Only Owner or Admin can revoke invitations")
 
+        if not is_own_invite:
+            await require_organization_session(
+                self.db, invite.organization_id, verified=mfa_verified
+            )
+
         await invitation_repo.revoke(self.db, invite)
+        await self._record_revoked(invite, requester_id)
+        return invite
+
+    async def _record_revoked(self, invite: Invitation, requester_id: UUID) -> None:
         await record_audit(
             self.db,
             actor_user_id=requester_id,
@@ -538,4 +552,3 @@ class InvitationService:
             target_id=str(invite.id),
             details={"email": invite.email, "role": invite.role},
         )
-        return invite

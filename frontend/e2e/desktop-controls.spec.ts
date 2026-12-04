@@ -363,8 +363,14 @@ test.describe("desktop pointer controls", () => {
       // upstream's rightGap == 0 assumes no rail. The rail is absent in the
       // constrained overlay layout below, where it is not rendered, so its
       // absence is reported as 0 rather than failing the geometry read.
+      // The geometry read must not go through the accessibility tree: while
+      // the conversations drawer (a modal dialog) is open, Radix removes the
+      // rest of the page from it, so getByRole cannot resolve the panel and
+      // the read blocks until the test times out. The data attribute resolves
+      // the same element regardless.
+      const panelGeometry = page.locator('[data-workspace-panel="files"]:visible');
       const dockGeometry = () =>
-        panel.evaluate((element) => {
+        panelGeometry.evaluate((element) => {
           const surface = element.closest(".chat-surface");
           const chat = surface?.getBoundingClientRect();
           const container = element.parentElement?.getBoundingClientRect();
@@ -428,16 +434,50 @@ test.describe("desktop pointer controls", () => {
       expect(await close.boundingBox()).toEqual(initialClose);
       expect((await composer.boundingBox())?.y).toBe(before?.y);
 
-      // Restoring the conversation list narrows the chat below the docking
-      // breakpoint, even while the window itself remains wide.
+      // At this width expansion uses a drawer, preserving room for both panes.
       await page.setViewportSize({ width: 1460, height: 1000 });
       await expect(expandConversations).toBeVisible();
+      // The resize collapses the conversation list and re-lays out the docked
+      // panel; wait for the geometry to settle before capturing it, so a
+      // mid-transition read is not mistaken for a drawer-caused move.
+      let beforeDrawer = await dockGeometry();
+      await expect
+        .poll(async () => {
+          const next = await dockGeometry();
+          const stable = JSON.stringify(next) === JSON.stringify(beforeDrawer);
+          beforeDrawer = next;
+          return stable;
+        })
+        .toBe(true);
       await expandConversations.click();
-      await expect(collapseConversations).toBeVisible();
+      const conversations = page.getByRole("dialog", { name: "Chats", exact: true });
+      await expect(conversations).toBeVisible();
+      await expect(
+        conversations.getByRole("button", { name: "Workspace scroll regression", exact: true }),
+      ).toBeVisible();
+      try {
+        // Bounded so a mismatch still reports inside the test's own timeout
+        // instead of the test timing out on the poll.
+        await expect.poll(dockGeometry, { timeout: 5_000 }).toEqual(beforeDrawer);
+      } catch (error) {
+        // The poll's timeout message does not print the values; log both so a
+        // remaining mismatch names the field that moved.
+        console.log(
+          `desktop-controls drawer geometry changed: before=${JSON.stringify(beforeDrawer)} after=${JSON.stringify(await dockGeometry())}`,
+        );
+        throw error;
+      }
+      await conversations.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(expandConversations).toBeVisible();
+      await expect(resize).toBeVisible();
+      expect(beforeDrawer.container - beforeDrawer.files).toBeGreaterThanOrEqual(360);
+
+      // Only a genuinely narrow chat falls back to filling its own column.
+      await page.setViewportSize({ width: 900, height: 1000 });
       await expect(maximize).toBeVisible();
       await expect(resize).toBeHidden();
       const constrained = await dockGeometry();
-      expect(constrained.container).toBeLessThan(1000);
+      expect(constrained.container).toBeLessThan(900);
       await expect
         .poll(() =>
           panel.evaluate((element) => {
@@ -456,7 +496,7 @@ test.describe("desktop pointer controls", () => {
       await clickCenter(page, maximize);
       await expect
         .poll(() => panel.boundingBox())
-        .toMatchObject({ x: 0, y: 0, width: 1460, height: 1000 });
+        .toMatchObject({ x: 0, y: 0, width: 900, height: 1000 });
       await clickCenter(page, close);
       await expect(panel).toBeHidden();
     } catch (error) {

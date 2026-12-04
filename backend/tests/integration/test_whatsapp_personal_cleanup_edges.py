@@ -71,7 +71,7 @@ async def test_owner_account_lookup_is_scoped_by_tenant_and_owner(db: AsyncSessi
 
 
 def _migration():
-    path = Path(__file__).parents[2] / "alembic/versions/0397_whatsapp_personal_cleanup.py"
+    path = Path(__file__).parents[2] / "alembic/versions/0404_whatsapp_personal_cleanup.py"
     spec = importlib.util.spec_from_file_location("whatsapp_personal_cleanup_migration", path)
     assert spec is not None and spec.loader is not None
     migration = importlib.util.module_from_spec(spec)

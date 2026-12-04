@@ -27,11 +27,9 @@ MODULE = "app.services.invitation"
 
 
 @pytest.fixture(autouse=True)
-def _audit_trail_is_not_the_test():
-    """The service writes the audit trail; a mocked session cannot take the
-    advisory lock it chains on, so these tests stand it aside."""
-    with patch(f"{MODULE}.record_audit", new=AsyncMock()):
-        yield
+def _no_trail(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Minting and accepting a link are audited in the session's transaction, which a mock has not."""
+    monkeypatch.setattr(f"{MODULE}.record_audit", AsyncMock())
 
 
 def _member(role: str = OrgRole.OWNER.value):
@@ -218,11 +216,15 @@ class TestAccepting:
 
             await InvitationService(MagicMock()).accept("tok", user.id)
 
-        audit.assert_awaited_once()
-        entry = audit.await_args.kwargs
-        assert entry["action"] == "invitation.accepted"
-        assert entry["actor_user_id"] == user.id
-        assert entry["target_id"] == str(invite.id)
+        assert audit.await_count == 2
+        accepted, added = (call.kwargs for call in audit.await_args_list)
+        assert accepted["action"] == "invitation.accepted"
+        assert accepted["actor_user_id"] == user.id
+        assert accepted["target_id"] == str(invite.id)
+        assert added["action"] == "member.added"
+        assert added["actor_user_id"] == user.id
+        assert added["target_id"] == str(user.id)
+        assert added["details"] == {"role": invite.role, "invitation_id": str(invite.id)}
 
     @pytest.mark.anyio
     async def test_an_exhausted_link_admits_nobody(self):

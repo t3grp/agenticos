@@ -268,6 +268,7 @@ class AgentRead(BaseSchema):
             "listing, same bargain as shared_user_count."
         ),
     )
+    can_view_configuration: bool = False
     can_run: bool = Field(
         default=False,
         description=(
@@ -300,7 +301,7 @@ class AgentRead(BaseSchema):
     )
     published_capabilities: list[str] | None = Field(
         default=None,
-        description="Enabled capability ids from the published version, filled by the listing. Null when unknown.",
+        description="Published interaction features for chat; configuration readers also see other enabled capability ids. Null when unknown.",
     )
     published_hosted_capabilities: list[str] | None = Field(
         default=None,
@@ -371,6 +372,28 @@ class AgentRead(BaseSchema):
     )
     created_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+class AgentCard(BaseSchema):
+    """Discovery and chat metadata, without the agent's stored configuration."""
+
+    id: UUID
+    slug: str
+    name: str
+    description: str | None = None
+    status: str
+    kind: AgentKind = AgentKind.AGENT
+    current_version_id: UUID | None = None
+    current_version: int | None = None
+    has_avatar: bool = False
+    avatar_color: int | None = None
+    categories: list[str]
+    tags: list[str]
+    can_run: bool
+    can_edit: bool = False
+    can_publish: bool = False
+    can_view_configuration: bool
+    starters: list[str] = Field(default_factory=list)
 
 
 def agent_draft_revision(spec: AgentSpec) -> str:
@@ -1069,6 +1092,14 @@ class AgentRunRequest(BaseSchema):
 class ParkedCall(BaseSchema):
     can_remember: bool = False
     subagent_name: str | None = None
+    subagent_agent_id: UUID | None = Field(
+        default=None,
+        description=(
+            "That delegate's own agent, for a link to it. Null for an inline "
+            "specialist, which is defined inside its parent's spec and has no agent "
+            "of its own"
+        ),
+    )
     """A tool call a run is waiting on a decision for."""
 
     id: UUID = Field(description="The approval to decide, which is what a client posts to.")

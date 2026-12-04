@@ -33,7 +33,6 @@ import { ProviderIcon } from "@/components/vault/provider-icon";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
 import {
-  useAgent,
   useDelegatedRuns,
   usePermissions,
   usePrefetchRuns,
@@ -41,6 +40,7 @@ import {
   useRetryRun,
   useRun,
 } from "@/hooks";
+import { useAgentCard } from "@/hooks/use-agent-card";
 import { useRunsADataset } from "@/hooks/use-eval-runs";
 import { useAuthStore } from "@/stores";
 import { ApiError } from "@/lib/api-client";
@@ -577,15 +577,15 @@ export function FocusedRun({
   );
 }
 
-/** The agent's face and name, linking to its Builder page. */
 /** The eval run a case belongs to, opened on that case. */
 function evalCaseHref(link: EvalCaseLink): string {
   return `${ROUTES.AGENTS}/${link.agent_id}/evals/${link.eval_run_id}?case=${link.case_id}`;
 }
 
+/** The agent's face and name, linking to its Builder page. */
 function AgentIdentity({ agentId }: { agentId: string }) {
   const t = useTranslations("pages.runs");
-  const { agent } = useAgent(agentId);
+  const { data: agent } = useAgentCard(agentId);
   if (!agent) return null;
   return (
     <Link

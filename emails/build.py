@@ -123,6 +123,13 @@ def panel(design: Design) -> Section:
                     ("Status", "Awaiting verification", "#894b00"),
                 ]
             )
+        case "changed_email":
+            return rows(
+                [
+                    ("New address", "[[new_email]]", INK),
+                    ("Status", "Changed", "#166534"),
+                ]
+            )
         case "admin":
             return rows(
                 [("Administrator", "[[admin_email]]", INK), ("Session type", "Impersonation", INK)]

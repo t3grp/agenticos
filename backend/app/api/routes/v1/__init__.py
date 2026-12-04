@@ -18,7 +18,7 @@ from app.api.routes.v1 import (
     network_connections,
     public_openapi,
 )
-from app.api.routes.v1 import admin_users, auth, users
+from app.api.routes.v1 import admin_users, auth, mfa, users
 from app.api.routes.v1 import admin_ratings
 from app.api.routes.v1 import oauth
 from app.api.routes.v1 import push
@@ -141,6 +141,7 @@ v1_router.include_router(health.router, tags=["health"])
 v1_router.include_router(public_openapi.router)
 
 v1_router.include_router(auth.router, prefix="/auth", tags=["auth"])
+v1_router.include_router(mfa.router, prefix="/auth/mfa", tags=["auth"])
 v1_router.include_router(directory_auth.router, prefix="/auth", tags=["auth"])
 v1_router.include_router(users.router, prefix="/users", tags=["users"])
 v1_router.include_router(permissions.router, tags=["permissions"])
@@ -361,7 +362,11 @@ v1_router.include_router(
 v1_router.include_router(admin_users.router, prefix="/admin/users", tags=["admin:users"])
 
 v1_router.include_router(channels.router, prefix="/channels", tags=["channels"])
-v1_router.include_router(whatsapp_personal_bridge.router, prefix="/channels/whatsapp-personal/bridge", tags=["channels"])
+v1_router.include_router(
+    whatsapp_personal_bridge.router,
+    prefix="/channels/whatsapp-personal/bridge",
+    tags=["channels"],
+)
 
 v1_router.include_router(telegram_webhook.router, prefix="/telegram", tags=["telegram"])
 v1_router.include_router(sms_webhook.router, prefix="/sms", tags=["sms"])

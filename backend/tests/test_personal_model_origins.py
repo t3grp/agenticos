@@ -197,6 +197,7 @@ async def test_origin_is_checked_before_the_first_model_resolution(
             resuming={},
             already_spent={},
             already_started={},
+            already_continuing={},
             public_origin=origin == "explicit_public_origin",
             impersonated=origin == "persisted_impersonation",
             is_workflow=origin == "persisted_workflow",

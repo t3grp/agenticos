@@ -2390,25 +2390,28 @@ function ChatUIContent({
         >
           {mainChat && !viewOnly && !accessState && (
             <div className="chat-floating-controls" data-chat-floating-controls>
-              <ChatControls
-                floating
-                agentCapabilities={agentCapabilities}
-                agentModel={agentModel}
-                onModelProfileChange={onModelProfileChange}
-                onApprovalModeChange={onApprovalModeChange}
-                approvalDisabled={isProcessing || readOnly}
-                usageSlot={
-                  <div className="text-muted-foreground flex items-center gap-2 text-xs">
-                    <span>{t("input.contextUsed")}</span>
-                    <UsageMeter
-                      usage={lastUsage}
-                      workspace={workspace}
-                      total={conversationCost}
-                      contextWindow={contextWindow}
-                    />
-                  </div>
-                }
-              />
+              <span ref={setFilesSlot} data-chat-files className="contents" />
+              <div className="chat-floating-settings">
+                <ChatControls
+                  floating
+                  agentCapabilities={agentCapabilities}
+                  agentModel={agentModel}
+                  onModelProfileChange={onModelProfileChange}
+                  onApprovalModeChange={onApprovalModeChange}
+                  approvalDisabled={isProcessing || readOnly}
+                  usageSlot={
+                    <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                      <span>{t("input.contextUsed")}</span>
+                      <UsageMeter
+                        usage={lastUsage}
+                        workspace={workspace}
+                        total={conversationCost}
+                        contextWindow={contextWindow}
+                      />
+                    </div>
+                  }
+                />
+              </div>
             </div>
           )}
           {!compact && <TurnRail entries={railEntries} />}

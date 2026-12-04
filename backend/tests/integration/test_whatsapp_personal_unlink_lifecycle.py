@@ -106,7 +106,7 @@ async def test_other_tenant_cannot_read_or_unlink_owners_account(db: AsyncSessio
 
 async def test_migration_trigger_preserves_cleanup_on_direct_account_delete(db: AsyncSession):
     migration_path = (
-        Path(__file__).parents[2] / "alembic/versions/0397_whatsapp_personal_cleanup.py"
+        Path(__file__).parents[2] / "alembic/versions/0404_whatsapp_personal_cleanup.py"
     )
     spec = importlib.util.spec_from_file_location("whatsapp_cleanup_migration_test", migration_path)
     assert spec is not None and spec.loader is not None

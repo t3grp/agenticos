@@ -1629,7 +1629,8 @@ class TestSharingRoutesRefuseWithoutAGrant:
         async with as_role(OrgRoleName.MEMBER, overrides) as client:
             response = await client.request(method, _url(path), json=body)
 
-        assert response.status_code == 403
+        # Agent discovery no longer grants access to its sharing configuration.
+        assert response.status_code == (404 if path.startswith("/agents/") else 403)
         assert all(statement.lstrip().startswith("SELECT ") for statement in session.statements)
         if path.startswith("/tables/"):
             assert any("FROM pg_catalog.pg_class AS c " in sql for sql in session.statements)
@@ -1691,6 +1692,7 @@ class TestReadingWhatARunIsParkedOn:
                 "account": None,
                 "can_remember": False,
                 "subagent_name": None,
+                "subagent_agent_id": None,
                 "content_hidden": False,
                 "always_asks": False,
                 "can_decide": False,
@@ -1709,6 +1711,7 @@ class TestReadingWhatARunIsParkedOn:
                 "account": None,
                 "can_remember": False,
                 "subagent_name": None,
+                "subagent_agent_id": None,
                 "content_hidden": False,
                 "always_asks": False,
                 "can_decide": False,
@@ -2312,6 +2315,11 @@ V1 = settings.API_V1_STR
 # in the diff of this list is a route a reviewer will look at.
 UNAUTHENTICATED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
+        # The private bridge uses its own configured bearer credential, not a user session.
+        ("GET", f"{V1}/channels/whatsapp-personal/bridge/sessions"),
+        ("POST", f"{V1}/channels/whatsapp-personal/bridge/auth-state"),
+        ("POST", f"{V1}/channels/whatsapp-personal/bridge/message"),
+        ("POST", f"{V1}/channels/whatsapp-personal/bridge/status"),
         # Sandbox supervisors use an exact workspace binding token, never session JWTs.
         # Every file RPC additionally reauthorizes the live run and Project lease.
         ("GET", f"{V1}/project-filesystem/bindings/{{binding_id}}"),
@@ -2352,8 +2360,8 @@ UNAUTHENTICATED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", f"{V1}/auth/password-reset/confirm"),
         ("POST", f"{V1}/auth/magic-link/request"),
         ("POST", f"{V1}/auth/magic-link/verify"),
-        # Completes sign-in using the short-lived first-factor challenge and a valid
-        # second factor; it cannot require the session it exists to issue.
+        # The pending first factor and second-factor code must both verify
+        # before this route creates a session.
         ("POST", f"{V1}/auth/mfa/verify"),
         # A phone signing in by scanning the code a signed-in console shows
         # (#2097). The phone has no session yet - that is what it is getting -
@@ -2368,6 +2376,11 @@ UNAUTHENTICATED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # the whole of the proof, and it is refused unless the address it names
         # is still the one staged on that account.
         ("POST", f"{V1}/auth/email-change/confirm"),
+        # Cancelling a staged email change from the link mailed to the current
+        # address. Whoever asked for the change may hold the sessions, so the
+        # person reading that mailbox must be able to stop it without signing
+        # in; the single-use token names the one request it cancels.
+        ("POST", f"{V1}/auth/email-change/cancel"),
         # Signing in with a directory account (#1773): an LDAP password, checked
         # by binding as the account, and a domain-joined browser's Kerberos
         # ticket. Both are the request made *before* there is a session, and both
