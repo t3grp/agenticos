@@ -95,6 +95,7 @@ from app.agents.computer_on_use import ComputerAccessRequest
 from app.agents.connect_on_use import ConnectionRequest
 from app.agents.deps import AgentDeps
 from app.agents.loop_guard import ToolLoopStopped
+from app.agents.spec import AgentSpec
 from app.agents.steering import SteeringInbox
 from app.agents.subagent_events import (
     SubagentFinished,
@@ -114,6 +115,7 @@ from app.core.exceptions import (
     AuthenticationError,
     AuthorizationError,
     BadRequestError,
+    NotFoundError,
     SystemAgentRestrictedError,
 )
 from app.core.permissions import AuthContext, OrgRoleName
@@ -143,6 +145,16 @@ pytestmark = pytest.mark.anyio
 _CONVERSATION = "11111111-1111-1111-1111-111111111111"
 
 
+@pytest.fixture(autouse=True)
+def public_cost_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Disclosure authorization has its own repository/recipient tests; these
+    # tests exercise protocol ordering under the unchanged default policy.
+    monkeypatch.setattr(
+        "app.services.agent_session.ChatCostVisibilityService.visible_for_user",
+        AsyncMock(return_value=True),
+    )
+
+
 def _session() -> AgentSession:
     websocket = MagicMock()
     websocket.send_json = AsyncMock()
@@ -156,6 +168,11 @@ def _session() -> AgentSession:
     )
     organization = MagicMock()
     return AgentSession(websocket, user, organization)
+
+
+@asynccontextmanager
+async def _fake_db_context() -> AsyncIterator[MagicMock]:
+    yield MagicMock()
 
 
 def _frames(
@@ -172,6 +189,9 @@ def _frames(
     client reads, in the order they arrive, through this surface's own sink.
     """
     return RunFrames(emit=session._frame, timeline=timeline, tool_calls=tool_calls, prompt=prompt)
+
+
+_KEY = "sk-ant-api03-ABCDEFGHIJKLMNOPQR"
 
 
 def _sent_events(session: AgentSession) -> list[tuple[str, dict]]:
@@ -234,6 +254,7 @@ def _chat(
     message_id: str | None = "saved-1",
     prompt_message_id: UUID | None = None,
     stored: list[Any] | None = None,
+    redacts: bool = False,
 ) -> Iterator[SimpleNamespace]:
     """The session's collaborators, stubbed at the seam this module owns.
 
@@ -245,7 +266,8 @@ def _chat(
 
     `stored` is the thread as the database holds it, which is where the history
     handed to the model comes from since #771. Empty by default, which is what a
-    first turn reads.
+    first turn reads. `redacts` is whether the agent's guardrail clears secrets
+    from what the person writes.
 
     Yields the two persistence stubs, for the tests that read what this module
     hands them rather than what it puts on the wire.
@@ -303,6 +325,7 @@ def _chat(
         db_context.return_value.__aenter__ = AsyncMock(return_value=MagicMock())
         db_context.return_value.__aexit__ = AsyncMock(return_value=False)
         runner_cls.return_value.refuse_system_agent = AsyncMock()
+        runner_cls.return_value.turn_redacts_question_secrets = AsyncMock(return_value=redacts)
         runner_cls.return_value.run = run
         yield SimpleNamespace(
             prompt=prompt,
@@ -881,6 +904,38 @@ class TestATurnThatFinished:
     arrive while the turn is still on screen.
     """
 
+    @pytest.mark.security
+    async def test_with_the_guardrail_a_key_is_cleared_before_the_turn_is_stored_or_echoed(self):
+        session = _session()
+        run = AsyncMock(return_value=_finished_turn())
+
+        with _chat(run, redacts=True) as chat:
+            await session.process_message(_message(f"deploy with {_KEY}"))
+
+        stored = chat.prompt.await_args
+        assert stored is not None and "deploy with [redacted" in str(stored)
+        for seen in (stored, _sent_events(session), run.await_args):
+            assert _KEY not in str(seen)
+
+    async def test_without_the_guardrail_a_turn_is_stored_as_typed(self):
+        session = _session()
+
+        with _chat(AsyncMock(return_value=_finished_turn())) as chat:
+            await session.process_message(_message(f"deploy with {_KEY}"))
+
+        assert _KEY in str(chat.prompt.await_args)
+
+    async def test_an_agent_its_check_cannot_resolve_clears_nothing_and_the_run_decides(self):
+        session = _session()
+
+        with _chat(AsyncMock(return_value=_finished_turn())) as chat:
+            chat.runner.turn_redacts_question_secrets.side_effect = NotFoundError(
+                message="Agent not found"
+            )
+            await session.process_message(_message(f"deploy with {_KEY}"))
+
+        assert _KEY in str(chat.prompt.await_args)
+
     async def test_new_chat_starts_a_conversation_instead_of_continuing_the_open_one(self):
         """The console sends `conversation_id: null` for a new chat. The session read
         it as "no id given" and wrote the message into the conversation the socket
@@ -1225,6 +1280,7 @@ class TestATurnThatFinished:
                         "tool_call_id": "call-1",
                         "tool_name": "send_email",
                         "subagent_name": None,
+                        "subagent_agent_id": None,
                         "can_remember": True,
                         "args": {"to": "ops@example.com"},
                         # The tool's stable id, which the card words the call by.
@@ -1233,10 +1289,65 @@ class TestATurnThatFinished:
                         # the card puts above the arguments.
                         "context": {"recipient": "Ops"},
                         "account": None,
+                        "always_asks": False,
+                        # A member holds `approvals:decide` at `OWN` for their
+                        # own runs (#225): the card offers the decision to the
+                        # run's own person.
+                        "platform_call": False,
+                        "may_decide": True,
+                        "may_approve": True,
                     }
                 ],
                 "review_configs": [{"tool_name": "send_email", "allow_edit": False}],
             },
+        )
+
+    async def test_a_delegates_parked_call_names_the_delegate_and_its_agent(self):
+        """The card says who asks, and a published delegate is linked by its id, sent
+        as a string like every other id in the frame."""
+        session = _session()
+        delegate_id = uuid4()
+        parked = (
+            ParkedApproval(
+                approval_id=uuid4(),
+                tool_call_id="call-1",
+                tool_name="web_fetch",
+                tool_args={},
+                subagent="researcher",
+                subagent_agent_id=delegate_id,
+            ),
+        )
+
+        with _chat(AsyncMock(return_value=_finished_turn(parked=parked))):
+            await session.process_message(_message())
+
+        (request,) = _sent_events(session)[2][1]["action_requests"]
+        assert request["subagent_name"] == "researcher"
+        assert request["subagent_agent_id"] == str(delegate_id)
+
+    async def test_the_person_answers_their_own_platform_call_whatever_their_role(self):
+        """A platform call that always asks runs as the person whose run it is, so
+        that person answers it, whatever their role."""
+        session = _session()
+        parked = (
+            ParkedApproval(
+                approval_id=uuid4(),
+                tool_call_id="call-1",
+                tool_name="agenticos_accept_improvement",
+                tool_args={"publish": True},
+                always_asks=True,
+                platform_call=True,
+            ),
+        )
+
+        with _chat(AsyncMock(return_value=_finished_turn(parked=parked))):
+            await session.process_message(_message())
+
+        [request] = _sent_events(session)[2][1]["action_requests"]
+        assert (request["always_asks"], request["may_decide"], request["may_approve"]) == (
+            True,
+            True,
+            True,
         )
 
     async def test_a_parked_turn_stores_which_calls_are_waiting(self):
@@ -1457,6 +1568,7 @@ class TestATurnThatDidNotFinish:
             db_context.return_value.__aenter__ = AsyncMock(return_value=MagicMock())
             db_context.return_value.__aexit__ = AsyncMock(return_value=False)
             runner_cls.return_value.refuse_system_agent = AsyncMock()
+            runner_cls.return_value.turn_redacts_question_secrets = AsyncMock(return_value=False)
             await session.process_message(_message(conversation_id=_CONVERSATION))
 
         current_membership.assert_awaited_once()
@@ -1937,6 +2049,28 @@ class TestAskingTheUser:
             ("How should it sound?", "Friendly but brief"),
         ]
         assert all(part.asked_by == "researcher" for part in stored)
+
+    @pytest.mark.security
+    @pytest.mark.parametrize(("redacts", "cleared"), [(True, True), (False, False)])
+    async def test_a_typed_answer_is_recorded_and_returned_as_the_guardrail_says(
+        self, redacts: bool, cleared: bool
+    ):
+        session = _session()
+        session._current_timeline = TurnTimeline()
+        session._turn_redacts = redacts
+        asked = _next_frame(session)
+
+        asking = asyncio.create_task(session._ask_one("Which key?", []))
+        await _wait(asked)
+        await session.handle_frame(
+            {"type": "ask_user_response", "answers": [{"answer": f"use {_KEY}"}, "eu"]}
+        )
+        answer = await asking
+
+        stored = session._current_timeline.stored()
+        assert stored is not None
+        for kept in (answer, stored[0].answer):
+            assert (_KEY not in kept) is cleared
 
     async def test_an_answered_question_is_recorded_on_the_turns_timeline(self):
         """The whole point of #502: the question and the answer land on the running
@@ -2945,6 +3079,63 @@ class TestForwardingToolEvents:
             ("tool_result", {"tool_call_id": "t1", "content": "wrote /a.txt"})
         ]
 
+    async def test_a_page_record_goes_with_the_result_without_its_connection(self):
+        """A tool whose connection shows MCP Apps pages (#3450): the call keeps the
+        whole record to be stored, and the frame carries what a browser may see."""
+        session = _session()
+        collected: list[dict] = []
+        record = {
+            "resource_uri": "ui://charts/viewer.html",
+            "tool_input_schema": {"type": "object"},
+            "tool_input": {"source": "asset:1"},
+            "result": {"content": [], "isError": False},
+            "connection_id": "6f1c1f4e-1111-4c8a-9a54-0d1e1c1f4e11",
+            "tool_name": "data_query",
+            "allowed_tools": None,
+            "approval": "writes",
+            "tool_approval": {},
+            "endpoint_hash": "0" * 64,
+            "authorization_generation": None,
+            "agent_id": None,
+            "binding_key": None,
+            "ceiling_connection_id": None,
+            "ceiling_endpoint_hash": None,
+            "ceiling_authorization_generation": None,
+        }
+
+        async def _events():
+            yield FunctionToolCallEvent(
+                part=ToolCallPart(tool_name="charts_data_query", args={}, tool_call_id="t1")
+            )
+            yield FunctionToolResultEvent(
+                part=ToolReturnPart(
+                    tool_name="charts_data_query",
+                    content="5 rows",
+                    tool_call_id="t1",
+                    metadata={"mcp_app": record},
+                )
+            )
+
+        await _frames(session, tool_calls=collected).tools(_events())
+
+        assert collected[0]["mcp_app"] == record
+        assert [event for event in _sent_events(session) if event[0] == "tool_result"] == [
+            (
+                "tool_result",
+                {
+                    "tool_call_id": "t1",
+                    "content": "5 rows",
+                    "mcp_app": {
+                        "resource_uri": "ui://charts/viewer.html",
+                        "tool_input_schema": {"type": "object"},
+                        "tool_name": "data_query",
+                        "tool_input": {"source": "asset:1"},
+                        "result": {"content": [], "isError": False},
+                    },
+                },
+            )
+        ]
+
     async def test_the_result_is_kept_on_the_call_it_belongs_to(self):
         """The transcript persists one row per call, so a result that did not find
         its call is a tool call recorded as never having returned."""
@@ -3434,6 +3625,9 @@ class _Turn:
             members.get = AsyncMock(return_value=MagicMock())
             runner_cls.return_value.registry.get = AsyncMock(
                 return_value=MagicMock(kind=AgentKind.AGENT.value)
+            )
+            runner_cls.return_value.registry.get_runnable_spec = AsyncMock(
+                return_value=(MagicMock(), AgentSpec(name="Delegating"), None)
             )
             runner_cls.return_value.prepare = AsyncMock(return_value=self.prepared)
             runner_cls.return_value.finish = self._finish
@@ -3945,8 +4139,9 @@ class TestAddingToARunningTurn:
             await release.wait()
             # What the model's next request does with it: tells the surface.
             steering = kwargs["steering"]
+            assert steering.on_applied is not None
             for steer in steering.take():
-                await steering.on_applied(steer.text)
+                await steering.on_applied(steer, steer.text)
             return _finished_turn()
 
         with _chat(AsyncMock(side_effect=runs_until_released)) as chat:
@@ -3992,6 +4187,195 @@ class TestAddingToARunningTurn:
         await session.handle_frame({"type": "steer", "text": "   "})
 
         assert _sent_events(session) == [("steer_unapplied", {"texts": ["hello"]})]
+
+    async def test_a_receipt_frame_after_turn_end_reconciles_the_durable_status(self):
+        session = _session()
+        conversation_id = uuid4()
+        receipt_id = uuid4()
+        session.current_conversation_id = str(conversation_id)
+        service = MagicMock()
+        service.get_for_owner = AsyncMock(
+            return_value=SimpleNamespace(state="pending", steering_run_id=None)
+        )
+
+        with (
+            patch("app.services.agent_session.get_db_context", side_effect=_fake_db_context),
+            patch.object(session, "_chat_context", new=AsyncMock(return_value=MagicMock())),
+            patch("app.services.agent_session.AcceptedQueuedMessageService", return_value=service),
+        ):
+            await session.handle_frame(
+                {"type": "steer", "accepted_queue_id": str(receipt_id), "text": "ignored"}
+            )
+
+        assert _sent_events(session) == [
+            (
+                "steer_unapplied",
+                {"accepted_queue_id": str(receipt_id), "run_id": None},
+            )
+        ]
+        service.claim_for_steer.assert_not_called()
+
+    async def test_replaying_a_terminal_receipt_does_not_echo_unscreened_payload(self):
+        session = _session()
+        conversation_id = uuid4()
+        receipt_id = uuid4()
+        run_id = uuid4()
+        agent_id = uuid4()
+        session.current_conversation_id = str(conversation_id)
+        session._turn_agent_id = agent_id
+        session._turn_runs = [OpenedRun(run_id=run_id, model_label="m", agent_version_id=None)]
+        session._steering = SteeringInbox()
+        blocked = asyncio.Event()
+        turn_task = asyncio.create_task(blocked.wait())
+        session._turn_task = turn_task
+        service = MagicMock()
+        service.get_for_owner = AsyncMock(
+            return_value=SimpleNamespace(
+                state="steered", steering_run_id=run_id, content="raw unscreened secret"
+            )
+        )
+        service.claim_for_steer = AsyncMock(return_value="steered")
+
+        try:
+            with (
+                patch("app.services.agent_session.get_db_context", side_effect=_fake_db_context),
+                patch.object(session, "_chat_context", new=AsyncMock(return_value=MagicMock())),
+                patch.object(session, "_reauthorize_write", new=AsyncMock(return_value=True)),
+                patch(
+                    "app.services.agent_session.AcceptedQueuedMessageService",
+                    return_value=service,
+                ),
+            ):
+                await session.handle_frame({"type": "steer", "accepted_queue_id": str(receipt_id)})
+        finally:
+            blocked.set()
+            await turn_task
+
+        assert _sent_events(session) == [
+            (
+                "steer_applied",
+                {"accepted_queue_id": str(receipt_id), "run_id": str(run_id)},
+            )
+        ]
+
+    async def test_a_claimed_receipt_without_an_inbox_copy_stays_blocked(self):
+        session = _session()
+        conversation_id = uuid4()
+        receipt_id = uuid4()
+        run_id = uuid4()
+        agent_id = uuid4()
+        session.current_conversation_id = str(conversation_id)
+        session._turn_agent_id = agent_id
+        session._turn_runs = [OpenedRun(run_id=run_id, model_label="m", agent_version_id=None)]
+        inbox = SteeringInbox()
+        session._steering = inbox
+        blocked = asyncio.Event()
+        turn_task = asyncio.create_task(blocked.wait())
+        session._turn_task = turn_task
+        service = MagicMock()
+        service.get_for_owner = AsyncMock(
+            return_value=SimpleNamespace(
+                state="steering", steering_run_id=run_id, content="uncertain payload"
+            )
+        )
+        service.claim_for_steer = AsyncMock(return_value="steering")
+
+        try:
+            with (
+                patch("app.services.agent_session.get_db_context", side_effect=_fake_db_context),
+                patch.object(session, "_chat_context", new=AsyncMock(return_value=MagicMock())),
+                patch.object(session, "_reauthorize_write", new=AsyncMock(return_value=True)),
+                patch(
+                    "app.services.agent_session.AcceptedQueuedMessageService",
+                    return_value=service,
+                ),
+            ):
+                await session.handle_frame({"type": "steer", "accepted_queue_id": str(receipt_id)})
+        finally:
+            blocked.set()
+            await turn_task
+
+        assert inbox.receipt(receipt_id) is None
+        assert _sent_events(session) == [
+            (
+                "steer_claimed",
+                {"accepted_queue_id": str(receipt_id), "run_id": str(run_id)},
+            )
+        ]
+
+    async def test_a_turn_ending_during_claim_releases_only_the_never_enqueued_receipt(self):
+        session = _session()
+        conversation_id = uuid4()
+        receipt_id = uuid4()
+        run_id = uuid4()
+        agent_id = uuid4()
+        session.current_conversation_id = str(conversation_id)
+        session._turn_agent_id = agent_id
+        session._turn_runs = [OpenedRun(run_id=run_id, model_label="m", agent_version_id=None)]
+        inbox = SteeringInbox()
+        session._steering = inbox
+        turn_finished = asyncio.Event()
+        turn_task = asyncio.create_task(turn_finished.wait())
+        session._turn_task = turn_task
+        claim_started = asyncio.Event()
+        allow_claim_to_finish = asyncio.Event()
+        service = MagicMock()
+        service.get_for_owner = AsyncMock(
+            return_value=SimpleNamespace(state="pending", steering_run_id=None, content="queued")
+        )
+
+        async def claim(*_args: Any, **_kwargs: Any) -> str:
+            claim_started.set()
+            await allow_claim_to_finish.wait()
+            return "claimed"
+
+        service.claim_for_steer = AsyncMock(side_effect=claim)
+        service.release_unconsumed_steer = AsyncMock(return_value=True)
+        processing = asyncio.create_task(
+            session.handle_frame(
+                {"type": "steer", "accepted_queue_id": str(receipt_id), "text": "ignored"}
+            )
+        )
+
+        try:
+            with (
+                patch("app.services.agent_session.get_db_context", side_effect=_fake_db_context),
+                patch.object(session, "_chat_context", new=AsyncMock(return_value=MagicMock())),
+                patch.object(session, "_reauthorize_write", new=AsyncMock(return_value=True)),
+                patch(
+                    "app.services.agent_session.AcceptedQueuedMessageService",
+                    return_value=service,
+                ),
+            ):
+                await _wait(claim_started)
+                turn_finished.set()
+                await turn_task
+                # This models the turn's finally having cleared its live inbox
+                # while the database claim was still waiting.
+                session._steering = None
+                allow_claim_to_finish.set()
+                await processing
+        finally:
+            if not turn_task.done():
+                turn_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await turn_task
+            if not processing.done():
+                processing.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await processing
+
+        assert inbox.receipt(receipt_id) is None
+        service.release_unconsumed_steer.assert_awaited_once()
+        release_args, release_kwargs = service.release_unconsumed_steer.await_args
+        assert release_args[1:] == (conversation_id, receipt_id)
+        assert release_kwargs == {"run_id": run_id}
+        assert _sent_events(session) == [
+            (
+                "steer_unapplied",
+                {"accepted_queue_id": str(receipt_id), "run_id": str(run_id)},
+            )
+        ]
 
 
 class TestTellingThePersonWhoLeft:
@@ -4455,7 +4839,17 @@ class TestStarterSetupReply:
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
-        "locale, greeting", [("pl", "Cześć"), ("de", "Hallo"), ("tr", "Merhaba"), ("fr", "Hi")]
+        "locale, greeting",
+        [
+            ("pl", "Cześć"),
+            ("de", "Hallo"),
+            ("tr", "Merhaba"),
+            ("fr", "Bonjour"),
+            ("nl", "Hallo"),
+            ("pt", "Olá"),
+            ("uk", "Вітаю!"),
+            ("es", "Hi"),
+        ],
     )
     @pytest.mark.parametrize("saved", ["saved", None])
     async def test_first_message_gets_a_persisted_setup_card_without_running_a_draft(
@@ -4570,3 +4964,40 @@ async def test_a_live_prompt_rechecks_write_access_before_applying_the_answer():
     assert future.result() is True
     assert read.await_args.kwargs["for_write"] is True
     assert read.await_args.kwargs["turn"] is True
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+async def test_explicit_model_bypasses_setup_only_for_trusted_starter(accepted: bool) -> None:
+    session = _session()
+    session.organization_id = uuid4()
+    agent_id, profile_id = uuid4(), uuid4()
+    ctx = AuthContext(
+        user_id=session.user.id, organization_id=session.organization_id, role=OrgRoleName.MEMBER
+    )
+    run = AsyncMock(return_value=_finished_turn())
+    with (
+        _chat(run),
+        patch.object(session, "_chat_context", AsyncMock(return_value=ctx)),
+        patch(
+            "app.services.agent_session.ShippedAgentService.setup_candidate",
+            AsyncMock(return_value=SimpleNamespace(id=agent_id, name="AgenticOS")),
+        ),
+        patch(
+            "app.services.agent_session.AgentRegistryService.publish_starter_for_model",
+            AsyncMock(return_value=accepted),
+        ) as bootstrap,
+    ):
+        await session.process_message(
+            _message(
+                agent_id=str(agent_id), model_profile_id=str(profile_id), allow_setup_reply=True
+            )
+        )
+    bootstrap.assert_awaited_once_with(ctx, agent_id, profile_id)
+    if accepted:
+        run.assert_awaited_once()
+        assert run.call_args.kwargs["model_profile_id"] == profile_id
+        assert "model_setup_required" not in _frame_types(session)
+        assert "complete" in _frame_types(session)
+    else:
+        run.assert_not_awaited()
+        assert "model_setup_required" in _frame_types(session)

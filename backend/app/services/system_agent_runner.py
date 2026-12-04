@@ -120,11 +120,18 @@ def _output_failure(cause: BaseException | None) -> str | None:
 
 
 class SystemAgentRunner:
-    """Run an organization's system agent and read its answer as a typed result."""
+    """Run an organization's system agent and read its answer as a typed result.
+
+    Attributes:
+        failed_run_id: The recorded run of the last call that failed, also when the
+            failure is re-raised as its original exception rather than one carrying
+            a `run_id`, so a caller can still link or forget what the run kept.
+    """
 
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
         self.agents = SystemAgentService(db)
+        self.failed_run_id: UUID | None = None
 
     async def run[T](
         self,
@@ -142,6 +149,7 @@ class SystemAgentRunner:
         schema: dict[str, Any] | None = None,
         run_limit_usd: Decimal | None = None,
         check_model_request: Callable[[AsyncSession], Awaitable[None]] | None = None,
+        on_run_open: Callable[[AgentRun], Awaitable[None]] | None = None,
     ) -> SystemAgentResult[T]:
         """Run system agent `key` on `prompt` as the caller, and validate its answer.
 
@@ -162,6 +170,11 @@ class SystemAgentRunner:
             knowledge_base_ids: What the run is about - the graded agent's
                 knowledge bases, a gap's, a generation's sources. An agent that
                 searches searches these alone, as far as the caller may read them.
+            on_run_open: Called with each recorded run before model IO and the
+                runner's opening commit, in this runner's database transaction.
+                Persist correlation here without committing; the runner commits
+                it with the run before calling the model. Delegated children also
+                invoke it; their cost is included in the root run's receipt.
             schema: The shape the run answers in, when this call narrows the
                 result type's own - the ids a verdict must grade. Whatever it
                 allows must still validate as `output_type`.
@@ -215,10 +228,12 @@ class SystemAgentRunner:
                 ),
                 reports_failure=True,
                 **constraints,
+                on_run_open=on_run_open,
             )
         except RunFailedError as failure:
             cause = failure.__cause__
             recorded = failure.details or {}
+            self.failed_run_id = UUID(str(recorded["run_id"])) if "run_id" in recorded else None
             diagnosis = _output_failure(cause)
             if diagnosis is not None:
                 run_id = UUID(str(recorded["run_id"]))

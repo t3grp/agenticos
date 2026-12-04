@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { AUTH_STATE, json, rowsAt } from "./helpers";
+import { AUTH_STATE, OWNER_EMAIL, json, rowsAt } from "./helpers";
 import type { User } from "../src/types";
 
 async function heldRefusal(page: Page, path: string, method: "GET" | "PATCH" | "POST") {
@@ -33,6 +33,37 @@ for (const device of [
       reducedMotion: "reduce",
       actionTimeout: 15_000,
     });
+    test("avatar colour rings remain inside the expanded section", async ({ page }) => {
+      await page.goto("/settings/profile");
+      const owner = await json<User>(page.request, "/api/users/me");
+      expect(owner.email).toBe(OWNER_EMAIL);
+      await page.getByRole("button", { name: "Fallback colour", exact: true }).click();
+      const palette = page.getByRole("radiogroup", { name: "Avatar colour", exact: true });
+      await expect(palette.getByRole("radio")).toHaveCount(11);
+      // Both the checked ring and the keyboard outline extend 4px beyond the swatch.
+      const clearance = () =>
+        palette.evaluate((element) => {
+          const clip = element.closest(".disclosure-content")?.firstElementChild;
+          if (!clip) throw new Error("Expected the palette's clipping disclosure");
+          const bounds = clip.getBoundingClientRect();
+          return Math.min(
+            ...Array.from(element.querySelectorAll("input")).flatMap((input) => {
+              const swatch = input.getBoundingClientRect();
+              return [
+                swatch.left - bounds.left,
+                bounds.right - swatch.right,
+                swatch.top - bounds.top,
+                bounds.bottom - swatch.bottom,
+              ];
+            }),
+          );
+        });
+      await expect.poll(clearance).toBeGreaterThanOrEqual(4);
+      await palette.getByRole("radio", { checked: true }).focus();
+      await page.emulateMedia({ forcedColors: "active" });
+      await expect.poll(clearance).toBeGreaterThanOrEqual(4);
+    });
+
     test("profile and notification choices survive refusal, retry, navigation and reload", async ({
       page,
     }) => {
@@ -44,6 +75,24 @@ for (const device of [
       await page.goto("/settings/profile");
       await identityReady;
       await expect(page.getByLabel("Display name", { exact: true })).toBeVisible();
+      const main = page.getByRole("main");
+      const profileForm = page.getByRole("form", {
+        name: "What your agents know about you",
+        exact: true,
+      });
+      const profileFormId = await profileForm.getAttribute("id");
+      if (!profileFormId) throw new Error("Expected the profile form to identify its Save action");
+      const saveProfile = main
+        .getByRole("button", { name: "Save", exact: true })
+        .and(main.locator(`[form="${profileFormId}"]`));
+      const openSection = async (name: string) => {
+        if (device.phone) {
+          await main.getByRole("button", { name: /^Section:/ }).click();
+          await page.getByRole("menuitem", { name, exact: true }).click();
+        } else {
+          await main.getByRole("link", { name, exact: true }).click();
+        }
+      };
       const original = await json<User>(page.request, "/api/users/me");
       const preferences = await rowsAt(page.request, "/api/notifications/preferences");
       const before = (channel: string) => {
@@ -68,10 +117,12 @@ for (const device of [
         release = colorHeld.release;
         await page.getByRole("radio", { name: `Colour ${color}`, exact: true }).click();
         await colorHeld.started;
-        await expect(page.getByLabel("Display name", { exact: true })).toBeDisabled();
+        await expect(page.getByLabel("Display name", { exact: true })).toBeEnabled();
+        await page.getByLabel("Display name", { exact: true }).fill(name);
         await expect(page.getByLabel("Your role", { exact: true })).toBeDisabled();
         colorHeld.release();
         await expect(page.getByLabel("Display name", { exact: true })).toBeEnabled();
+        await expect(page.getByLabel("Display name", { exact: true })).toHaveValue(name);
         await colorHeld.remove();
         const colorSaved = updated("PATCH", "/api/users/me");
         await page.getByRole("radio", { name: `Colour ${color}`, exact: true }).click();
@@ -93,7 +144,7 @@ for (const device of [
         await page.getByLabel("Display name", { exact: true }).press("Enter");
         await nameHeld.started;
         await expect(page.getByLabel("Email", { exact: true })).toBeDisabled();
-        await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+        await expect(saveProfile).toBeDisabled();
         nameHeld.release();
         await expect(page.getByLabel("Display name", { exact: true })).toBeEnabled();
         await nameHeld.remove();
@@ -121,7 +172,7 @@ for (const device of [
         await page.getByLabel("Ends at", { exact: true }).fill("16:30");
         const contextHeld = await heldRefusal(page, "/api/users/me", "PATCH");
         release = contextHeld.release;
-        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await saveProfile.click();
         await contextHeld.started;
         for (const label of [
           "Display name",
@@ -137,7 +188,7 @@ for (const device of [
         await contextHeld.remove();
         await expect(page.getByLabel("Ends at", { exact: true })).toHaveValue("16:30");
         const contextSaved = updated("PATCH", "/api/users/me");
-        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await saveProfile.click();
         await contextSaved;
         await page.reload();
         await expect(page.getByLabel("Display name", { exact: true })).toHaveValue(name);
@@ -180,10 +231,7 @@ for (const device of [
 
         const read = await heldRefusal(page, "/api/notifications/preferences", "GET");
         release = read.release;
-        await page
-          .getByRole("main")
-          .getByRole("link", { name: "Notifications", exact: true })
-          .click();
+        await openSection("Notifications");
         await read.started;
         read.release();
         const panel = page.locator("section").filter({
@@ -266,7 +314,7 @@ for (const device of [
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           device.viewport.width,
         );
-        await page.getByRole("main").getByRole("link", { name: "Profile", exact: true }).click();
+        await openSection("Profile");
         await expect(page.getByLabel("Display name", { exact: true })).toHaveValue(name);
         await expect(page.getByLabel("Ends at", { exact: true })).toHaveValue("16:30");
       } finally {

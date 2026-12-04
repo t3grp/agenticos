@@ -1,23 +1,19 @@
-"""The two things about `ci.yml` whose failure mode is a build that reads green.
+"""Workflow shape and classifier properties that could otherwise read green.
 
-Both were added by #317, both to spend fewer Actions minutes, and both fail
-quietly rather than loudly:
+The PR placeholder policy and the retained scope classifier fail quietly if they
+drift:
 
-  - **The path gate.** `scripts/ci_changed_scope.py` decides which of `test`,
-    `test-frontend` and `e2e` a pull request can skip. Get it wrong in the
-    permissive direction and a suite stops running - which is not a red build, it
-    is a green one with a gate missing from it. That is #143 and #165 exactly, and
-    the reason the script is written to skip only what it can prove irrelevant.
-  - **The concurrency group.** Nothing checks that it exists, so deleting it costs
-    ~1,800 billed minutes per six days and produces no signal at all. Since
-    2026-11-16 it cancels on `t3` too; that is safe only because a push classifies
-    its changes against the last successful `t3` run, so a cancelled run's commits
-    are tested by the run that replaced it.
+  - **The PR placeholder gate.** Every job must skip before a runner starts, while
+    merge-queue and dispatch events still run their full suite.
+  - **The retained scope classifier.** `scripts/ci_changed_scope.py` remains
+    tested so it can only skip suites it proves irrelevant if its workflow use is
+    restored later.
+  - **The concurrency group.** PR placeholders may supersede one another, while
+    merge-queue and dispatch runs stay isolated and are never cancelled.
 
-Three of the assertions here are about the *shape* of `ci.yml` rather than about the
-classifier, and they are the ones that matter most: a perfect classifier wired to a
-gate that skips on failure, or fed only half of a rename, saves minutes by not
-testing things.
+The classifier checks remain useful even while PR suites are placeholders; the
+workflow-shape checks make sure those placeholders do not consume runners and that
+active events keep their existing output gates.
 
 The same shape as `test_ci_parity.py` and `test_coverage_gate.py` - a gate whose
 failure mode is a green build needs something checking the checker.
@@ -39,14 +35,15 @@ assert _spec is not None and _spec.loader is not None
 ci_changed_scope = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ci_changed_scope)
 
-# Job name in the workflow -> the `changes` output that gates it.
-# `test-shard` runs the backend suite and `test` is its aggregate, the required
-# context; both carry the same gate, so a skipped backend skips the pair (#119).
+# Job name in the workflow -> the `changes` output used by its active-run condition.
+# An unset output on merge_group and workflow_dispatch means the suite runs.
 GATED_JOBS = {
     "test-shard": "backend",
     "test": "backend",
     "test-frontend": "frontend",
     "e2e": "e2e",
+    "test-smb-broker": "smb_broker",
+    "smb-samba-integration": "smb_broker",
 }
 
 
@@ -90,20 +87,32 @@ class TestNothingUnrecognisedIsEverSkipped:
         ],
     )
     def test_an_unclassified_path_requires_every_suite(self, path: str) -> None:
-        assert ci_changed_scope.scope([path]) == {"backend": True, "frontend": True, "e2e": True}
+        assert ci_changed_scope.scope([path]) == {
+            "backend": True,
+            "frontend": True,
+            "e2e": True,
+            "smb_broker": True,
+        }
 
     def test_one_unclassified_path_among_documentation_is_enough(self) -> None:
         """All of them have to be irrelevant, not most of them."""
         decided = ci_changed_scope.scope(["docs/testing.md", "README.md", "Makefile"])
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": True}
 
     def test_an_empty_change_set_requires_every_suite(self) -> None:
         """`all()` over nothing is `True`, which would have skipped all three."""
-        assert ci_changed_scope.scope([]) == {"backend": True, "frontend": True, "e2e": True}
+        assert ci_changed_scope.scope([]) == {
+            "backend": True,
+            "frontend": True,
+            "e2e": True,
+            "smb_broker": True,
+        }
 
     def test_a_workflow_edit_is_not_documentation(self) -> None:
         """`tests/test_ci_parity.py` reads `ci.yml`, so the backend suite cares."""
-        assert ci_changed_scope.scope([".github/workflows/ci.yml"])["backend"] is True
+        decided = ci_changed_scope.scope([".github/workflows/ci.yml"])
+        assert decided["backend"] is True
+        assert decided["smb_broker"] is True
 
     def test_a_rename_across_the_halves_requires_both_suites(self) -> None:
         """Given both ends of a rename, neither half is skipped.
@@ -115,7 +124,7 @@ class TestNothingUnrecognisedIsEverSkipped:
         decided = ci_changed_scope.scope(
             ["frontend/src/lib/moved.ts", "backend/app/services/moved.py"]
         )
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
 
 class TestWhatMayBeSkipped:
@@ -123,15 +132,15 @@ class TestWhatMayBeSkipped:
         decided = ci_changed_scope.scope(
             ["docs/testing.md", "docs/reference/spec.md", "mkdocs.yml", "CHANGELOG.md"]
         )
-        assert decided == {"backend": False, "frontend": False, "e2e": False}
+        assert decided == {"backend": False, "frontend": False, "e2e": False, "smb_broker": False}
 
     def test_a_backend_only_change_skips_the_frontend_suite_and_nothing_else(self) -> None:
         decided = ci_changed_scope.scope(["backend/app/services/access.py"])
-        assert decided == {"backend": True, "frontend": False, "e2e": True}
+        assert decided == {"backend": True, "frontend": False, "e2e": True, "smb_broker": False}
 
     def test_a_frontend_only_change_skips_the_backend_suite_and_nothing_else(self) -> None:
         decided = ci_changed_scope.scope(["frontend/src/lib/api-client.ts"])
-        assert decided == {"backend": False, "frontend": True, "e2e": True}
+        assert decided == {"backend": False, "frontend": True, "e2e": True, "smb_broker": False}
 
     def test_a_change_to_a_bff_proxy_runs_the_backend_suite(self) -> None:
         """`frontend/src/app/api/**` is the one directory both suites read.
@@ -141,7 +150,7 @@ class TestWhatMayBeSkipped:
         to a handler would be a gate that never runs when it matters.
         """
         decided = ci_changed_scope.scope(["frontend/src/app/api/admin/users/route.ts"])
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
     @pytest.mark.parametrize(
         "path",
@@ -163,12 +172,18 @@ class TestWhatMayBeSkipped:
         decided = ci_changed_scope.scope(
             ["backend/app/api/routes/v1/agents.py", "frontend/src/hooks/use-agents.ts"]
         )
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
     def test_e2e_is_exempted_from_neither_half(self) -> None:
         """It drives the frontend against the backend, so either half affects it."""
         assert ci_changed_scope.scope(["backend/app/main.py"])["e2e"] is True
         assert ci_changed_scope.scope(["frontend/src/app/page.tsx"])["e2e"] is True
+
+    def test_smb_broker_suite_runs_only_for_broker_paths(self) -> None:
+        assert (
+            ci_changed_scope.scope(["integrations/tailscale-broker/smb.go"])["smb_broker"] is True
+        )
+        assert ci_changed_scope.scope(["backend/app/services/smb_source.py"])["smb_broker"] is False
 
     def test_a_release_bump_with_no_patches_still_runs_everything(self) -> None:
         """The paths alone prove nothing, and this is the direction that is safe.
@@ -181,7 +196,7 @@ class TestWhatMayBeSkipped:
         """
         decided = ci_changed_scope.scope(_CUT_PATHS)
 
-        assert decided == {"backend": True, "frontend": True, "e2e": True}
+        assert decided == {"backend": True, "frontend": True, "e2e": True, "smb_broker": False}
 
     def test_a_release_bump_whose_diff_is_only_the_version_skips_all_three(self) -> None:
         """What #317 claimed a release pull request would do, and did not.
@@ -192,7 +207,7 @@ class TestWhatMayBeSkipped:
         """
         decided = ci_changed_scope.scope(_CUT_PATHS, _CUT_PATCHES)
 
-        assert decided == {"backend": False, "frontend": False, "e2e": False}
+        assert decided == {"backend": False, "frontend": False, "e2e": False, "smb_broker": False}
 
     def test_a_dependency_added_beside_the_bump_runs_everything(self) -> None:
         """One unrecognised line in the diff is enough, which is the whole point:
@@ -240,7 +255,7 @@ class TestWhatMayBeSkipped:
             [*_CUT_PATHS, "backend/app/services/agent_runner.py"], _CUT_PATCHES
         )
 
-        assert decided == {"backend": True, "frontend": False, "e2e": True}
+        assert decided == {"backend": True, "frontend": False, "e2e": True, "smb_broker": False}
 
     def test_a_dependency_pinned_to_a_version_is_not_a_version_line(self) -> None:
         """`_VERSION_LINE` is anchored end to end, so a lockfile entry naming some
@@ -262,15 +277,12 @@ class TestWhatMayBeSkipped:
         assert ci_changed_scope.scope(["backend/app/agents/NOTES.md"])["backend"] is True
 
 
-class TestTheWorkflowActuallyUsesIt:
-    """A perfect classifier wired to nothing skips nothing, and saves nothing."""
+class TestTheRetainedClassifierContract:
+    """The retained classifier and rename handling stay covered if reused later."""
 
     def test_the_changes_job_runs_the_script(self, workflow: dict[str, Any]) -> None:
         commands = [step.get("run", "") for step in workflow["jobs"]["changes"]["steps"]]
-        assert any("scripts/ci_changed_scope.py" in command for command in commands), (
-            "the `changes` job no longer runs the classifier, so its outputs are empty "
-            "and every gated job runs - expensive, but at least not silent"
-        )
+        assert any("scripts/ci_changed_scope.py" in command for command in commands)
 
     def test_a_rename_is_fed_in_from_both_ends(self, workflow: dict[str, Any]) -> None:
         """`filename` is the new path, so a rename hides the path it left.
@@ -293,12 +305,13 @@ class TestTheWorkflowActuallyUsesIt:
         definition = workflow["jobs"][job]
         assert "changes" in definition["needs"], f"`{job}` does not depend on `changes`"
         expected = (
-            "${{ !cancelled() && needs.changes.outputs.full == 'true' && "
+            "${{ github.event_name != 'pull_request' && !cancelled() && "
+            "needs.changes.outputs.full == 'true' && "
             f"needs.changes.outputs.{output} != 'false' }}}}"
         )
         assert definition["if"] == expected, (
-            f"`{job}` must gate on `{expected}`. `full` limits the heavy suites to "
-            "pushes to `t3` and release tags (2026-11-16). The scope "
+            f"`{job}` must gate on `{expected}`. The PR exclusion leaves placeholders "
+            "runner-free. On active events, `full` and the scope "
             "half stays `!= 'false'`, because `== 'true'` would skip it whenever the "
             "classifier does not run; and without `!cancelled()` a *failed* `changes` "
             "job skips this suite without reading the condition at all, which a "
@@ -311,13 +324,8 @@ class TestTheWorkflowActuallyUsesIt:
         # `full` is set by the workflow itself, not by the script (#120).
         assert declared == set(ci_changed_scope.JOBS) | {"full"}
 
-    def test_lint_is_never_gated(self, workflow: dict[str, Any]) -> None:
-        """`make lint-spelling` reads every tracked file, so something must always.
-
-        It is also one billed minute, so gating it would buy nothing worth the
-        argument.
-        """
-        assert "if" not in workflow["jobs"]["lint"]
+    def test_lint_skips_only_pr_placeholders(self, workflow: dict[str, Any]) -> None:
+        assert workflow["jobs"]["lint"]["if"] == "github.event_name != 'pull_request'"
 
 
 class TestTheConcurrencyGroup:
@@ -331,13 +339,14 @@ class TestTheConcurrencyGroup:
         """A shared group would have one branch cancelling another's run."""
         assert "github.ref" in workflow["concurrency"]["group"]
 
-    def test_only_superseded_pr_runs_are_cancelled(self, workflow: dict[str, Any]) -> None:
-        """PR feedback is deduplicated while merge-queue and release runs finish."""
+    def test_pr_placeholders_cancel_only_superseded_pr_events(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        """PR updates share a ref group; active runs retain a SHA-specific group."""
         assert workflow["concurrency"]["group"] == (
-            "ci-${{ github.event.pull_request.number && "
-            "format('pr-{0}', github.event.pull_request.number) || github.ref }}"
+            "ci-${{ github.event_name }}-${{ github.ref }}-"
+            "${{ github.event_name == 'pull_request' && 'pr' || github.sha }}"
         )
-        assert (
-            workflow["concurrency"]["cancel-in-progress"]
-            == "${{ github.event_name == 'pull_request' }}"
+        assert workflow["concurrency"]["cancel-in-progress"] == (
+            "${{ github.event_name == 'pull_request' }}"
         )

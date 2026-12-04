@@ -109,7 +109,7 @@ class TestTheJoin:
         """What the unpaged catalog route reports beside the curated list."""
         await _mirror(db, 3)
 
-        assert await mcp_listing.mirror_size(db) == 3
+        assert (await mcp_listing.page(db, limit=1)).registry_total == 3
 
     async def test_a_mirrored_row_says_nobody_reviewed_it(self, db):
         await _mirror(db, 2)
@@ -569,3 +569,21 @@ async def test_registry_pruning_keeps_a_persisted_account_and_its_saved_key(
     assert after.items[0].key == key
     assert after.items[0].connection_ids == (connection.id,)
     assert after.items[0].custom
+
+
+async def test_mirrored_google_mcp_is_filtered_before_count_and_pagination(db):
+    await repo.upsert_many(db, [
+        {"id": "test/google", "name": "A Google", "description": "",
+         "url": "https://gmailmcp.googleapis.com/mcp/v1", "host": "gmailmcp.googleapis.com"},
+        {"id": "test/not-google", "name": "B other", "description": "",
+         "url": "https://gmailmcp.googleapis.com.example.test/mcp/v1",
+         "host": "gmailmcp.googleapis.com.example.test"},
+    ])
+    without = await _org_context(db, google_app=False)
+    with_client = await _org_context(db, google_app=True)
+    hidden = await mcp_listing.page(db, ctx=without, query="test/", limit=1)
+    visible = await mcp_listing.page(db, ctx=with_client, query="test/", limit=1)
+    assert hidden.total == 1
+    assert [row.key for row in hidden.items] == ["test/not-google"]
+    assert visible.total == 2
+    assert [row.key for row in visible.items] == ["test/google"]

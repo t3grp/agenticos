@@ -49,10 +49,10 @@ from app.db.models.dashboard_layout import DashboardLayout
 from app.db.models.dataset import Dataset, DatasetCase
 from app.db.models.deployment_settings import DeploymentSettings
 from app.db.models.eval_suite import EvalSuite
+from app.db.models.event_source import EventSource
 from app.db.models.failure_learning import AgentFailureLedger
 from app.db.models.group import Group, GroupMember
 from app.db.models.knowledge_base import KnowledgeBase
-from app.db.models.local_service import LocalService
 from app.db.models.mcp_connection import McpConnection
 from app.db.models.memory import AgentMemoryFile
 from app.db.models.nav_pins import NavPins
@@ -64,6 +64,7 @@ from app.db.models.project import Project
 from app.db.models.resource_grant import ResourceGrant
 from app.db.models.room_participant import RoomParticipant
 from app.db.models.sandbox_connection import SandboxConnection
+from app.db.models.service_connection import ServiceConnection
 from app.db.models.session import Session
 from app.db.models.skill import Skill, SkillResource
 from app.db.models.skill_version import SkillFork
@@ -93,7 +94,9 @@ from app.schemas.artifact import (
 from app.schemas.assistant import AssistantUpdate
 from app.schemas.channel_bot import ChannelBotUpdate
 from app.schemas.coding_account import CodingAccountUpdate
+from app.schemas.console_dashboard import OrganizationDashboardUpdate
 from app.schemas.console_experience import ConsoleExperienceUpdate
+from app.schemas.console_presentation import RoleConsoleUpdate
 from app.schemas.context import ContextFileUpdate
 from app.schemas.conversation import ConversationUpdate
 from app.schemas.conversation_share import ConversationShareUpdate
@@ -101,10 +104,10 @@ from app.schemas.dashboard_layout import DashboardLayoutUpdate
 from app.schemas.dataset import DatasetCaseUpdate, DatasetUpdate
 from app.schemas.deployment_settings import DeploymentSettingsUpdate
 from app.schemas.eval_suite import EvalSuiteUpdate
+from app.schemas.event_source import EventSourceUpdate
 from app.schemas.failure_learning import LedgerEntryUpdate
 from app.schemas.group import GroupLeadUpdate, GroupUpdate
 from app.schemas.knowledge_base import KnowledgeBaseUpdate
-from app.schemas.local_service import LocalServiceUpdate
 from app.schemas.mcp_connection import (
     McpConnectionUpdate,
     OrgMcpConnectionUpdate,
@@ -115,17 +118,20 @@ from app.schemas.model_profile import ModelProfileUpdate
 from app.schemas.nav_pins import NavPinsUpdate
 from app.schemas.notification import NotificationPreferenceUpdate
 from app.schemas.notification_route import NotificationRouteUpdate
-from app.schemas.onboarding import OnboardingUpdate
+from app.schemas.onboarding import OnboardingScopeUpdate, OnboardingUpdate
 from app.schemas.organization import OrganizationMemberUpdate, OrganizationUpdate
 from app.schemas.permissions import RoleNavigationUpdate
 from app.schemas.project import ProjectUpdate
+from app.schemas.project_resource import ProjectEntrypointUpdate
 from app.schemas.push import ApnsKeyUpdate, PushFocusUpdate, PushPreferencesUpdate
 from app.schemas.resource_grant import VisibilityUpdate
 from app.schemas.retention import RetentionUpdate
 from app.schemas.room_participant import RoomParticipantAutoReplyUpdate
+from app.schemas.room_thread import RoomThreadContextUpdate
 from app.schemas.sandbox_connection import SandboxConnectionUpdate
 from app.schemas.scoring import DatasetScoringUpdate, JudgeScorerUpdate
 from app.schemas.secret import SecretUpdate
+from app.schemas.service_connection import ServiceConnectionUpdate
 from app.schemas.session import SessionAppUpdate
 from app.schemas.skill import SkillResourceUpdate, SkillUpdate
 from app.schemas.skill_version import SkillForkUpdate
@@ -165,6 +171,9 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     CodingAccountUpdate: None,
     # `preferences` and `reminders` merge/clear the member's nullable JSONB overrides.
     ConsoleExperienceUpdate: OrganizationMember,
+    # Nested role policies replace or clear typed JSONB values, not individual row columns.
+    OrganizationDashboardUpdate: None,
+    RoleConsoleUpdate: None,
     TaskUpdate: None,
     NotificationRouteUpdate: NotificationRoute,
     # Sets `auto_consent` from `enabled`; `confirmed` is checked and audited, never stored.
@@ -185,6 +194,7 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     DatasetScoringUpdate: None,
     DatasetUpdate: Dataset,
     EvalSuiteUpdate: EvalSuite,
+    EventSourceUpdate: EventSource,
     JudgeScorerUpdate: None,
     ConversationUpdate: Conversation,
     # Sets `permission` on one share (`conversation_share.change_permission`).
@@ -200,7 +210,7 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     GroupLeadUpdate: GroupMember,
     KnowledgeBaseUpdate: KnowledgeBase,
     LedgerEntryUpdate: AgentFailureLedger,
-    LocalServiceUpdate: LocalService,
+    ServiceConnectionUpdate: ServiceConnection,
     SystemAgentUpdate: SystemAgentProfile,
     McpConnectionUpdate: McpConnection,
     MemoryNoteUpdate: AgentMemoryFile,
@@ -210,13 +220,21 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     OrganizationMemberUpdate: OrganizationMember,
     # Renames goal and maps dismissed to a timestamp; repository tests pin explicit-null behaviour.
     OnboardingUpdate: OrganizationMember,
+    # A scoped command maps completion to timestamps on deployment, organization,
+    # or member rows; it has no single column-patch target.
+    OnboardingScopeUpdate: None,
     OrganizationUpdate: Organization,
     PortalPollIntervalUpdate: McpConnection,
     ProjectUpdate: Project,
     RecordGrantUpdate: ResourceGrant,
+    # Selects or clears a flag across the project's workflow membership rows.
+    ProjectEntrypointUpdate: None,
     RecordUpdate: None,
     # Replaces one role's list inside role_navigation JSONB, not a hidden_items row column.
     RoleNavigationUpdate: None,
+    # A range replacement with a revision precondition; the service writes the thread's
+    # context columns itself and treats a null `move` or source as "keep the current one".
+    RoomThreadContextUpdate: None,
     # Replaces the validated row_policy JSONB document, not columns named after its fields.
     RowPolicyUpdate: None,
     # Both patch keys within Session.push_preferences JSONB, not columns by name.
@@ -347,8 +365,10 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "CodingAccountUpdate",
             "TaskUpdate",
             "NotificationPreferenceUpdate",
+            "OnboardingScopeUpdate",
             "RecordUpdate",
             "RoleNavigationUpdate",
+            "RoomThreadContextUpdate",
             "RowPolicyUpdate",
             "SchemaUpdate",
             "PushFocusUpdate",
@@ -356,6 +376,9 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "VisibilityUpdate",
             "WorkflowDraftUpdate",
             "WorkflowActiveUpdate",
+            "ProjectEntrypointUpdate",
+            "OrganizationDashboardUpdate",
+            "RoleConsoleUpdate",
         }
 
 

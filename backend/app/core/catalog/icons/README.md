@@ -21,3 +21,7 @@ The contract:
 
 - `keenable.svg`: the official [Keenable documentation favicon](https://docs.keenable.ai/favicon.svg), adapted to a monochrome mask by retaining the original blue paths and transforms and removing the opaque white highlights from the transparent counters. The mark belongs to Keenable; the console renders it through the same theme-aware mask as other catalog icons.
 - `otari.svg`: the official Otari mark from [mozilla-ai/otari](https://github.com/mozilla-ai/otari/blob/main/web/public/favicon.svg), rendered as a monochrome mask with the original transparent cutouts.
+
+- `llmtr.svg`: the official [LLMTR favicon](https://llmtr.com/favicon.svg), with the original paths, polygon and transparent counters. Its colours are ignored by the shared monochrome mask.
+
+- `boxd.svg`: the official MIT-licensed boxd mark from `boxd-sh/boxd-dify`, rendered from its unchanged raster with a luminance mask. Its source, pinned revision, SHA-256 and full MIT notice are in `sources/boxd/`.

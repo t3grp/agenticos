@@ -123,6 +123,13 @@ def panel(design: Design) -> Section:
                     ("Status", "Awaiting verification", "#894b00"),
                 ]
             )
+        case "changed_email":
+            return rows(
+                [
+                    ("New address", "[[new_email]]", INK),
+                    ("Status", "Changed", "#166534"),
+                ]
+            )
         case "admin":
             return rows(
                 [("Administrator", "[[admin_email]]", INK), ("Session type", "Impersonation", INK)]
@@ -145,7 +152,7 @@ def panel(design: Design) -> Section:
             )
         case "budget":
             return join_sections(
-                metric("Spend at stop", "[[spent]]"),
+                metric("Spend at stop", "[[reported_spent]]"),
                 Section(
                     paragraph(
                         "[[reason]]",
@@ -156,7 +163,7 @@ def panel(design: Design) -> Section:
             )
         case "usage":
             return join_sections(
-                metric("Total spend", "[[total]]"),
+                metric("Total spend", "[[reported_total]]"),
                 rows([("Agent runs", "[[runs]]", INK), ("Agents", "[[agents]]", INK)]),
             )
         case "notification":

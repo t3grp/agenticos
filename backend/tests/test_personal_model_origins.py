@@ -197,6 +197,7 @@ async def test_origin_is_checked_before_the_first_model_resolution(
             resuming={},
             already_spent={},
             already_started={},
+            already_continuing={},
             public_origin=origin == "explicit_public_origin",
             impersonated=origin == "persisted_impersonation",
             is_workflow=origin == "persisted_workflow",
@@ -291,6 +292,9 @@ def _delegation(owner: AuthContext) -> _Delegation:
         ctx=replace(owner, user_id=uuid4()),
         models_ctx=owner,
         run=MagicMock(id=uuid4()),
+        # Web surface, no voice: the root admission admits MCP Apps, as
+        # `_assemble` derives it for a run like this one.
+        allow_mcp_apps=True,
         surface=RunSurface.WEB,
         agent_id=uuid4(),
         user_id=str(owner.user_id),

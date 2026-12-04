@@ -38,11 +38,16 @@ export type MoreSection = {
   items: NavItem[];
 };
 
+/** A visible sidebar section containing pins and, when needed, the current page. */
+export type SidebarSection = MoreSection;
+
 export type NavLayout = {
   fixed: NavItem[];
   pinned: NavItem[];
   /** The page being viewed, when it is neither fixed nor pinned; shown only while on it. */
   current: NavItem | null;
+  /** Visible pinned/current items grouped in More-panel order. */
+  sidebarSections: SidebarSection[];
   more: MoreSection[];
 };
 
@@ -60,12 +65,12 @@ export function buildNavLayout({
   const fixed = FIXED_ITEMS.filter(isVisible);
 
   const visibleById = new Map<string, NavItem>();
-  const more: MoreSection[] = [];
+  const visibleSections: MoreSection[] = [];
   for (const group of LISTED_GROUPS) {
     const items = group.adminOnly && !isAdmin ? [] : group.items.filter(isVisible);
     for (const item of items) visibleById.set(navItemId(item), item);
     if (items.length > 0) {
-      more.push({ labelKey: group.adminOnly ? null : group.labelKey, items });
+      visibleSections.push({ labelKey: group.adminOnly ? null : group.labelKey, items });
     }
   }
 
@@ -84,7 +89,14 @@ export function buildNavLayout({
       ? here
       : null;
 
-  return { fixed, pinned, current, more };
+  const sidebarSections = visibleSections.flatMap(({ labelKey, items: visibleItems }) => {
+    const sectionIds = new Set(visibleItems.map(navItemId));
+    const items = pinned.filter((item) => sectionIds.has(navItemId(item)));
+    if (current && sectionIds.has(navItemId(current))) items.push(current);
+    return items.length > 0 ? [{ labelKey, items }] : [];
+  });
+
+  return { fixed, pinned, current, sidebarSections, more: visibleSections };
 }
 
 /**

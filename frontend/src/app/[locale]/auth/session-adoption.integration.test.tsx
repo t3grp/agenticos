@@ -4,7 +4,6 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import CallbackPage from "./callback/page";
-import { createMfaChallengeStore } from "./callback/mfa-challenge-store";
 import MagicLinkPage from "./magic-link/page";
 import { AuthGuard } from "@/components/layout/auth-guard";
 import { apiClient } from "@/lib/api-client";
@@ -78,30 +77,6 @@ afterEach(() => {
 });
 
 describe("the OAuth callback", () => {
-  it("strips the OIDC challenge fragment synchronously when it reads it", () => {
-    window.history.replaceState({}, "", "/auth/callback#mfa_token=challenge-from-oidc");
-
-    const challenge = createMfaChallengeStore().getSnapshot();
-
-    expect(challenge?.mfa_token).toBe("challenge-from-oidc");
-    expect(window.location.hash).toBe("");
-  });
-
-  it("shows the MFA step from an OIDC challenge without exchanging tokens", async () => {
-    rememberReturnTo("/agents/a-1");
-    window.history.replaceState({}, "", "/auth/callback#mfa_token=challenge-from-oidc");
-    mountOver(<CallbackPage />);
-
-    expect(await screen.findByText("mfaPrompt")).toBeTruthy();
-    expect(screen.getByLabelText("mfaCode")).toBeTruthy();
-    expect(window.location.hash).toBe("");
-    expect(apiClient.post).not.toHaveBeenCalled();
-    expect(useAuthStore.getState().isAuthenticated).toBe(false);
-    // The callback consumed the deep link into the in-memory challenge for
-    // MfaCodeForm; it must not remain stale for the next sign-in.
-    expect(window.sessionStorage.getItem("oauthReturnTo")).toBeNull();
-  });
-
   it("takes an app-held proof and forwards it only in the exchange body", async () => {
     const verifier = "v".repeat(96);
     window.__AGENTICOS_SHELL__ = {
@@ -193,9 +168,13 @@ describe("the OAuth callback", () => {
  * half - and read back here.
  */
 describe("where the OAuth callback lands", () => {
-  async function signIn() {
+  async function signIn(isNewUser = false) {
     searchParams.set("code", "one-time");
-    vi.mocked(apiClient.post).mockResolvedValue({ user: arriving, access_token: "t-new" });
+    vi.mocked(apiClient.post).mockResolvedValue({
+      user: arriving,
+      access_token: "t-new",
+      is_new_user: isNewUser,
+    });
     render(
       <QueryClientProvider client={client}>
         <CallbackPage />
@@ -204,6 +183,19 @@ describe("where the OAuth callback lands", () => {
     await waitFor(() => expect(replace).toHaveBeenCalled());
     return vi.mocked(replace).mock.calls[0]?.[0];
   }
+
+  it.each([null, "/invitations/pending?flow=0123456789abcdef0123456789abcdef"])(
+    "starts a newly created OAuth account in onboarding with flow %s",
+    async (returnTo) => {
+      rememberReturnTo(returnTo);
+      expect(await signIn(true)).toBe(
+        returnTo
+          ? "/onboarding?welcome=1&entry=account&flow=0123456789abcdef0123456789abcdef"
+          : "/onboarding?welcome=1&entry=account",
+      );
+      expect(window.sessionStorage.getItem("oauthReturnTo")).toBeNull();
+    },
+  );
 
   it("resumes the deep link the visitor was headed to", async () => {
     rememberReturnTo("/agents/a-1");

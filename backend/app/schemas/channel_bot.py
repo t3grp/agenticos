@@ -200,6 +200,15 @@ class ChannelBotCreate(BaseSchema):
     )
 
     @model_validator(mode="after")
+    def _personal_whatsapp_uses_account_linking(self) -> ChannelBotCreate:
+        """Keep the unfinished personal-account flow out of generic bot creation."""
+        if self.platform == "whatsapp_personal":
+            raise ValueError(
+                "Personal WhatsApp accounts must use the dedicated account-linking flow"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _default_acknowledgement(self) -> ChannelBotCreate:
         """Choose a supported reaction only when creation omitted the setting."""
         if "ack_reaction" not in self.model_fields_set:
@@ -352,8 +361,15 @@ class ChannelBotUpdate(BaseSchema):
 
 
 class BotAgent(BaseSchema):
-    """An agent that answers on one bot, as the channels listing names it."""
+    """An agent bound to one bot, as the channels listing names it.
 
+    `exposure_id` is the binding's own id, which is what unbinding addresses;
+    `is_active` is that binding's pause state, so a paused binding is listed
+    and the bot is not mistaken for an answering one.
+    """
+
+    exposure_id: UUID
+    is_active: bool
     id: UUID
     name: str
     slug: str
@@ -476,7 +492,7 @@ class ChannelBotRead(BaseSchema):
     """
 
     agents: list[BotAgent] = []
-    """Who answers here, from the active bindings.
+    """The agents bound here, paused bindings included and marked `is_active`.
 
     A bot with none is registered and silent, which is the state somebody is
     trying to explain when they open this page - and the listing said nothing

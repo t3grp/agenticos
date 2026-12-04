@@ -6,6 +6,10 @@ This product includes software developed at Vstorm (https://vstorm.co).
 Licensed under the Apache License, Version 2.0. See the LICENSE file for the
 full terms.
 
+The only GPL-licensed AgenticOS component is `integrations/whatsapp-bridge/`,
+which is licensed under GPL-3.0-only and has its own LICENSE and NOTICE. All
+other AgenticOS project code remains licensed under Apache-2.0.
+
 --------------------------------------------------------------------------------
 
 Finance and accounting catalog

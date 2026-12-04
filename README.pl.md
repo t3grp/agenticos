@@ -1,4 +1,4 @@
-<!-- source_sha: 5717f0be4e64 -->
+<!-- source_sha: c0a2f21bd0fd -->
 
 <div align="center">
 
@@ -7,7 +7,8 @@
 <p>
   <b>Otwarta platforma agentów AI na własnej infrastrukturze — dla współpracowników AI w Twojej firmie.</b><br>
   Twórz, uruchamiaj i nadzoruj agentów na własnych serwerach i modelach: wspólny czat, RAG, skills, prawdziwa przeglądarka, MCP, budżety, zatwierdzenia i ślad audytowy.<br>
-  <sub>Apache-2.0 &middot; zbudowany na Pydantic AI</sub>
+  <sub>Apache-2.0 &middot; zbudowany na Pydantic AI</sub><br>
+  <sub><code>integrations/whatsapp-bridge/</code> to wyjątek na licencji GPL-3.0-only; zobacz <a href="integrations/whatsapp-bridge/NOTICE">NOTICE</a>.</sub>
 </p>
 
 <p>
@@ -39,13 +40,15 @@
 
 <p>
   <a href="https://trendshift.io/repositories/220030?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-220030" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/220030" alt="vstorm-co/agenticos | Trendshift" width="250" height="55"></a>
+  <a href="https://trendshift.io/repositories/220030?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-220030" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/220030/daily?language=Python" alt="vstorm-co%2Fagenticos | Trendshift" width="250" height="55"/></a>
 </p>
 
 <p>
   <a href="README.md">English</a> &middot;
   <b>Polski</b> &middot;
   <a href="README.de.md">Deutsch</a> &middot;
-  <a href="README.es.md">Español</a>
+  <a href="README.es.md">Español</a> &middot;
+  <a href="README.tr.md">Türkçe</a>
 </p>
 
 </div>

@@ -5,7 +5,7 @@ import hashlib
 import json
 import logging
 import tempfile
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -16,8 +16,9 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.agents.capabilities.budget import BudgetExceeded, SpendLedger, metered_by
+from app.core.audit import record_audit
 from app.core.config import settings
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import EmbeddingBudgetError, NotFoundError
 from app.core.secret_kinds import SecretKind, StorableSecret, unseal_secret
 from app.core.vault import VaultScope
 from app.db.locks import LockScope, hold_name, try_hold_subject_on_connection
@@ -50,10 +51,13 @@ from app.services.ingestion_config import (
     deployment_defaults,
 )
 from app.services.mcp_connection import McpConnectionService
+from app.services.network_connections.smb import ShareUnavailableError
 from app.services.notifications import NotificationService
 from app.services.portals.google_oauth import DRIVE_GRANT_SCOPES as GOOGLE_DRIVE_SCOPES
 from app.services.rag.config import DocumentExtensions
 from app.services.rag.connectors import CONNECTOR_REGISTRY, RemoteListing, WithdrawnFile
+from app.services.rag.connectors.smb import SmbConnector
+from app.services.rag.docling import ParserTask
 from app.services.rag.documents import DocumentProcessor
 from app.services.rag.drive_api import GoogleDriveOAuthGrant
 from app.services.rag.embeddings import EmbeddingService
@@ -62,8 +66,10 @@ from app.services.rag.filters import Source
 from app.services.rag.ingestion import IngestionService
 from app.services.rag.models import IngestionResult, IngestionStatus
 from app.services.rag.provenance import iso_doc_date
+from app.services.rag.smb_sync import SmbManifest
 from app.services.rag.vectorstore import EmbeddingResolver
 from app.services.rag.vectorstore import PgVectorStore as VectorStore
+from app.services.smb_source import authorize_smb_source
 from app.services.spend import assert_organization_within_budget
 from app.services.sync_source import PAUSED_SOURCE, SyncSourceService, SyncState, sync_fingerprint
 from app.worker.attempt import is_final_attempt
@@ -231,6 +237,31 @@ async def _source_knowledge_base(db: AsyncSession, source: SyncSource) -> Knowle
     return kb
 
 
+async def _untracked_by_others(
+    vector_document_id: str, document_id: str, collection_name: str
+) -> bool:
+    """Whether a retry may replace this stored document: no *other* row tracks it.
+
+    What a failed attempt of this same row left behind is fair game; a document
+    another upload of the same file indexed is a row somebody can see, and a
+    retry deleting it was a row vanishing from the list. Fail-safe the other way
+    from `_still_ingestable`: an error answers no, because a duplicate is visible
+    and removable while a deleted document is gone.
+    """
+    try:
+        async with get_worker_db_context() as db:
+            others = await rag_document_repo.get_superseded(
+                db,
+                collection_name=collection_name,
+                vector_document_id=vector_document_id,
+                keep_id=UUID(document_id),
+            )
+            return not others
+    except Exception:
+        logger.warning("Could not check who tracks %s; keeping it", vector_document_id)
+        return False
+
+
 async def _still_ingestable(document_id: str, collection_name: str) -> bool:
     """Whether a parsed file may still be indexed: its tracking row exists and its
     collection is not mid-teardown.
@@ -281,9 +312,9 @@ async def ingest_document(job: IngestDocument) -> dict[str, Any]:
     re-raised - which is also what lets the queue retry it.
 
     A refused ingest is the exception: its collection or knowledge base was
-    removed while the file parsed, so `_run_ingestion` fails the row with the
-    written reason and returns, logged at INFO, and the queue does not retry it
-    (#2561).
+    removed while the file parsed, or Docling refused the document, so
+    `_run_ingestion` fails the row with the written reason and returns, logged
+    at INFO, and the queue does not retry it (#2561).
 
     So is a run of a dispatch that already ended: its copy went with it, and a
     rescued attempt or a requeued payload finding the row settled, or a newer
@@ -311,6 +342,7 @@ async def ingest_document(job: IngestDocument) -> dict[str, Any]:
             job.source_path,
             job.replace,
             job.attempt,
+            replace_own_only=job.replace_own_only,
         )
         ended = True
         return outcome
@@ -379,7 +411,7 @@ async def dispatch_due_syncs() -> int:
     same files again for nothing.
     """
     from app.services.background_jobs import enqueue
-    from app.worker.jobs import SYNC_SOURCE
+    from app.worker.jobs import SYNC_SMB_SOURCE, SYNC_SOURCE
 
     queued = 0
     async with get_worker_db_context() as db:
@@ -401,7 +433,7 @@ async def dispatch_due_syncs() -> int:
                 log_id = log.id
             job_id = await enqueue(
                 db,
-                SYNC_SOURCE,
+                SYNC_SMB_SOURCE if source.connector_type == "smb" else SYNC_SOURCE,
                 SyncConnectorSource(source_id=source.id, sync_log_id=log_id),
                 organization_id=source.organization_id,
                 dedupe_key=key,
@@ -418,6 +450,51 @@ async def dispatch_due_syncs() -> int:
     return queued
 
 
+class _DocumentParserTasks:
+    """Where a document's parse keeps the remote task it started, on its own row.
+
+    Each call opens its own worker session, which commits on exit: a task id
+    must be durable before the parse waits on it, so a crash or a queue retry
+    collects the task instead of submitting the file again.
+    """
+
+    def __init__(self, rag_document_id: str, attempt: int) -> None:
+        self._id = rag_document_id
+        self._attempt = attempt
+
+    async def load(self) -> ParserTask | None:
+        from app.services.rag_document import RAGDocumentService
+
+        async with get_worker_db_context() as db:
+            try:
+                record = await RAGDocumentService(db).get_document(self._id)
+            except NotFoundError:
+                return None
+        stored = record.parser_task
+        if not stored:
+            return None
+        return ParserTask(
+            provider=str(stored["provider"]),
+            task_id=str(stored["task_id"]),
+            fingerprint=str(stored["fingerprint"]),
+            submitted_at=str(stored["submitted_at"]),
+        )
+
+    async def save(self, task: ParserTask) -> bool:
+        return await self._record(dict(task))
+
+    async def clear(self) -> bool:
+        return await self._record(None)
+
+    async def _record(self, parser_task: dict[str, object] | None) -> bool:
+        from app.services.rag_document import RAGDocumentService
+
+        async with get_worker_db_context() as db:
+            return await RAGDocumentService(db).record_parser_task(
+                self._id, parser_task, attempt=self._attempt
+            )
+
+
 async def _run_ingestion(
     rag_document_id: str,
     collection_name: str,
@@ -425,6 +502,8 @@ async def _run_ingestion(
     source_path: str,
     replace: bool,
     attempt: int,
+    *,
+    replace_own_only: bool = False,
 ) -> dict[str, Any]:
     """Parse and index one uploaded document, exactly as its record says to.
 
@@ -458,7 +537,11 @@ async def _run_ingestion(
         # resolved configuration is: what this upload decided, off its own row,
         # rather than a flow parameter a queued run would not carry (#1777).
         organizational_unit = record.organizational_unit
-        processor = await IngestionConfigService(db).build_processor(organization_id, config)
+        processor = await IngestionConfigService(db).build_processor(
+            organization_id,
+            config,
+            task_store=_DocumentParserTasks(rag_document_id, attempt),
+        )
         # The collection's own scope, off the knowledge base this document is
         # tracked under: the base itself (#2537) and its tenant - its organization
         # for an org base, None for an app-scoped one every organization reads.
@@ -489,6 +572,15 @@ async def _run_ingestion(
                     replace=replace,
                     source_path=source_path,
                     still_wanted=lambda: _still_ingestable(rag_document_id, collection_name),
+                    may_replace=(
+                        (
+                            lambda found: _untracked_by_others(
+                                found, rag_document_id, collection_name
+                            )
+                        )
+                        if replace_own_only
+                        else None
+                    ),
                     source=Source.UPLOAD,
                     doc_date=iso_doc_date(upload_mtime),
                     organizational_unit=organizational_unit,
@@ -541,7 +633,8 @@ async def _run_ingestion(
         # it yet cannot read it (#2681).
         if result.refused or not await _still_ingestable(rag_document_id, collection_name):
             # Skipped on purpose: the collection or its base went while the file
-            # parsed. A retry cannot index it, so this ends the job instead of
+            # parsed, or the parser refused the document for good. A retry cannot
+            # index it, so this ends the job instead of
             # raising into one, and it is not an error worth a traceback (#2561).
             logger.info("Ingestion of %s refused: %s", source_path, reason)
             await _fail_document(rag_document_id, error_message=reason, attempt=attempt, final=True)
@@ -605,6 +698,7 @@ async def _run_sync(
     allowed = {ext.value for ext in DocumentExtensions}
     files = [f for f in files if f.suffix.lower() in allowed]
     ingested = updated = skipped = failed = 0
+    policy_failure: str | None = None
 
     async with get_worker_db_context() as db:
         # The knowledge base the caller was authorized to write, loaded by the id
@@ -792,6 +886,18 @@ async def _run_sync(
             except Exception as e:
                 logger.warning("Sync file error %s: %s", filepath.name, e)
                 failed += 1
+                if isinstance(e, EmbeddingBudgetError):
+                    policy_failure = failure_summary(e, stage=IngestionStage.INGEST)
+                    await _settle_document_row(
+                        row_id,
+                        IngestionResult(
+                            status=IngestionStatus.ERROR,
+                            error_message=failure_summary(e, stage=IngestionStage.INGEST),
+                        ),
+                        ingester=ingester,
+                        collection_name=collection_name,
+                    )
+                    break
 
         await _record_embedding_spend(ledger, organization_id=organization_id, rag_document_id=None)
 
@@ -804,8 +910,18 @@ async def _run_sync(
                 updated=updated,
                 skipped=skipped,
                 failed=failed,
+                error_message=policy_failure,
             )
 
+        if policy_failure is not None:
+            return {
+                "status": "error",
+                "message": policy_failure,
+                "ingested": ingested,
+                "updated": updated,
+                "skipped": skipped,
+                "failed": failed,
+            }
         return {
             "status": "done",
             "ingested": ingested,
@@ -1137,6 +1253,7 @@ async def _remove_unlisted(
     source_id: UUID,
     scope: CollectionScope,
     notes: list[str],
+    check_authority: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[int, int]:
     """Remove what this source brought in earlier and no longer lists.
 
@@ -1182,6 +1299,8 @@ async def _remove_unlisted(
         row_ids = [str(row.id) for row in unlisted]
     removed = unremoved = 0
     for row_id in row_ids:
+        if check_authority is not None:
+            await check_authority()
         async with get_worker_db_context() as db:
             documents = RAGDocumentService(db)
             doc = await documents.release_claim(row_id, sync_source_id=source_id)
@@ -1578,6 +1697,31 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
 
     connector = connector_cls()
 
+    async def check_smb_authority() -> None:
+        async with get_worker_db_context() as db:
+            current = await sync_source_repo.get_by_id(db, UUID(source_id))
+            if (
+                current is None
+                or not current.is_active
+                or current.organization_id != organization_id
+                or current.knowledge_base_id != knowledge_base_id
+                or current.secret_id != source.secret_id
+                or current.network_binding_user_id != source.network_binding_user_id
+                or sync_fingerprint(
+                    current.config,
+                    collection_name=current.collection_name or "",
+                    sync_mode=current.sync_mode,
+                )
+                != fingerprint
+            ):
+                raise ShareUnavailableError(
+                    message="The network share source changed or was removed. Run the sync again."
+                )
+            await authorize_smb_source(db, current)
+
+    previous_manifest = SmbManifest()
+    next_manifest = SmbManifest()
+
     ingested = updated = skipped = failed = removed = 0
     total = 0
     # What the sync log says beyond its counts: the pages a listing could not
@@ -1599,6 +1743,12 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
         processor=processor, organization_id=organization_id, scope=scope
     ) as ingester:
         try:
+            if isinstance(connector, SmbConnector):
+                await connector.bind(
+                    organization_id, config, credential, authorize=check_smb_authority
+                )
+                if stored_state and stored_state.get("fingerprint") == fingerprint:
+                    previous_manifest = SmbManifest.model_validate_json(stored_state["version"])
             # Asked before anything is listed: the same version under the same
             # configuration as the last clean run means nothing upstream moved,
             # and for a repository that is one `ls-remote` in place of a clone.
@@ -1671,9 +1821,29 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                             skipped += 1
                             continue
 
+                        if (
+                            isinstance(connector, SmbConnector)
+                            and sync_mode != "full"
+                            and existing.document_id
+                            and previous_manifest.unchanged(
+                                remote_file, stored_hash=existing.content_hash
+                            )
+                        ):
+                            await connector.check_authority()
+                            # unchanged only accepts a nonempty stored hash.
+                            assert existing.content_hash is not None
+                            next_manifest.record(remote_file, existing.content_hash)
+                            skipped += 1
+                            continue
+
                         local_path = await connector.download_file(
                             remote_file, Path(tmp_dir), config=config, credential=credential
                         )
+
+                        if isinstance(connector, SmbConnector):
+                            next_manifest.record(
+                                remote_file, await asyncio.to_thread(_hash_file, local_path)
+                            )
 
                         # After it, because a hash needs the bytes and no remote
                         # system on this list offers one. A stored document with no
@@ -1717,13 +1887,17 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                         )
 
                         with metered_by(ledger):
+
+                            async def still_wanted(rid: str = row_id) -> bool:
+                                if isinstance(connector, SmbConnector):
+                                    await connector.check_authority()
+                                return await _still_ingestable(rid, collection_name)
+
                             result = await ingester.ingest_file(
                                 filepath=local_path,
                                 rag_document_id=UUID(row_id),
                                 collection_name=collection_name,
-                                still_wanted=lambda rid=row_id: _still_ingestable(
-                                    rid, collection_name
-                                ),
+                                still_wanted=still_wanted,
                                 # Unconditional, as in `sync_local_flow`: once this
                                 # has decided to ingest, whatever it matched has to
                                 # go, or the collection grows a copy.
@@ -1766,6 +1940,8 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                                 ingested += 1
                         else:
                             failed += 1
+                    except ShareUnavailableError:
+                        raise
                     except WithdrawnFile as e:
                         logger.info("Not syncing %s: %s", remote_file.name, e.message)
                         withdrawn.add(remote_file.source_path)
@@ -1796,6 +1972,8 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                                 collection_name=collection_name,
                                 inherited=inherited.get(remote_file.source_path, frozenset()),
                             )
+                        if isinstance(e, EmbeddingBudgetError):
+                            raise
 
             if kept:
                 from app.services.rag_document import RAGDocumentService
@@ -1808,6 +1986,8 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                     )
             # An early stop listed nothing, which is no evidence anything went.
             if not unchanged:
+                if isinstance(connector, SmbConnector):
+                    await connector.check_authority()
                 removed, unremoved = await _remove_unlisted(
                     ingester,
                     listing=listing,
@@ -1815,8 +1995,13 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                     source_id=UUID(source_id),
                     scope=document_scope,
                     notes=notes,
+                    check_authority=connector.check_authority
+                    if isinstance(connector, SmbConnector)
+                    else None,
                 )
                 failed += unremoved
+            if isinstance(connector, SmbConnector):
+                version = next_manifest.model_dump_json()
         except Exception as e:
             logger.exception("Source sync failed for %s", source_id)
             failed = max(failed, 1)
@@ -1835,6 +2020,28 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
         try:
             status = "done" if not failed else "error"
             summary = _sync_summary(failed, notes)
+            if isinstance(connector, SmbConnector):
+                await record_audit(
+                    db,
+                    actor_user_id=source.network_binding_user_id,
+                    organization_id=organization_id,
+                    action="sync_source.smb_synced",
+                    target_type="sync_source",
+                    target_id=source_id,
+                    details={
+                        "status": status,
+                        "files": total,
+                        "ingested": ingested,
+                        "updated": updated,
+                        "skipped": skipped,
+                        "removed": removed,
+                        "failed": failed,
+                        "bytes": connector.download_bytes_used,
+                        "duration_seconds": (
+                            datetime.now(UTC) - attempt_started_at
+                        ).total_seconds(),
+                    },
+                )
             # The source before its log: deleting a source holds it and then
             # reaches its logs through their foreign key, and the other order
             # deadlocks with that, recording a finished run as stopped (#2745).

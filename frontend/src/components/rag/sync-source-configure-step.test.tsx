@@ -72,3 +72,40 @@ describe("the folder of a Drive source", () => {
     expect(screen.queryByText(HINT)).toBeNull();
   });
 });
+
+describe("the server boundary of a network share", () => {
+  it("shows the operator checklist beside whole-share fields", () => {
+    renderStep(
+      {
+        ...GDRIVE,
+        type: "smb",
+        name: "Network share (Tailscale)",
+        secret_kind: "smb_account",
+        config_schema: {
+          type: "object",
+          properties: { share: { type: "string", title: "Share" } },
+          required: ["share"],
+        },
+      },
+      { ...FORM, connector_type: "smb" },
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Before connecting a network share" }),
+    ).toBeVisible();
+    expect(screen.getByText(/dedicated NAS account/)).toBeVisible();
+    expect(screen.getByText(/ACLs are the confinement boundary/)).toBeVisible();
+    expect(screen.getByText(/wide links = no/)).toBeVisible();
+    expect(screen.getByText(/browseable shares only/)).toBeVisible();
+    expect(screen.getByText(/hidden shares may not appear/)).toBeVisible();
+    expect(screen.getByText(/reads from the share root/)).toBeVisible();
+    expect(screen.getByText(/never creates a file/)).toBeVisible();
+    expect(screen.getByLabelText(/Share/)).toBeVisible();
+    expect(screen.queryByLabelText(/Folder/)).toBeNull();
+  });
+
+  it("does not show SMB setup instructions for another connector", () => {
+    renderStep(GDRIVE, FORM);
+    expect(screen.queryByRole("heading", { name: "Before connecting a network share" })).toBeNull();
+  });
+});

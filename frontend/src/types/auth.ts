@@ -1,6 +1,8 @@
 import type { Locale } from "@/lib/locales";
 
 export interface User {
+  mfa_verified?: boolean;
+  mfa_required?: boolean;
   id: string;
   email: string;
   /** This session proved this exact mailbox through a trusted sign-in. */
@@ -102,25 +104,12 @@ export interface DirectoryLoginRequest {
 }
 
 export interface LoginResponse {
+  /** True only when the authenticated sign-in created this account. */
+  is_new_user?: boolean;
   access_token: string;
   refresh_token: string;
   token_type: string;
   user: User;
-}
-
-/**
- * The password step passed and the sign-in is waiting on the second factor.
- *
- * The client posts `mfa_token` with the authenticator code to
- * `/auth/mfa/verify` within `expires_in` seconds. The token proves the
- * password step and nothing else: it is not a session, and no cookies are
- * set with it.
- */
-export interface MfaRequiredResponse {
-  mfa_required: true;
-  mfa_token: string;
-  expires_in: number;
-  return_to?: string | null;
 }
 
 export interface RegisterRequest {

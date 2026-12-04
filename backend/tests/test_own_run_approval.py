@@ -184,6 +184,10 @@ class TestDecideEnforcesIt:
             status=status,
             always_asks=False,
             subagent_name=None,
+            # A plain tool approval, not a page-action one: the MCP-app expiry
+            # check must not run against this mock (its expiry is covered by
+            # test_approval_expiry.py).
+            mcp_app_tool_call_id=None,
         )
         with (
             patch(
@@ -267,6 +271,18 @@ class TestDecideEnforcesIt:
             await self._service().decide(ctx, approval.id, approved=False)
 
         assert decide.await_args.kwargs["status"] == ApprovalStatus.REJECTED.value
+
+    @pytest.mark.anyio
+    async def test_a_voice_bridge_decision_by_a_non_decider_is_refused(self):
+        """The voice bridge skips the first gate, so `decide` itself is what stops a non-decider on a call."""
+        ctx = _ctx("viewer")
+        with (
+            self._repositories(_run(_MEMBER)) as (approval, decide),
+            pytest.raises(AuthorizationError),
+        ):
+            await self._service().decide(ctx, approval.id, approved=True, via_call=True)
+
+        decide.assert_not_awaited()
 
     @pytest.mark.anyio
     async def test_a_refused_caller_learns_nothing_about_the_approvals_state(self):

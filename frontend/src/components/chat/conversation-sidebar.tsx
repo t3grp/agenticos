@@ -2,14 +2,36 @@
 
 import { ProjectAvatar } from "@/components/projects/project-avatar";
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useAgents, useConversations } from "@/hooks";
 import { ConversationSearchDialog } from "@/components/chat/conversation-search-dialog";
 import type { ConversationMessageSearchTarget } from "@/lib/conversation-message-search-api";
-import { Button, Skeleton } from "@/components/ui";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Label,
+  Skeleton,
+} from "@/components/ui";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetClose } from "@/components/ui";
+import { useResponsiveChatShell } from "@/components/layout/responsive-chat-shell";
 import { IconButton } from "@/components/ui";
 import {
   DropdownMenu,
@@ -22,6 +44,7 @@ import { useConversationAgentLabel } from "@/hooks/use-conversation-agent-label"
 import { ConversationAgents } from "@/components/agents/conversation-agents";
 import { cn, setUrlParam, timeAgo } from "@/lib/utils";
 import {
+  useAuthStore,
   useAgentSelectionStore,
   useChatBandsStore,
   useChatListModeStore,
@@ -29,7 +52,14 @@ import {
   useWorkingStore,
   type ChatListMode,
 } from "@/stores";
-import { DEFAULT_COLLAPSED_BANDS, LONG_LIST } from "@/stores/chat-sidebar-store";
+import {
+  DEFAULT_COLLAPSED_BANDS,
+  LONG_LIST,
+  useChatListPreferencesStore,
+} from "@/stores/chat-sidebar-store";
+import { useChatPanelStore } from "@/stores/chat-panel-store";
+import { useSourcesPanelStore } from "@/stores/sources-panel-store";
+import { useChanged } from "@/hooks/use-changed";
 import { useProjects } from "@/hooks/use-projects";
 import {
   useLeaveSharedConversation,
@@ -44,6 +74,8 @@ import {
   ChevronDown,
   ChevronRight,
   GitBranch,
+  List,
+  Folders,
   LogOut,
   Users,
   Loader2,
@@ -72,7 +104,15 @@ import { ConversationProjectPicker } from "./conversation-project-picker";
 import { RoomDirectoryDialog } from "./room-directory-dialog";
 import { RoomParticipantsDialog } from "./room-participants-dialog";
 
+type SidebarLayout = "compact" | "comfortable" | "workspace";
+function sidebarLayout(value: string | null): SidebarLayout {
+  return value === "compact" || value === "comfortable" || value === "workspace"
+    ? value
+    : "workspace";
+}
+
 interface ConversationItemProps {
+  layout?: SidebarLayout;
   conversation: Conversation;
   isActive: boolean;
   onSelect: () => void;
@@ -93,7 +133,68 @@ interface ConversationItemProps {
  *  its run: a turn that short is over by then, and the listing is right. */
 const HANDOFF_GRACE_MS = 20_000;
 
+/** Whether the row renders inside the drawer's sheet rather than the aside:
+ *  there the rename is an inline card, because a dialog over a drawer is a
+ *  dialog over a dialog. */
+const ConversationSheetContext = createContext(false);
+
+function RenameConversationForm({
+  value,
+  originalTitle,
+  onChange,
+  onCancel,
+  onSubmit,
+}: {
+  value: string;
+  originalTitle: string;
+  onChange: (value: string) => void;
+  onCancel: () => void;
+  onSubmit: () => void;
+}) {
+  const t = useTranslations("chat");
+  const common = useTranslations("common");
+  return (
+    <form
+      data-conversation-rename
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
+      <Label className="block">
+        <span className="sr-only">{t("conversationTitle")}</span>
+        <Input
+          aria-label={t("rename")}
+          autoFocus
+          onFocus={(event) => event.currentTarget.select()}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          maxLength={255}
+          required
+        />
+      </Label>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          {common("cancel")}
+        </Button>
+        <Button type="submit" disabled={!value.trim() || value.trim() === originalTitle.trim()}>
+          {common("save")}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
 function ConversationItem({
+  layout,
   conversation,
   isActive,
   onSelect,
@@ -111,23 +212,32 @@ function ConversationItem({
   const tTime = useTranslations("time");
   const locale = useLocale();
   const rowId = useId();
+  const inSheet = useContext(ConversationSheetContext);
   const [showMenu, setShowMenu] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(conversation.title || "");
-  const selectionRef = useRef<HTMLButtonElement>(null);
-  const renameInputRef = useRef<HTMLInputElement>(null);
-  const renameFromMenu = useRef(false);
-  const returnFocusToRow = useRef(false);
-
-  useEffect(() => {
-    if (!isEditing && returnFocusToRow.current) {
-      returnFocusToRow.current = false;
-      selectionRef.current?.focus();
+  const renaming = useRef(false);
+  const actionsButton = useRef<HTMLButtonElement>(null);
+  const returnToActions = useRef(false);
+  const focusActions = useCallback(() => {
+    // The aside hides when the shell folds the list, and the rail takes its
+    // place beside it: focus lands on the rail's Expand, not on a control
+    // inside a hidden list.
+    const sidebar = actionsButton.current?.closest<HTMLElement>("[data-conversation-sidebar]");
+    const target = sidebar?.hidden
+      ? sidebar.parentElement?.querySelector<HTMLButtonElement>("[data-conversation-expand]")
+      : actionsButton.current;
+    target?.focus({ preventScroll: true });
+  }, []);
+  useLayoutEffect(() => {
+    if (!isEditing && returnToActions.current) {
+      returnToActions.current = false;
+      focusActions();
     }
-  }, [isEditing]);
+  }, [isEditing, focusActions]);
 
   const handleRename = () => {
-    if (editTitle.trim()) {
+    if (editTitle.trim() && editTitle.trim() !== (conversation.title ?? "").trim()) {
       onRename(editTitle.trim());
     }
     setIsEditing(false);
@@ -225,6 +335,20 @@ function ConversationItem({
     </span>
   );
 
+  if (inSheet && isEditing)
+    return (
+      <div className="bg-card border-border space-y-3 rounded-xl border p-3">
+        <h3 className="text-sm font-medium">{t("rename")}</h3>
+        <RenameConversationForm
+          value={editTitle}
+          originalTitle={conversation.title ?? ""}
+          onChange={setEditTitle}
+          onCancel={() => setIsEditing(false)}
+          onSubmit={handleRename}
+        />
+      </div>
+    );
+
   return (
     <div
       className={cn(
@@ -232,105 +356,77 @@ function ConversationItem({
         isActive ? "bg-accent" : "hover:bg-foreground/5",
       )}
     >
-      {isEditing ? (
-        <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2">
-          {avatar}
-          <input
-            ref={renameInputRef}
-            type="text"
-            aria-label={t("rename")}
-            value={editTitle}
-            onChange={(e) => setEditTitle(e.target.value)}
-            onBlur={handleRename}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                returnFocusToRow.current = true;
-                handleRename();
-              }
-              if (e.key === "Escape") {
-                e.preventDefault();
-                returnFocusToRow.current = true;
-                setEditTitle(conversation.title || "");
-                setIsEditing(false);
-              }
-            }}
-            className="text-foreground focus-visible:ring-ring min-w-0 flex-1 rounded-sm bg-transparent px-1 py-1 text-base font-medium outline-none focus-visible:ring-2 md:text-sm"
-            autoFocus
-          />
-        </div>
-      ) : (
-        <button
-          ref={selectionRef}
-          type="button"
-          aria-label={unread ? `${displayTitle} · ${t("sidebar.unread")}` : displayTitle}
-          aria-describedby={`${rowId}-metadata`}
-          title={displayTitle}
-          aria-current={isActive ? "true" : undefined}
-          onClick={onSelect}
-          className="focus-visible:ring-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset"
-        >
-          {avatar}
-          <span className="min-w-0 flex-1">
-            <span className="flex min-w-0 items-center gap-1">
-              {/* A fork keeps its source's title and agent, so without this the
+      <button
+        data-conversation-layout={layout}
+        type="button"
+        aria-label={unread ? `${displayTitle} · ${t("sidebar.unread")}` : displayTitle}
+        aria-describedby={`${rowId}-metadata`}
+        title={displayTitle}
+        aria-current={isActive ? "true" : undefined}
+        onClick={onSelect}
+        className="focus-visible:ring-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset"
+      >
+        {avatar}
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-1">
+            {/* A fork keeps its source's title and agent, so without this the
                   two rows differ only in their time. */}
-              {conversation.forked_from && (
-                <span
-                  role="img"
-                  aria-label={t("sidebar.forkOf", {
-                    title: conversation.forked_from.title || t("untitledFork"),
-                  })}
-                  title={t("sidebar.forkOf", {
-                    title: conversation.forked_from.title || t("untitledFork"),
-                  })}
-                  className="text-muted-foreground shrink-0"
-                >
-                  <GitBranch className="h-3 w-3" aria-hidden />
-                </span>
-              )}
+            {conversation.forked_from && (
               <span
-                id={`${rowId}-title`}
-                className={cn(
-                  "truncate text-sm leading-5",
-                  unread ? "text-foreground font-semibold" : "font-medium",
-                  !unread && (isActive ? "text-foreground" : "text-foreground/80"),
-                )}
+                role="img"
+                aria-label={t("sidebar.forkOf", {
+                  title: conversation.forked_from.title || t("untitledFork"),
+                })}
+                title={t("sidebar.forkOf", {
+                  title: conversation.forked_from.title || t("untitledFork"),
+                })}
+                className="text-muted-foreground shrink-0"
               >
-                {displayTitle}
+                <GitBranch className="h-3 w-3" aria-hidden />
               </span>
-              {conversation.origin === "api" && (
-                <span className="border-border text-muted-foreground shrink-0 rounded border px-1 font-mono text-[10px] leading-4">
-                  {t("sidebar.apiBadge")}
-                </span>
-              )}
-            </span>
+            )}
             <span
-              id={`${rowId}-metadata`}
-              className="text-muted-foreground block truncate text-xs leading-4"
-            >
-              {waitingStatus ? (
-                tTools("toolState", { status: waitingStatus })
-              ) : runningSince ? (
-                <RunningFor key={runningSince} since={runningSince} />
-              ) : (
-                <>
-                  {agentLabel && <>{agentLabel} · </>}
-                  {timeAgo(conversation.updated_at || conversation.created_at, tTime, locale)}
-                </>
+              id={`${rowId}-title`}
+              className={cn(
+                "truncate text-sm leading-5",
+                unread ? "text-foreground font-semibold" : "font-medium",
+                !unread && (isActive ? "text-foreground" : "text-foreground/80"),
               )}
+            >
+              {displayTitle}
             </span>
+            {conversation.origin === "api" && (
+              <span className="border-border text-muted-foreground shrink-0 rounded border px-1 font-mono text-[10px] leading-4">
+                {t("sidebar.apiBadge")}
+              </span>
+            )}
           </span>
-        </button>
-      )}
+          <span
+            id={`${rowId}-metadata`}
+            className="text-muted-foreground block truncate text-xs leading-4"
+          >
+            {waitingStatus ? (
+              tTools("toolState", { status: waitingStatus })
+            ) : runningSince ? (
+              <RunningFor key={runningSince} since={runningSince} />
+            ) : (
+              <>
+                {agentLabel && <>{agentLabel} · </>}
+                {timeAgo(conversation.updated_at || conversation.created_at, tTime, locale)}
+              </>
+            )}
+          </span>
+        </span>
+      </button>
 
       <DropdownMenu open={showMenu} onOpenChange={setShowMenu} modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={actionsButton}
             variant="ghost"
             size="sm"
             aria-label={t("conversationActions")}
-            aria-describedby={isEditing ? undefined : `${rowId}-title`}
+            aria-describedby={`${rowId}-title`}
             className="text-muted-foreground hover:text-foreground touch:min-h-11 touch:min-w-11 size-8 shrink-0 p-0"
           >
             <MoreVertical className="h-4 w-4" />
@@ -342,12 +438,10 @@ function ConversationItem({
           collisionPadding={12}
           className="min-w-48"
           onCloseAutoFocus={(event) => {
-            // Keep focus in the inline editor when selecting Rename closes the menu.
-            if (renameFromMenu.current) {
-              event.preventDefault();
-              renameFromMenu.current = false;
-              renameInputRef.current?.focus();
-            }
+            // Keep focus in the rename dialog when selecting Rename closes the menu.
+            if (!renaming.current) return;
+            renaming.current = false;
+            event.preventDefault();
           }}
         >
           {shared ? (
@@ -374,7 +468,8 @@ function ConversationItem({
             <>
               <DropdownMenuItem
                 onSelect={() => {
-                  renameFromMenu.current = true;
+                  renaming.current = true;
+                  returnToActions.current = inSheet;
                   setEditTitle(conversation.title || "");
                   setIsEditing(true);
                 }}
@@ -424,6 +519,32 @@ function ConversationItem({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {/* A dialog, not the row's own editor: the list folds away under a
+          resize, and a dialog is a portal, so an unfinished rename survives
+          the fold with its focus and its draft. */}
+      <Dialog open={isEditing} onOpenChange={setIsEditing}>
+        <DialogContent
+          mobilePresentation="sheet"
+          className="sm:max-w-sm"
+          aria-describedby={undefined}
+          onClick={(event) => event.stopPropagation()}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            focusActions();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("rename")}</DialogTitle>
+          </DialogHeader>
+          <RenameConversationForm
+            value={editTitle}
+            originalTitle={conversation.title ?? ""}
+            onChange={setEditTitle}
+            onCancel={() => setIsEditing(false)}
+            onSubmit={handleRename}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -431,6 +552,8 @@ function ConversationItem({
 type ConversationView = "active" | "archived";
 
 interface ConversationListProps {
+  flat?: boolean;
+  layout?: SidebarLayout;
   conversations: Conversation[];
   total: number;
   view: ConversationView;
@@ -608,17 +731,30 @@ function useBands(
   isArchivedView: boolean,
   datedOrder: boolean,
   shared: Conversation[] = [],
+  groupProjects = true,
+  flat = false,
 ): Band[] {
   const t = useTranslations("chat");
   const ts = useTranslations("chat.sidebar");
   // The names a project band is headed with. Every project the reader works in
   // fits one page; one they lost access to is headed generically by `byProject`.
-  const { projects } = useProjects({ limit: 100 });
+  const { projects } = useProjects({ limit: 100, enabled: !flat });
   const names = useMemo(
     () => new Map(projects.map((project) => [project.id, project.name])),
     [projects],
   );
   return useMemo((): Band[] => {
+    if (flat) {
+      const unique = new Map(
+        [...conversations, ...(isArchivedView ? [] : shared)].map((row) => [row.id, row]),
+      );
+      const rows = [...unique.values()].sort(
+        (a, b) =>
+          Date.parse(b.updated_at ?? b.created_at) - Date.parse(a.updated_at ?? a.created_at) ||
+          a.id.localeCompare(b.id),
+      );
+      return rows.length ? [{ key: "flat", heading: null, icon: null, rows }] : [];
+    }
     // Channel participation can also put a direct share in the ordinary list.
     // Use the shared row once, retaining its reader controls in every band.
     const sharedRows = isArchivedView ? [] : shared;
@@ -643,9 +779,10 @@ function useBands(
     const ordinaryShared = sharedRemaining.filter(
       (conversation) => conversation.is_favourite !== true,
     );
-    const { inProjects, outside: rest } = isArchivedView
-      ? { inProjects: [], outside: remaining.slice(ownStarred.length) }
-      : byProject(remaining.slice(ownStarred.length), names, ts("unnamedProject"));
+    const { inProjects, outside: rest } =
+      isArchivedView || !groupProjects
+        ? { inProjects: [], outside: remaining.slice(ownStarred.length) }
+        : byProject(remaining.slice(ownStarred.length), names, ts("unnamedProject"));
     return [
       ...(unread.length > 0
         ? [{ key: "unread", heading: ts("unreadHeading"), icon: "unread" as const, rows: unread }]
@@ -680,7 +817,18 @@ function useBands(
           ? [{ key: "rest", heading: null, icon: null, rows: rest }]
           : []),
     ];
-  }, [conversations, currentConversationId, isArchivedView, datedOrder, shared, names, t, ts]);
+  }, [
+    conversations,
+    currentConversationId,
+    isArchivedView,
+    datedOrder,
+    shared,
+    names,
+    t,
+    ts,
+    groupProjects,
+    flat,
+  ]);
 }
 
 /**
@@ -757,6 +905,8 @@ function ConversationList({
   shared,
   onLeaveShared,
   mode,
+  flat = false,
+  layout = "workspace",
 }: ConversationListProps) {
   const t = useTranslations("chat");
   const ts = useTranslations("chat.sidebar");
@@ -775,6 +925,8 @@ function ConversationList({
     isArchivedView,
     datedOrder,
     shared,
+    layout === "workspace",
+    flat,
   );
   const agentBands = useAgentBands(conversations, isArchivedView, shared ?? [], mode === "agents");
   const bands = mode === "agents" ? agentBands : chatBands;
@@ -935,6 +1087,7 @@ function ConversationList({
                   rows.map((conversation) => (
                     <ConversationItem
                       key={conversation.id}
+                      layout={layout}
                       conversation={conversation}
                       isActive={conversation.id === currentConversationId}
                       onSelect={() => handleSelect(conversation.id)}
@@ -1035,7 +1188,39 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
   const tr = useTranslations("chat.rooms");
   const mode = useChatListModeStore((state) => state.mode);
   const setMode = useChatListModeStore((state) => state.setMode);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [preferredCollapsed, setIsCollapsed] = useState(false);
+  const sourcesOpen = useSourcesPanelStore((state) => state.isOpen);
+  const filesOpen = useChatPanelStore((state) => state.filesOpen);
+  const panelOpen = sourcesOpen || filesOpen;
+  const [sourcesOverride, setSourcesOverride] = useState(false);
+  const [tight, setTight] = useState(false);
+  const sidebar = useRef<HTMLElement>(null);
+  // A manual expand sticks while a panel is open: the override only clears
+  // once every panel is closed, so the next fresh open collapses again at
+  // tight widths. Clearing it on every change would undo the expand the
+  // moment a panel opened.
+  if (useChanged(panelOpen) && !panelOpen) setSourcesOverride(false);
+  useLayoutEffect(() => {
+    const container = sidebar.current?.parentElement;
+    if (!container) return;
+    const measure = () => {
+      const width = container.getBoundingClientRect().width;
+      setTight(window.innerWidth >= 768 && width > 0 && width < 1240);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+  const isCollapsed = preferredCollapsed || (panelOpen && tight && !sourcesOverride);
+  // The shell folds the list when the workspace leaves no room for it: the
+  // rail stands in, and the rail's Expand opens the list as a drawer.
+  const automatic = useResponsiveChatShell()?.collapseConversations ?? false;
+  const userId = useAuthStore((state) => state.user?.id);
+  const grouped = useChatListPreferencesStore((state) =>
+    userId ? (state.groupedByUser[userId] ?? true) : true,
+  );
+  const setGrouped = useChatListPreferencesStore((state) => state.setGrouped);
   const [searchOpen, setSearchOpen] = useState(false);
   const [roomDirectoryOpen, setRoomDirectoryOpen] = useState(false);
   const [createdRoom, setCreatedRoom] = useState<Conversation | null>(null);
@@ -1078,8 +1263,34 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
     view,
     agentId,
     hideApi,
-    ...splitSort(sort),
+    projectScope: grouped && view === "active" ? "exclude" : "include",
+    favouritesFirst: grouped,
+    ...splitSort(grouped ? sort : DEFAULT_SORT),
   });
+  const projectList = useConversations(
+    {
+      view,
+      agentId,
+      hideApi,
+      projectScope: "only",
+      ...splitSort(sort),
+    },
+    view === "active" && grouped,
+  );
+  const activeProjectRows =
+    view === "active"
+      ? projectList.conversations.filter(
+          (row) => row.project_id !== null && row.project_id !== undefined,
+        )
+      : [];
+  const rows = [
+    ...(grouped ? activeProjectRows : []),
+    ...conversations.filter((row) => !grouped || view !== "active" || !row.project_id),
+  ];
+  const fetchMore = useCallback(() => {
+    void fetchMoreConversations();
+    if (view === "active" && grouped) void projectList.fetchMoreConversations();
+  }, [fetchMoreConversations, projectList.fetchMoreConversations, view, grouped]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1132,9 +1343,11 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
     changeHideApi(true);
   };
 
+  const layout = sidebarLayout(searchParams.get("sidebar"));
   const listProps = {
-    conversations,
-    total,
+    layout,
+    conversations: rows,
+    total: total + (view === "active" && grouped ? projectList.total : 0),
     view,
     onViewChange: changeView,
     // The sort is not a filter: it reorders the same threads, so an empty list
@@ -1143,15 +1356,16 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
     isFiltered: agentId !== null,
     onClearFilters: clearFilters,
     currentConversationId,
-    isLoading,
+    isLoading: isLoading || (view === "active" && grouped && projectList.isLoading),
     onSelect: selectConversation,
     onDelete: deleteConversation,
     onArchive: archiveConversation,
     onUnarchive: unarchiveConversation,
     onFavourite: setFavourite,
     onRename: renameConversation,
-    onLoadMore: fetchMoreConversations,
+    onLoadMore: fetchMore,
     datedOrder: sort === DEFAULT_SORT,
+    flat: !grouped,
     shared,
     onLeaveShared: (id: string) => void leave(id),
     mode,
@@ -1167,7 +1381,8 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
     <ConversationFilters
       agentId={agentId}
       onAgentChange={changeAgent}
-      sort={sort}
+      sort={grouped ? sort : DEFAULT_SORT}
+      sortDisabled={!grouped}
       onSortChange={changeSort}
       hideApi={hideApi}
       onHideApiChange={changeHideApi}
@@ -1215,6 +1430,19 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
         <DoorOpen />
       </IconButton>
       {column && filters(true)}
+      <IconButton
+        size="icon"
+        aria-label={grouped ? ts("flatView") : ts("groupedView")}
+        title={grouped ? ts("flatView") : ts("groupedView")}
+        aria-pressed={!grouped}
+        disabled={!userId}
+        onClick={() => {
+          if (userId) setGrouped(userId, !grouped);
+        }}
+        className={HEADER_ICON}
+      >
+        {grouped ? <List /> : <Folders />}
+      </IconButton>
       {column && sharedState.failed && (
         <IconButton
           size="icon"
@@ -1260,15 +1488,28 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
 
   return (
     <>
-      {isCollapsed ? (
+      {(isCollapsed || automatic) && (
         <CollapsedSidebar
           {...listProps}
           toolbar={toolbar(undefined, true)}
-          onExpand={() => setIsCollapsed(false)}
+          onExpand={() => {
+            if (automatic) {
+              useChatSidebarStore.getState().open();
+            } else {
+              setIsCollapsed(false);
+              setSourcesOverride(true);
+            }
+          }}
           className={className}
         />
-      ) : (
+      )}
+      {!isCollapsed && (
         <aside
+          ref={sidebar}
+          data-conversation-sidebar={layout}
+          hidden={automatic}
+          inert={automatic}
+          style={{ display: automatic ? "none" : undefined }}
           className={cn(
             "bg-sidebar-secondary hidden min-h-0 w-64 min-w-0 shrink-0 flex-col lg:flex",
             className,
@@ -1331,7 +1572,20 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
       )}
 
       <Sheet open={isOpen} onOpenChange={close}>
-        <SheetContent side="left" className="w-80 p-0">
+        <SheetContent
+          side="left"
+          className="w-80 p-0"
+          restoreFocus={!searchOpen}
+          onEscapeKeyDown={(event) => {
+            // Let the inline rename form cancel before the sheet handles Escape.
+            if (
+              event.target instanceof HTMLElement &&
+              event.target.closest("[data-conversation-rename]")
+            ) {
+              event.preventDefault();
+            }
+          }}
+        >
           <SheetHeader className="h-14 shrink-0 px-4">
             <SheetTitle className="min-w-0 flex-1 truncate">{ts("title")}</SheetTitle>
             {toolbar(close)}
@@ -1341,7 +1595,9 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
             <div className="shrink-0 px-3 pt-2">{listModeToggle}</div>
             <div className="shrink-0 px-3 py-2">{filters()}</div>
             {sharedNotice}
-            <ConversationList {...listProps} onNavigate={close} />
+            <ConversationSheetContext.Provider value={true}>
+              <ConversationList {...listProps} onNavigate={close} />
+            </ConversationSheetContext.Provider>
           </div>
         </SheetContent>
       </Sheet>
@@ -1416,6 +1672,7 @@ function CollapsedSidebar({
         <IconButton
           size="icon"
           onClick={onExpand}
+          data-conversation-expand
           aria-label={ts("expand")}
           title={ts("expand")}
           className={HEADER_ICON}

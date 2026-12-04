@@ -25,7 +25,10 @@ const createOwn = vi.fn();
 vi.mock("@/hooks/use-mcp-connections", () => ({
   useMcpConnections: () => ({ create: createOwn, connections: held.own }),
 }));
-vi.mock("@/lib/mcp-connections-api", () => ({ startMcpOAuth: vi.fn() }));
+vi.mock("@/lib/mcp-connections-api", () => ({
+  startMcpOAuth: vi.fn(),
+  probeMcpSignIn: vi.fn().mockResolvedValue({ sign_in: true, registers_clients: true }),
+}));
 const managedConnect = vi.fn();
 vi.mock("@/hooks/use-managed-app-connect", async (original) => ({
   ...(await original<typeof import("@/hooks/use-managed-app-connect")>()),
@@ -142,6 +145,8 @@ describe("managed app connection routing", () => {
         allowed_tools: null,
         is_enabled: true,
         include_instructions: false,
+        mcp_apps: false,
+        mcp_app_domains: [],
         auth_type: "composio",
         oauth_authorized: false,
         authorized: false,

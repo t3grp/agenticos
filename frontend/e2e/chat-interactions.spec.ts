@@ -1,4 +1,5 @@
-import type { WebSocketRoute } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import type { Locator, Page, WebSocketRoute } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import { AUTH_STATE, SEEDED_AGENT_NAME, readAppearanceAs } from "./helpers";
 
@@ -10,8 +11,90 @@ function idFrom(value: unknown): string {
   return value.id;
 }
 
+/** Every visible composer control must fit its row without covering a neighbour. */
+async function expectComposerControlsFit(composer: Locator) {
+  const actions = composer.locator(".chat-input-actions");
+  // Named actions keep this check non-vacuous after Workspace moved into the floating strip.
+  for (const control of [
+    actions.getByRole("button", { name: "Add to message", exact: true }),
+    actions.getByRole("button", { name: `Agent: ${SEEDED_AGENT_NAME}`, exact: true }),
+    actions.getByRole("button", { name: "Voice input", exact: true }),
+  ]) {
+    await expect(control).toBeVisible();
+  }
+  const layout = () =>
+    actions.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const controls = Array.from(element.querySelectorAll("button"))
+        .filter((button) => button.getClientRects().length > 0)
+        .map((button) => ({
+          name: button.getAttribute("aria-label"),
+          rect: button.getBoundingClientRect(),
+        }));
+      const outside = controls.filter(
+        ({ rect }) => rect.left < bounds.left - 0.5 || rect.right > bounds.right + 0.5,
+      );
+      const overlaps = controls.flatMap((one, index) =>
+        controls
+          .slice(index + 1)
+          .flatMap((two) =>
+            Math.min(one.rect.right, two.rect.right) - Math.max(one.rect.left, two.rect.left) >
+              0.5 &&
+            Math.min(one.rect.bottom, two.rect.bottom) - Math.max(one.rect.top, two.rect.top) > 0.5
+              ? [[one.name, two.name]]
+              : [],
+          ),
+      );
+      return {
+        outside: outside.map((control) => control.name),
+        overlaps,
+      };
+    });
+  await expect.poll(layout).toMatchObject({ outside: [], overlaps: [] });
+}
+
 // Persist real messages through the authenticated backend. Only the model's socket
 // frames are controlled, so geometry and replay tests need no paid model calls.
+async function openQuestionConversation(page: Page, conversationId: string) {
+  for (let index = 1; index <= 6; index++) {
+    const response = await page.request.post(`/api/conversations/${conversationId}/messages`, {
+      data: {
+        role: "user",
+        content: `History fixture ${index}. ${"A paragraph to keep an earlier message on screen while later content grows. ".repeat(12)}`,
+      },
+    });
+    expect(response.ok()).toBe(true);
+  }
+  let socket: WebSocketRoute | undefined;
+  let answerRequest: { requestId: string; answers: unknown } | undefined;
+  await page.routeWebSocket(/\/api\/v1\/ws\/agent/, (connection) => {
+    socket = connection;
+    connection.onMessage((raw) => {
+      const frame: unknown = JSON.parse(String(raw));
+      if (
+        frame &&
+        typeof frame === "object" &&
+        "type" in frame &&
+        frame.type === "ask_user_response" &&
+        "request_id" in frame &&
+        typeof frame.request_id === "string" &&
+        "answers" in frame
+      )
+        answerRequest = { requestId: frame.request_id, answers: frame.answers };
+    });
+  });
+  await page.goto(`/chat?id=${conversationId}`);
+  await expect(page.getByText("Live", { exact: true })).toBeVisible();
+  await expect.poll(() => !!socket).toBe(true);
+  return {
+    send(type: string, data: object) {
+      if (!socket) throw new Error("Expected a connected chat socket");
+      socket.send(JSON.stringify({ type, data }));
+    },
+    getAnswerRequest: () => answerRequest,
+  };
+}
+
 for (const theme of ["light", "dark"] as const) {
   for (const width of [1280, 390]) {
     test(`inline questions preserve reading position and replay in ${theme} at ${width}px`, async ({
@@ -20,7 +103,7 @@ for (const theme of ["light", "dark"] as const) {
       test.setTimeout(60_000);
       await page.setViewportSize({ width, height: 900 });
       await readAppearanceAs(page, theme);
-      await page.goto("/chat");
+      await page.goto("/chat?answerer=agenticos");
       await expect(
         page.getByRole("button", { name: `Agent: ${SEEDED_AGENT_NAME}`, exact: true }),
       ).toBeVisible();
@@ -30,60 +113,21 @@ for (const theme of ["light", "dark"] as const) {
       expect(created.ok()).toBe(true);
       const conversationId = idFrom(await created.json());
       try {
-        for (let index = 1; index <= 6; index++) {
-          const response = await page.request.post(
-            `/api/conversations/${conversationId}/messages`,
-            {
-              data: {
-                role: "user",
-                content: `History fixture ${index}. ${"A paragraph to keep an earlier message on screen while later content grows. ".repeat(12)}`,
-              },
-            },
-          );
-          expect(response.ok()).toBe(true);
-        }
-        let socket: WebSocketRoute | undefined;
-        let answerRequest: { requestId: string; answers: unknown } | undefined;
-        await page.routeWebSocket(/\/api\/v1\/ws\/agent/, (connection) => {
-          socket = connection;
-          connection.onMessage((raw) => {
-            const frame: unknown = JSON.parse(String(raw));
-            if (
-              frame &&
-              typeof frame === "object" &&
-              "type" in frame &&
-              frame.type === "ask_user_response" &&
-              "request_id" in frame &&
-              typeof frame.request_id === "string" &&
-              "answers" in frame
-            )
-              answerRequest = { requestId: frame.request_id, answers: frame.answers };
-          });
-        });
-        await page.goto(`/chat?id=${conversationId}`);
-        await expect(page.getByText("Live", { exact: true })).toBeVisible();
-        await expect.poll(() => !!socket).toBe(true);
-        const send = (type: string, data: object) => {
-          if (!socket) throw new Error("Expected a connected chat socket");
-          socket.send(JSON.stringify({ type, data }));
-        };
+        const { send, getAnswerRequest } = await openQuestionConversation(page, conversationId);
         const scroller = page.locator("[data-chat-scroller]");
         const composer = page.locator(".composer-box");
         if (width === 390) {
           const actions = composer.locator(".chat-input-actions");
-          const model = actions.locator("[data-chat-model]");
-          await expect(model).toBeVisible();
-          await expect
-            .poll(async () => (await model.boundingBox())?.width ?? 0)
-            .toBeGreaterThanOrEqual(180);
+          const floating = page.locator("[data-chat-floating-controls]");
+          const controls = floating.getByRole("button", { name: "Chat controls", exact: true });
           const requiredControls = [
             actions.getByRole("button", { name: "Add to message", exact: true }),
             actions.getByRole("button", { name: `Agent: ${SEEDED_AGENT_NAME}`, exact: true }),
-            actions.getByRole("button", { name: "Show the files", exact: true }),
-            actions.getByRole("button", { name: "Chat controls", exact: true }),
-            actions.getByRole("button", { name: /^Permission mode:/ }),
-            actions.getByRole("button", { name: "Usage of this conversation", exact: true }),
-            model,
+            // The fork puts the workspace entry in the composer's controls, not
+            // in the floating bar upstream 1.103.0 moved it to (see the
+            // "workspace entry placement" unit tests).
+            actions.getByRole("button", { name: "Open workspace", exact: true }),
+            controls,
           ];
           // Resolve each required control through hydration rather than taking a
           // one-shot collection snapshot while its context row is changing.
@@ -96,8 +140,25 @@ for (const theme of ["light", "dark"] as const) {
               .poll(async () => (await control.boundingBox())?.height ?? 0)
               .toBeGreaterThanOrEqual(43.5);
           }
+          // The fork renders both workspace toggles in the composer when an
+          // environment agent is selected (Files + Environments), and none in
+          // the floating bar.
+          await expect(composer.locator('[data-tour="chat-workspace-open"]')).toHaveCount(2);
+          await expect(floating.locator('[data-tour="chat-workspace-open"]')).toHaveCount(0);
+          await expect(actions.locator("[data-chat-model]")).toBeHidden();
+          await controls.click();
+          const settings = page.locator("[data-chat-settings-panel]");
+          await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
+          await expect(settings.getByRole("button", { name: /^Permission mode:/ })).toBeVisible();
+          await expect(
+            settings.getByRole("button", { name: "Usage of this conversation", exact: true }),
+          ).toBeVisible();
+          await settings.getByRole("button", { name: "Close", exact: true }).click();
+          await expect(settings).toHaveCount(0);
         }
         await expect(scroller.getByText(/^History fixture 6\./)).toBeVisible();
+        const draft = composer.getByRole("textbox");
+        await draft.fill("Draft kept while answering");
         await scroller.hover();
         await page.mouse.wheel(0, -10000);
         const earlier = scroller.getByText(/^History fixture 1\./);
@@ -128,10 +189,25 @@ for (const theme of ["light", "dark"] as const) {
         });
         const question = page.locator("[data-question-pending]");
         await expect(question).toHaveCount(1);
+        // The question's arrival mounts the Stop button (pendingQuestions makes
+        // the run stoppable), and at 390px the send group wraps to a second
+        // row, growing the composer by one row (~50px): the composer top moves
+        // up by that row, never down. Wait for the Stop button first so the
+        // layout has settled, then bound the shift instead of demanding the
+        // composer stay pixel-still.
+        await expect(
+          composer.getByRole("button", { name: "Stop generating", exact: true }),
+        ).toBeVisible();
         await expect.poll(async () => (await earlier.boundingBox())?.y).toBeCloseTo(original.y, 0);
         await expect
           .poll(async () => (await composer.boundingBox())?.y)
-          .toBeCloseTo(inputBefore.y, 0);
+          .toBeGreaterThanOrEqual(inputBefore.y - 60);
+        await expect
+          .poll(async () => (await composer.boundingBox())?.y)
+          .toBeLessThanOrEqual(inputBefore.y);
+        await expect(draft).toBeVisible();
+        await expect(draft).toBeEnabled();
+        await expect(draft).toHaveText("Draft kept while answering");
         await page
           .getByRole("button", { name: "Answer the agent’s question", exact: true })
           .click();
@@ -139,29 +215,10 @@ for (const theme of ["light", "dark"] as const) {
           top: element.getBoundingClientRect().top,
           padding: Number.parseFloat(getComputedStyle(element).scrollPaddingTop) || 24,
         }));
-        await test.info().attach("question-reveal-geometry", {
-          body: Buffer.from(
-            JSON.stringify(
-              await scroller.evaluate((element) => {
-                const card = element.querySelector("[data-question-pending]");
-                return {
-                  scrollTop: element.scrollTop,
-                  scrollHeight: element.scrollHeight,
-                  clientHeight: element.clientHeight,
-                  scrollerTop: element.getBoundingClientRect().top,
-                  questionTop: card?.getBoundingClientRect().top,
-                  documentScroll: document.scrollingElement?.scrollTop,
-                  focusedRole: document.activeElement?.getAttribute("role"),
-                  focusedLabel: document.activeElement?.getAttribute("aria-label"),
-                };
-              }),
-            ),
-          ),
-          contentType: "application/json",
-        });
         await expect
           .poll(async () => (await question.boundingBox())?.y)
           .toBeCloseTo(inset.top + inset.padding, 0);
+        await expect(question).toBeInViewport();
         const revealed = await question.boundingBox();
         if (!revealed) throw new Error("Expected the explicitly revealed question");
         const expectQuestionStill = async () => {
@@ -178,7 +235,8 @@ for (const theme of ["light", "dark"] as const) {
         await expect(
           question.getByRole("button", { name: "Send answers", exact: true }),
         ).toBeDisabled();
-        await expect.poll(() => !!answerRequest).toBe(true);
+        await expect.poll(getAnswerRequest).toBeDefined();
+        const answerRequest = getAnswerRequest();
         if (!answerRequest) throw new Error("Expected a correlated answer submission");
         expect(answerRequest.answers).toEqual([
           { answer: "", selected: ["List"], skipped: false },
@@ -233,6 +291,131 @@ for (const theme of ["light", "dark"] as const) {
     });
   }
 }
+
+test("tall question review scrolls clear of the composer", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 696, height: 640 });
+  await readAppearanceAs(page, "light");
+  await page.goto("/chat?answerer=agenticos");
+  await expect(
+    page.getByRole("button", { name: `Agent: ${SEEDED_AGENT_NAME}`, exact: true }),
+  ).toBeVisible();
+  const created = await page.request.post("/api/conversations", {
+    data: { title: "Tall question review" },
+  });
+  expect(created.ok()).toBe(true);
+  const conversationId = idFrom(await created.json());
+  try {
+    const { send, getAnswerRequest } = await openQuestionConversation(page, conversationId);
+    const scroller = page.locator("[data-chat-scroller]");
+    await expect(scroller.getByText(/^History fixture 6\./)).toBeVisible();
+    const labels = Array.from(
+      { length: 6 },
+      (_, index) =>
+        `Detailed choice ${index + 1}. ${"Include the context, the constraints, and the reasoning behind this decision. ".repeat(4).trim()}`,
+    );
+    send("model_request_start", {});
+    send("thinking_delta", { content: "Preparing six review questions." });
+    send("ask_user", {
+      questions: labels.map((label, index) => ({
+        header: `Decision ${index + 1}`,
+        question: `How should decision ${index + 1} be documented?`,
+        options: [{ label }, { label: `Brief choice ${index + 1}` }],
+      })),
+    });
+
+    const question = page.locator("[data-question-pending]");
+    await question.scrollIntoViewIfNeeded();
+    for (const [index] of labels.entries()) {
+      await question
+        .getByRole("button", { name: new RegExp(`^1\\s*Detailed choice ${index + 1}\\.`) })
+        .click();
+    }
+    const submit = question.getByRole("button", { name: "Send answers", exact: true });
+    await expect(submit).toBeEnabled();
+
+    const panel = question.locator("[data-question-panel]");
+    const dock = page.locator("[data-chat-dock]");
+    const dockBox = await dock.boundingBox();
+    if (!dockBox) throw new Error("Expected a visible composer dock");
+
+    // Leave the lower end of the panel under the dock even when its review is scrolled to the end.
+    const innerRange = await panel.evaluate((element, dockTop) => {
+      const outer = element.closest<HTMLElement>("[data-chat-scroller]");
+      if (!outer) throw new Error("Expected a transcript around the question panel");
+      element.scrollTop = 0;
+      outer.scrollTop += element.getBoundingClientRect().bottom - dockTop - 64;
+      return element.scrollHeight - element.clientHeight;
+    }, dockBox.y);
+    expect(innerRange, "The review overflows its panel").toBeGreaterThan(0);
+    const outerTop = () => scroller.evaluate((element) => element.scrollTop);
+    expect(
+      await scroller.evaluate(
+        (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
+      ),
+      "The transcript can scroll down",
+    ).toBeGreaterThan(0);
+
+    const panelBox = await panel.boundingBox();
+    const scrollerBox = await scroller.boundingBox();
+    if (!panelBox || !scrollerBox) throw new Error("Expected visible chat scroll panels");
+    const exposedTop = Math.max(panelBox.y, scrollerBox.y);
+    const exposedBottom = Math.min(panelBox.y + panelBox.height, dockBox.y);
+    expect(exposedBottom, "The review is exposed above the dock").toBeGreaterThan(exposedTop);
+    const pointer = { x: panelBox.x + panelBox.width / 2, y: (exposedTop + exposedBottom) / 2 };
+    expect(
+      await panel.evaluate(
+        (element, { x, y }) => element.contains(document.elementFromPoint(x, y)),
+        pointer,
+      ),
+      "The wheel targets the exposed review",
+    ).toBe(true);
+    await page.mouse.move(pointer.x, pointer.y);
+    await page.mouse.wheel(0, innerRange);
+    await expect
+      .poll(() =>
+        panel.evaluate(
+          (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
+        ),
+      )
+      .toBeLessThan(1);
+    const covered = await submit.boundingBox();
+    if (!covered) throw new Error("Expected the review submit button");
+    expect(covered.y + covered.height, "Send answers reaches behind the dock").toBeGreaterThan(
+      dockBox.y,
+    );
+    expect(covered.y, "Send answers overlaps the dock").toBeLessThan(dockBox.y + dockBox.height);
+    const before = await outerTop();
+
+    // Let Chromium end the first wheel sequence so the next input can target the transcript.
+    await page.waitForTimeout(600);
+    await page.mouse.wheel(0, 160);
+    await expect
+      .poll(outerTop, { message: "Wheel at the review boundary scrolls the transcript" })
+      .toBeGreaterThan(before);
+    await expect
+      .poll(async () => {
+        const box = await submit.boundingBox();
+        return box ? box.y + box.height : Infinity;
+      })
+      .toBeLessThanOrEqual(dockBox.y);
+    expect(
+      await submit.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+      "Send answers receives pointer input before Playwright can scroll it",
+    ).toBe(true);
+
+    await submit.click();
+    await expect
+      .poll(() => getAnswerRequest()?.answers)
+      .toEqual(labels.map((label) => ({ answer: "", selected: [label], skipped: false })));
+  } finally {
+    const removed = await page.request.delete(`/api/conversations/${conversationId}`);
+    expect(removed.ok()).toBe(true);
+  }
+});
 
 for (const theme of ["light", "dark"] as const) {
   test(`short phone home keeps both Inbox rows and full composer visible in ${theme}`, async ({
@@ -297,8 +480,11 @@ for (const theme of ["light", "dark"] as const) {
     const inbox = page.locator(".chat-home-inbox");
     await expect(inbox).toHaveAttribute("aria-busy", "false");
     await expect(inbox.locator("li")).toHaveCount(2);
-    const model = page.locator("[data-chat-model]");
-    await expect(model).toBeVisible();
+    const populatedInboxHeight = (await inbox.boundingBox())?.height;
+    const controls = page
+      .locator("[data-chat-floating-controls]")
+      .getByRole("button", { name: "Chat controls", exact: true });
+    await expect(controls).toBeInViewport();
     const composer = page.locator(".composer-box");
     await expect
       .poll(async () => {
@@ -306,15 +492,18 @@ for (const theme of ["light", "dark"] as const) {
         return box ? box.y >= 0 && box.y + box.height <= 725 : false;
       })
       .toBe(true);
-    const modelBox = await model.boundingBox();
-    expect(modelBox?.width).toBeGreaterThanOrEqual(180);
-    expect(modelBox?.height).toBeGreaterThanOrEqual(43.5);
+    // Capture the layout before Playwright scrolls this short page to click the floating control.
     const populated = await composer.boundingBox();
+    const controlsBox = await controls.boundingBox();
+    expect(controlsBox?.width).toBeGreaterThanOrEqual(43.5);
+    expect(controlsBox?.height).toBeGreaterThanOrEqual(43.5);
     showInbox = false;
     await page.reload();
     await expect(inbox).toHaveAttribute("aria-hidden", "true");
     await expect(inbox).toBeEmpty();
     await expect(page.getByRole("link", { name: "Open inbox", exact: true })).toHaveCount(0);
+    const emptyInboxHeight = (await inbox.boundingBox())?.height;
+    expect(emptyInboxHeight).toBeCloseTo(populatedInboxHeight ?? -1, 0);
     await expect
       .poll(async () => (await composer.boundingBox())?.y)
       .toBeCloseTo(populated?.y ?? -1, 0);
@@ -326,5 +515,114 @@ for (const theme of ["light", "dark"] as const) {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
+    // Opening the floating controls scrolls the home column by 8px to reveal
+    // the control. Keep that unrelated scroll out of the before/after geometry
+    // comparison above.
+    await controls.click();
+    const settings = page.locator("[data-chat-settings-panel]");
+    await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
+    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(settings).toHaveCount(0);
+  });
+}
+
+for (const columnWidth of [600, 760]) {
+  test(`keeps desktop composer controls together in a ${columnWidth}px chat column`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/chat?answerer=agenticos");
+    const agent = page.getByRole("button", { name: `Agent: ${SEEDED_AGENT_NAME}`, exact: true });
+    await expect(agent).toBeVisible();
+    // The home composer has no Model picker: open a real conversation so the
+    // test exercises the conversation composer and its controls.
+    // repeat-each leaves earlier fixture conversations in the sidebar; give this
+    // row a unique title so the selected-conversation assertion is unambiguous.
+    const conversationTitle = `Composer width ${columnWidth} ${randomUUID()}`;
+    const created = await page.request.post("/api/conversations", {
+      data: { title: conversationTitle },
+    });
+    expect(created.ok()).toBe(true);
+    const conversationId = idFrom(await created.json());
+    await page.goto(`/chat?id=${conversationId}`);
+    await expect(
+      page.getByRole("button", { name: conversationTitle, exact: true }),
+    ).toHaveAttribute("aria-current", "true");
+    const composer = page.locator(".composer-box");
+    await expect(composer).toBeVisible();
+    const workspace = composer.getByRole("button", { name: "Open workspace", exact: true });
+    await expect(composer.getByRole("button", { name: "Model", exact: true })).toBeVisible();
+    await expect(workspace).toBeVisible();
+    // The compact band is 481-820px wide, but the @container/chat query
+    // measures a div ~55px inside the maxWidth'd .chat-layout-content (the
+    // turn rail sits in the column's left margin), so 600 lands the
+    // container at ~545px and 760 at ~705px — both safely inside the band.
+    // 520 would land the container at ~465px, i.e. the floating layout.
+    await page.locator(".chat-layout-content").evaluate((element, width) => {
+      if (!(element instanceof HTMLElement)) throw new Error("Expected the chat layout element");
+      element.style.maxWidth = `${width}px`;
+    }, columnWidth);
+    await expect(page.locator("[data-chat-floating-controls]")).toBeHidden();
+    // Agent and Workspace are no longer adjacent: the compact Model (44px)
+    // and the approval selector sit between them by design, so the fit
+    // checks below — no control outside its row, no overlaps — are the
+    // assertion that the controls stay together.
+    const box = await composer.boundingBox();
+    if (!box) throw new Error("Expected the narrow composer");
+    for (const control of await composer.getByRole("button").all()) {
+      if (!(await control.isVisible())) continue;
+      const item = await control.boundingBox();
+      expect(item?.x).toBeGreaterThanOrEqual(box.x);
+      expect((item?.x ?? 0) + (item?.width ?? 0)).toBeLessThanOrEqual(box.x + box.width);
+    }
+    await expectComposerControlsFit(composer);
+  });
+}
+
+for (const columnWidth of [300, 400]) {
+  test(`uses floating settings without overlapping controls in a ${columnWidth}px desktop chat`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 854, height: 900 });
+    await page.goto("/chat?answerer=agenticos");
+    await expect(
+      page.getByRole("button", { name: `Agent: ${SEEDED_AGENT_NAME}`, exact: true }),
+    ).toBeVisible();
+    await page.locator(".chat-layout-content").evaluate((element, width) => {
+      if (!(element instanceof HTMLElement)) throw new Error("Expected the chat layout element");
+      element.style.maxWidth = `${width}px`;
+    }, columnWidth);
+    const composer = page.locator(".composer-box");
+    const floating = page.locator("[data-chat-floating-controls]");
+    const controls = floating.getByRole("button", { name: "Chat controls", exact: true });
+    await expect(controls).toBeVisible();
+    // The fork puts the workspace entry in the composer's controls, not in the
+    // floating bar upstream 1.103.0 moved it to.
+    const actions = composer.locator(".chat-input-actions");
+    const workspace = actions.getByRole("button", { name: "Open workspace", exact: true });
+    await expect(workspace).toBeVisible();
+    await expect(workspace).toBeDisabled();
+    await expect(composer.locator('[data-tour="chat-workspace-open"]')).toHaveCount(2);
+    await expect(floating.locator('[data-tour="chat-workspace-open"]')).toHaveCount(0);
+    const filesBox = await workspace.boundingBox();
+    const settingsBox = await controls.boundingBox();
+    expect(filesBox?.width).toBeGreaterThanOrEqual(44);
+    expect(filesBox?.height).toBeGreaterThanOrEqual(44);
+    // The workspace entry sits in the composer below the floating settings, so
+    // the no-overlap check is vertical: the entry must start at or below the
+    // settings button's bottom edge.
+    expect(filesBox!.y).toBeGreaterThanOrEqual(settingsBox!.y + settingsBox!.height);
+    await expect(composer.locator("[data-chat-actions]")).toBeHidden();
+    await expect(composer.getByRole("button", { name: "Model", exact: true })).toBeHidden();
+    await expect
+      .poll(() => composer.evaluate((element) => element.getBoundingClientRect().width))
+      .toBeLessThanOrEqual(columnWidth);
+    await expectComposerControlsFit(composer);
+    await controls.click();
+    const settings = page.locator("[data-chat-settings-panel]");
+    await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
+    await expect(settings.getByRole("button", { name: /^Permission mode:/ })).toBeVisible();
+    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(controls).toBeFocused();
   });
 }

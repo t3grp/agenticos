@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { capabilityGroups } from "@/lib/capability-groups";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { CapabilityDetail } from "@/components/agents/capability-settings";
+import { EnvironmentConnectionStatus } from "./environment-connection-status";
 import { ImageGenerationSection } from "@/components/agents/image-generation-section";
 import { MirageSection } from "@/components/agents/mirage-section";
 import { WorkflowsSection } from "@/components/agents/workflows-section";
@@ -42,23 +44,6 @@ import type {
 import { contextSettings } from "@/lib/context-settings";
 import { useTranslations } from "next-intl";
 
-/**
- * Capabilities that tune how a run is carried rather than what the agent can do.
- *
- * Kept below the rest, folded, because each one answers a problem somebody meets
- * only after an agent is working - a long conversation, a huge tool result, dozens
- * of MCP tools - and a list that opens on them reads as a list of things to
- * understand before starting (#2070).
- */
-const ADVANCED_CAPABILITIES: ReadonlySet<string> = new Set([
-  "compaction",
-  "media",
-  "system_reminders",
-  "tool_output_limits",
-  "tool_search",
-]);
-const ADVANCED = "advanced";
-
 interface CapabilityWorkbenchProps {
   /**
    * Which agent's capabilities these are.
@@ -77,9 +62,7 @@ interface CapabilityWorkbenchProps {
   /**
    * `spec.subagents`, which delegation edits from inside its own panel.
    *
-   * A capability whose configuration is partly *not* in its config blob is the
-   * one thing that makes this workbench pass a slice of the spec through. The
-   * references live top level because they are references to other rows, like
+   * The references live top level because they are references to other rows, like
    * `collection_ids`, and that is what publish validation walks.
    */
   subagents: SubagentRef[];
@@ -87,6 +70,9 @@ interface CapabilityWorkbenchProps {
   /** `spec.external_agents`, the remote A2A delegates, for the same reason (#2092). */
   externalAgents: ExternalAgentRef[];
   onExternalAgentsChange: (externalAgents: ExternalAgentRef[]) => void;
+  /** The agent spec controls attachment staging for the Sandbox and Project chats. */
+  skipDocumentTextCompanions: boolean;
+  onSkipDocumentTextCompanionsChange: (skip: boolean) => void;
   /**
    * What the organization owns and this agent may be given - context files,
    * collections, skills.
@@ -155,6 +141,8 @@ export function CapabilityWorkbench({
   onSubagentsChange,
   externalAgents,
   onExternalAgentsChange,
+  skipDocumentTextCompanions,
+  onSkipDocumentTextCompanionsChange,
   resources,
   modelProfileId,
   disabled,
@@ -163,6 +151,16 @@ export function CapabilityWorkbench({
 }: CapabilityWorkbenchProps) {
   const t = useTranslations("agents");
   const tc = useTranslations("capabilityCategories");
+  const delegation = useTranslations("agentDelegation");
+  const presented = catalog.map((entry) =>
+    entry.id === "coding_agent" || entry.id === "external_acp"
+      ? {
+          ...entry,
+          name: delegation(`${entry.id}.name`),
+          description: delegation(`${entry.id}.description`),
+        }
+      : entry,
+  );
   const enabled = new Set(selected.filter((binding) => binding.enabled).map((b) => b.id));
   // Which card's settings panel is open.
   const [openedId, setOpenedId] = useState<string | null>(null);
@@ -172,10 +170,10 @@ export function CapabilityWorkbench({
   // too - somebody looking for "chart" is looking for the tool, and has no
   // reason to know which capability owns it.
   const [query, setQuery] = useState("");
-  const categories = useMemo(() => {
+  const categories = (() => {
     const needle = query.trim().toLowerCase();
     // Stored workflow bindings remain editable; new tools use platform MCP.
-    const offered = catalog.filter(
+    const offered = presented.filter(
       (entry) => entry.id !== "workflows" || selected.some((binding) => binding.id === entry.id),
     );
     const matching = needle
@@ -186,17 +184,13 @@ export function CapabilityWorkbench({
             entry.tools.some((tool) => tool.name.toLowerCase().includes(needle)),
         )
       : offered;
-    const groupOf = (entry: CapabilityCatalogEntry) =>
-      ADVANCED_CAPABILITIES.has(entry.id) ? ADVANCED : entry.category;
-    const names = [...new Set(matching.map(groupOf))].filter((name) => name !== ADVANCED).sort();
-    if (matching.some((entry) => groupOf(entry) === ADVANCED)) names.push(ADVANCED);
-    return names.map((name) => ({
-      name,
-      entries: matching.filter((entry) => groupOf(entry) === name),
-    }));
-  }, [catalog, query, selected]);
+    return capabilityGroups(
+      matching,
+      new Set(selected.filter((binding) => binding.enabled).map((binding) => binding.id)),
+    );
+  })();
 
-  const focused = catalog.find((entry) => entry.id === openedId);
+  const focused = presented.find((entry) => entry.id === openedId);
   const bound = selected.find((entry) => entry.id === focused?.id);
   const isOn = focused !== undefined && enabled.has(focused.id);
 
@@ -220,6 +214,8 @@ export function CapabilityWorkbench({
               binding={bound}
               onToggleEnabled={() => onToggle(focused.id)}
               onChange={onChange}
+              skipDocumentTextCompanions={skipDocumentTextCompanions}
+              onSkipDocumentTextCompanionsChange={onSkipDocumentTextCompanionsChange}
               disabled={disabled || !isOn}
               readOnly={disabled}
             />
@@ -327,6 +323,15 @@ export function CapabilityWorkbench({
                   system={system}
                 />
               ))}
+              settingsExtra={
+                focused.id === "browser_use" || focused.id === "computer_use" ? (
+                  <EnvironmentConnectionStatus
+                    binding={bound ?? unboundBinding(focused.id)}
+                    definition={focused}
+                    bindings={selected}
+                  />
+                ) : undefined
+              }
               approvals={system === undefined}
               // The one action on this panel that is not configuration: the
               // agent's notes are emptied from inside the capability that keeps
@@ -370,6 +375,7 @@ export function CapabilityWorkbench({
         </p>
       ) : (
         <CapabilityGallery
+          expandAdvanced={query.trim() !== ""}
           shelves={categories.map((category) => ({
             ...category,
             // A category the console has no words for yet - one added in

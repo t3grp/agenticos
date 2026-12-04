@@ -55,7 +55,7 @@ from app.services.agent_runner import (
     parked_secret_request_items,
 )
 from app.services.approval_authority import may_decide_approval
-from app.services.approvals import ApprovalService
+from app.services.approvals import ApprovalService, past_own_platform_call
 from app.services.channels.continuation import continue_in_chat
 from app.services.channels.handback import chat_destination, continues_in_chat
 from app.services.channels.handback_jobs import queue_segment
@@ -97,6 +97,8 @@ class DecidedApproval:
     continues_in_chat: bool
     hidden: frozenset[str] = frozenset()
     """The keys of the call the decider may not read, from `ApprovalService.hidden_fields`."""
+    described: bool = True
+    """Whether the decider may read the call's description, from `ApprovalService.described_to`."""
 
 
 @dataclass(frozen=True)
@@ -129,7 +131,7 @@ class ParkedRunService:
     ) -> DecidedApproval:
         """Approve or reject a parked call; on a chat run, continue it there when it was the last.
 
-        Errors are `ApprovalService.decide`'s, unchanged. A decision on a run
+        Decision conflicts also identify a server-owned chat continuation. A decision on a run
         that is not a chat's is exactly that call, with the flag false.
         """
         run = await self._claimed_chat_run(ctx, approval_id)
@@ -141,21 +143,44 @@ class ParkedRunService:
                 note=note,
                 remember_scope=remember_scope,
             )
-            return DecidedApproval(decided, False, await self.approvals.hidden_fields(ctx, decided))
+            return await self._decided(ctx, decided, continues=False)
         # Computed on the row held now, not on one read before the claim.
         flag = continues_in_chat(run, ctx)
         await channel_prompt_repo.settle_open(
             self.db, run_id=run.id, approval_id=approval_id, by="decided"
         )
-        decided = await self.approvals.decide(
-            ctx,
-            approval_id,
-            approved=approved,
-            note=note,
-            remember_scope=remember_scope,
-        )
+        try:
+            decided = await self.approvals.decide(
+                ctx,
+                approval_id,
+                approved=approved,
+                note=note,
+                remember_scope=remember_scope,
+            )
+        except BadRequestError as error:
+            if error.details and "status" in error.details:
+                state = run.paused_state
+                queued = state.get("chat_continuation_approval_id") if state else None
+                calls = state.get("tool_call_ids", {}) if state else {}
+                error.details["continues_in_chat"] = (
+                    isinstance(queued, str)
+                    and isinstance(calls, dict)
+                    and queued in calls
+                    and chat_destination(run) is not None
+                )
+            raise
         destination = chat_destination(run)
         if flag and destination is not None and not await self._anything_pending(run):
+            # Ownership belongs to the queued continuation, not a later caller's identity.
+            assert run.paused_state is not None
+            await agent_run_repo.keep_paused_state(
+                self.db,
+                run=run,
+                paused_state={
+                    **run.paused_state,
+                    "chat_continuation_approval_id": str(approval_id),
+                },
+            )
             spawn_after_commit(
                 self.db,
                 continue_in_chat(
@@ -169,7 +194,17 @@ class ParkedRunService:
                 name=f"channel-continuation:{run.id}",
             )
         # True while other calls are pending too: the browser must not resume either way.
-        return DecidedApproval(decided, flag, await self.approvals.hidden_fields(ctx, decided))
+        return await self._decided(ctx, decided, continues=flag)
+
+    async def _decided(
+        self, ctx: AuthContext, approval: ToolApproval, *, continues: bool
+    ) -> DecidedApproval:
+        return DecidedApproval(
+            approval,
+            continues,
+            await self.approvals.hidden_fields(ctx, approval),
+            await self.approvals.described_to(ctx, approval),
+        )
 
     async def _claimed_chat_run(self, ctx: AuthContext, approval_id: UUID) -> AgentRun | None:
         """The approval's run, held, when it is a channel run; None for any other."""
@@ -199,10 +234,17 @@ class ParkedRunService:
         Resuming is the decider's act, not a reader's: a privileged decider
         may resume any run, anybody else only a run they started, from a
         signed-in session - the same rule deciding is held to, since the
-        continuation spends as the resumer.
+        continuation spends as the resumer. The run's own person may also
+        continue it past their own platform call - which nobody else may
+        continue it past.
+
+        Raises:
+            AuthorizationError: The caller is neither.
         """
         run = await self.runner.get_run(ctx, run_id)
-        if not may_decide_approval(ctx, run):
+        if not may_decide_approval(ctx, run) and not await past_own_platform_call(
+            self.db, ctx, run
+        ):
             raise AuthorizationError(
                 message="Only the person who started this run, or somebody who may decide approvals, may resume it",
                 details={"run_id": str(run_id)},

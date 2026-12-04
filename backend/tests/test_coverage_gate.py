@@ -47,11 +47,6 @@ PLATFORM_MODULES = (
     "app/commands/bootstrap.py",
     "app/commands/refresh_inbox.py",
     "app/core/permissions.py",
-    "app/core/claude_subscription.py",
-    "app/schemas/claude_subscription.py",
-    "app/api/routes/v1/personal_subscriptions.py",
-    "app/services/claude_subscription/_client.py",
-    "app/services/claude_subscription/_service.py",
     "app/core/secret_kinds.py",
     "app/core/vault.py",
     "app/core/background.py",
@@ -103,8 +98,8 @@ PLATFORM_MODULES = (
     "app/services/rag/remote_names.py",
     "app/services/rag/filters.py",
     "app/services/sharing.py",
-    # TOTP for console sign-in: the code, its service and its schemas.
-    "app/core/totp.py",
+    # TOTP for console sign-in: its service and its schemas (upstream MFA;
+    # the fork's app/core/totp.py is retired).
     "app/services/mfa.py",
     "app/schemas/mfa.py",
     "app/services/skills.py",

@@ -1,3 +1,4 @@
+import type { McpAppData } from "./mcp-apps-api";
 import { storedUsage } from "./message-usage";
 import type { MentionKind, Mentionable } from "@/types/mention";
 import type {
@@ -25,6 +26,8 @@ export interface RawToolCall {
   args: Record<string, unknown>;
   result?: unknown;
   status: string;
+  mcp_app?: McpAppData | null;
+  duration_ms?: number | null;
 }
 
 /** One entry of a stored timeline - see `MessagePart` in the backend schemas. */
@@ -68,6 +71,7 @@ export interface RawMessage {
   reactions?: RoomMessageReactionSummary[] | null;
   id: string;
   conversation_id: string;
+  ordinal?: number | null;
   role: "user" | "assistant" | "system";
   content: string;
   created_at: string;
@@ -246,6 +250,8 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     args: tc.args,
     result: tc.result,
     status: replayedStatus(tc.status),
+    mcp_app: tc.mcp_app ?? null,
+    durationMs: tc.duration_ms ?? undefined,
   }));
 
   const parts: MessagePart[] | undefined =
@@ -264,6 +270,7 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
 
   return {
     id: msg.id,
+    ordinal: msg.ordinal ?? null,
     clientMessageId: msg.client_message_id ?? undefined,
     threadRootMessageId: msg.thread_root_message_id ?? undefined,
     threadReplyCount: msg.thread_reply_count,

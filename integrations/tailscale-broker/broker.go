@@ -26,6 +26,9 @@ type brokerConfig struct {
 	statusCallTimeout time.Duration
 	ackTimeout        time.Duration
 	heartbeatTimeout  time.Duration
+	smbConnectTimeout time.Duration
+	smbRequestTimeout time.Duration
+	mount             shareMounter
 	terminate         func()
 }
 
@@ -42,6 +45,9 @@ func defaultBrokerConfig() brokerConfig {
 		statusCallTimeout: 5 * time.Second,
 		ackTimeout:        5 * time.Second,
 		heartbeatTimeout:  maxHeartbeatAge,
+		smbConnectTimeout: 30 * time.Second,
+		smbRequestTimeout: 5 * time.Minute,
+		mount:             mountShare,
 	}
 }
 
@@ -55,6 +61,9 @@ func runBroker(input io.Reader, output io.Writer, tempRoot string, factory nodeF
 	}
 
 	control := newControlSession(reader, config)
+	if request.Mode == modeSMB {
+		control.acceptRequests()
+	}
 	control.start()
 	defer control.closeInput(input)
 
@@ -66,6 +75,10 @@ func runBroker(input io.Reader, output io.Writer, tempRoot string, factory nodeF
 		return err
 	}
 
+	if request.Mode == modeSMB && store.empty() {
+		writer.emitError("peer_unavailable")
+		return errors.New("no node identity")
+	}
 	if request.Mode == modeStatus && store.empty() {
 		status := statusEvent{Type: "status", BackendState: ipn.NoState.String(), Peers: []peerDTO{}}
 		if err := writer.emit(status); err != nil {
@@ -151,6 +164,16 @@ func runBroker(input io.Reader, output io.Writer, tempRoot string, factory nodeF
 			return err
 		}
 		return shutdown("logged_out")
+	}
+
+	if request.Mode == modeSMB {
+		reason, code := serveSMB(*request.SMB, node, config.mount, control, writer, config)
+		if code != "" {
+			writer.emitError(code)
+			_ = shutdown("")
+			return protocolFailure(code)
+		}
+		return shutdown(reason)
 	}
 
 	reason, runErr := monitorNode(request.Mode, node, control, writer, config)

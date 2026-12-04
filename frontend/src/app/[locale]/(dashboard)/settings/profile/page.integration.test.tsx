@@ -22,6 +22,9 @@ vi.mock("@/components/settings/personal-model-keys", () => ({ PersonalModelKeys:
 vi.mock("@/components/settings/coding-accounts", () => ({
   CodingAccounts: () => <h2>Coding accounts</h2>,
 }));
+vi.mock("@/components/settings/subscription-accounts", () => ({
+  SubscriptionAccounts: () => <h2>Subscription accounts</h2>,
+}));
 vi.mock("@/components/settings/chat-accounts", () => ({
   ChatAccounts: () => <h2>Connected accounts</h2>,
 }));
@@ -104,13 +107,14 @@ it("saves the guided identity before moving to the next question", async () => {
   await waitFor(() => expect(next).toHaveBeenCalledOnce());
 });
 
-it("places connected accounts before appearance in reading and keyboard order", () => {
+it("places appearance before connected accounts in reading and keyboard order", () => {
   render(<ProfileSettingsPage />);
   const headings = screen
     .getAllByRole("heading", { level: 2 })
     .map((heading) => heading.textContent);
   expect(headings.indexOf("Connected accounts")).toBeLessThan(headings.indexOf("Coding accounts"));
-  expect(headings.indexOf("Coding accounts")).toBeLessThan(headings.indexOf("Appearance"));
+  expect(headings.indexOf("Appearance")).toBeLessThan(headings.indexOf("Connected accounts"));
+  expect(screen.queryByRole("heading", { name: "Subscription accounts" })).not.toBeInTheDocument();
 });
 
 it("keeps a manual route into guided setup alongside appearance and chat preferences", () => {

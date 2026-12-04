@@ -1,5 +1,11 @@
 "use client";
 
+import { AgentAccessPage } from "@/components/agents/agent-access-page";
+
+import { MonetaryInput } from "@/components/money/monetary-input";
+import { useMonetaryInputs } from "@/hooks/use-monetary-inputs";
+import { useMoney } from "@/components/providers/currency-provider";
+
 import { NATIVE_CHOICE } from "@/components/ui/control-styles";
 
 import { canonicalJson, sameJson } from "@/lib/canonical-json";
@@ -19,12 +25,10 @@ import {
   Archive,
   ArchiveRestore,
   Copy,
-  Database,
   Download,
   Pencil,
   FlaskConical,
   History,
-  Lock,
   ImagePlus,
   MoreHorizontal,
   Network,
@@ -45,9 +49,9 @@ import {
 
 import { PinAgentButton } from "@/components/agents/pin-agent-button";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
+import { ExportAgentDialog } from "@/components/agents/export-dialog";
 import { StartImprovementDialog } from "@/components/improvement/start-improvement-dialog";
 import { ImprovementHistory } from "@/components/improvement/improvement-history";
-import { JudgeDatasetsCard } from "@/components/agents/judge-datasets-card";
 import {
   AgentMap,
   capabilityMark,
@@ -112,6 +116,7 @@ import { ThinkingSetting } from "@/components/agents/thinking-setting";
 import { EnvironmentsPanel } from "@/components/agents/environments-panel";
 import { useGuardedPromotion } from "@/components/agents/promotion-dialog";
 import { useAgentEvalSuites } from "@/hooks/use-eval-suites";
+import { useNarrowScreen } from "@/hooks/use-narrow-screen";
 import { DraftEvalNote } from "@/components/evals/draft-eval-note";
 import { EvalsPanel } from "@/components/evals/evals-panel";
 import { EvalSuitesCard } from "@/components/evals/suites/eval-suites-card";
@@ -214,7 +219,7 @@ import { useAgentSelectionStore, useConversationStore } from "@/stores";
 import { cn, setUrlParam } from "@/lib/utils";
 import type { AgentSpec, CapabilityBindingSpec, McpServerRef } from "@/types/agents";
 import type { OrgMcpConnectionRecord } from "@/lib/org-mcp-connections-api";
-import { forSystemAgent, isSystemAgent, verdictKind } from "@/lib/system-agents";
+import { forSystemAgent, isSystemAgent } from "@/lib/system-agents";
 // The module, not the `@/stores` barrel, which this page's tests stub in part.
 import { useOnboardingStore } from "@/stores/onboarding-store";
 import { Perm } from "@/types/permissions";
@@ -261,7 +266,19 @@ function toolChoice(
   };
 }
 
-export default function AgentBuilderPage({ params }: PageProps) {
+export default function AgentPage({ params }: PageProps) {
+  const { id } = use(params);
+  return (
+    <AgentAccessPage agentId={id}>
+      <AgentBuilderPage params={params} />
+    </AgentAccessPage>
+  );
+}
+
+function AgentBuilderPage({ params }: PageProps) {
+  const narrow = useNarrowScreen();
+  const monetary = useMonetaryInputs();
+  const money = useMoney();
   const t = useTranslations("pages.agents");
   const tMenu = useTranslations("agents");
   // The reader's own MCP accounts: the tools of a server bound only through each
@@ -282,7 +299,7 @@ export default function AgentBuilderPage({ params }: PageProps) {
   const testedRun = searchParams.get("run");
   const testedArm = searchParams.get("arm");
   const compareTo = testedRun ? "tested" : Number(searchParams.get("to")) || "draft";
-  const { spec: testedSpec } = useEvalArmSpec(testedRun, testedArm);
+  const { spec: testedSpec, error: testedSpecError } = useEvalArmSpec(testedRun, testedArm);
   const publishAsked = searchParams.get("publish") === "1";
   const router = useRouter();
   const {
@@ -386,6 +403,8 @@ export default function AgentBuilderPage({ params }: PageProps) {
   const [fixing, setFixing] = useState(false);
   const [confirming, setConfirming] = useState<"archive" | "delete" | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const tPortability = useTranslations("portability");
   const [shippedUpdateOpen, setShippedUpdateOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -496,10 +515,6 @@ export default function AgentBuilderPage({ params }: PageProps) {
     setSystemAgentPage(isSystem);
     return () => setSystemAgentPage(false);
   }, [isSystem, setSystemAgentPage]);
-  // Changing a system agent takes `org:settings`, so an editor of agents may still
-  // only read this one: the server answers `can_edit: false`, and this says why.
-  const systemReadOnly = isSystem && !canEdit && can(Perm.agentsEdit) && !can(Perm.orgSettings);
-  const isJudge = agent?.kind === "judge";
   const canViewRuns = can(Perm.runsView);
   const { runs: publishTests } = useDraftEvalRuns(canViewRuns && !isSystem ? id : null, {
     enabled: publishOpen,
@@ -511,17 +526,16 @@ export default function AgentBuilderPage({ params }: PageProps) {
       !isSystem &&
       environments.some((environment) => environment.guard_suite_ids.length > 0),
   });
-  // The Builder's tabs, as `?tab=` names them, for this caller and this agent; a
-  // link naming one they lack - Evals without runs:view, a judge's MCP servers -
-  // opens the first.
+  // The Builder's tabs, as `?tab=` names them, for this caller; a link naming one
+  // they lack - Knowledge gaps without runs:view - opens the first.
   const tabs = [
     "build",
     "toolbox",
-    ...(isSystem ? [] : ["mcp", "availability"]),
+    "mcp",
+    "availability",
     "limits",
-    ...(isJudge ? ["datasets"] : []),
-    ...(!isSystem ? ["evals"] : []),
-    ...(canViewRuns && !isSystem ? ["gaps"] : []),
+    "evals",
+    ...(canViewRuns ? ["gaps"] : []),
     "history",
     "failure-learning",
   ];
@@ -652,10 +666,7 @@ export default function AgentBuilderPage({ params }: PageProps) {
     }
     if (!latest.data) return;
     const fresh = latest.data;
-    adoptDraft(
-      isSystem ? forSystemAgent(fresh.draft_spec) : fresh.draft_spec,
-      fresh.draft_revision,
-    );
+    adoptDraft(fresh.draft_spec, fresh.draft_revision);
     setDraftConflict(false);
     remote.keepMine();
     attempts.current = { payload: "", tries: 0 };
@@ -1343,7 +1354,18 @@ export default function AgentBuilderPage({ params }: PageProps) {
                     <MoreHorizontal className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuContent
+                  align="end"
+                  className="w-64"
+                  style={
+                    narrow
+                      ? {
+                          maxHeight:
+                            "min(18rem, var(--radix-dropdown-menu-content-available-height))",
+                        }
+                      : undefined
+                  }
+                >
                   <DropdownMenuItem onSelect={() => setDetailsOpen(true)}>
                     <Pencil className="size-4" />
                     {tc("details")}
@@ -1370,14 +1392,16 @@ export default function AgentBuilderPage({ params }: PageProps) {
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild className={DESCRIBED_ITEM}>
-                    <a href={`/api/agents/${id}/spec.yaml`} download>
-                      <Download className="h-4 w-4" />
-                      <DropdownMenuItemText
-                        label={t("exportYaml")}
-                        description={tMenu("menuExportHint")}
-                      />
-                    </a>
+                  <DropdownMenuItem
+                    className={DESCRIBED_ITEM}
+                    disabled={isDirty || saveDraft.isPending}
+                    onSelect={() => setExportOpen(true)}
+                  >
+                    <Download className="h-4 w-4" />
+                    <DropdownMenuItemText
+                      label={tPortability("exportTitle")}
+                      description={tMenu("menuExportHint")}
+                    />
                   </DropdownMenuItem>
                   {canDuplicate && (
                     <DropdownMenuItem className={DESCRIBED_ITEM} onSelect={duplicate}>
@@ -1521,13 +1545,6 @@ export default function AgentBuilderPage({ params }: PageProps) {
               remote.keepMine();
             }}
           />
-        )}
-
-        {systemReadOnly && (
-          <div className="border-border bg-muted/40 flex items-center gap-3 rounded-xl border px-4 py-3">
-            <Lock className="text-muted-foreground size-4 shrink-0" aria-hidden />
-            <p className="min-w-0 flex-1 text-sm">{t("systemAgentReadOnly")}</p>
-          </div>
         )}
 
         <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
@@ -1675,7 +1692,7 @@ export default function AgentBuilderPage({ params }: PageProps) {
               account: "organization",
               connection_id: connection.id,
               allowed_tools: null,
-              approval: "none",
+              approval: "writes",
             };
             update({ mcp_servers: [...spec.mcp_servers, ref] });
             setToolBinding(bindingKey(ref));
@@ -1686,6 +1703,7 @@ export default function AgentBuilderPage({ params }: PageProps) {
         {shippedUpdateOpen && (
           <ShippedUpdateDialog agentId={id} onClose={() => setShippedUpdateOpen(false)} />
         )}
+        {exportOpen && <ExportAgentDialog agentId={id} open onOpenChange={setExportOpen} />}
         <PublishDialog
           open={publishOpen}
           onOpenChange={setPublishOpen}
@@ -1903,12 +1921,6 @@ export default function AgentBuilderPage({ params }: PageProps) {
                 {tGaps("tab")}
               </TabsTrigger>
             )}
-            {isJudge && (
-              <TabsTrigger value="datasets">
-                <Database className="size-4 shrink-0" aria-hidden />
-                {t("judgeDatasets")}
-              </TabsTrigger>
-            )}
             <TabsTrigger value="history" data-tour="agent-tab-history">
               <History className="size-4 shrink-0" aria-hidden />
               {t("history")}
@@ -2048,7 +2060,6 @@ export default function AgentBuilderPage({ params }: PageProps) {
                       value={spec.model_settings}
                       onChange={(model_settings) => update({ model_settings })}
                       disabled={!canEdit}
-                      verdict={verdictKind(agent.kind)}
                     />
                     {capabilities
                       .filter((entry) => entry.id === THINKING_ID)
@@ -2148,6 +2159,10 @@ export default function AgentBuilderPage({ params }: PageProps) {
                   onSubagentsChange={(subagents) => update({ subagents })}
                   externalAgents={spec.external_agents ?? []}
                   onExternalAgentsChange={(external_agents) => update({ external_agents })}
+                  skipDocumentTextCompanions={spec.skip_document_text_companions ?? false}
+                  onSkipDocumentTextCompanionsChange={(skip_document_text_companions) =>
+                    update({ skip_document_text_companions })
+                  }
                   resources={resources}
                   // So promoting a specialist that runs on the parent's model can
                   // resolve one for the standalone agent it becomes.
@@ -2269,33 +2284,28 @@ export default function AgentBuilderPage({ params }: PageProps) {
               </CardHeader>
               <CardContent className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="monthly">{t("monthlyUsd")}</Label>
-                  <div className="relative">
-                    <span
-                      aria-hidden
-                      className="text-muted-foreground pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm"
-                    >
-                      $
-                    </span>
-                    <Input
-                      id="monthly"
-                      type="number"
-                      step="1"
-                      min="0"
-                      value={spec.budget?.monthly_usd ?? ""}
-                      disabled={!canEdit}
-                      onChange={(event) =>
-                        update({
-                          budget: event.target.value
-                            ? { monthly_usd: Number(event.target.value) }
-                            : clearedBudget,
-                        })
-                      }
-                      placeholder={t("noLimit")}
-                      aria-describedby="monthly-hint"
-                      className="pl-7"
-                    />
-                  </div>
+                  <Label htmlFor="monthly">
+                    {t("monthlyUsd", { currency: money.currency ?? "—" })}
+                  </Label>
+                  <MonetaryInput
+                    id="monthly"
+                    monetary={monetary}
+                    field="monthly_usd"
+                    value={spec.budget?.monthly_usd ?? ""}
+                    disabled={!canEdit}
+                    onValueChange={(value, input) =>
+                      update({
+                        budget: value
+                          ? {
+                              monthly_usd: Number(value),
+                              monetary_inputs: input ? { monthly_usd: input } : {},
+                            }
+                          : clearedBudget,
+                      })
+                    }
+                    placeholder={t("noLimit")}
+                    aria-describedby="monthly-hint"
+                  />
                   <p id="monthly-hint" className="text-muted-foreground text-xs">
                     {t("monthlyUsdHint")}
                   </p>
@@ -2448,6 +2458,7 @@ export default function AgentBuilderPage({ params }: PageProps) {
                   compareFrom={compareFrom}
                   compareTo={compareTo}
                   testedSpec={testedSpec ? { spec: testedSpec, label: t("draftAsTested") } : null}
+                  testedSpecError={testedSpecError}
                 />
               </CardContent>
             </Card>
@@ -2491,11 +2502,6 @@ export default function AgentBuilderPage({ params }: PageProps) {
               )}
             </TabsContent>
           }
-          {isJudge && (
-            <TabsContent value="datasets" className="mt-4 flex min-h-0 flex-1 flex-col gap-4">
-              <JudgeDatasetsCard judgeId={id} />
-            </TabsContent>
-          )}
           {canViewRuns && (
             <TabsContent value="gaps" className="mt-4 flex min-h-0 flex-1 flex-col">
               <div data-tour="agent-gaps" className="flex min-h-0 flex-1 flex-col gap-4">

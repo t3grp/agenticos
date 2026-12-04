@@ -6,6 +6,7 @@ import { CheckCircle2, ExternalLink, XCircle } from "lucide-react";
 import { AgentFace } from "@/components/dashboard/agent-face";
 import { ApprovalDelegate } from "@/components/runs/approval-delegate";
 import { AccountBadge, ApprovalDetails, useActionPhrase } from "@/components/runs/approval-request";
+import { RejectionFeedback } from "@/components/runs/rejection-feedback";
 import { surfaceLabel } from "@/components/runs/surface-icon";
 import { Button, SwipeToDecide } from "@/components/ui";
 import { approvalSummary } from "@/lib/agent-step-captions";
@@ -19,13 +20,18 @@ import {
   type BrowserCredentialSelection,
 } from "@/lib/browser-credential-approval";
 
+/** Whether this reader may approve the call, as the server answered or implies. */
+export function mayApproveCall(approval: ToolApproval): boolean {
+  return approval.may_approve ?? !(approval.always_asks && approval.content_hidden);
+}
+
 /**
  * What the call will do in names, resolved when it was parked as the person the
  * run acts for; else, for a call still waiting, the one telling argument, as a
  * call nobody described always read. A decided row keeps its arguments folded. A
  * reader who may not see the run is told why the content is missing.
  */
-function useCallLine(approval: ToolApproval, withArguments: boolean): string | null {
+export function useCallLine(approval: ToolApproval, withArguments: boolean): string | null {
   const t = useTranslations("pages.runs");
   const tTools = useTranslations("chat.tools");
   if (browserCredentialApproval(approval).kind !== "ordinary") return null;
@@ -34,7 +40,10 @@ function useCallLine(approval: ToolApproval, withArguments: boolean): string | n
   // only as the fallback of `TableCallReadout`, which names the table instead.
   const argumentLine =
     withArguments && !isTableTool(approval.tool_id) ? callSummary(approval.tool_args) : null;
-  return approvalSummary(approval.capability_tool_id, approval.context, tTools) ?? argumentLine;
+  return (
+    approvalSummary(approval.capability_tool_id, approval.context, tTools, approval.tool_id) ??
+    argumentLine
+  );
 }
 
 /**
@@ -81,8 +90,9 @@ export function PendingApproval({
   className?: string;
   approval: ToolApproval;
   deciding: boolean;
-  onDecide: (approved: boolean) => void;
-  onOpenRun: () => void;
+  onDecide: (approved: boolean, note?: string) => void;
+  /** Absent where the reader may not open the run's page. */
+  onOpenRun?: () => void;
   onReviewCredential?: (selection: BrowserCredentialSelection) => void;
 }) {
   const t = useTranslations("pages.runs");
@@ -99,7 +109,8 @@ export function PendingApproval({
       ? callSummary(approval.tool_args)
       : null;
   const askedLine = useAskedLine(approval);
-  const mayApprove = !(approval.always_asks && approval.content_hidden);
+  const hiddenFromThem = Boolean(approval.always_asks && approval.content_hidden);
+  const mayApprove = mayApproveCall(approval);
   const browser = useTranslations("browserCredentials");
   const credential = browserCredentialApproval(approval);
   const continuation = useTranslations("browserContinuation");
@@ -132,7 +143,7 @@ export function PendingApproval({
                       ? { continuationId: credential.continuationId }
                       : {}),
                   })
-                : onOpenRun()
+                : onOpenRun?.()
             }
           >
             {continuing
@@ -179,23 +190,26 @@ export function PendingApproval({
                 {ago !== null && (
                   <span title={formatDateTime(approval.created_at as string, locale)}>{ago}</span>
                 )}
-                <button
-                  type="button"
-                  onClick={onOpenRun}
-                  className="hover:text-foreground inline-flex items-center gap-1 underline underline-offset-4"
-                >
-                  {t("openTheRun")}
-                  <ExternalLink className="h-3 w-3" aria-hidden />
-                </button>
+                {onOpenRun && (
+                  <button
+                    type="button"
+                    onClick={onOpenRun}
+                    className="hover:text-foreground inline-flex items-center gap-1 underline underline-offset-4"
+                  >
+                    {t("openTheRun")}
+                    <ExternalLink className="h-3 w-3" aria-hidden />
+                  </button>
+                )}
               </p>
             </div>
-            <ApprovalDelegate approval={approval} />
+            <ApprovalDelegate name={approval.subagent_name} agentId={approval.subagent_agent_id} />
             {isBrowserCredentialPreparation(approval.capability_tool_id ?? approval.tool_id) && (
               <p className="text-muted-foreground text-sm">{browser("requestPreparationOnly")}</p>
             )}
             <ApprovalDetails
               toolName={approval.tool_id}
               args={approval.tool_args}
+              platformCall={approval.platform_call}
               fallback={
                 tableLine !== null && (
                   <p className="text-foreground/80 truncate text-sm" title={tableLine}>
@@ -206,19 +220,30 @@ export function PendingApproval({
             />
           </div>
         </div>
-        <div className="flex shrink-0 gap-2 sm:flex-col">
+        <div className="flex shrink-0 flex-wrap gap-2 sm:flex-col">
           {mayApprove ? (
             <Button size="sm" disabled={deciding} onClick={() => onDecide(true)}>
               <CheckCircle2 className="h-4 w-4" aria-hidden />
               {t("approve")}
             </Button>
           ) : (
-            <p className="text-muted-foreground max-w-48 text-xs">{t("approveNeedsTheRun")}</p>
+            <p className="text-muted-foreground max-w-48 text-xs">
+              {hiddenFromThem
+                ? t("approveNeedsTheRun")
+                : approval.tool_id === "agenticos_change_deployment"
+                  ? t("approveNeedsItsAdminPerson")
+                  : t("approveNeedsItsPerson")}
+            </p>
           )}
           <Button size="sm" variant="outline" disabled={deciding} onClick={() => onDecide(false)}>
             <XCircle className="h-4 w-4" aria-hidden />
             {t("reject")}
           </Button>
+          <RejectionFeedback
+            requests={[{ id: approval.id }]}
+            disabled={deciding}
+            onReject={([note]) => onDecide(false, note)}
+          />
         </div>
       </SwipeToDecide>
     </li>
@@ -327,6 +352,11 @@ export function DecidedApproval({
           {summary}
         </p>
       )}
+      {approval.status === "rejected" && approval.note && (
+        <p className="text-foreground/80 mt-1 pl-10 text-sm break-words whitespace-pre-wrap">
+          {approval.note}
+        </p>
+      )}
       <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 pl-10 text-xs">
         <AccountBadge account={approval.account} />
         {askedLine && <span>{askedLine}</span>}
@@ -343,7 +373,12 @@ export function DecidedApproval({
           </span>
         )}
         <div className="w-full pt-1">
-          <ApprovalDetails toolName={approval.tool_id} args={approval.tool_args} />
+          <ApprovalDetails
+            toolName={approval.tool_id}
+            args={approval.tool_args}
+            platformCall={approval.platform_call}
+            folded
+          />
         </div>
       </div>
     </li>

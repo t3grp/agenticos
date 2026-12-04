@@ -18,8 +18,12 @@ export interface BrowserPanelState {
    * browse. Explicitly opening a historical visit must not jump to another one.
    */
   openCallId: string | null;
-  open: (callId: string, surface?: BrowseSurface) => void;
+  /** Open one browse, on `surface` (browser by default); `automatic` marks an auto-open. */
+  open: (callId: string, surface?: BrowseSurface, automatic?: boolean) => void;
   openSurface: (surface: WorkspaceSurface) => void;
+  openRequest: number;
+  automatic: boolean;
+  toggle: (callId: string) => void;
   close: () => void;
 }
 
@@ -33,8 +37,22 @@ export interface BrowserPanelState {
 const browserPanelState: StateCreator<BrowserPanelState> = (set) => ({
   surface: null,
   openCallId: null,
-  open: (callId, surface = "browser") => set({ surface, openCallId: callId }),
+  openRequest: 0,
+  automatic: false,
+  open: (callId, surface = "browser", automatic = false) =>
+    set((state) => ({
+      surface,
+      openCallId: callId,
+      openRequest: state.openRequest + 1,
+      automatic,
+    })),
   openSurface: (surface) => set({ surface, openCallId: null }),
+  toggle: (callId) =>
+    set((state) =>
+      state.openCallId === callId
+        ? { openCallId: null }
+        : { openCallId: callId, openRequest: state.openRequest + 1, automatic: false },
+    ),
   close: () => set({ surface: null, openCallId: null }),
 });
 

@@ -2,6 +2,14 @@ import { expect, test } from "./fixtures";
 import { AUTH_STATE, DRAFT_AGENT_NAME, openAgent } from "./helpers";
 
 test.use({ storageState: AUTH_STATE });
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "motion-storage",
+      JSON.stringify({ state: { motion: "system" }, version: 0 }),
+    );
+  });
+});
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test(`service disclosures preserve drafts and keyboard access with motion=${reducedMotion}`, async ({
@@ -13,7 +21,10 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       .getByRole("link", { name: /^Open / })
       .first()
       .click();
-    await page.getByRole("tab", { name: "AI & services", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "Organizations", exact: true })
+      .getByRole("link", { name: "AI & services", exact: true })
+      .click();
     const trigger = page.getByRole("button", { name: "Speech to text", exact: true });
     const panelId = await trigger.getAttribute("aria-controls");
     expect(panelId).toBeTruthy();

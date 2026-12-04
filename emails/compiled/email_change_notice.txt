@@ -7,6 +7,9 @@ Hi [[name]], someone requested a change to the email address on your [[app_name]
 Requested address: [[new_email]]
 Status: Awaiting verification
 
-If this was not you, contact your administrator immediately.
+Cancel this change:
+[[cancel_url]]
+
+If you did not ask for this, cancel it above. The link works without signing in, for [[expires_in]]. Then change your password and tell whoever administers this deployment. Somebody may have your session.
 
 [[app_name]]

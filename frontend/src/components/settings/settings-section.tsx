@@ -18,6 +18,7 @@ interface SectionCardProps {
   children?: ReactNode;
   icon?: LucideIcon;
   danger?: boolean;
+  framed?: boolean;
   tour?: string;
   className?: string;
   contentClassName?: string;
@@ -30,6 +31,7 @@ export function SectionCard({
   children,
   icon: Icon,
   danger = false,
+  framed = false,
   tour,
   className,
   contentClassName,
@@ -40,7 +42,9 @@ export function SectionCard({
         "min-w-0",
         danger
           ? "bg-card border-destructive/20 overflow-hidden rounded-xl border"
-          : "border-border border-b",
+          : framed
+            ? "bg-card border-border rounded-xl border"
+            : "border-border border-b",
         className,
       )}
     >
@@ -49,16 +53,17 @@ export function SectionCard({
         className={cn(
           "flex flex-wrap items-center justify-between gap-3 py-4",
           danger && "border-border border-b px-5 sm:px-6",
+          framed && "border-border border-b px-4",
         )}
       >
-        <div className="flex min-w-0 flex-1 items-start gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           {Icon && (
             <span
               className={cn(
-                "grid size-9 shrink-0 place-items-center rounded-xl",
+                "grid shrink-0 place-items-center",
                 danger
-                  ? "bg-destructive/10 text-destructive-ink"
-                  : "bg-foreground/5 text-foreground/80",
+                  ? "bg-destructive/10 text-destructive-ink size-9 rounded-xl"
+                  : "text-muted-foreground size-5",
               )}
             >
               <Icon className="size-[18px]" strokeWidth={1.75} aria-hidden />
@@ -66,10 +71,10 @@ export function SectionCard({
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-1">
-              <h2 className="text-foreground text-sm font-semibold">{title}</h2>
-              {description && !danger && <ContextHelp>{description}</ContextHelp>}
+              <h2 className="console-section-title text-foreground">{title}</h2>
+              {description && !danger && !framed && <ContextHelp>{description}</ContextHelp>}
             </div>
-            {description && danger && (
+            {description && (danger || framed) && (
               <p className="text-muted-foreground max-w-2xl text-xs leading-5">{description}</p>
             )}
           </div>
@@ -77,7 +82,9 @@ export function SectionCard({
         {action && <div className="shrink-0">{action}</div>}
       </header>
       {children && (
-        <div className={cn("py-5", danger && "px-5 sm:px-6", contentClassName)}>{children}</div>
+        <div className={cn("py-5", danger && "px-5 sm:px-6", framed && "p-4", contentClassName)}>
+          {children}
+        </div>
       )}
     </section>
   );
@@ -145,7 +152,7 @@ export function SettingsSection({
           <div className="flex items-center gap-1">
             <h2
               className={cn(
-                "text-sm font-semibold",
+                "console-section-title",
                 danger ? "text-destructive" : "text-foreground",
               )}
             >

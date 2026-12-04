@@ -99,6 +99,15 @@ class _Connector(BaseSyncConnector):
         dest_path.write_text(f"contents of {file.id}")
 
 
+async def test_public_download_byte_count_tracks_completed_files(tmp_path: Path):
+    connector = _Connector(files=[])
+    file = RemoteFile(id="one", name="one.txt", size=15, source_path=f"{ROOT}one.txt")
+
+    await connector.download_file(file, tmp_path, config=CONFIG)
+
+    assert connector.download_bytes_used == len("contents of one")
+
+
 OPENED_ID = uuid.uuid4()
 
 

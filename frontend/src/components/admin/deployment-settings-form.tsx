@@ -3,15 +3,22 @@
 import { useState, type ReactNode } from "react";
 import { endInput, endInstant } from "@/components/triggers/ends-at-field";
 import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
+import { useAuthStore } from "@/stores";
 import { useTranslations } from "next-intl";
 
 import {
   DeploymentSettingsLayout,
   DeploymentSettingsPanel,
 } from "@/components/admin/deployment-settings-layout";
+import { CurrencySettingsEditor } from "./currency-settings";
+import { validCurrencySettings } from "@/lib/currency-api";
 import { DeploymentUpdatesCard } from "@/components/admin/deployment-updates-card";
 import { DiagnosticsCard } from "@/components/admin/diagnostics-card";
 import { ApnsKeyCard } from "@/components/admin/apns-key-card";
+import { useSignInProviders } from "@/components/auth/oauth-buttons";
+import { ConsoleNavigationSelection } from "@/components/settings/console-navigation-controls";
+import { ConsoleNoticeControls } from "@/components/settings/console-notice-controls";
+import { NAV_GROUPS } from "@/lib/nav-sections";
 import { ChatHomeControls } from "@/components/settings/chat-home-controls";
 import { BrandingImageField } from "@/components/admin/branding-image-field";
 import { DictationAudioCard } from "@/components/admin/dictation-audio-card";
@@ -19,6 +26,7 @@ import { DomainListField } from "@/components/admin/domain-list-field";
 import { ErrorState } from "@/components/states";
 import { LoadingForm } from "@/components/states/loading-form";
 import {
+  Button,
   FormField,
   Label,
   Input,
@@ -73,9 +81,12 @@ const NOTICE_TIME_FIELDS: readonly NoticeTimeField[] = [
 export function DeploymentSettingsForm({ onContinue }: { onContinue?: () => void } = {}) {
   const t = useTranslations("pages.admin");
   const tc = useTranslations("common");
+  const mfa = useTranslations("auth.mfa");
+  const verified = useAuthStore((state) => state.user?.mfa_verified === true);
   const experience = useTranslations("consoleExperience");
   const tErrors = useTranslations("errors");
   const router = useRouter();
+  const signInProviders = useSignInProviders();
   const { settings, isLoading, error, refetch, save, uploadImage, clearImage } =
     useDeploymentSettings();
 
@@ -107,12 +118,15 @@ export function DeploymentSettingsForm({ onContinue }: { onContinue?: () => void
   }
 
   const draft: DeploymentSettingsPatch = {
+    currency_settings: settings?.currency_settings,
     app_name: settings?.app_name,
     tagline: settings?.tagline,
     description: settings?.description,
     footer_text: settings?.footer_text,
     terms_url: settings?.terms_url,
     privacy_url: settings?.privacy_url,
+    password_sign_in_enabled: settings?.password_sign_in_enabled,
+    require_mfa: settings?.require_mfa,
     signup_mode: settings?.signup_mode,
     allowed_email_domains: settings?.allowed_email_domains,
     announcement: settings?.announcement,
@@ -127,6 +141,8 @@ export function DeploymentSettingsForm({ onContinue }: { onContinue?: () => void
     default_organization_role: settings?.default_organization_role,
     dictation_compressed_audio: settings?.dictation_compressed_audio,
     onboarding_reminders_available: settings?.onboarding_reminders_available,
+    chat_costs_available: settings?.chat_costs_available,
+    console_availability: settings?.console_availability,
     announcement_expires_at: settings?.announcement_expires_at,
     maintenance_planned_end_at: settings?.maintenance_planned_end_at,
     ...edits,
@@ -222,7 +238,10 @@ export function DeploymentSettingsForm({ onContinue }: { onContinue?: () => void
         guided={!!onContinue}
         onContinue={onContinue}
         dirty={Object.keys(edits).length > 0 || Object.keys(timing).length > 0}
-        invalid={invalidTiming}
+        invalid={
+          invalidTiming ||
+          (draft.currency_settings != null && !validCurrencySettings(draft.currency_settings))
+        }
         pending={save.isPending}
         onSave={submit}
         onDiscard={() => {
@@ -231,6 +250,43 @@ export function DeploymentSettingsForm({ onContinue }: { onContinue?: () => void
         }}
         identity={
           <>
+            <DeploymentSettingsPanel
+              title={experience("presentation.deploymentTitle")}
+              description={experience("presentation.deploymentHint")}
+            >
+              <div className="space-y-4">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={save.isPending || isLoading}
+                  data-tour="deployment-console-navigation"
+                  onClick={() =>
+                    set("console_availability", { ...draft.console_availability, navigation: null })
+                  }
+                >
+                  {experience("presentation.inheritNavigation")}
+                </Button>
+                <ConsoleNavigationSelection
+                  value={draft.console_availability?.navigation}
+                  allowed={NAV_GROUPS.filter(
+                    (group) => !group.adminOnly && !group.switcherOnly,
+                  ).flatMap((group) => group.items.map((item) => item.labelKey))}
+                  disabled={save.isPending || isLoading}
+                  onChange={(navigation) =>
+                    set("console_availability", { ...draft.console_availability, navigation })
+                  }
+                />
+              </div>
+              <ConsoleNoticeControls
+                mode="availability"
+                value={draft.console_availability ?? undefined}
+                disabled={save.isPending || isLoading}
+                onChange={(changes) =>
+                  set("console_availability", { ...draft.console_availability, ...changes })
+                }
+              />
+            </DeploymentSettingsPanel>
             <DeploymentSettingsPanel
               title={experience("title")}
               description={experience("deploymentHint")}
@@ -243,6 +299,23 @@ export function DeploymentSettingsForm({ onContinue }: { onContinue?: () => void
                   set("chat_home_available", { ...edits.chat_home_available, [field]: value })
                 }
               />
+            </DeploymentSettingsPanel>
+            <DeploymentSettingsPanel
+              title={experience("costs.title")}
+              description={experience("costs.deploymentHint")}
+            >
+              <div
+                className="flex items-center justify-between gap-4"
+                data-tour="deployment-chat-costs"
+              >
+                <Label htmlFor="deployment-chat-costs">{experience("costs.available")}</Label>
+                <Switch
+                  id="deployment-chat-costs"
+                  checked={draft.chat_costs_available !== false}
+                  disabled={save.isPending || isLoading}
+                  onCheckedChange={(value) => set("chat_costs_available", value)}
+                />
+              </div>
             </DeploymentSettingsPanel>
             <DeploymentSettingsPanel
               title={experience("remindersTitle")}
@@ -363,6 +436,45 @@ export function DeploymentSettingsForm({ onContinue }: { onContinue?: () => void
         }
         access={
           <>
+            <DeploymentSettingsPanel
+              title={t("passwordSignInTitle")}
+              description={t("passwordSignInHint")}
+            >
+              <div
+                data-tour="deployment-password-sign-in"
+                className="flex items-center justify-between gap-4"
+              >
+                <Label htmlFor="password-sign-in">{t("passwordSignInEnabled")}</Label>
+                <Switch
+                  id="password-sign-in"
+                  checked={draft.password_sign_in_enabled ?? true}
+                  onCheckedChange={(checked) => set("password_sign_in_enabled", checked)}
+                  disabled={
+                    save.isPending ||
+                    ((draft.password_sign_in_enabled ?? true) && signInProviders.length === 0)
+                  }
+                />
+              </div>
+              {settings?.password_sign_in_forced && (
+                <p className="text-warning-ink text-sm" role="status">
+                  {t("passwordSignInForced")}
+                </p>
+              )}
+            </DeploymentSettingsPanel>
+            <DeploymentSettingsPanel title={mfa("title")} description={mfa("deploymentPolicyHint")}>
+              <div className="flex items-center justify-between gap-4">
+                <Label htmlFor="deployment-require-mfa">{mfa("requireMfa")}</Label>
+                <Switch
+                  id="deployment-require-mfa"
+                  checked={draft.require_mfa === true}
+                  disabled={save.isPending || !verified}
+                  onCheckedChange={(checked) => set("require_mfa", checked)}
+                />
+              </div>
+              {!verified && (
+                <p className="text-muted-foreground text-sm">{mfa("policyEditorHint")}</p>
+              )}
+            </DeploymentSettingsPanel>
             <DeploymentSettingsPanel title={t("accessSignup")} description={t("accessSignupHint")}>
               <div className="grid gap-5 sm:grid-cols-2">
                 <FormField
@@ -536,77 +648,79 @@ export function DeploymentSettingsForm({ onContinue }: { onContinue?: () => void
           </>
         }
         notices={
-          <>
-            <DeploymentSettingsPanel title={t("noticesTitle")} description={t("noticesHint")}>
-              <div className="grid gap-5 sm:grid-cols-2">
-                <FormField
-                  className="sm:col-span-2"
-                  label={t("noticeAnnouncement")}
-                  htmlFor="announcement"
-                  description={t("noticeAnnouncementHint")}
-                >
-                  <Textarea id="announcement" rows={2} maxLength={500} {...text("announcement")} />
-                </FormField>
+          <div className="bg-card grid gap-5 rounded-xl border p-4 sm:p-5 @min-[36rem]/deployment:grid-cols-2">
+            <FormField
+              className="@min-[36rem]/deployment:col-span-2"
+              label={t("noticeAnnouncement")}
+              htmlFor="announcement"
+              description={t("noticeAnnouncementHint")}
+            >
+              <Textarea id="announcement" rows={2} maxLength={500} {...text("announcement")} />
+            </FormField>
 
-                {timingField("announcement_expires_at")}
-                <FormField
-                  className="sm:col-span-2"
-                  label={t("noticeLevel")}
-                  htmlFor="announcement-level"
-                >
-                  <Select
-                    value={draft.announcement_level ?? "info"}
-                    onValueChange={(value) => set("announcement_level", value as NoticeLevel)}
-                    disabled={save.isPending}
-                  >
-                    <SelectTrigger id="announcement-level">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {NOTICE_LEVELS.map((level) => (
-                        <SelectItem key={level} value={level}>
-                          {t(`noticeLevelLabel_${level}`)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FormField>
+            {timingField("announcement_expires_at")}
+            <FormField label={t("noticeLevel")} htmlFor="announcement-level">
+              <Select
+                value={draft.announcement_level ?? "info"}
+                onValueChange={(value) => set("announcement_level", value as NoticeLevel)}
+                disabled={save.isPending}
+              >
+                <SelectTrigger id="announcement-level">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {NOTICE_LEVELS.map((level) => (
+                    <SelectItem key={level} value={level}>
+                      {t(`noticeLevelLabel_${level}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
 
-                <div className="bg-background/50 flex items-start justify-between gap-4 rounded-xl p-4 sm:col-span-2">
-                  <div className="min-w-0">
-                    <p className="text-foreground text-sm font-medium">{t("maintenanceToggle")}</p>
-                    <p className="text-muted-foreground mt-0.5 text-xs">
-                      {t("maintenanceToggleHint")}
-                    </p>
-                  </div>
-                  <Switch
-                    checked={draft.maintenance_mode ?? false}
-                    onCheckedChange={(checked) => set("maintenance_mode", checked)}
-                    disabled={save.isPending}
-                    aria-label={t("maintenanceToggle")}
-                  />
-                </div>
-
-                <FormField
-                  className="sm:col-span-2"
-                  label={t("maintenanceMessage")}
-                  htmlFor="maintenance-message"
-                  description={t("maintenanceMessageHint")}
-                >
-                  <Textarea
-                    id="maintenance-message"
-                    rows={2}
-                    maxLength={500}
-                    {...text("maintenance_message")}
-                  />
-                </FormField>
-                {timingField("maintenance_planned_end_at")}
+            <div className="bg-background/50 flex items-start justify-between gap-4 rounded-xl p-4 @min-[36rem]/deployment:col-span-2">
+              <div className="min-w-0">
+                <p className="text-foreground text-sm font-medium">{t("maintenanceToggle")}</p>
+                <p className="text-muted-foreground mt-0.5 text-xs">{t("maintenanceToggleHint")}</p>
               </div>
-            </DeploymentSettingsPanel>
-          </>
+              <Switch
+                checked={draft.maintenance_mode ?? false}
+                onCheckedChange={(checked) => set("maintenance_mode", checked)}
+                disabled={save.isPending}
+                aria-label={t("maintenanceToggle")}
+              />
+            </div>
+
+            <FormField
+              className="@min-[36rem]/deployment:col-span-2"
+              label={t("maintenanceMessage")}
+              htmlFor="maintenance-message"
+              description={t("maintenanceMessageHint")}
+            >
+              <Textarea
+                id="maintenance-message"
+                rows={2}
+                maxLength={500}
+                {...text("maintenance_message")}
+              />
+            </FormField>
+            {timingField("maintenance_planned_end_at")}
+          </div>
         }
         services={
           <>
+            <CurrencySettingsEditor
+              value={draft.currency_settings ?? null}
+              effective={
+                settings?.environment_currency_settings ??
+                settings?.effective_currency_settings ?? {
+                  default_currency: "USD",
+                  rates: { USD: "1" },
+                }
+              }
+              disabled={save.isPending}
+              onChange={(value) => set("currency_settings", value)}
+            />
             <DictationAudioCard
               checked={draft.dictation_compressed_audio ?? false}
               disabled={save.isPending}

@@ -54,6 +54,7 @@ from pydantic_ai.tools import RunContext, ToolDefinition
 from pydantic_ai.toolsets import WrapperToolset
 from pydantic_ai.toolsets.abstract import ToolsetTool
 
+from app.agents.mcp_apps import McpAppResults, app_client, visible_to_model
 from app.agents.mcp_http import McpHttpClientFactory
 from app.agents.spec import ApprovalMode, McpApproval
 from app.core.platform_tool_policy import (
@@ -234,6 +235,9 @@ class McpServerSpec:
     # Whether the server's `initialize` instructions join the agent's (the
     # connection's own opt-in; Pydantic AI leaves them out by default).
     include_instructions: bool = False
+    # Whether a tool's MCP Apps page is kept with its call, for web chat to show
+    # (the connection's own opt-in, #3450). Off, the page's record is dropped.
+    mcp_apps: bool = False
     # Which account this is, as its person reads it, where that is a question:
     # a labelled connection, or one of several accounts on one service. Shown
     # beside the call on an approval, so "Send mail" says from which mailbox.
@@ -248,7 +252,14 @@ class McpServerSpec:
     connection_id: UUID | None = None
     # Both personal and organization accounts; independent of usage tracking.
     source_connection_id: UUID | None = None
+    # The agent whose binding attached this server, and which binding of its spec
+    # it is (`binding_key`), so a page's later call can be held to that binding as
+    # it is now as well as to how it was (#3450). None outside an agent's run.
+    agent_id: UUID | None = None
+    binding_key: str | None = None
     authorization_generation: UUID | None = None
+    # A shared Vault client can be revoked while this transport remains cached.
+    recheck_source: bool = False
     # An environment replacement still owes the production account its ceiling.
     ceiling_source: tuple[UUID, McpSourceIdentity] | None = None
     # A managed gateway creates a transport URL per run; consent still belongs
@@ -435,6 +446,8 @@ async def probe_mcp_server(
             read_only_hint=t.annotations.read_only_hint if t.annotations else None,
         )
         for t in result.tools
+        # A tool only its page calls is never the model's, so not one to pick (#3450).
+        if visible_to_model(t.meta)
     ]
 
 
@@ -553,32 +566,57 @@ def _make_toolset(spec: McpServerSpec) -> Any:
     Repeats stay bounded by the run's step limit.
     """
     prefix = tool_prefix(spec.name)
-    # A custom client carries the headers itself: the two are exclusive.
-    http_client = _in_process_client(spec.headers) if spec.in_process else None
-    remote: str | SSETransport | StreamableHttpTransport = spec.url
-    if not spec.in_process:
-        factory = McpHttpClientFactory(
-            spec.url,
-            CONNECT_TIMEOUT_SECS,
-            spec.credential_origin,
-            default_timeout=httpx2.Timeout(300.0)
-            if spec.credential_origin is not None
-            else httpx2.Timeout(30.0, read=300.0),
+    if apps_served(spec):
+        # A client of our own: one that says it shows pages, and reads a page whole.
+        server: Any = MCPToolset(
+            app_client(spec.url, spec.headers, init_timeout=CONNECT_TIMEOUT_SECS),
+            id=f"mcp-{prefix}",
+            tool_error_behavior="failed",
+            include_instructions=spec.include_instructions,
         )
-        transport = (
-            SSETransport
-            if infer_transport_type_from_url(spec.url) == "sse"
-            else StreamableHttpTransport
+    else:
+        # A custom client carries the headers itself: the two are exclusive.
+        http_client = _in_process_client(spec.headers) if spec.in_process else None
+        remote: str | SSETransport | StreamableHttpTransport = spec.url
+        if not spec.in_process:
+            factory = McpHttpClientFactory(
+                spec.url,
+                CONNECT_TIMEOUT_SECS,
+                spec.credential_origin,
+                default_timeout=httpx2.Timeout(300.0)
+                if spec.credential_origin is not None
+                else httpx2.Timeout(30.0, read=300.0),
+            )
+            transport = (
+                SSETransport
+                if infer_transport_type_from_url(spec.url) == "sse"
+                else StreamableHttpTransport
+            )
+            remote = transport(
+                url=spec.url, headers=spec.headers or None, httpx_client_factory=factory
+            )
+        server = MCPToolset(
+            remote,
+            http_client=http_client,
+            id=f"mcp-{prefix}",
+            init_timeout=PLATFORM_INIT_TIMEOUT_SECS if spec.in_process else CONNECT_TIMEOUT_SECS,
+            tool_error_behavior="failed",
+            process_tool_call=_platform_domain_result if spec.in_process else None,
+            include_instructions=spec.include_instructions,
         )
-        remote = transport(url=spec.url, headers=spec.headers or None, httpx_client_factory=factory)
-    server: Any = MCPToolset(
-        remote,
-        http_client=http_client,
-        id=f"mcp-{prefix}",
-        init_timeout=PLATFORM_INIT_TIMEOUT_SECS if spec.in_process else CONNECT_TIMEOUT_SECS,
-        tool_error_behavior="failed",
-        process_tool_call=_platform_domain_result if spec.in_process else None,
-        include_instructions=spec.include_instructions,
+    # Innermost, so the record names the tool as the server does; with pages off
+    # it drops the record Pydantic AI keeps for every tool that has a page.
+    server = McpAppResults(
+        server,
+        connection_id=spec.source_connection_id if apps_served(spec) else None,
+        allowed_tools=spec.allowed_tools,
+        approval=spec.approval,
+        tool_approval=spec.tool_approval,
+        endpoint_hash=hashlib.sha256(spec.url.encode()).hexdigest(),
+        authorization_generation=spec.authorization_generation,
+        agent_id=spec.agent_id,
+        binding_key=spec.binding_key,
+        ceiling_source=spec.ceiling_source,
     )
     if spec.source_connection_id is not None and spec.authorization_generation is not None:
         server = SourceStamped(
@@ -615,6 +653,21 @@ def _make_toolset(spec: McpServerSpec) -> Any:
         default_approval_free=frozenset(
             fitted_tool_name(f"{prefix}_{name}") for name in spec.default_approval_free
         ),
+    )
+
+
+def apps_served(spec: McpServerSpec) -> bool:
+    """Whether this server's pages are shown: switched on, and reachable as MCP Apps are.
+
+    Never this deployment's own server, and never over SSE - MCP Apps servers speak
+    streamable HTTP. A connection with no row behind it (none to read a page
+    through later) has none either.
+    """
+    return (
+        spec.mcp_apps
+        and not spec.in_process
+        and spec.source_connection_id is not None
+        and infer_transport_type_from_url(spec.url) != "sse"
     )
 
 

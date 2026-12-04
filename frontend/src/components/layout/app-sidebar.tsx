@@ -21,6 +21,7 @@
  * reveals entries rather than briefly offering ones about to disappear.
  */
 
+import { useConsolePresentation } from "@/components/settings/console-experience-provider";
 import { useEffect, useRef } from "react";
 import { scrollWithin } from "@/lib/scroll-within";
 import Link, { useLinkStatus } from "next/link";
@@ -35,6 +36,7 @@ import { BrandLink } from "@/components/layout/brand-link";
 import { stripLocale } from "@/lib/active-route";
 import { SidebarSearch } from "@/components/layout/sidebar-search";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { useResponsiveChatShell } from "./responsive-chat-shell";
 import { useMounted } from "@/hooks/use-mounted";
 import { useSuggestions } from "@/hooks/use-suggestions";
 import { usePendingApprovals } from "@/hooks/use-pending-approvals";
@@ -135,14 +137,16 @@ function NavIcon({ icon: Icon }: { icon: NavItem["icon"] }) {
  * The link list on its own, so the desktop column and the mobile slide-over
  * cannot drift into offering different destinations.
  *
- * Four fixed entries, then what the person pinned, then the page they are on
- * when it is neither (marked, with a quick pin, until they leave it), then More.
+ * Four fixed entries, then pins and the current page grouped by the More-panel
+ * sections, then More.
  */
 export function SidebarNav({
   onNavigate,
+  mobileDrawer = false,
   collapsed = false,
 }: {
   onNavigate?: () => void;
+  mobileDrawer?: boolean;
   collapsed?: boolean;
 }) {
   const nav = useRef<HTMLElement>(null);
@@ -156,11 +160,29 @@ export function SidebarNav({
   const { pinnedIds, ready, toggle } = useNavPins();
   const t = useTranslations("nav");
 
-  const { fixed, pinned, current, more } = buildNavLayout({
+  const { navigation, problem, retry } = useConsolePresentation();
+  const experience = useTranslations("consoleExperience.presentation");
+  const common = useTranslations("common");
+  if (problem)
+    return (
+      <div role="alert" className="space-y-2 px-3 py-4 text-sm">
+        <p>{experience("loadError")}</p>
+        <button type="button" className="text-primary underline underline-offset-4" onClick={retry}>
+          {common("retry")}
+        </button>
+      </div>
+    );
+  // The role's allowed entries narrow the pinned layout, the way the
+  // presentation narrows the group list upstream: an entry the role may not
+  // see is not pinnable, not current, and not in More.
+  const allowed = navigation === null ? null : new Set(navigation);
+  const { fixed, pinned, current, sidebarSections, more } = buildNavLayout({
     pinnedIds,
     pathname,
     isAdmin: isAppAdmin(user),
-    isVisible: (item) => navItemVisible(item, can, hiddenNavigationItems, isLoaded),
+    isVisible: (item) =>
+      (allowed === null || allowed.has(item.labelKey)) &&
+      navItemVisible(item, can, hiddenNavigationItems, isLoaded),
   });
 
   return (
@@ -169,30 +191,68 @@ export function SidebarNav({
       aria-label={t("primary")}
       className={cn("flex flex-col gap-0.5 py-3", collapsed ? "items-center px-2" : "px-3")}
     >
-      {[...fixed, ...pinned].map((item) => (
+      {fixed.map((item) => (
         <NavLink key={item.href} item={item} onNavigate={onNavigate} collapsed={collapsed} />
       ))}
-      {current && (
+      {sidebarSections.map((section, sectionIndex) => (
         <div
-          data-unpinned
-          className={cn("relative flex items-center", collapsed ? "w-9" : "w-full")}
+          key={section.labelKey ?? "admin"}
+          data-nav-section={section.labelKey ?? "admin"}
+          className={cn(
+            "flex flex-col gap-0.5",
+            section.labelKey === null && !collapsed && "mt-1 border-t pt-1",
+          )}
         >
-          <NavLink item={current} onNavigate={onNavigate} collapsed={collapsed} />
-          <button
-            type="button"
-            onClick={() => toggle(navItemId(current))}
-            disabled={!ready}
-            aria-label={t("pinItem", { item: t(current.labelKey) })}
-            title={t("pinItem", { item: t(current.labelKey) })}
-            className={cn(
-              "text-muted-foreground hover:text-foreground focus-visible:ring-ring touch:min-h-11 touch:min-w-11 absolute flex items-center justify-center rounded-md outline-none focus-visible:ring-2",
-              collapsed ? "-top-1 -right-1 size-4" : "right-1 size-7",
-            )}
-          >
-            <Pin className={collapsed ? "size-3" : "size-4"} aria-hidden />
-          </button>
+          {collapsed
+            ? (sectionIndex > 0 || section.labelKey === null) && (
+                <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
+              )
+            : section.labelKey && (
+                <div
+                  role="heading"
+                  aria-level={2}
+                  className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium"
+                >
+                  {t(section.labelKey)}
+                </div>
+              )}
+          {section.items.map((item) => {
+            const isCurrent = current && navItemId(item) === navItemId(current);
+            if (!isCurrent) {
+              return (
+                <NavLink
+                  key={item.href}
+                  item={item}
+                  onNavigate={onNavigate}
+                  collapsed={collapsed}
+                />
+              );
+            }
+            return (
+              <div
+                key={item.href}
+                data-unpinned
+                className={cn("relative flex items-center", collapsed ? "w-9" : "w-full")}
+              >
+                <NavLink item={item} onNavigate={onNavigate} collapsed={collapsed} />
+                <button
+                  type="button"
+                  onClick={() => toggle(navItemId(item))}
+                  disabled={!ready}
+                  aria-label={t("pinItem", { item: t(item.labelKey) })}
+                  title={t("pinItem", { item: t(item.labelKey) })}
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground focus-visible:ring-ring touch:min-h-11 touch:min-w-11 absolute flex items-center justify-center rounded-md outline-none focus-visible:ring-2",
+                    collapsed ? "-top-1 -right-1 size-4" : "right-1 size-7",
+                  )}
+                >
+                  <Pin className={collapsed ? "size-3" : "size-4"} aria-hidden />
+                </button>
+              </div>
+            );
+          })}
         </div>
-      )}
+      ))}
       <NavMore
         sections={more}
         pinnedIds={pinned.map(navItemId)}
@@ -200,6 +260,7 @@ export function SidebarNav({
         pinsReady={ready}
         onToggle={toggle}
         onNavigate={onNavigate}
+        mobileDrawer={mobileDrawer}
         collapsed={collapsed}
       />
     </nav>
@@ -207,6 +268,7 @@ export function SidebarNav({
 }
 
 export function AppSidebar() {
+  const responsive = useResponsiveChatShell();
   const t = useTranslations("nav");
   // The stored value only after mount. `persist` reads `localStorage`
   // synchronously, so the browser's first render already knows the column was
@@ -217,12 +279,13 @@ export function AppSidebar() {
   // is a jump rather than an animation somebody watches on every reload.
   const mounted = useMounted();
   const stored = useSidebarStore((state) => state.isCollapsed);
-  const collapsed = mounted && stored;
+  const automatic = responsive?.collapseNavigation ?? false;
+  const collapsed = mounted && (stored || automatic);
   const toggleCollapsed = useSidebarStore((state) => state.toggleCollapsed);
   const collapseControl = (
     <button
       type="button"
-      onClick={toggleCollapsed}
+      onClick={automatic ? useSidebarStore.getState().open : toggleCollapsed}
       aria-label={collapsed ? t("expandSidebar") : t("collapseSidebar")}
       aria-expanded={!collapsed}
       title={collapsed ? t("expandSidebar") : t("collapseSidebar")}
@@ -245,10 +308,11 @@ export function AppSidebar() {
     // navigation surface in both themes, and a deployment can
     // retheme it.
     <aside
+      data-app-sidebar
       data-collapsed={collapsed ? "" : undefined}
       className={cn(
         "bg-sidebar hidden shrink-0 md:flex md:flex-col",
-        mounted && "sidebar-width-motion",
+        mounted && !automatic && "sidebar-width-motion",
         collapsed ? "w-14" : "w-[240px]",
       )}
     >

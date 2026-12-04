@@ -8,73 +8,22 @@ from sqlalchemy import Select, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.session import MagicLinkClaim, Session
+from app.db.models.session import Session, SessionRefreshHistory
+from app.schemas.mfa import MfaMethod
 
 
-async def create_magic_link_claim(
-    db: AsyncSession,
-    *,
-    token_hash: str,
-    user_id: UUID,
-    credential_version: int,
-    expires_at: datetime,
-) -> MagicLinkClaim:
-    """Persist only the digest and authority needed to redeem a magic link once."""
-    claim = MagicLinkClaim(
-        token_hash=token_hash,
-        user_id=user_id,
-        credential_version=credential_version,
-        expires_at=expires_at,
-    )
-    db.add(claim)
-    await db.flush()
-    await db.refresh(claim)
-    return claim
-
-
-async def delete_expired_magic_link_claims(
-    db: AsyncSession, *, user_id: UUID, now: datetime
-) -> None:
-    """Bound abandoned claim storage when this account asks for another link."""
-    await db.execute(
-        delete(MagicLinkClaim).where(
-            MagicLinkClaim.user_id == user_id,
-            MagicLinkClaim.expires_at <= now,
-        )
-    )
-
-
-async def consume_magic_link_claim(
-    db: AsyncSession,
-    *,
-    token_hash: str,
-    user_id: UUID,
-    credential_version: int,
-    now: datetime,
-) -> bool:
-    """Atomically remove a live claim, returning whether this transaction won.
-
-    A conditional `DELETE` makes sequential and concurrent replays equivalent:
-    after one transaction commits, no second transaction can return this hash.
-    The caller keeps this transaction open through session creation, so a later
-    failure rolls the deletion back instead of burning a link that issued nothing.
-    """
-    consumed = await db.execute(
-        delete(MagicLinkClaim)
-        .where(
-            MagicLinkClaim.token_hash == token_hash,
-            MagicLinkClaim.user_id == user_id,
-            MagicLinkClaim.credential_version == credential_version,
-            MagicLinkClaim.expires_at > now,
-        )
-        .returning(MagicLinkClaim.token_hash)
-        .execution_options(synchronize_session=False)
-    )
-    return consumed.scalar_one_or_none() is not None
-
-
-async def get_by_id(db: AsyncSession, session_id: UUID) -> Session | None:
+async def get_by_id(
+    db: AsyncSession, session_id: UUID, *, for_update: bool = False
+) -> Session | None:
     """Get session by ID."""
+    if for_update:
+        result = await db.execute(
+            select(Session)
+            .where(Session.id == session_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.scalar_one_or_none()
     return await db.get(Session, session_id)
 
 
@@ -258,6 +207,8 @@ async def create(
     impersonator_user_id: UUID | None = None,
     session_id: UUID | None = None,
     proved_email: str | None = None,
+    mfa_method: MfaMethod | None = None,
+    authenticated_at: datetime | None = None,
 ) -> Session:
     """Create a new session.
 
@@ -274,7 +225,9 @@ async def create(
         ip_address=ip_address,
         user_agent=user_agent,
         proved_email=proved_email,
+        mfa_method=mfa_method,
         impersonator_user_id=impersonator_user_id,
+        authenticated_at=authenticated_at,
     )
     if session_id is not None:
         session.id = session_id
@@ -334,9 +287,16 @@ async def rotate(
 
     The hash being replaced is kept in `previous_refresh_token_hash`, which is
     what makes a later presentation of the spent token recognisable as a replay
-    rather than as any other invalid token (#1519).
+    rather than as any other invalid token (#1519), and in the session's refresh
+    history with when it was spent, which recognises one from any earlier
+    generation.
     """
     now = datetime.now(UTC)
+    db.add(
+        SessionRefreshHistory(
+            token_hash=session.refresh_token_hash, session_id=session.id, spent_at=now
+        )
+    )
     session.previous_refresh_token_hash = session.refresh_token_hash
     session.rotated_at = now
     session.refresh_token_hash = refresh_token_hash
@@ -347,6 +307,14 @@ async def rotate(
     session.ip_address = ip_address
     session.user_agent = user_agent
     db.add(session)
+    await db.flush()
+    await db.refresh(session)
+    return session
+
+
+async def mark_authenticated(db: AsyncSession, session: Session, *, at: datetime) -> Session:
+    """Record that the person proved who they are in this session at `at`."""
+    session.authenticated_at = at
     await db.flush()
     await db.refresh(session)
     return session
@@ -423,3 +391,27 @@ async def update_push_preferences(
     )
     await db.flush()
     return bool(getattr(result, "rowcount", 0))
+
+
+async def get_live_by_spent_hash(
+    db: AsyncSession, token_hash: str, *, for_update: bool = False
+) -> tuple[Session, datetime] | None:
+    """The live session that spent this refresh token in any earlier rotation, and when."""
+    query = (
+        select(Session, SessionRefreshHistory.spent_at)
+        .join(SessionRefreshHistory, SessionRefreshHistory.session_id == Session.id)
+        .where(SessionRefreshHistory.token_hash == token_hash, Session.is_active.is_(True))
+    )
+    if for_update:
+        query = query.with_for_update(of=Session)
+    row = (await db.execute(query)).one_or_none()
+    return None if row is None else (row[0], row[1])
+
+
+async def delete_spent_before(db: AsyncSession, *, before: datetime) -> int:
+    """Forget refresh tokens spent before `before`; returns how many."""
+    result = await db.execute(
+        delete(SessionRefreshHistory).where(SessionRefreshHistory.spent_at < before)
+    )
+    await db.flush()
+    return int(getattr(result, "rowcount", 0) or 0)

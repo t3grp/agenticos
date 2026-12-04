@@ -17,14 +17,17 @@ from httpx import ASGITransport, AsyncClient
 from app.api.deps import (
     get_active_organization,
     get_auth_context,
+    get_chat_cost_visibility_service,
     get_conversation_service,
     get_current_user,
     get_db_session,
+    get_room_thread_context_read_service,
 )
 from app.core.config import settings
 from app.core.exceptions import NotFoundError
 from app.core.permissions import AuthContext, OrgRoleName
 from app.main import app
+from app.schemas.conversation import MessageList
 
 pytestmark = pytest.mark.anyio
 
@@ -46,6 +49,13 @@ class _Organization:
         self.id = uuid4()
 
 
+class _VisibleTranscriptCosts:
+    """Reader-scope tests leave disclosure policy to its service contract tests."""
+
+    async def transcript(self, _ctx: AuthContext, data: MessageList) -> MessageList:
+        return data
+
+
 @pytest.fixture
 async def service() -> AsyncGenerator[AsyncMock]:
     caller = _User()
@@ -56,8 +66,12 @@ async def service() -> AsyncGenerator[AsyncMock]:
         user_id=caller.id, organization_id=organization.id, role=str(OrgRoleName.MEMBER)
     )
     app.dependency_overrides[get_db_session] = lambda: AsyncMock()
+    app.dependency_overrides[get_chat_cost_visibility_service] = _VisibleTranscriptCosts
     conversations = AsyncMock()
     app.dependency_overrides[get_conversation_service] = lambda: conversations
+    contexts = AsyncMock()
+    contexts.moved_stubs.return_value = []
+    app.dependency_overrides[get_room_thread_context_read_service] = lambda: contexts
     yield conversations
     app.dependency_overrides.clear()
 
@@ -108,6 +122,15 @@ async def test_latest_messages_carry_the_cursor_and_the_same_reader_scope(
     assert arguments["top_level_only"] is True
     assert arguments["organization_id"] is not None
     assert arguments["user_id"] is not None
+
+    contexts = app.dependency_overrides[get_room_thread_context_read_service]()
+    contexts.moved_stubs.assert_awaited_once()
+    assert contexts.moved_stubs.await_args.args[1] == CONVERSATION_ID
+    assert contexts.moved_stubs.await_args.kwargs == {
+        "page_message_ids": [],
+        "before": before,
+        "latest": True,
+    }
 
 
 async def test_message_reads_can_include_thread_replies(service: AsyncMock) -> None:

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Shield, Search } from "lucide-react";
+import { ChevronRight, Shield, Search } from "lucide-react";
 
 import { UserDetailDrawer } from "@/components/admin/user-detail-drawer";
 import { ErrorState } from "@/components/states";
@@ -22,6 +22,7 @@ import type { AdminUser } from "@/types";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { useChanged } from "@/hooks/use-changed";
 
+import { MfaStatusBadge } from "@/components/settings/mfa-status-badge";
 import { useLocale, useTranslations } from "next-intl";
 /** One server page - the same fixed size every other paged list uses. */
 const PAGE_SIZE = 50;
@@ -31,6 +32,7 @@ const SORT_KEYS = ["email", "full_name", "conversations", "created_at"] as const
 export default function AdminUsersPage() {
   const t = useTranslations("pages.admin");
   const ta = useTranslations("admin");
+  const mfa = useTranslations("auth.mfa");
   const locale = useLocale();
   const { users, total, isLoading, error, fetchUsers, updateUser, deleteUser, impersonateUser } =
     useAdminUsers();
@@ -118,6 +120,11 @@ export default function AdminUsersPage() {
               <p title={u.email} className="text-muted-foreground truncate text-xs">
                 {u.email}
               </p>
+              {!u.is_active && (
+                <Badge variant="warning" className="mt-1 font-normal sm:hidden">
+                  {t("suspended")}
+                </Badge>
+              )}
             </div>
           </div>
         ),
@@ -144,10 +151,15 @@ export default function AdminUsersPage() {
               {t("active")}
             </Badge>
           ) : (
-            <Badge variant="outline" className="border-border text-muted-foreground font-normal">
+            <Badge variant="warning" className="font-normal">
               {t("suspended")}
             </Badge>
           ),
+      },
+      {
+        key: "mfa",
+        header: mfa("columnHeading"),
+        cell: (u) => <MfaStatusBadge totp={u.totp_enabled} oidcVerified={u.oidc_mfa_verified_at} />,
       },
       {
         key: "last_seen_at",
@@ -181,29 +193,29 @@ export default function AdminUsersPage() {
       },
       {
         key: "actions",
-        hideBelow: "sm",
         header: "",
         align: "right",
-        className: "w-0 pr-5",
+        className: "w-0 px-1 sm:pe-5",
         cell: (u) => (
           <Button
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            size="icon"
+            aria-label={t("inspect", { name: u.full_name || u.email })}
             onClick={(e) => {
               e.stopPropagation();
               handleOpenUser(u);
             }}
           >
-            {t("inspect")}
+            <ChevronRight className="rtl:rotate-180" aria-hidden />
           </Button>
         ),
       },
     ],
-    [t, ta, locale, handleOpenUser],
+    [t, ta, mfa, locale, handleOpenUser],
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       <ListCard
         fill
         namedByPage

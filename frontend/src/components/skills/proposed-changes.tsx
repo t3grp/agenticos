@@ -37,10 +37,7 @@ import { Perm } from "@/types/permissions";
 import { ROUTES } from "@/lib/constants";
 import type { SkillChangeRecord } from "@/lib/skill-changes-api";
 import { DIALOG_CANVAS, DIALOG_FILL } from "@/lib/dialog-sizes";
-import {
-  useSkillProposalBaseline,
-  useSkillProposalFile,
-} from "@/hooks/use-skill-proposal-baseline";
+import { useSkillProposalBaseline, useSkillVersionFile } from "@/hooks/use-skill-proposal-baseline";
 import { FileTree } from "./skill-files";
 import { buildTree } from "@/lib/file-tree";
 import { UsedBy } from "@/components/agents/used-by";
@@ -130,7 +127,7 @@ function ChangeRow({ change, disabled, onApply, onDiscard }: ChangeRowProps) {
   const current = useSkillProposalBaseline(open ? change.skill_id : null, change.fork_id);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const oldFile = current.data?.resources.find((file) => file.name === selectedFile);
-  const originalFile = useSkillProposalFile(
+  const originalFile = useSkillVersionFile(
     open ? change.skill_id : null,
     current.data?.id ?? null,
     oldFile?.name ?? null,
@@ -161,6 +158,7 @@ function ChangeRow({ change, disabled, onApply, onDiscard }: ChangeRowProps) {
   // A taught browser procedure editing a skill agents already use is applied only
   // through the agent check, never straight from the review.
   const teachingEdit = change.source === "browser_teaching" && skillId !== null;
+  const quotesCredential = Boolean(change.contains_credential);
 
   return (
     <div className="grid gap-3 px-5 py-4 @3xl:grid-cols-[minmax(0,1fr)_auto] @3xl:items-center">
@@ -202,6 +200,11 @@ function ChangeRow({ change, disabled, onApply, onDiscard }: ChangeRowProps) {
             >
               {t("readConversationCameFrom")}
             </a>
+          )}
+          {quotesCredential && (
+            <p className="text-sm text-amber-700 dark:text-amber-400">
+              {t("reviewUpdates.quotesCredential")}
+            </p>
           )}
         </div>
       </div>
@@ -372,6 +375,11 @@ function ChangeRow({ change, disabled, onApply, onDiscard }: ChangeRowProps) {
                 </Tabs>
               </div>
             </div>
+            {quotesCredential && (
+              <p className="text-sm text-amber-700 dark:text-amber-400">
+                {t("reviewUpdates.quotesCredential")}
+              </p>
+            )}
             <DialogFooter className="border-t pt-4 max-sm:flex-row max-sm:items-center">
               {skillId !== null && (
                 <Button
@@ -382,7 +390,7 @@ function ChangeRow({ change, disabled, onApply, onDiscard }: ChangeRowProps) {
                       ? t("checkChangeTo", { name: change.name })
                       : t("reviewUpdates.testOptional")
                   }
-                  disabled={disabled}
+                  disabled={disabled || quotesCredential}
                   onClick={() => {
                     setOpen(false);
                     setChecking(true);
@@ -401,7 +409,7 @@ function ChangeRow({ change, disabled, onApply, onDiscard }: ChangeRowProps) {
               {!teachingEdit && (
                 <Button
                   className="max-sm:min-w-0 max-sm:flex-1 max-sm:px-2 max-sm:text-xs"
-                  disabled={disabled}
+                  disabled={disabled || quotesCredential}
                   onClick={async () => {
                     try {
                       await onApply();

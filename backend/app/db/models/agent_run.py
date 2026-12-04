@@ -257,6 +257,16 @@ class AgentRun(Base, TimestampMixin):
         nullable=True,
         index=True,
     )
+    accepted_queue_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(
+            "accepted_queued_messages.id",
+            ondelete="SET NULL",
+            name="fk_agent_run_accepted_queue",
+            use_alter=True,
+        ),
+        nullable=True,
+    )
     # Whether `user_id` above is a real initiator or the publisher standing in
     # for one (`AuthContext.subject_is_publisher_fallback`, #788) - a widget,
     # a hosted page or an unlinked channel message runs as whoever published
@@ -460,7 +470,7 @@ class AgentRun(Base, TimestampMixin):
         Integer, nullable=False, default=0, server_default="0"
     )
     # Numeric, not float: costs are summed into monthly totals that must not drift.
-    cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=Decimal(0))
+    cost_usd: Mapped[Decimal] = mapped_column(Numeric(38, 6), nullable=False, default=Decimal(0))
     # True when some model in the run had no price - the cost is then a floor.
     cost_is_partial: Mapped[bool] = mapped_column(nullable=False, default=False)
     # Tool calls whose arguments arrived as malformed JSON and were repaired
@@ -493,6 +503,10 @@ class AgentRun(Base, TimestampMixin):
     # ends, because state left behind on a finished run is state somebody will
     # eventually replay.
     paused_state: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+
+    workspace_origins: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
 
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -538,6 +552,7 @@ class AgentRun(Base, TimestampMixin):
 
     __table_args__ = (
         UniqueConstraint("organization_id", "id", name="uq_agent_runs_org_id"),
+        UniqueConstraint("accepted_queue_id", name="uq_agent_run_accepted_queue"),
         CheckConstraint(
             "routine_kind IN ('trigger', 'watch') AND "
             "(routine_kind != 'watch' OR (routine_origin_id IS NOT NULL AND routine_policy IS NOT NULL))",
@@ -678,8 +693,18 @@ class ToolApproval(Base, TimestampMixin):
         ForeignKey("agents.id", ondelete="CASCADE"),
         nullable=False,
     )
-    tool_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_id: Mapped[str] = mapped_column(String(128), nullable=False)
     tool_args: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
+    mcp_app_tool_call_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("tool_calls.id", ondelete="CASCADE"), nullable=True
+    )
+    mcp_app_requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    mcp_app_consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     # The stable id the capability declares the tool under. `tool_id` is the name the
     # model called, which a binding may have renamed, so a surface that words the
     # call by tool reads this one. Null for a tool no capability owns, and on rows
@@ -738,6 +763,16 @@ class ToolApproval(Base, TimestampMixin):
 
     Written when the call is parked rather than looked up from the tool later,
     because a tool may ask always for some calls and not others.
+    """
+    platform_call: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    """Whether this is a call of the platform's own tools, as the platform binding marked it.
+
+    Written when the call is parked, from the tool definition's marker: a name says
+    nothing, because a binding may rename a capability's tool to anything. Such a call
+    that always asks runs with its run's person's platform authority, so only that
+    person may approve it.
     """
 
     # How, not what. A row approved by a click and one granted in advance by a

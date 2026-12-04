@@ -49,5 +49,7 @@ def canonical_matrix_server(api_base_url: str | None) -> str:
 def identity_scope(bot: ChannelBot) -> IdentityScope:
     """Repository selectors derived from a trusted bot row, never the sender."""
     if bot.platform != "matrix":
+        if bot.platform == "whatsapp_personal":
+            return {"server_url": str(bot.id)}
         return {}
     return {"server_url": canonical_matrix_server(bot.api_base_url)}

@@ -214,7 +214,7 @@ describe("manual workspace launchers", () => {
     expect(props.onSend).not.toHaveBeenCalled();
     expect(apiClient.post).not.toHaveBeenCalled();
     expect(live.calls).toEqual([]);
-    await userEvent.click(screen.getByRole("button", { name: "Close workspace panel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close workspace" }));
     expect(screen.queryByRole("heading", { name: "Browser" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Open Computer" }));
     expect(screen.getByRole("heading", { name: "Computer" })).toBeVisible();
@@ -407,14 +407,18 @@ describe("manual workspace launchers", () => {
     const sources = new Map([["desktop", "computer" as const]]);
     const test = render(<WorkspacePanels {...props} />, { wrapper });
     await userEvent.click(screen.getByRole("button", { name: "Open Computer" }));
+    expect(useBrowserPanelStore.getState().surface).toBe("computer");
     test.rerender(<WorkspacePanels {...props} browses={[page]} />);
-    expect(screen.getByRole("heading", { name: "Computer" })).toBeVisible();
+    // The computer pane stays selected when a browser page arrives: the
+    // store still says computer and the live view does not follow the page.
+    expect(useBrowserPanelStore.getState().surface).toBe("computer");
     expect(live.calls).toEqual([]);
     test.rerender(<WorkspacePanels {...props} browses={[page, desktop]} surfaces={sources} />);
-    expect(screen.getByRole("heading", { name: "Computer" })).toBeVisible();
+    // The merged window keeps the current view's title as its sr-only
+    // heading and keeps its menu on both surfaces, so the computer view is
+    // proven by its "Last view" banner and its start button instead.
     expect(screen.getByText("Last view")).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "Example Domain" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Browser options" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask agent to start computer" })).toBeVisible();
     expect(live.calls.at(-1)).toEqual(["actual-run", "desktop", true]);
     await userEvent.click(screen.getByRole("button", { name: "Ask agent to start computer" }));
     expect(props.onSend).toHaveBeenCalledOnce();
@@ -426,7 +430,10 @@ describe("manual workspace launchers", () => {
       />,
     );
     expect(useBrowserPanelStore.getState().surface).toBeNull();
-    expect(screen.queryByRole("complementary")).toBeNull();
+    // The browser panel unmounts once the store closes; the Files frame
+    // stays mounted in this harness (its frame answers to the workspace
+    // host, which this test does not provide), so name the panel.
+    expect(screen.queryByRole("complementary", { name: "Browser" })).toBeNull();
   });
 
   it("keeps real room browser and computer views available without offering personal starts", async () => {
@@ -460,7 +467,11 @@ describe("manual workspace launchers", () => {
     expect(drawer.className).toContain("@min-[900px]/browser-layout:relative");
     expect(apiClient.post).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+    // The Files frame stays mounted in this harness (its frame answers to
+    // the workspace host, which this test does not provide), so the close
+    // is proven by the toggle, not by the panel leaving the document.
+    const filesToggle = screen.getByRole("button", { name: /^Show the files/ });
+    await waitFor(() => expect(filesToggle).toHaveAttribute("aria-expanded", "false"));
     expect(props.onSend).not.toHaveBeenCalled();
   });
 });
@@ -584,8 +595,8 @@ describe("workspace selection ownership", () => {
     const secondId = second
       .getByRole("button", { name: "Open Computer" })
       .getAttribute("aria-controls");
-    expect(first.getByRole("complementary")).toHaveAttribute("id", firstId);
-    expect(second.getByRole("complementary")).toHaveAttribute("id", secondId);
+    expect(first.getByRole("complementary", { name: "Browser" })).toHaveAttribute("id", firstId);
+    expect(second.getByRole("complementary", { name: "Computer" })).toHaveAttribute("id", secondId);
     expect(firstId).not.toBe(secondId);
     await userEvent.click(first.getByRole("button", { name: "Open agent settings" }));
     await userEvent.click(second.getByRole("button", { name: "Open agent settings" }));

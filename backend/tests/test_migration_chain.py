@@ -269,8 +269,56 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0356_trigger_webhook_receipts"]
+    assert chain.get_heads() == ["0402_mfa_totp_carryover"]
+    smb_source = chain.get_revision("0392_smb_source_binding")
+    assert smb_source is not None and smb_source.down_revision == "0391_merge_t3_v1980"
+    queue = chain.get_revision("0357_accepted_queued_messages")
+    assert queue is not None
+    assert queue.down_revision == "0356_trigger_webhook_receipts"
+    queue_merge = chain.get_revision("0367_merge_t3_chat_queue")
+    assert queue_merge is not None
+    assert queue_merge.down_revision == (
+        "0366_merge_t3_thread_context",
+        "0358_defer_dataset_source_links",
+    )
+    sync_merge = chain.get_revision("0375_merge_t3_v1950")
+    assert sync_merge is not None
+    assert sync_merge.down_revision == (
+        "0374_case_from_conversation",
+        "0367_merge_t3_chat_queue",
+    )
+    sync_merge_1980 = chain.get_revision("0391_merge_t3_v1980")
+    assert sync_merge_1980 is not None
+    assert sync_merge_1980.down_revision == (
+        "0390_event_delivery_history_idx",
+        "0376_invitation_received",
+    )
+    sync_merge_11000 = chain.get_revision("0393_merge_t3_v11000")
+    assert sync_merge_11000 is not None
+    assert sync_merge_11000.down_revision == (
+        "0392_mcp_app_approvals",
+        "0391_merge_t3_v1980",
+    )
+    sync_merge_11000_smb = chain.get_revision("0394_merge_t3_v11000_smb")
+    assert sync_merge_11000_smb is not None
+    assert sync_merge_11000_smb.down_revision == (
+        "0393_merge_t3_v11000",
+        "0392_smb_source_binding",
+    )
+    upstream_merge = chain.get_revision("0365_merge_t3_v1930")
+    assert upstream_merge is not None
+    assert upstream_merge.down_revision == (
+        "0364_merge_routine_and_kb",
+        "0356_trigger_webhook_receipts",
+    )
+    thread_context_merge = chain.get_revision("0366_merge_t3_thread_context")
+    assert thread_context_merge is not None
+    assert thread_context_merge.down_revision == (
+        "0365_merge_t3_v1930",
+        "0358_room_thread_context",
+    )
     expected = {
+        "0358_defer_dataset_source_links": "0357_accepted_queued_messages",
         "0339_browser_teaching_capture": "0338_message_reply_excerpt",
         "0340_browser_teaching_review": "0339_browser_teaching_capture",
         "0341_room_task_handoffs": "0340_browser_teaching_review",

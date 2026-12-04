@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger,
@@ -49,12 +49,18 @@ from app.db.models.agent_run import (
 )
 from app.db.models.authoring import AuthoringRequest
 from app.db.models.case_generation import CaseGeneration
+from app.db.models.case_key_draft import CaseKeyDraft
 from app.db.models.channel_bot import ChannelBot
 from app.db.models.channel_identity import ChannelIdentity
 from app.db.models.conversation import Conversation, Message
 from app.db.models.group import Group, GroupMember
 from app.db.models.intercepted_tool_call import InterceptedToolCall
-from app.db.models.knowledge_gap import KnowledgeGapClassification, KnowledgeGapTopic
+from app.db.models.key_coverage_report import KeyCoverageReport
+from app.db.models.knowledge_gap import (
+    KnowledgeGapClassification,
+    KnowledgeGapEvalClassification,
+    KnowledgeGapTopic,
+)
 from app.db.models.message_rating import MessageRating
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.system_agent_profile import DAILY_BRIEFING
@@ -96,8 +102,11 @@ async def create_run(
     routine_kind: str = "trigger",
     routine_policy: dict[str, object] | None = None,
     routine_activation_at: datetime | None = None,
+    accepted_queue_id: UUID | None = None,
+    run_id: UUID | None = None,
 ) -> AgentRun:
     run = AgentRun(
+        id=run_id or uuid4(),
         trigger_id=trigger_id,
         routine_origin_id=routine_origin_id or trigger_id,
         routine_kind=routine_kind,
@@ -113,6 +122,7 @@ async def create_run(
         test_spec=test_spec,
         text_to_speech_defaults=text_to_speech_defaults,
         user_id=user_id,
+        accepted_queue_id=accepted_queue_id,
         initiated_by_publisher_fallback=initiated_by_publisher_fallback,
         conversation_id=conversation_id,
         channel_identity_id=channel_identity_id,
@@ -363,11 +373,53 @@ async def record_delegated_run(
     return run
 
 
-async def get_run(db: AsyncSession, run_id: UUID, *, organization_id: UUID) -> AgentRun | None:
-    result = await db.execute(
-        select(AgentRun).where(AgentRun.id == run_id, AgentRun.organization_id == organization_id)
+async def get_run(
+    db: AsyncSession, run_id: UUID, *, organization_id: UUID, for_update: bool = False
+) -> AgentRun | None:
+    statement = select(AgentRun).where(
+        AgentRun.id == run_id, AgentRun.organization_id == organization_id
     )
+    if for_update:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    result = await db.execute(statement)
     return result.scalar_one_or_none()
+
+
+async def for_accepted_queue(
+    db: AsyncSession, *, organization_id: UUID, accepted_queue_id: UUID
+) -> AgentRun | None:
+    """The one full run that consumed an accepted queue receipt, if it exists."""
+    return await db.scalar(
+        select(AgentRun).where(
+            AgentRun.organization_id == organization_id,
+            AgentRun.accepted_queue_id == accepted_queue_id,
+        )
+    )
+
+
+async def active_personal_chat_run(
+    db: AsyncSession,
+    *,
+    run_id: UUID,
+    organization_id: UUID,
+    user_id: UUID,
+    conversation_id: UUID,
+    agent_id: UUID,
+) -> AgentRun | None:
+    """Resolve only the trusted top-level web run that owns a steer receipt."""
+    return await db.scalar(
+        select(AgentRun).where(
+            AgentRun.id == run_id,
+            AgentRun.organization_id == organization_id,
+            AgentRun.user_id == user_id,
+            AgentRun.conversation_id == conversation_id,
+            AgentRun.agent_id == agent_id,
+            AgentRun.surface == RunSurface.WEB.value,
+            AgentRun.status == RunStatus.RUNNING.value,
+            AgentRun.parent_run_id.is_(None),
+            AgentRun.initiated_by_publisher_fallback.is_(False),
+        )
+    )
 
 
 async def latest_run_for_conversation(
@@ -395,6 +447,26 @@ async def latest_run_for_conversation(
             AgentRun.surface != RunSurface.FOLLOW_UPS.value,
         )
         .order_by(AgentRun.created_at.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def latest_parked_run_for_conversation(
+    db: AsyncSession, *, conversation_id: UUID, organization_id: UUID
+) -> AgentRun | None:
+    """Find a top-level parked run even if its trigger's completion link was never saved."""
+    result = await db.execute(
+        select(AgentRun)
+        .where(
+            AgentRun.conversation_id == conversation_id,
+            AgentRun.organization_id == organization_id,
+            AgentRun.parent_run_id.is_(None),
+            AgentRun.status.in_(
+                (RunStatus.AWAITING_APPROVAL.value, RunStatus.AWAITING_ANSWER.value)
+            ),
+        )
+        .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
         .limit(1)
     )
     return result.scalar_one_or_none()
@@ -604,11 +676,9 @@ class RunFilters:
             queue this platform has - the answers real people said were wrong -
             and until `messages.run_id` existed there was no way to ask a run
             whether it earned one.
-        conversation_id: The thread the run ran inside. What lets a trigger's own
-            runs be listed: every fire of one trigger appends to a single run-log
-            conversation, so the conversation *is* the trigger's identity in the
-            run history - and reading them as runs rather than as a transcript is
-            what gives each fire a status and a link to its own detail.
+        conversation_id: The thread the run ran inside.
+        trigger_id: One scheduled/event routine, across independent execution
+            chats and legacy shared history, including its admission-time origin.
         model_label: The model as the run itself recorded it. Compared as the
             stored string rather than resolved through the catalog: the column
             is what a run answered with, a profile it came from may since have
@@ -636,6 +706,7 @@ class RunFilters:
     exclude_surface: str | None = None
     user_id: UUID | None = None
     conversation_id: UUID | None = None
+    trigger_id: UUID | None = None
     model_label: str | None = None
     started_from: datetime | None = None
     started_to: datetime | None = None
@@ -665,6 +736,16 @@ class RunFilters:
             clauses.append(AgentRun.user_id == self.user_id)
         if self.conversation_id is not None:
             clauses.append(AgentRun.conversation_id == self.conversation_id)
+        if self.trigger_id is not None:
+            clauses.append(
+                or_(
+                    AgentRun.trigger_id == self.trigger_id,
+                    and_(
+                        AgentRun.routine_kind == "trigger",
+                        AgentRun.routine_origin_id == self.trigger_id,
+                    ),
+                )
+            )
         if self.model_label is not None:
             clauses.append(AgentRun.model_label == self.model_label)
         if self.started_from is not None:
@@ -960,6 +1041,19 @@ async def run_origins(
     )
     for run_id, knowledge_base_id in classified.all():
         found[run_id] = replace(found[run_id], knowledge_base_id=knowledge_base_id)
+    classified_evals = await db.execute(
+        select(
+            type_coerce(KnowledgeGapEvalClassification.classifier_run_id, run_id_of),
+            KnowledgeGapEvalClassification.knowledge_base_id,
+        )
+        .where(
+            KnowledgeGapEvalClassification.organization_id == organization_id,
+            KnowledgeGapEvalClassification.classifier_run_id.in_(ids),
+        )
+        .distinct()
+    )
+    for run_id, knowledge_base_id in classified_evals.all():
+        found[run_id] = replace(found[run_id], knowledge_base_id=knowledge_base_id)
     generations = await db.execute(
         select(type_coerce(CaseGeneration.run_id, run_id_of), CaseGeneration.dataset_id).where(
             CaseGeneration.organization_id == organization_id,
@@ -967,6 +1061,24 @@ async def run_origins(
         )
     )
     for run_id, dataset_id in generations.all():
+        found[run_id] = replace(found[run_id], dataset_id=dataset_id)
+    drafts = await db.execute(
+        select(type_coerce(CaseKeyDraft.run_id, run_id_of), CaseKeyDraft.dataset_id).where(
+            CaseKeyDraft.organization_id == organization_id,
+            CaseKeyDraft.run_id.in_(ids),
+        )
+    )
+    for run_id, dataset_id in drafts.all():
+        found[run_id] = replace(found[run_id], dataset_id=dataset_id)
+    reports = await db.execute(
+        select(
+            type_coerce(KeyCoverageReport.run_id, run_id_of), KeyCoverageReport.dataset_id
+        ).where(
+            KeyCoverageReport.organization_id == organization_id,
+            KeyCoverageReport.run_id.in_(ids),
+        )
+    )
+    for run_id, dataset_id in reports.all():
         found[run_id] = replace(found[run_id], dataset_id=dataset_id)
     return found
 
@@ -1405,6 +1517,22 @@ async def agents_of_runs(
         )
     )
     return {row.id: row.agent_id for row in result.all()}
+
+
+async def eval_answers(
+    db: AsyncSession, run_ids: Sequence[UUID], *, organization_id: UUID
+) -> set[UUID]:
+    """Those of these runs that answered an eval case."""
+    if not run_ids:
+        return set()
+    result = await db.execute(
+        select(AgentRun.id).where(
+            AgentRun.id.in_(list(run_ids)),
+            AgentRun.organization_id == organization_id,
+            AgentRun.surface == RunSurface.EVAL.value,
+        )
+    )
+    return set(result.scalars().all())
 
 
 async def conversations_of_runs(
@@ -2563,6 +2691,7 @@ async def count_pending_approval_runs(
         select(func.count(func.distinct(ToolApproval.run_id)))
         .join(AgentRun, AgentRun.id == ToolApproval.run_id)
         .where(
+            ToolApproval.mcp_app_tool_call_id.is_(None),
             ToolApproval.organization_id == organization_id,
             ToolApproval.status == ApprovalStatus.PENDING.value,
             AgentRun.user_id == user_id,
@@ -2587,6 +2716,9 @@ async def create_approval(
     subagent_agent_id: UUID | None = None,
     standing_consent_by: UUID | None = None,
     always_asks: bool = False,
+    platform_call: bool = False,
+    mcp_app_tool_call_id: UUID | None = None,
+    mcp_app_requester_id: UUID | None = None,
 ) -> ToolApproval:
     """Write one approval row: pending, or already approved by standing consent.
 
@@ -2609,6 +2741,9 @@ async def create_approval(
         subagent_name=subagent_name,
         subagent_agent_id=subagent_agent_id,
         always_asks=always_asks,
+        platform_call=platform_call,
+        mcp_app_tool_call_id=mcp_app_tool_call_id,
+        mcp_app_requester_id=mcp_app_requester_id,
         status=ApprovalStatus.APPROVED.value if standing else ApprovalStatus.PENDING.value,
         decided_by_user_id=standing_consent_by,
         decided_at=datetime.now(UTC) if standing else None,
@@ -2762,6 +2897,16 @@ class ApprovalRow:
     """Set by the service when this reader may not see what the call quotes."""
     always_asks: bool = False
     """Only a person's answer to this call could let it run, so nobody may approve it unread."""
+    platform_call: bool = False
+    """One of the platform's own tools, as its binding marked it when the call parked."""
+    may_approve: bool = False
+    """Set by the service: whether an approval from this reader would be accepted."""
+    acts_for_user_id: UUID | None = None
+    """Whose authority the run carries: who started it, or the binding's publisher for
+    a run a chat account asked. Decides who may approve; never shown."""
+    mcp_app_tool_call_id: UUID | None = None
+    mcp_app_requester_id: UUID | None = None
+    mcp_app_consumed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -2776,17 +2921,25 @@ class ApprovalFilters:
             approval, because an approval belongs to a run and a run belongs to a
             person. A chat stranger's run is left out: it ran under the
             publisher's user id, but the publisher did not trigger it.
+        own_user_id: Whose runs act for. Unlike `triggered_by_user_id`, this
+            keeps a publisher-fallback row: the run acts for the publisher
+            even though a chat stranger triggered it, and the publisher is
+            the one who may approve it.
         created_from: Inclusive lower bound on when the call was parked.
         created_to: Inclusive upper bound.
         outside_live_calls: Leave out the calls parked by a run a voice call is
             still on: the call decides those, and the console may not.
+        answerable_by: Only the platform's own calls that always ask, on runs acting
+            for this person.
     """
 
     statuses: Sequence[str] | None = None
     triggered_by_user_id: UUID | None = None
+    own_user_id: UUID | None = None
     created_from: datetime | None = None
     created_to: datetime | None = None
     outside_live_calls: bool = False
+    answerable_by: UUID | None = None
 
 
 async def list_approvals(
@@ -2818,14 +2971,20 @@ async def list_approvals(
     neither.
     """
     narrowing = filters or ApprovalFilters()
+    requester_id = case(
+        (ToolApproval.mcp_app_tool_call_id.is_not(None), ToolApproval.mcp_app_requester_id),
+        else_=AgentRun.user_id,
+    )
     triggered_by = aliased(User)
     decided_by = aliased(User)
     chat_identity = aliased(ChannelIdentity)
     chat_exposure = aliased(AgentExposure)
     chat_bot = aliased(ChannelBot)
     # A chat account asked, and the run stood in under the binding's publisher.
-    asked_by_stranger = AgentRun.initiated_by_publisher_fallback & (
-        AgentRun.channel_identity_id.is_not(None)
+    asked_by_stranger = (
+        ToolApproval.mcp_app_tool_call_id.is_(None)
+        & AgentRun.initiated_by_publisher_fallback
+        & AgentRun.channel_identity_id.is_not(None)
     )
     clauses: list[ColumnElement[bool]] = [ToolApproval.organization_id == organization_id]
     clauses.append(
@@ -2834,25 +2993,34 @@ async def list_approvals(
         else ToolApproval.status == ApprovalStatus.PENDING.value
     )
     if narrowing.triggered_by_user_id is not None:
-        clauses.append(AgentRun.user_id == narrowing.triggered_by_user_id)
+        clauses.append(requester_id == narrowing.triggered_by_user_id)
         clauses.append(~asked_by_stranger)
+    if narrowing.own_user_id is not None:
+        clauses.append(AgentRun.user_id == narrowing.own_user_id)
     if narrowing.created_from is not None:
         clauses.append(ToolApproval.created_at >= narrowing.created_from)
     if narrowing.created_to is not None:
         clauses.append(ToolApproval.created_at <= narrowing.created_to)
     if narrowing.outside_live_calls:
         clauses.append(
-            ~select(VoiceCall.id)
-            .where(VoiceCall.run_id == ToolApproval.run_id, VoiceCall.ended_at.is_(None))
-            .exists()
+            or_(
+                ToolApproval.mcp_app_tool_call_id.is_not(None),
+                ~select(VoiceCall.id)
+                .where(VoiceCall.run_id == ToolApproval.run_id, VoiceCall.ended_at.is_(None))
+                .exists(),
+            )
         )
+    if narrowing.answerable_by is not None:
+        clauses.append(AgentRun.user_id == narrowing.answerable_by)
+        clauses.append(ToolApproval.always_asks.is_(True))
+        clauses.append(ToolApproval.platform_call.is_(True))
 
     ordering = ToolApproval.created_at.asc() if oldest_first else ToolApproval.created_at.desc()
     rows = await db.execute(
         select(
             ToolApproval,
             Agent.name,
-            AgentRun.user_id,
+            requester_id,
             triggered_by.email,
             decided_by.email,
             AgentRun.surface.in_([surface.value for surface in CHANNEL_SURFACES])
@@ -2873,7 +3041,7 @@ async def list_approvals(
         # account being deleted - that is what an audit trail is for.
         .join(Agent, Agent.id == ToolApproval.agent_id)
         .join(AgentRun, AgentRun.id == ToolApproval.run_id)
-        .outerjoin(triggered_by, triggered_by.id == AgentRun.user_id)
+        .outerjoin(triggered_by, triggered_by.id == requester_id)
         .outerjoin(decided_by, decided_by.id == ToolApproval.decided_by_user_id)
         # Each of these reaches at most one row: an identity by its key, a
         # binding by its key, and a bot by the binding's, so none multiplies
@@ -2909,7 +3077,12 @@ async def list_approvals(
             note=approval.note,
             created_at=approval.created_at,
             always_asks=approval.always_asks,
-            parked_in_chat=bool(parked_in_chat),
+            platform_call=approval.platform_call,
+            acts_for_user_id=run_user_id,
+            mcp_app_tool_call_id=approval.mcp_app_tool_call_id,
+            mcp_app_requester_id=approval.mcp_app_requester_id,
+            mcp_app_consumed_at=approval.mcp_app_consumed_at,
+            parked_in_chat=bool(parked_in_chat) and approval.mcp_app_tool_call_id is None,
             asked_in_chat=(
                 ChatAsker(
                     platform=identity.platform,
@@ -2948,6 +3121,7 @@ async def list_approvals_for_run(
     result = await db.execute(
         select(ToolApproval)
         .where(
+            ToolApproval.mcp_app_tool_call_id.is_(None),
             ToolApproval.run_id == run_id,
             ToolApproval.organization_id == organization_id,
         )
@@ -3009,7 +3183,7 @@ async def list_stale_approvals(
         .where(
             ToolApproval.status == ApprovalStatus.PENDING.value,
             ToolApproval.created_at < older_than,
-            AgentRun.modality != "voice",
+            or_(ToolApproval.mcp_app_tool_call_id.is_not(None), AgentRun.modality != "voice"),
         )
         .order_by(ToolApproval.created_at.asc())
         .limit(limit)
@@ -3040,6 +3214,7 @@ async def list_stranded_runs(
         select(AgentRun, last_decided)
         .join(ToolApproval, ToolApproval.run_id == AgentRun.id)
         .where(
+            ToolApproval.mcp_app_tool_call_id.is_(None),
             AgentRun.status == RunStatus.AWAITING_APPROVAL.value,
             AgentRun.surface.in_(surfaces),
             AgentRun.modality != "voice",
@@ -3171,7 +3346,11 @@ async def expire_pending_approvals(db: AsyncSession, *, run_id: UUID, decided_at
     """
     result = await db.execute(
         sql_update(ToolApproval)
-        .where(ToolApproval.run_id == run_id, ToolApproval.status == ApprovalStatus.PENDING.value)
+        .where(
+            ToolApproval.run_id == run_id,
+            ToolApproval.status == ApprovalStatus.PENDING.value,
+            ToolApproval.mcp_app_tool_call_id.is_(None),
+        )
         .values(status=ApprovalStatus.EXPIRED.value, decided_by_user_id=None, decided_at=decided_at)
         .returning(ToolApproval.id)
     )
@@ -3328,6 +3507,7 @@ async def remembered_tool_approval(
             ),
         )
         .where(
+            ToolApproval.mcp_app_tool_call_id.is_(None),
             ToolApproval.organization_id == run.organization_id,
             ToolApproval.agent_id == run.agent_id,
             ToolApproval.tool_id == tool_name,
@@ -3362,6 +3542,7 @@ async def list_tool_consents(
         select(ToolApproval, Agent.name)
         .join(Agent, Agent.id == ToolApproval.agent_id)
         .where(
+            ToolApproval.mcp_app_tool_call_id.is_(None),
             ToolApproval.organization_id == organization_id,
             ToolApproval.decided_by_user_id == user_id,
             ToolApproval.remember_scope.is_not(None),
@@ -3608,3 +3789,22 @@ async def down_rated_messages(
         query = query.where(Message.created_at < until)
     rows = await db.execute(query)
     return [DownRatedRow(*row) for row in rows.all()]
+
+
+async def record_workspace_origins(
+    db: AsyncSession, *, run: AgentRun, origins: Sequence[dict[str, str]]
+) -> None:
+    """Merge actual opened workspace references across approval continuations."""
+    kept = {entry["workspace_id"]: entry for entry in run.workspace_origins or []}
+    kept.update({entry["workspace_id"]: entry for entry in origins})
+    run.workspace_origins = list(kept.values())
+    await db.flush()
+
+
+async def consume_mcp_app_approval(
+    db: AsyncSession, *, approval: ToolApproval, at: datetime
+) -> None:
+    """Consume an already row-locked page approval before dispatch, never after the network call."""
+    approval.mcp_app_consumed_at = at
+    await db.flush()
+    await db.refresh(approval)

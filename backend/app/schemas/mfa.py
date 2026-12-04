@@ -1,63 +1,61 @@
-"""Two-factor authentication schemas.
+"""Account MFA and a pending first-factor sign-in."""
 
-The secret and the recovery codes are shown once, at the step that creates
-them, and never again: `MfaSetupRead` carries the provisioning URI and the
-secret for an authenticator that cannot scan, `MfaRecoveryCodesRead` carries
-the ten codes at enablement and at regeneration. Nothing else in this module
-carries either value.
-"""
+from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr, StringConstraints, field_serializer
 
 from app.schemas.base import BaseSchema
+from app.schemas.token import Token
+
+MfaMethod = Literal["totp", "oidc"]
+MfaFactor = Literal["totp", "recovery"]
+MFA_METHODS: frozenset[str] = frozenset({"totp", "oidc"})
+
+Handle = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")]
+Code = Annotated[SecretStr, Field(min_length=6, max_length=36)]
 
 
-class MfaStatusRead(BaseSchema):
-    """Whether this account's sign-in stops at a second factor."""
-
+class MfaStatus(BaseSchema):
+    available: bool
     enabled: bool
 
 
-class MfaSetupRead(BaseSchema):
-    """The enrolment just started: what the authenticator needs, shown once."""
-
-    provisioning_uri: str
-    secret: str
+class MfaPassword(BaseSchema):
+    password: Annotated[SecretStr, Field(min_length=1, max_length=1024)]
 
 
-class MfaCodeRequest(BaseSchema):
-    """A code from the authenticator, or a recovery code where one is accepted."""
+class TotpEnrollment(BaseSchema):
+    enrollment: Handle
+    provisioning_uri: SecretStr
+    manual_key: SecretStr
 
-    code: str = Field(min_length=6, max_length=9)
+    @field_serializer("provisioning_uri", "manual_key", when_used="json")
+    def reveal_enrollment(self, value: SecretStr) -> str:
+        return value.get_secret_value()
 
 
-class MfaRecoveryCodesRead(BaseSchema):
-    """The recovery codes, shown once - the way back in if the authenticator
-    is lost. Stored only as digests, so this response is the only copy."""
+class TotpConfirm(BaseSchema):
+    enrollment: Handle
+    code: Code
 
-    recovery_codes: list[str]
+
+class TotpDisable(MfaPassword):
+    code: Code
 
 
 class MfaRequired(BaseSchema):
-    """The password checked out, and the sign-in is waiting on the second factor.
-
-    The client posts `mfa_token` with the code to `/auth/mfa/verify` within
-    `expires_in` seconds. The token proves the password step and nothing
-    else: it is not a session, and it cannot call the API as one.
-
-    `return_to` is set only when the challenge came from a magic link: the
-    link's destination was validated at mint, and the second step must not
-    be what drops it. A password login has no destination to carry.
-    """
-
-    mfa_required: bool = True
-    mfa_token: str
-    expires_in: int = 300
-    return_to: str | None = None
+    mfa_required: Literal[True] = True
+    challenge: Handle
 
 
-class MfaVerifyRequest(BaseSchema):
-    """The second step: the challenge token from the password step, plus the code."""
+class MfaVerify(BaseSchema):
+    challenge: Handle
+    code: Code
 
-    mfa_token: str
-    code: str = Field(min_length=6, max_length=9)
+
+class TotpEnabled(Token):
+    recovery_codes: list[SecretStr]
+
+    @field_serializer("recovery_codes", when_used="json")
+    def reveal_codes(self, value: list[SecretStr]) -> list[str]:
+        return [code.get_secret_value() for code in value]

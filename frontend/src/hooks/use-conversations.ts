@@ -22,6 +22,7 @@ import {
   useWorkingStore,
 } from "@/stores";
 import type { Conversation, ConversationListResponse, ConversationMessagesResponse } from "@/types";
+import type { RoomThreadMovedStub } from "@/types/room-thread-context";
 
 /** Own and shared list windows hold the same row shape, unlike metadata and share grants. */
 function isConversationList(key: QueryKey): boolean {
@@ -65,6 +66,7 @@ interface CreateConversationResponse {
   created_at: string;
   updated_at: string;
   is_archived: boolean;
+  project_id?: string | null;
 }
 
 const PAGE_SIZE = 30;
@@ -79,6 +81,15 @@ const transcriptPage = (response: ConversationMessagesResponse) => ({
   items: response.items.slice(-MESSAGE_PAGE_SIZE),
   hasEarlier: response.items.length > MESSAGE_PAGE_SIZE,
 });
+
+function mergeMovedThreadStubs(
+  page: readonly RoomThreadMovedStub[],
+  current: readonly RoomThreadMovedStub[],
+): RoomThreadMovedStub[] {
+  const byRoot = new Map<string, RoomThreadMovedStub>();
+  for (const stub of [...page, ...current]) byRoot.set(stub.root_message_id, stub);
+  return [...byRoot.values()].sort((left, right) => left.first_ordinal - right.first_ordinal);
+}
 
 /** Which threads a listing is about. `all` is both, and the default. */
 export type ConversationView = "active" | "archived" | "all";
@@ -100,6 +111,7 @@ export interface ConversationQuery {
   /** Leave out conversations an API key's runs opened (#2122). */
   hideApi: boolean;
   projectScope: "include" | "only" | "exclude";
+  favouritesFirst: boolean;
 }
 
 const DEFAULT_QUERY: ConversationQuery = {
@@ -110,6 +122,7 @@ const DEFAULT_QUERY: ConversationQuery = {
   sortDir: "desc",
   hideApi: false,
   projectScope: "include",
+  favouritesFirst: true,
 };
 
 /**
@@ -142,6 +155,7 @@ function listParams(query: ConversationQuery): string {
   if (query.search.trim()) params.set("search", query.search.trim());
   if (query.agentId) params.set("agent_id", query.agentId);
   if (query.projectScope !== "include") params.set("project_scope", query.projectScope);
+  if (!query.favouritesFirst) params.set("favourites_first", "false");
   if (query.hideApi) params.set("hide_api", "true");
   return params.toString();
 }
@@ -150,7 +164,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
   const tErrors = useTranslations("errors");
   const t = useTranslations("chat");
   const queryClient = useQueryClient();
-  const { view, search, agentId, sortBy, sortDir, hideApi, projectScope } = {
+  const { view, search, agentId, sortBy, sortDir, hideApi, projectScope, favouritesFirst } = {
     ...DEFAULT_QUERY,
     ...query,
   };
@@ -159,8 +173,18 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
   // and `listKey` is a dependency of half the callbacks below - one of which
   // the sidebar runs from an effect keyed on its identity.
   const params = useMemo(
-    () => listParams({ view, search, agentId, sortBy, sortDir, hideApi, projectScope }),
-    [view, search, agentId, sortBy, sortDir, hideApi, projectScope],
+    () =>
+      listParams({
+        view,
+        search,
+        agentId,
+        sortBy,
+        sortDir,
+        hideApi,
+        projectScope,
+        favouritesFirst,
+      }),
+    [view, search, agentId, sortBy, sortDir, hideApi, projectScope, favouritesFirst],
   );
   const listKey = useMemo(() => qk.conversations.list(params), [params]);
   const {
@@ -349,12 +373,18 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
             clearMessages();
             setCurrentConversationId(urlId);
             const page = transcriptPage(msgs);
-            setCurrentMessages(page.items, msgs.cost, page.hasEarlier, {
-              conversationId: urlId,
-              selectionVersion: conversationApi.getState().selectionVersion,
-              accountId: startedAs ?? null,
-              tenantId: startedIn,
-            });
+            setCurrentMessages(
+              page.items,
+              msgs.cost,
+              page.hasEarlier,
+              {
+                conversationId: urlId,
+                selectionVersion: conversationApi.getState().selectionVersion,
+                accountId: startedAs ?? null,
+                tenantId: startedIn,
+              },
+              msgs.moved_thread_stubs ?? [],
+            );
           } catch {
             // The failure belongs to whoever asked. A refusal answering after
             // somebody else has signed in says nothing about the conversation they
@@ -419,12 +449,16 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
   }, [queryClient, listKey, params, appendPage, rememberHasMore]);
 
   const createConversation = useCallback(
-    async (title?: string): Promise<Conversation | null> => {
+    async (
+      title?: string,
+      options?: { projectId?: string | null },
+    ): Promise<Conversation | null> => {
       setLoading(true);
       setError(null);
       try {
         const response = await apiClient.post<CreateConversationResponse>("/conversations", {
           title,
+          ...(options?.projectId ? { project_id: options.projectId } : {}),
         });
         await invalidateLists();
         return {
@@ -433,6 +467,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
           created_at: response.created_at,
           updated_at: response.updated_at,
           is_archived: response.is_archived,
+          ...(response.project_id === undefined ? {} : { project_id: response.project_id }),
         };
       } catch (err) {
         const message = getErrorMessage(err, tErrors, t("failedCreateConversation"));
@@ -486,12 +521,18 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         // Guard against a superseded request resolving after a newer select.
         if (!stillSelected()) return;
         const page = transcriptPage(response);
-        setCurrentMessages(page.items, response.cost, page.hasEarlier, {
-          conversationId: id,
-          selectionVersion,
-          accountId: startedAs ?? null,
-          tenantId: tenant,
-        });
+        setCurrentMessages(
+          page.items,
+          response.cost,
+          page.hasEarlier,
+          {
+            conversationId: id,
+            selectionVersion,
+            accountId: startedAs ?? null,
+            tenantId: tenant,
+          },
+          response.moved_thread_stubs ?? [],
+        );
       } catch (err) {
         // Ignore aborted/superseded requests - they're expected on rapid switch.
         if (
@@ -584,6 +625,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         response.cost,
         keepsEarlier ? previous.hasEarlierMessages : page.hasEarlier,
         { conversationId: id, selectionVersion, accountId: startedAs ?? null, tenantId: tenant },
+        response.moved_thread_stubs ?? [],
       );
     },
     [setCurrentMessages, conversationApi, tenant, stillSameTenant],
@@ -608,11 +650,13 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       loaded.tenantId !== tenant
     )
       return;
+    const rereadTicket = rereadRef.current;
     const organization = useOrgStore.getState().activeOrgId;
     const stillSelected = () =>
       stillSameAccount(account) &&
       stillSameTenant(tenant) &&
       useOrgStore.getState().activeOrgId === organization &&
+      rereadRef.current === rereadTicket &&
       conversationApi.getState().selectionVersion === selected.selectionVersion &&
       conversationApi.getState().currentConversationId === id;
     earlierRequest.current = true;
@@ -629,12 +673,18 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
           [...page.items, ...previous.currentMessages].map((message) => [message.id, message]),
         ).values(),
       ];
-      setCurrentMessages(merged, previous.currentCost, page.hasEarlier, {
-        conversationId: id,
-        selectionVersion: selected.selectionVersion,
-        accountId: account ?? null,
-        tenantId: tenant,
-      });
+      setCurrentMessages(
+        merged,
+        previous.currentCost,
+        page.hasEarlier,
+        {
+          conversationId: id,
+          selectionVersion: selected.selectionVersion,
+          accountId: account ?? null,
+          tenantId: tenant,
+        },
+        mergeMovedThreadStubs(response.moved_thread_stubs ?? [], previous.currentMovedThreadStubs),
+      );
       setError(null);
     } catch (error) {
       if (stillSelected()) {

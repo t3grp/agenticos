@@ -167,6 +167,39 @@ class TestOwnerBinding:
         with pytest.raises(BadRequestError):
             unseal(sealed.ciphertext, scope=VaultScope.user(uuid.uuid4()))
 
+    @pytest.mark.security
+    def test_channel_account_secret_is_bound_to_org_account_and_owner(self):
+        organization_id = uuid.uuid4()
+        account_id = uuid.uuid4()
+        owner_user_id = uuid.uuid4()
+        scope = VaultScope.channel_account(
+            organization_id=organization_id,
+            account_id=account_id,
+            owner_user_id=owner_user_id,
+        )
+        sealed = seal("synthetic-session-state", scope=scope)
+
+        assert unseal(sealed.ciphertext, scope=scope) == "synthetic-session-state"
+        for other_scope in (
+            VaultScope.channel_account(
+                organization_id=uuid.uuid4(),
+                account_id=account_id,
+                owner_user_id=owner_user_id,
+            ),
+            VaultScope.channel_account(
+                organization_id=organization_id,
+                account_id=uuid.uuid4(),
+                owner_user_id=owner_user_id,
+            ),
+            VaultScope.channel_account(
+                organization_id=organization_id,
+                account_id=account_id,
+                owner_user_id=uuid.uuid4(),
+            ),
+        ):
+            with pytest.raises(BadRequestError):
+                unseal(sealed.ciphertext, scope=other_scope)
+
     def test_the_same_id_in_two_kinds_of_scope_are_different_owners(self):
         """The kind is part of the derivation, not decoration.
 
@@ -203,6 +236,12 @@ class TestScopeIdentity:
     def test_the_constructors_agree_with_the_kinds(self):
         assert VaultScope.organization(uuid.uuid4()).kind is VaultScopeKind.ORGANIZATION
         assert VaultScope.user(uuid.uuid4()).kind is VaultScopeKind.USER
+        assert (
+            VaultScope.channel_account(
+                organization_id=uuid.uuid4(), account_id=uuid.uuid4(), owner_user_id=uuid.uuid4()
+            ).kind
+            is VaultScopeKind.CHANNEL_ACCOUNT
+        )
 
 
 class TestMalformedInput:

@@ -2,13 +2,14 @@
 
 import { Children, useId, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { Check, ChevronDown, ChevronRight, LoaderCircle, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, type LucideIcon } from "lucide-react";
 
 import { logoDataUri } from "@/lib/mcp-catalog";
 import { cn } from "@/lib/utils";
 import styles from "./agent-step.module.css";
 import { STEP_ICONS } from "@/lib/step-icons";
 import { DisclosureContent } from "@/components/ui/disclosure-content";
+import { StatusOrb, type OrbState } from "@/components/ui/status-orb";
 import type { StepKind } from "@/lib/tool-catalog";
 
 interface AgentStepsProps {
@@ -95,7 +96,7 @@ interface AgentStepProps {
   detail?: string | null;
   kind: StepKind;
   icon?: LucideIcon;
-  state: "running" | "done" | "error" | "parked";
+  state: "running" | "done" | "error" | "parked" | "idle";
   /**
    * What a parked step waits for. A question's own label already says it waits
    * for an answer, so only an approval carries the explicit status note.
@@ -106,13 +107,26 @@ interface AgentStepProps {
   onToggle?: () => void;
   /** Shown beside the chevron once expanded - the raw view toggle, mainly. */
   actions?: ReactNode;
+  /** Outline the row as a compact card; a tool call is one. */
+  card?: boolean;
+  /** How long it took, already worded; shown at the end of the row. */
+  duration?: string | null;
   children?: ReactNode;
 }
+
+const STEP_ORB: Record<AgentStepProps["state"], OrbState> = {
+  running: "working",
+  parked: "waiting",
+  error: "failed",
+  done: "done",
+  idle: "idle",
+};
 
 /**
  * One step of a turn: an icon, a line, and whatever it opens.
  *
- * **A row, not a card.** The card this replaces had a border, a fill, a status pill,
+ * **A row first, a card only on request.** The card this replaces had a border, a
+ * fill, a status pill,
  * a chevron and a raw-view button on every call - so a turn that wrote one file
  * arrived as three boxes of chrome around three short sentences, and the answer
  * itself was below the fold. What somebody scrolling a transcript wants is the
@@ -135,11 +149,14 @@ export function AgentStep({
   expanded,
   onToggle,
   actions,
+  card = false,
+  duration = null,
   children,
 }: AgentStepProps) {
   const t = useTranslations("chat.steps");
   const Icon = icon ?? STEP_ICONS[kind];
   const detailsId = useId();
+  const orbState = STEP_ORB[state];
   const openable = onToggle !== undefined;
   // The server's brand, where there is one, and the generic plug where there is not.
   // A step that says "Linear · Create issue" beside Linear's mark is legible at a
@@ -148,13 +165,9 @@ export function AgentStep({
 
   const line = (
     <>
-      <span
-        className="bg-background relative z-10 flex size-5 shrink-0 items-center justify-center"
-        aria-hidden
-      >
-        {state === "running" ? (
-          <LoaderCircle className="text-foreground size-3.5 motion-safe:animate-spin" />
-        ) : mark !== undefined ? (
+      <span className="relative z-10 flex size-5 shrink-0 items-center justify-center" aria-hidden>
+        <StatusOrb state={orbState} size={20} className="absolute inset-0" />
+        {mark !== undefined ? (
           mark
         ) : brand !== null ? (
           // eslint-disable-next-line @next/next/no-img-element -- a bundled brand URI
@@ -167,7 +180,9 @@ export function AgentStep({
                 ? "text-destructive"
                 : state === "parked"
                   ? "text-foreground/75"
-                  : "text-muted-foreground",
+                  : state === "idle"
+                    ? "text-muted-foreground"
+                    : "text-muted-foreground",
             )}
           />
         )}
@@ -186,16 +201,33 @@ export function AgentStep({
           {t("awaitingApproval")}
         </span>
       )}
+      {state === "parked" && parkedOn === "answer" && (
+        <span className="border-border bg-muted text-foreground/80 shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] leading-4">
+          {t("waitingForAnswer")}
+        </span>
+      )}
       {detail !== null && detail !== undefined && (
         <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs">
           {detail}
         </span>
       )}
-      {state === "error" && (
-        <X className="text-destructive h-3 w-3 shrink-0" aria-label={t("failed")} />
+      {/* The orb is decorative; assistive technology receives its state in words. */}
+      {state !== "parked" && (
+        <span className="sr-only">
+          {state === "running"
+            ? t("running")
+            : state === "error"
+              ? t("failed")
+              : state === "idle"
+                ? t("stopped", { count: 0 })
+                : t("done")}
+        </span>
       )}
-      {/* Motion is decorative; screen readers get the actual running state. */}
-      {state === "running" && <span className="sr-only">{t("running")}</span>}
+      {duration !== null && (
+        <span className="text-muted-foreground ml-auto shrink-0 text-xs tabular-nums">
+          {duration}
+        </span>
+      )}
     </>
   );
 
@@ -211,13 +243,17 @@ export function AgentStep({
             onClick={onToggle}
             aria-expanded={expanded}
             aria-controls={expanded ? detailsId : undefined}
-            className="hover:bg-muted/50 focus-visible:ring-ring flex min-h-8 max-w-full min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
+            className={cn(
+              "hover:bg-muted/50 focus-visible:ring-ring flex min-h-8 max-w-full min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none",
+              card && "ring-border min-h-9 ring-1 ring-inset",
+            )}
           >
             {line}
             <ChevronDown
               className={cn(
                 "text-muted-foreground h-3 w-3 shrink-0 transition-transform",
-                "ml-auto opacity-50 group-hover/step:opacity-100",
+                duration === null && "ml-auto",
+                "opacity-50 group-hover/step:opacity-100",
                 expanded && "rotate-180 opacity-100",
               )}
               aria-hidden
@@ -253,7 +289,7 @@ function StepsDone() {
   return (
     <div className="relative flex min-h-8 items-center gap-2 px-1.5 py-1">
       <span className="bg-background relative flex size-5 shrink-0 items-center justify-center">
-        <Check className="text-muted-foreground size-3.5" aria-hidden />
+        <StatusOrb state="done" size={20} />
       </span>
       <span className="text-muted-foreground text-[13px]">{t("done")}</span>
     </div>

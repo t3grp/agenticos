@@ -6,9 +6,8 @@ import { toast } from "sonner";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 
 import { usePublicConfig } from "@/components/public-config/public-config-provider";
-import { MfaCodeForm } from "@/components/auth/mfa-code-form";
 import { Button, Input, Label } from "@/components/ui";
-import { useAuth, type MfaChallenge } from "@/hooks/use-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { ApiError } from "@/lib/api-client";
 import { credentialsRejected, getErrorMessage, isTimeout } from "@/lib/api-error";
 import { invitationFlowFrom } from "@/lib/invitation-links";
@@ -25,7 +24,13 @@ const LABEL = "text-foreground text-sm font-medium";
  * sign-in, so an invitee's staged invitation rides along, named by the flow in
  * `returnTo` the way the provider buttons name it.
  */
-export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
+export function DirectoryLoginForm({
+  onBack,
+  backLabel,
+}: {
+  onBack: () => void;
+  backLabel?: string;
+}) {
   const t = useTranslations("auth");
   const tErrors = useTranslations("errors");
   const { ldapDisplayName } = usePublicConfig();
@@ -34,9 +39,6 @@ export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  // The password step passed and the sign-in is waiting on the second
-  // factor: the form swaps to the code step instead of signing in.
-  const [mfa, setMfa] = useState<MfaChallenge | null>(null);
   const [rejectedAttempts, setRejectedAttempts] = useState(0);
   const passwordRef = useRejectedFieldMotion(rejectedAttempts);
   const errorId = useId();
@@ -48,16 +50,7 @@ export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
     try {
       // Read off the URL at submit time, as the password form does.
       const returnTo = new URLSearchParams(window.location.search).get("returnTo");
-      const result = await loginWithDirectory(
-        { username, password },
-        returnTo,
-        invitationFlowFrom(returnTo),
-      );
-      if ("mfa_required" in result) {
-        setMfa(result);
-        setIsLoading(false);
-        return;
-      }
+      await loginWithDirectory({ username, password }, returnTo, invitationFlowFrom(returnTo));
       toast.success(t("loginSuccess"));
     } catch (err) {
       if (credentialsRejected(err)) setRejectedAttempts((count) => count + 1);
@@ -73,10 +66,6 @@ export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
       setIsLoading(false);
     }
   };
-
-  if (mfa) {
-    return <MfaCodeForm challenge={mfa} onBack={() => setMfa(null)} />;
-  }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
@@ -154,7 +143,7 @@ export function DirectoryLoginForm({ onBack }: { onBack: () => void }) {
         className="text-foreground/65 hover:text-foreground inline-flex items-center gap-1.5 text-sm font-medium underline-offset-4 hover:underline"
       >
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-        {t("useEmailInstead")}
+        {backLabel ?? t("useEmailInstead")}
       </button>
     </form>
   );

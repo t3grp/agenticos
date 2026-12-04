@@ -4,7 +4,7 @@ Agent usage for [[org_name]]
 
 Your usage summary for this [[period]].
 
-Total spend: [[total]]
+Total spend: [[reported_total]]
 Agent runs: [[runs]]
 Agents: [[agents]]
 

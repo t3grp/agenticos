@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 
 import { OnboardingTour } from "./onboarding-tour";
+import { WorkspaceFiles } from "@/components/chat/workspace-files";
+import { ChatWorkspaceProvider } from "@/components/chat/chat-workspace-context";
 import { RestartTourButton } from "./restart-tour-button";
 import { pulse, waitForElement } from "@/components/onboarding/spotlight";
 import { activateTab } from "@/lib/activate-tab";
@@ -158,6 +160,47 @@ beforeEach(() => {
 });
 
 describe("OnboardingTour", () => {
+  it("opens Files before spotlighting workspace tabs from a closed chat workspace", async () => {
+    servePermissions(OWNER);
+    nav.pathname = "/chat";
+    useOnboardingStore.setState({
+      isOpen: true,
+      mode: "page",
+      index: stepsForPage(ROUTES.CHAT, () => true).findIndex(
+        (step) => step.id === "chat-workspace-tabs",
+      ),
+    });
+    vi.mocked(waitForElement).mockImplementation(async (selector) =>
+      waitFor(() => {
+        const target = document.querySelector(selector);
+        if (!target) throw new Error("Tour target has not rendered");
+        return target;
+      }),
+    );
+    vi.mocked(activateTab).mockImplementationOnce((trigger) => trigger.click());
+    try {
+      render(
+        <ChatWorkspaceProvider shared>
+          <WorkspaceFiles
+            buttonSlot={document.body}
+            conversationId={null}
+            attachments={[]}
+            revision={0}
+          />
+          <OnboardingTour />
+        </ChatWorkspaceProvider>,
+        { wrapper },
+      );
+      expect(await screen.findByRole("tabpanel", { name: "Files" })).toBeVisible();
+      const tabs = screen.getByRole("tablist", { name: "Workspace" });
+      await waitFor(() => expect(light.focus).toHaveBeenCalledWith(tabs));
+      expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    } finally {
+      vi.mocked(waitForElement).mockImplementation(async () => ({}) as Element);
+      vi.mocked(activateTab).mockReset();
+    }
+  });
+
   it("opens the requested tour and welcomes the reader", async () => {
     servePermissions(OWNER);
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
@@ -527,6 +570,27 @@ describe("OnboardingTour's light", () => {
       target.remove();
     }
   });
+
+  it.each([false, true])(
+    "treats a tour-highlighted section link as current=%s",
+    async (current) => {
+      const trigger = document.createElement("a");
+      trigger.href = "?tab=build";
+      trigger.dataset.tour = "agent-tab-build";
+      trigger.setAttribute("aria-controls", "driver-popover-content");
+      trigger.setAttribute("aria-expanded", "true");
+      if (current) trigger.setAttribute("aria-current", "page");
+      const target = document.createElement("div");
+      target.dataset.tour = "agent-instructions-header";
+      serveElements(trigger, target);
+      openBuilderHelp();
+      render(<OnboardingTour />, { wrapper });
+
+      await waitFor(() => expect(light.focus).toHaveBeenLastCalledWith(target));
+      if (current) expect(activateTab).not.toHaveBeenCalled();
+      else expect(activateTab).toHaveBeenCalledWith(trigger);
+    },
+  );
 
   it("leaves a disclosure closed when its target is visible outside it", async () => {
     const trigger = document.createElement("button");

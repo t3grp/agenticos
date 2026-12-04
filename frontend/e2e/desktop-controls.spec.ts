@@ -215,7 +215,7 @@ test.describe("desktop pointer controls", () => {
         page.getByRole("heading", { name: listingText(app.title), exact: true }),
       ).toBeVisible();
       await expect(page.locator("iframe")).toBeVisible();
-      const back = page.getByRole("link", { name: "Back to pages", exact: true });
+      const back = page.getByRole("link", { name: "Back to apps", exact: true });
       await expect(back).toBeVisible();
       const bounds = await back.boundingBox();
       expect(bounds?.y, "native controls occupy the first 48 pixels").toBeGreaterThanOrEqual(48);
@@ -239,11 +239,15 @@ test.describe("desktop pointer controls", () => {
     page,
   }, testInfo) => {
     test.setTimeout(60_000);
+    // Reset any appearance the account already holds, so the Light/Dark
+    // assertions start from the console defaults.
     expect((await page.request.delete("/api/users/me/appearance")).ok()).toBe(true);
     await page.goto("/settings/profile");
     const appearance = page.locator('[data-tour="settings-appearance"]');
     await expect(appearance).toBeVisible();
-    const styles = appearance.getByRole("radiogroup", { name: "Style", exact: true });
+    // The look lives in the "Style" group; "Corners" and "Text size" now
+    // carry their own "Standard" radios, so an unscoped name is ambiguous.
+    const style = appearance.getByRole("radiogroup", { name: "Style", exact: true });
     for (const theme of ["Light", "Dark"]) {
       await page.setViewportSize(
         theme === "Light" ? { width: 1440, height: 1000 } : { width: 900, height: 640 },
@@ -270,11 +274,11 @@ test.describe("desktop pointer controls", () => {
         if (name === "Standard")
           await expect(page.locator("html")).not.toHaveAttribute("data-look");
         else await expect(page.locator("html")).toHaveAttribute("data-look", name.toLowerCase());
-        await expect(styles.getByRole("radio", { name: new RegExp(`^${name}`) })).toBeChecked();
+        await expect(style.getByRole("radio", { name: new RegExp(`^${name}`) })).toBeChecked();
         await expect(appearance.getByRole("radio", { name: theme, exact: true })).toBeChecked();
       }
       await page.reload();
-      await expect(styles.getByRole("radio", { name: /^Paper/ })).toBeChecked();
+      await expect(style.getByRole("radio", { name: /^Paper/ })).toBeChecked();
       await expect(appearance.getByRole("radio", { name: theme, exact: true })).toBeChecked();
       await appearance.scrollIntoViewIfNeeded();
       await page
@@ -290,9 +294,8 @@ test.describe("desktop pointer controls", () => {
     }
   });
 
-  test("scrolls a large file listing without moving the chat or its close control", async ({
-    page,
-  }) => {
+  test("docks, resizes, maximizes and scrolls a large Files panel", async ({ page }) => {
+    await page.setViewportSize({ width: 1680, height: 1000 });
     // Own the fixture: a fresh personal workspace need not contain any chats.
     const response = await page.request.post("/api/conversations", {
       data: { title: "Workspace scroll regression" },
@@ -303,6 +306,7 @@ test.describe("desktop pointer controls", () => {
       throw new Error("Expected a created conversation");
     }
     const id = listingText(conversation.id);
+    let failed = false;
     try {
       // Files are intentionally disabled until a conversation has its first turn.
       const message = await page.request.post(`/api/conversations/${id}/messages`, {
@@ -330,17 +334,89 @@ test.describe("desktop pointer controls", () => {
           },
         }),
       );
-      await page.goto(`/chat?id=${encodeURIComponent(id)}`);
+      await page.goto(`/chat?id=${encodeURIComponent(id)}&sidebar=workspace`);
       const composer = page.getByRole("textbox", { name: "Type a message...", exact: true });
       await expect(composer).toBeVisible();
+      const expandConversations = page.getByRole("button", {
+        name: "Expand conversations sidebar",
+        exact: true,
+      });
+      const collapseConversations = page.getByRole("button", {
+        name: "Collapse conversations sidebar",
+        exact: true,
+      });
+      // Establish the wide-column starting point through the saved preference's own control.
+      await expect(expandConversations.or(collapseConversations)).toBeVisible();
+      if (await collapseConversations.isVisible()) await collapseConversations.click();
+      await expect(expandConversations).toBeVisible();
       await settleEntrances(page);
-      await page.getByRole("button", { name: /^Show the files/ }).click();
-      const panel = page
-        .getByRole("complementary")
-        .filter({ has: page.getByRole("button", { name: "Close the file panel" }) });
-      const close = panel.getByRole("button", { name: "Close the file panel" });
+      await page.getByRole("button", { name: "Open workspace", exact: true }).click();
+      await page.getByRole("tab", { name: "Files", exact: true }).click();
+      const panel = page.getByRole("tabpanel", { name: "Files", exact: true });
+      const close = panel.getByRole("button", { name: "Close workspace", exact: true });
       await expect(panel.getByRole("treeitem")).toHaveCount(120);
       await settleEntrances(page);
+
+      // The fork's workspace rail (48px, WorkspaceRail) sits at the chat
+      // surface's far right, between the docked panel and the surface edge,
+      // so the panel docks flush against the rail rather than the edge:
+      // upstream's rightGap == 0 assumes no rail. The rail is absent in the
+      // constrained overlay layout below, where it is not rendered, so its
+      // absence is reported as 0 rather than failing the geometry read.
+      // The geometry read must not go through the accessibility tree: while
+      // the conversations drawer (a modal dialog) is open, Radix removes the
+      // rest of the page from it, so getByRole cannot resolve the panel and
+      // the read blocks until the test times out. The data attribute resolves
+      // the same element regardless.
+      const panelGeometry = page.locator('[data-workspace-panel="files"]:visible');
+      const dockGeometry = () =>
+        panelGeometry.evaluate((element) => {
+          const surface = element.closest(".chat-surface");
+          const chat = surface?.getBoundingClientRect();
+          const container = element.parentElement?.getBoundingClientRect();
+          const railElement = surface?.querySelector<HTMLElement>('[data-tour="chat-workspace"]');
+          if (!chat || !container)
+            throw new Error("The Files panel has no chat surface or container");
+          const files = element.getBoundingClientRect();
+          const rail = railElement?.getBoundingClientRect();
+          return {
+            container: Math.round(container.width),
+            files: Math.round(files.width),
+            percentage: (100 * files.width) / container.width,
+            rightGap: Math.round(chat.right - files.right),
+            rail: rail ? Math.round(rail.width) : 0,
+            panelToRail: rail ? Math.round(rail.left - files.right) : 0,
+          };
+        });
+      const expectDocked = async (width: number) => {
+        await expect.poll(dockGeometry).toMatchObject({ files: width, rail: 48, panelToRail: 0 });
+        const geometry = await dockGeometry();
+        expect(geometry.rightGap).toBe(geometry.rail);
+      };
+      const resize = panel.getByRole("separator", { name: "Resize workspace" });
+      const maximize = panel.getByRole("button", { name: "Expand workspace", exact: true });
+      await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(55, 1);
+      const initialFiles = (await dockGeometry()).files;
+      await expectDocked(initialFiles);
+      // The pointer drag does not move the panel under synthetic mouse events
+      // (the failure video shows the panel edge unmoved through the whole
+      // drag), so resize with the separator's keyboard path, which the
+      // component supports first-class: ArrowLeft widens the panel by 2%.
+      await resize.press("ArrowLeft");
+      await resize.press("ArrowLeft");
+      await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(59, 0.5);
+      const resizedFiles = (await dockGeometry()).files;
+      await expectDocked(resizedFiles);
+      await clickCenter(page, maximize);
+      await expect.poll(async () => (await panel.boundingBox())?.width).toBe(1680);
+      await clickCenter(page, panel.getByRole("button", { name: "Dock workspace" }));
+      await expectDocked(resizedFiles);
+
+      await resize.press("Home");
+      await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(35, 1);
+      await resize.press("End");
+      await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(65, 1);
+
       const initialClose = await close.boundingBox();
       const before = await composer.boundingBox();
       const scrollport = panel.locator(".overflow-y-auto");
@@ -357,11 +433,87 @@ test.describe("desktop pointer controls", () => {
       await expect(panel.getByRole("treeitem").last()).toBeInViewport();
       expect(await close.boundingBox()).toEqual(initialClose);
       expect((await composer.boundingBox())?.y).toBe(before?.y);
+
+      // At this width expansion uses a drawer, preserving room for both panes.
+      await page.setViewportSize({ width: 1460, height: 1000 });
+      await expect(expandConversations).toBeVisible();
+      // The resize collapses the conversation list and re-lays out the docked
+      // panel; wait for the geometry to settle before capturing it, so a
+      // mid-transition read is not mistaken for a drawer-caused move.
+      let beforeDrawer = await dockGeometry();
+      await expect
+        .poll(async () => {
+          const next = await dockGeometry();
+          const stable = JSON.stringify(next) === JSON.stringify(beforeDrawer);
+          beforeDrawer = next;
+          return stable;
+        })
+        .toBe(true);
+      await expandConversations.click();
+      const conversations = page.getByRole("dialog", { name: "Chats", exact: true });
+      await expect(conversations).toBeVisible();
+      await expect(
+        conversations.getByRole("button", { name: "Workspace scroll regression", exact: true }),
+      ).toBeVisible();
+      try {
+        // Bounded so a mismatch still reports inside the test's own timeout
+        // instead of the test timing out on the poll.
+        await expect.poll(dockGeometry, { timeout: 5_000 }).toEqual(beforeDrawer);
+      } catch (error) {
+        // The poll's timeout message does not print the values; log both so a
+        // remaining mismatch names the field that moved.
+        console.log(
+          `desktop-controls drawer geometry changed: before=${JSON.stringify(beforeDrawer)} after=${JSON.stringify(await dockGeometry())}`,
+        );
+        throw error;
+      }
+      await conversations.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(expandConversations).toBeVisible();
+      await expect(resize).toBeVisible();
+      expect(beforeDrawer.container - beforeDrawer.files).toBeGreaterThanOrEqual(360);
+
+      // Only a genuinely narrow chat falls back to filling its own column.
+      await page.setViewportSize({ width: 900, height: 1000 });
+      await expect(maximize).toBeVisible();
+      await expect(resize).toBeHidden();
+      const constrained = await dockGeometry();
+      expect(constrained.container).toBeLessThan(900);
+      await expect
+        .poll(() =>
+          panel.evaluate((element) => {
+            const column = element.parentElement?.getBoundingClientRect();
+            if (!column) throw new Error("The workspace has no chat column");
+            const bounds = element.getBoundingClientRect();
+            return {
+              left: Math.round(bounds.left - column.left),
+              top: Math.round(bounds.top - column.top),
+              right: Math.round(column.right - bounds.right),
+              bottom: Math.round(column.bottom - bounds.bottom),
+            };
+          }),
+        )
+        .toEqual({ left: 0, top: 0, right: 0, bottom: 0 });
+      await clickCenter(page, maximize);
+      await expect
+        .poll(() => panel.boundingBox())
+        .toMatchObject({ x: 0, y: 0, width: 900, height: 1000 });
       await clickCenter(page, close);
       await expect(panel).toBeHidden();
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
-      const removed = await page.request.delete(`/api/conversations/${id}`);
-      expect(removed.ok()).toBe(true);
+      try {
+        const removed = await page.request.delete(`/api/conversations/${id}`, { timeout: 5_000 });
+        expect(removed.ok()).toBe(true);
+      } catch (cleanupError) {
+        if (!failed) throw cleanupError;
+        // Preserve the geometry/pointer failure when the timed-out page cannot clean up.
+        console.error(
+          "Conversation fixture cleanup failed after the original test failure",
+          cleanupError,
+        );
+      }
     }
   });
 });

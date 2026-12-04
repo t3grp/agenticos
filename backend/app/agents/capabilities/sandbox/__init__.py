@@ -106,6 +106,7 @@ class SandboxConfig(BaseModel):
             "is a reference. The connection decides whether that is a container on "
             "a host you run or a sandbox on a cloud provider or OpenSandbox server."
         ),
+        json_schema_extra={"x-resource": "sandbox_connection"},
     )
     # The default on every surface; a binding on one exposure may say otherwise. A
     # Slack thread is a conversation, a direct message keeps its own workspace, and a
@@ -126,7 +127,8 @@ class SandboxConfig(BaseModel):
         max_length=64,
         description=(
             "Optional provider-specific runtime override, up to 64 characters: "
-            "a sandboxd alias, E2B template, Daytona snapshot or OpenSandbox image. "
+            "a sandboxd alias, E2B template, Daytona snapshot, OpenSandbox image "
+            "or boxd snapshot. "
             "Empty uses the connection's default; configure longer OpenSandbox "
             "image references on the connection."
         ),

@@ -31,12 +31,46 @@ describe("buildNavLayout", () => {
     ]);
   });
 
+  it("groups visible pins in More order and keeps pin order within each section", () => {
+    const result = layout({ pinnedIds: ["skills", "workflows", "agents", "allApps"] });
+
+    expect(result.sidebarSections.map((section) => section.labelKey)).toEqual([
+      "apps",
+      "build",
+      "knowledge",
+    ]);
+    expect(result.sidebarSections.map((section) => ids(section.items))).toEqual([
+      ["allApps"],
+      ["workflows", "agents"],
+      ["skills"],
+    ]);
+  });
+
+  it("removes a section heading when its last pin is removed", () => {
+    const withPin = layout({ pinnedIds: ["skills"] });
+    expect(withPin.sidebarSections.map((section) => section.labelKey)).toContain("knowledge");
+
+    const withoutPin = layout({ pinnedIds: toggledPins(["skills"], "skills") });
+    expect(withoutPin.sidebarSections.map((section) => section.labelKey)).not.toContain(
+      "knowledge",
+    );
+  });
+
   it("ignores unknown ids, fixed ids and entries the caller may not see", () => {
     const result = layout({
       pinnedIds: ["retired", "chat", "agents", "skills"],
       isVisible: (item) => item.labelKey !== "skills",
     });
     expect(ids(result.pinned)).toEqual(["agents"]);
+  });
+
+  it("does not create headings for stale or hidden pins", () => {
+    const result = layout({
+      pinnedIds: ["retired", "skills"],
+      isVisible: (item) => item.labelKey !== "skills",
+    });
+
+    expect(result.sidebarSections).toEqual([]);
   });
 
   it("hides the admin entry from anyone who is not an admin, and never pins it for them", () => {
@@ -47,6 +81,7 @@ describe("buildNavLayout", () => {
     const admin = layout({ isAdmin: true, pinnedIds: ["adminOverview"] });
     expect(ids(admin.pinned)).toEqual(["adminOverview"]);
     expect(admin.more.at(-1)).toMatchObject({ labelKey: null });
+    expect(admin.sidebarSections.at(-1)).toMatchObject({ labelKey: null, items: admin.pinned });
   });
 
   it("groups More as the navigation table does, with no Monitoring group", () => {
@@ -69,6 +104,23 @@ describe("buildNavLayout", () => {
 
   it("shows the current page when it is neither fixed nor pinned", () => {
     expect(layout({ pathname: "/en/skills/abc" }).current?.labelKey).toBe("skills");
+  });
+
+  it("puts the unpinned current page under its section heading and removes it when leaving", () => {
+    const onSkills = layout({ pathname: "/skills/abc" });
+    expect(onSkills.sidebarSections.map((section) => section.labelKey)).toEqual(["knowledge"]);
+    expect(ids(onSkills.sidebarSections[0]!.items)).toEqual(["skills"]);
+
+    const afterLeaving = layout({ pathname: "/dashboard" });
+    expect(afterLeaving.sidebarSections).toEqual([]);
+  });
+
+  it("keeps pins and the current page together under one section heading", () => {
+    const result = layout({ pinnedIds: ["tables"], pathname: "/skills/abc" });
+
+    expect(result.sidebarSections).toHaveLength(1);
+    expect(result.sidebarSections[0]).toMatchObject({ labelKey: "knowledge" });
+    expect(ids(result.sidebarSections[0]!.items)).toEqual(["tables", "skills"]);
   });
 
   it.each([

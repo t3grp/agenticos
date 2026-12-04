@@ -17,22 +17,34 @@ import pytest
 from httpx import AsyncClient
 from starlette.responses import Response
 
-from app.api import deps
 from app.api.deps import get_redis, get_session_service
-from app.api.routes.v1 import oauth as oauth_routes
 from app.core.config import settings
 from app.core.oauth import oauth
-from app.core.security import verify_special_token, verify_token
+from app.core.security import verify_token
 from app.main import app
+from app.schemas.token import SignInToken
 from app.services.oauth_exchange import OAuthExchangeService
-from app.services.session import SessionService
-from app.services.user import UserService
+from app.services.user import OAuthAccount, UserService
 
 pytestmark = pytest.mark.anyio
 
 _CALLBACK = f"{settings.API_V1_STR}/oauth/google/callback"
 _OIDC_CALLBACK = f"{settings.API_V1_STR}/oauth/oidc/callback"
 _EXCHANGE = f"{settings.API_V1_STR}/oauth/exchange"
+
+
+def _user() -> SimpleNamespace:
+    return SimpleNamespace(id=uuid4(), is_active=True, credential_version=0, totp_secret=None)
+
+
+@pytest.fixture(autouse=True)
+def _account_already_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.mfa import MfaService
+
+    async def loaded(_service, user):
+        return user
+
+    monkeypatch.setattr(MfaService, "lock_sign_in", loaded)
 
 
 class _FakeRedis:
@@ -57,7 +69,7 @@ class _FakeRedis:
 async def test_a_code_redeems_its_pair_exactly_once() -> None:
     service = OAuthExchangeService(_FakeRedis())
     code = await service.issue(access_token="acc", refresh_token="ref")
-    assert await service.redeem(code) == ("acc", "ref")
+    assert await service.redeem(code) == SignInToken(access_token="acc", refresh_token="ref")
     assert await service.redeem(code) is None
 
 
@@ -66,10 +78,12 @@ async def test_an_unknown_code_redeems_to_none() -> None:
     assert await service.redeem("never-issued") is None
 
 
+@pytest.mark.parametrize("is_new_user", [False, True])
 async def test_the_callback_redirect_carries_a_code_not_the_tokens(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, is_new_user: bool
 ) -> None:
-    app.dependency_overrides[get_redis] = _FakeRedis
+    fake = _FakeRedis()
+    app.dependency_overrides[get_redis] = lambda: fake
     monkeypatch.setattr(
         oauth.google,
         "authorize_access_token",
@@ -81,8 +95,8 @@ async def test_the_callback_redirect_carries_a_code_not_the_tokens(
     )
     monkeypatch.setattr(
         UserService,
-        "get_or_create_oauth_user",
-        AsyncMock(return_value=SimpleNamespace(id=uuid4(), is_active=True)),
+        "get_or_create_oauth_account",
+        AsyncMock(return_value=OAuthAccount(_user(), is_new_user)),
     )
 
     resp = await client.get(_CALLBACK)
@@ -93,84 +107,44 @@ async def test_the_callback_redirect_carries_a_code_not_the_tokens(
     assert "access_token" not in location
     assert "refresh_token" not in location
 
+    code = parse_qs(urlparse(location).query)["code"][0]
+    tokens = await OAuthExchangeService(fake).redeem(code)
+    assert tokens is not None
+    assert tokens.is_new_user is is_new_user
 
-async def test_oidc_signin_for_totp_user_redirects_to_mfa_without_issuing_tokens(
+
+@pytest.mark.security
+async def test_the_callback_refresh_token_carries_the_accounts_credential_version(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The provider identity is only the first factor for an MFA-enabled user."""
-    user_id = uuid4()
-    monkeypatch.setattr(settings, "OIDC_GROUPS_CLAIM", "groups")
-    directory_sync = MagicMock()
-    directory_sync.admits = AsyncMock(return_value=True)
-    directory_sync.apply = AsyncMock()
-    app.dependency_overrides[deps.get_directory_sync_service] = lambda: directory_sync
+    """The refresh route refuses a token whose version is not the account's, so a
+    provider sign-in after a password change must mint the current one."""
     fake = _FakeRedis()
     app.dependency_overrides[get_redis] = lambda: fake
-    session_service = SessionService(MagicMock())
-    session_service.create_session = AsyncMock(return_value=SimpleNamespace(id=uuid4()))
-    app.dependency_overrides[get_session_service] = lambda: session_service
-    make_access = MagicMock(return_value="must-not-be-created")
-    make_refresh = MagicMock(return_value="must-not-be-created")
-    issue_code = AsyncMock()
-    monkeypatch.setattr(oauth_routes, "create_access_token", make_access)
-    monkeypatch.setattr(oauth_routes, "create_refresh_token", make_refresh)
-    monkeypatch.setattr(OAuthExchangeService, "issue", issue_code)
-    oidc_client = MagicMock()
-    oidc_client.authorize_access_token = AsyncMock(
-        return_value={
-            "userinfo": {
-                "sub": "s",
-                "email": "u@e.com",
-                "name": "U",
-                "email_verified": True,
-                "groups": ["admins"],
+    monkeypatch.setattr(
+        oauth.google,
+        "authorize_access_token",
+        AsyncMock(
+            return_value={
+                "userinfo": {"sub": "s", "email": "u@e.com", "name": "U", "email_verified": True}
             }
-        }
+        ),
     )
-    monkeypatch.setattr(oauth_routes, "sign_in_client", lambda provider: oidc_client)
-    oidc_user = SimpleNamespace(
-        id=user_id,
-        is_active=True,
-        totp_enabled=True,
-        credential_version=3,
-        created_at=None,
-        updated_at=None,
-    )
-    monkeypatch.setattr(UserService, "get_or_create_oauth_user", AsyncMock(return_value=oidc_user))
-
-    response = await client.get(_OIDC_CALLBACK)
-
-    assert response.status_code == 307
-    location = urlparse(response.headers["location"])
-    assert location.path == "/auth/callback"
-    assert location.query == ""
-    mfa_token = parse_qs(location.fragment)["mfa_token"][0]
-    payload = verify_special_token(mfa_token, expected_type="mfa")
-    assert payload is not None
-    assert payload["sub"] == str(user_id)
-    assert payload["cv"] == 3
-    assert payload["jti"]
-    directory_sync.apply.assert_not_awaited()
-    make_access.assert_not_called()
-    make_refresh.assert_not_called()
-    issue_code.assert_not_awaited()
-    session_service.create_session.assert_not_awaited()
-
-    auth_user_service = MagicMock()
-    auth_user_service.get_by_id = AsyncMock(return_value=oidc_user)
-    auth_mfa_service = MagicMock()
-    auth_mfa_service.verify_challenge = AsyncMock(return_value=True)
-    app.dependency_overrides[deps.get_user_service] = lambda: auth_user_service
-    app.dependency_overrides[deps.get_mfa_service] = lambda: auth_mfa_service
-
-    verified = await client.post(
-        f"{settings.API_V1_STR}/auth/mfa/verify",
-        json={"mfa_token": mfa_token, "code": "123456"},
+    user = _user()
+    user.credential_version = 3
+    monkeypatch.setattr(
+        UserService,
+        "get_or_create_oauth_account",
+        AsyncMock(return_value=OAuthAccount(user, False)),
     )
 
-    assert verified.status_code == 200
-    directory_sync.apply.assert_awaited_once_with(user_id, frozenset({"admins"}), provider="oidc")
-    assert not any(key.startswith("auth:mfa:oauth:") for key in fake._store)
+    resp = await client.get(_CALLBACK)
+
+    code = parse_qs(urlparse(resp.headers["location"]).query)["code"][0]
+    tokens = await OAuthExchangeService(fake).redeem(code)
+    assert tokens is not None
+    payload = verify_token(tokens.refresh_token)
+    assert payload is not None and payload["cv"] == 3
 
 
 async def test_exchange_returns_the_pair_for_a_valid_code(client: AsyncClient) -> None:
@@ -215,8 +189,8 @@ async def test_the_oauth_login_binds_its_access_token_to_a_session(
     )
     monkeypatch.setattr(
         UserService,
-        "get_or_create_oauth_user",
-        AsyncMock(return_value=SimpleNamespace(id=uuid4(), is_active=True)),
+        "get_or_create_oauth_account",
+        AsyncMock(return_value=OAuthAccount(_user(), False)),
     )
 
     redirect = await client.get(_CALLBACK)
@@ -250,8 +224,8 @@ async def test_a_failed_code_issue_leaves_no_session_row(
     )
     monkeypatch.setattr(
         UserService,
-        "get_or_create_oauth_user",
-        AsyncMock(return_value=SimpleNamespace(id=uuid4(), is_active=True)),
+        "get_or_create_oauth_account",
+        AsyncMock(return_value=OAuthAccount(_user(), False)),
     )
     monkeypatch.setattr(
         OAuthExchangeService, "issue", AsyncMock(side_effect=RuntimeError("exchange store down"))
@@ -283,8 +257,8 @@ async def test_a_desktop_sign_in_returns_through_the_deep_link(
     )
     monkeypatch.setattr(
         UserService,
-        "get_or_create_oauth_user",
-        AsyncMock(return_value=SimpleNamespace(id=uuid4(), is_active=True)),
+        "get_or_create_oauth_account",
+        AsyncMock(return_value=OAuthAccount(_user(), False)),
     )
     started = AsyncMock(return_value=Response(status_code=302))
     monkeypatch.setattr(oauth.google, "authorize_redirect", started)
@@ -327,8 +301,8 @@ async def test_a_second_sign_in_does_not_steal_the_first_ones_destination(
     )
     monkeypatch.setattr(
         UserService,
-        "get_or_create_oauth_user",
-        AsyncMock(return_value=SimpleNamespace(id=uuid4(), is_active=True)),
+        "get_or_create_oauth_account",
+        AsyncMock(return_value=OAuthAccount(_user(), False)),
     )
     started = AsyncMock(return_value=Response(status_code=302))
     monkeypatch.setattr(oauth.google, "authorize_redirect", started)
@@ -362,8 +336,8 @@ async def test_a_callback_with_no_state_goes_to_the_console(
     )
     monkeypatch.setattr(
         UserService,
-        "get_or_create_oauth_user",
-        AsyncMock(return_value=SimpleNamespace(id=uuid4(), is_active=True)),
+        "get_or_create_oauth_account",
+        AsyncMock(return_value=OAuthAccount(_user(), False)),
     )
     monkeypatch.setattr(
         oauth.google, "authorize_redirect", AsyncMock(return_value=Response(status_code=302))
@@ -386,8 +360,8 @@ async def test_an_ordinary_sign_in_still_returns_to_the_console(
     )
     monkeypatch.setattr(
         UserService,
-        "get_or_create_oauth_user",
-        AsyncMock(return_value=SimpleNamespace(id=uuid4(), is_active=True)),
+        "get_or_create_oauth_account",
+        AsyncMock(return_value=OAuthAccount(_user(), False)),
     )
 
     redirect = await client.get(_CALLBACK)
@@ -409,8 +383,8 @@ async def test_the_return_scheme_is_the_deployments_not_the_callers(
     )
     monkeypatch.setattr(
         UserService,
-        "get_or_create_oauth_user",
-        AsyncMock(return_value=SimpleNamespace(id=uuid4(), is_active=True)),
+        "get_or_create_oauth_account",
+        AsyncMock(return_value=OAuthAccount(_user(), False)),
     )
 
     redirect = await client.get(f"{_CALLBACK}?client=desktop&scheme=evil")
@@ -430,7 +404,9 @@ async def test_native_proof_rejects_an_intercepted_code_without_consuming_it():
     assert await service.redeem(code, code_verifier=challenge) is None
     assert await service.redeem(code, code_verifier="x" * 43) is None
     assert await service.redeem(code, code_verifier="invalid") is None
-    assert await service.redeem(code, code_verifier=verifier) == ("access", "refresh")
+    assert await service.redeem(code, code_verifier=verifier) == SignInToken(
+        access_token="access", refresh_token="refresh"
+    )
     assert await service.redeem(code, code_verifier=verifier) is None
 
 
@@ -452,7 +428,7 @@ async def test_concurrent_native_redemption_has_exactly_one_winner():
     service = OAuthExchangeService(RacingRedis())
     code = await service.issue(access_token="access", refresh_token="refresh")
     answers = await asyncio.gather(service.redeem(code), service.redeem(code))
-    assert answers.count(("access", "refresh")) == 1
+    assert answers.count(SignInToken(access_token="access", refresh_token="refresh")) == 1
     assert answers.count(None) == 1
 
 
@@ -485,3 +461,119 @@ async def test_a_changed_cache_value_is_not_redeemed_using_an_earlier_proof():
     service = OAuthExchangeService(ChangedRedis())
     code = await service.issue(access_token="access", refresh_token="refresh")
     assert await service.redeem(code) is None
+
+
+@pytest.mark.parametrize("is_new_user", [False, True])
+async def test_exchange_preserves_trusted_account_creation(
+    client: AsyncClient, is_new_user: bool
+) -> None:
+    fake = _FakeRedis()
+    app.dependency_overrides[get_redis] = lambda: fake
+    code = await OAuthExchangeService(fake).issue(
+        access_token="acc", refresh_token="ref", is_new_user=is_new_user
+    )
+    response = await client.post(_EXCHANGE, json={"code": code, "is_new_user": not is_new_user})
+    assert response.status_code == 200
+    assert response.json()["is_new_user"] is is_new_user
+    replay = await client.post(_EXCHANGE, json={"code": code})
+    assert replay.status_code == 401
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("acr", [None, "password", "urn:example:mfa"])
+async def test_oidc_mfa_requires_the_configured_id_token_context(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, acr: str | None
+) -> None:
+    from app.api.routes.v1 import oauth as route
+
+    monkeypatch.setattr(settings, "OIDC_REQUIRED_ACR_VALUES", "urn:example:mfa urn:example:strong")
+    provider = MagicMock(
+        authorize_access_token=AsyncMock(
+            return_value={"id_token": "verified-by-authlib", "userinfo": {"sub": "u", "acr": acr}}
+        ),
+        userinfo=AsyncMock(
+            return_value={
+                "sub": "u",
+                "email": "user@example.com",
+                "email_verified": True,
+                "acr": "urn:example:mfa",
+            }
+        ),
+        authorize_redirect=AsyncMock(return_value=Response(status_code=307)),
+    )
+    monkeypatch.setattr(route, "sign_in_client", lambda _name: provider)
+    account = AsyncMock(return_value=OAuthAccount(_user(), False))
+    monkeypatch.setattr(UserService, "get_or_create_oauth_account", account)
+    fake = _FakeRedis()
+    app.dependency_overrides[get_redis] = lambda: fake
+    sessions = MagicMock(create_session=AsyncMock())
+    app.dependency_overrides[get_session_service] = lambda: sessions
+
+    await client.get(f"{settings.API_V1_STR}/oauth/oidc/login")
+    assert (
+        provider.authorize_redirect.await_args.kwargs["acr_values"]
+        == "urn:example:mfa urn:example:strong"
+    )
+    response = await client.get(f"{settings.API_V1_STR}/oauth/oidc/callback")
+    location = response.headers["location"]
+
+    if acr == "urn:example:mfa":
+        assert "code=" in location
+        account.assert_awaited_once()
+        sessions.create_session.assert_awaited_once()
+        assert sessions.create_session.await_args.kwargs["signed_in"] is True
+        assert sessions.create_session.await_args.kwargs["mfa_method"] == "oidc"
+    else:
+        assert "error=" in location
+        assert "code=" not in location
+        provider.userinfo.assert_not_awaited()
+        account.assert_not_awaited()
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    ("provider", "id_subject", "profile_subject", "accept"),
+    [
+        ("google", "u", "u", False),
+        ("oidc", "u", "different-account", False),
+        ("oidc", "u", "u", True),
+    ],
+)
+async def test_external_sign_in_for_an_enrolled_account_requires_matching_mfa_proof(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    id_subject: str,
+    profile_subject: str,
+    accept: bool,
+) -> None:
+    from app.api.routes.v1 import oauth as route
+
+    monkeypatch.setattr(settings, "OIDC_REQUIRED_ACR_VALUES", "urn:example:mfa")
+    provider_client = MagicMock(
+        authorize_access_token=AsyncMock(
+            return_value={
+                "id_token": "verified-by-authlib",
+                "userinfo": {"sub": id_subject, "acr": "urn:example:mfa"},
+            }
+        ),
+        userinfo=AsyncMock(
+            return_value={
+                "sub": profile_subject,
+                "email": "user@example.com",
+                "email_verified": True,
+            }
+        ),
+    )
+    monkeypatch.setattr(route, "sign_in_client", lambda _name: provider_client)
+    member = _user()
+    member.totp_secret = "vault-envelope"
+    account = AsyncMock(return_value=OAuthAccount(member, False))
+    monkeypatch.setattr(UserService, "get_or_create_oauth_account", account)
+    fake = _FakeRedis()
+    app.dependency_overrides[get_redis] = lambda: fake
+
+    response = await client.get(f"{settings.API_V1_STR}/oauth/{provider}/callback")
+    assert ("code=" in response.headers["location"]) == accept
+    if not accept:
+        assert not fake._store

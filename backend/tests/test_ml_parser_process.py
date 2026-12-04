@@ -19,6 +19,27 @@ pytestmark = [
 ]
 
 
+def _process_exited(pid: int) -> bool:
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z"
+    except FileNotFoundError, ProcessLookupError:
+        # Reaping may remove the proc entry while it is being opened or read.
+        return True
+
+
+def _pptx() -> bytes:
+    """A real, minimal deck: the OOXML zip guard runs before the converter."""
+    import io
+
+    from pptx import Presentation
+
+    presentation = Presentation()
+    presentation.slides.add_slide(presentation.slide_layouts[6])
+    buffer = io.BytesIO()
+    presentation.save(buffer)
+    return buffer.getvalue()
+
+
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_office_descendants_and_profiles_do_not_survive_the_parse(
     tmp_path: Path,
@@ -36,6 +57,12 @@ async def test_office_descendants_and_profiles_do_not_survive_the_parse(
         encoding="utf-8",
     )
     command.chmod(0o700)
+    # `soffice_command` looks for `libreoffice` first: a host with a real
+    # LibreOffice would shadow a lone `soffice` fake, so both names point
+    # at the same script.
+    libreoffice = tmp_path / "libreoffice"
+    libreoffice.write_text(command.read_text(encoding="utf-8"), encoding="utf-8")
+    libreoffice.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
     monkeypatch.setattr(parsing, "PARSE_TIMEOUT_SECONDS", 8.0)
     workspace = tmp_path / "workspace"
@@ -45,7 +72,10 @@ async def test_office_descendants_and_profiles_do_not_survive_the_parse(
         return str(workspace)
 
     monkeypatch.setattr(parsing.tempfile, "mkdtemp", make_workspace)
-    task = asyncio.create_task(parsing.analyze(b"office input", "slides.pptx", parser="liteparse"))
+    # Upstream's OOXML zip guard runs before the converter, so the input has
+    # to be a real archive: arbitrary bytes are refused as a bad file before
+    # `soffice` is ever spawned.
+    task = asyncio.create_task(parsing.analyze(_pptx(), "slides.pptx", parser="liteparse"))
     try:
         async with asyncio.timeout(6):
             while not record.exists():
@@ -62,12 +92,11 @@ async def test_office_descendants_and_profiles_do_not_survive_the_parse(
             await task
         assert not workspace.exists()
         for pid in (data["pid"], data["child"]):
-            state = Path(f"/proc/{pid}/stat")
             for _ in range(50):
-                if not state.exists() or state.read_text().split()[2] == "Z":
+                if _process_exited(pid):
                     break
                 await asyncio.sleep(0.02)
-            assert not state.exists() or state.read_text().split()[2] == "Z"
+            assert _process_exited(pid)
     finally:
         if not task.done():
             task.cancel()
