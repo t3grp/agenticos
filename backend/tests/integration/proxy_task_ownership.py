@@ -11,6 +11,10 @@ class PumpDrainTimeout(TimeoutError):
         self.pending = pending
 
 
+def _raise_pump_failures(errors):
+    raise BaseExceptionGroup("synthetic pump failures", errors)
+
+
 def accept_boot_refusal(state, stage, error):
     identity = state.get("identity")
     if (
@@ -84,7 +88,7 @@ async def pump_both(first, second):
         if pending:
             errors.append(PumpDrainTimeout(pending))
         if errors:
-            raise BaseExceptionGroup("synthetic pump failures", errors)
+            _raise_pump_failures(errors)
     except BaseException as original:
         for task in tasks:
             if not task.done():

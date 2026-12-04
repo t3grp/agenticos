@@ -21,13 +21,13 @@ from app.services.whatsapp_personal_linking import (
     WhatsAppPersonalLinkingService,
 )
 from app.worker.jobs import StartWhatsAppPersonal
-from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
 from tests.integration.proxy_task_ownership import (
     RouteFirstSend,
     accept_boot_refusal,
     close_writers_preserving_error,
     pump_both,
 )
+from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
 from tests.integration.workflow_run_support import seed_member
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]

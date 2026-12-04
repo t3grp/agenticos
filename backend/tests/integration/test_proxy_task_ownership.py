@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from tests.integration.proxy_task_ownership import (
-    PumpDrainTimeout,
     ProxyTasks,
+    PumpDrainTimeout,
     RouteFirstSend,
     accept_boot_refusal,
     close_one_shot_writer,
