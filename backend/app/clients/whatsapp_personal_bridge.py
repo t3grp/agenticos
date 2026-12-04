@@ -13,6 +13,8 @@ _MIN_SECRET_BYTES = 32
 # worker can resume after the tombstone expires or after a bridge restart, so
 # starts stay disabled until durable bridge-side generation authorization lands.
 _DURABLE_START_FENCING_IMPLEMENTED = False
+# No production ownership topology has been independently verified.
+_LOCAL_ERASURE_BOUNDARY_VERIFIED = False
 
 
 class WhatsAppPersonalBridgeError(Exception):
@@ -96,6 +98,46 @@ class WhatsAppPersonalBridgeClient:
             raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
         if response.status_code not in {200, 202}:
             raise WhatsAppPersonalBridgeError("bridge_unavailable")
+
+    async def local_revocation_closed(self, account_id: UUID, generation: UUID) -> bool:
+        """Accept only a current-boot, generation-bound durable local closure proof."""
+        origin = _origin(starting=False)
+        try:
+            async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
+                boot_response = await client.get(
+                    f"{origin}/internal/v1/boot", headers=self._headers()
+                )
+                if boot_response.status_code != 200:
+                    return False
+                try:
+                    boot = str(UUID(boot_response.json()["boot_id"]))
+                except ValueError, KeyError, TypeError:
+                    return False
+                response = await client.post(
+                    f"{origin}/internal/v1/accounts/{account_id}/stop",
+                    headers=self._headers(),
+                    json={
+                        "generation": str(generation),
+                        "logout": True,
+                        "boot_id": boot,
+                        "local_proof": True,
+                    },
+                )
+        except httpx.HTTPError:
+            return False
+        if response.status_code != 200:
+            return False
+        try:
+            proof = response.json()
+        except ValueError:
+            return False
+        return _LOCAL_ERASURE_BOUNDARY_VERIFIED and proof == {
+            "account_id": str(account_id),
+            "generation": str(generation),
+            "boot_id": boot,
+            "revocation": "fsynced",
+            "closure": "tracked_closed",
+        }
 
     async def stop(
         self,

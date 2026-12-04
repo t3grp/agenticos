@@ -273,7 +273,7 @@ class WhatsAppPersonalLinkingService:
         user_id, _ = await self._owner(ctx, lock=True)
         if not confirmed:
             raise BadRequestError(message="Confirm manual removal from WhatsApp Linked devices")
-        await cleanup_repo.owner_account(
+        account = await cleanup_repo.owner_account(
             self.db,
             organization_id=ctx.organization_id,
             user_id=user_id,
@@ -291,9 +291,32 @@ class WhatsAppPersonalLinkingService:
             "manual_removal_required",
         }:
             raise ConflictError(message="There is no pending WhatsApp cleanup to erase")
-        # A manual WhatsApp removal is not proof that a paused bridge process
-        # has closed its socket. Preserve the cleanup until that proof exists.
-        raise ConflictError(message="WhatsApp unlink is awaiting local socket closure")
+        try:
+            locally_closed = await WhatsAppPersonalBridgeClient().local_revocation_closed(
+                cleanup.account_id, cleanup.generation
+            )
+        except WhatsAppPersonalBridgeError:
+            locally_closed = False
+        if not locally_closed:
+            raise ConflictError(message="WhatsApp unlink is awaiting local socket closure")
+        if account is not None and account.id == cleanup.account_id:
+            if (
+                account.state != "disconnected"
+                or (account.cleanup_generation or account.authorization_generation)
+                != cleanup.generation
+            ):
+                raise ConflictError(message="WhatsApp cleanup generation changed")
+            await self._delete_account(account)
+            # The delete trigger preserves retry material; refresh before erasing it.
+            await self.db.refresh(cleanup)
+        cleanup.auth_state_encrypted = None
+        cleanup.status = "local_erased"
+        cleanup.last_error_code = None
+        cleanup.next_attempt_at = None
+        cleanup.expires_at = datetime.now(UTC) + _TOMBSTONE_RETENTION
+        from app.schemas.whatsapp_personal import WhatsAppPersonalEraseAccepted
+
+        return WhatsAppPersonalEraseAccepted()
 
     async def _begin_unlink(
         self, account: WhatsAppPersonalAccount

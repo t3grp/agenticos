@@ -618,3 +618,45 @@ test('logout racing a local stop never reports remote removal as confirmed', asy
   assert.deepEqual(await localStop,{state:'stopped'});
   assert.deepEqual(await logout,{state:'pending',request_sent:false});
 });
+
+test('local proof binds a durable revoke to a physically closed tracked socket', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-proof-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  t.after(() => { journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const ev = new EventEmitter();
+  const ws = Object.assign(new EventEmitter(), {isClosed:false,isClosing:true,close() {}});
+  const bridge = new Bridge(auth,async () => {}, () => ({
+    ev,ws,user:{id:owner},async logout() { throw new Error('must not logout'); },
+    end() {},async sendMessage() { return {}; }
+  }) as unknown as ReturnType<typeof defaultSocket>,5,journal);
+  assert.equal(await bridge.localRevocationProof(other,generation,journal.boot),undefined);
+  await bridge.start(account,generation,null,[],journal.boot);
+  await assert.rejects(bridge.localRevocationProof(account,generation,other));
+  assert.equal(await bridge.localRevocationProof(account,generation,journal.boot),undefined);
+  ws.isClosed = true; ws.isClosing = false; ws.emit('close');
+  assert.deepEqual(await bridge.localRevocationProof(account,generation,journal.boot),{
+    account_id:account,generation,boot_id:journal.boot,revocation:'fsynced',closure:'tracked_closed'
+  });
+  assert.equal(await bridge.localRevocationProof(account,other,journal.boot),undefined);
+  assert.match(readFileSync(path,'utf8'), /"operation":"revoke"/);
+});
+
+test('control returns unknown for an untracked generation and rejects a stale boot', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-http-proof-'));
+  const path = join(dir,'journal'); writeFileSync(path,'');
+  const journal = new CommandJournal(path);
+  const {bridge} = fixture(undefined,journal);
+  const server = controlServer(bridge,auth,journal).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(() => { server.close(); journal.close(); rmSync(dir,{recursive:true,force:true}); });
+  const address = server.address(); assert.ok(address && typeof address !== 'string');
+  const url = `http://127.0.0.1:${address.port}/internal/v1/accounts/${account}/stop`;
+  const headers = {authorization:`Bearer ${auth}`,'content-type':'application/json'};
+  const post = (boot: string) => fetch(url,{method:'POST',headers,
+    body:JSON.stringify({generation,logout:true,boot_id:boot,local_proof:true})});
+  assert.equal((await post(other)).status,409);
+  const response = await post(journal.boot);
+  assert.equal(response.status,202);
+  assert.deepEqual(await response.json(),{state:'pending'});
+});

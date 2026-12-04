@@ -86,7 +86,9 @@ async def test_bridge_stop_refuses_before_network_when_disabled(monkeypatch):
 
 async def test_manual_removal_does_not_confirm_unlink_without_socket_closure(monkeypatch):
     ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner")
-    cleanup = SimpleNamespace(status="pending", auth_state_encrypted="synthetic")
+    cleanup = SimpleNamespace(
+        status="pending", auth_state_encrypted="synthetic", account_id=uuid4(), generation=uuid4()
+    )
     service = linking.WhatsAppPersonalLinkingService(AsyncMock())
     service._owner = AsyncMock(return_value=(ctx.user_id, True))
     monkeypatch.setattr(cleanup_repo, "owner_account", AsyncMock(return_value=None))

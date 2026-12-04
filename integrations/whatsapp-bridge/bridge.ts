@@ -23,6 +23,7 @@ type Socket = Pick<ReturnType<typeof defaultSocket>, 'ev'|'user'|'sendMessage'|'
 type SocketFactory = (state: AuthenticationState) => Socket;
 type Callback = (route: 'auth-state'|'status'|'message', body: Record<string, unknown>) => Promise<void>;
 type StopOutcome = { state: 'stopped' } | { state: 'pending'; request_sent: boolean };
+export type LocalProof = {account_id:string; generation:string; boot_id:string; revocation:'fsynced'; closure:'tracked_closed'};
 type Session = {
   account: string; generation: string; allowed: Set<string>; admittedChats: Set<string>;
   contacts: Map<string, string>; auth: ReturnType<typeof memoryAuth>;
@@ -52,6 +53,7 @@ export class Bridge {
   private readonly cleanups = new Map<string, Map<string, Cleanup>>();
   private readonly revoked = new Set<string>();
   private readonly closingSockets = new WeakMap<Socket, Promise<boolean>>();
+  private readonly closedGenerations = new Set<string>();
   constructor(
     secret: string, callback: Callback, factory: SocketFactory = defaultSocket,
     logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS, journal?: CommandJournal
@@ -97,6 +99,7 @@ export class Bridge {
       existing.allowed = new Set(allowed);
       return;
     }
+    this.closedGenerations.delete(key);
     const s: Session = {
       account, generation, allowed: new Set(allowed), contacts: new Map(), admittedChats: new Set(),
       open: false, retries: 0, lastSent: 0, busy: false,
@@ -117,6 +120,7 @@ export class Bridge {
     void this.stopInner(s.account,s.generation,false);
   }
   private openSocket(s: Session): Socket {
+    this.closedGenerations.delete(this.generationKey(s.account,s.generation));
     const socket = this.factory(s.auth.state);
     s.socket = socket;
     return socket;
@@ -306,7 +310,9 @@ export class Bridge {
     });
   }
   private async closeSessionSocket(s: Session): Promise<boolean> {
-    if (s.socket && !await this.closeSocket(s.socket)) return false;
+    const socket = s.socket;
+    if (socket && !await this.closeSocket(socket)) return false;
+    if (socket) this.closedGenerations.add(this.generationKey(s.account,s.generation));
     s.open = false;
     s.socket = undefined;
     return true;
@@ -368,6 +374,17 @@ export class Bridge {
     if (logout && this.journal) return this.journal.revoke(account,generation,boot ?? '',
       () => this.stopInner(account,generation,logout,saved));
     return this.stopInner(account,generation,logout,saved);
+  }
+  async localRevocationProof(account: string, generation: string, boot: string): Promise<LocalProof | undefined> {
+    if (!this.journal) return;
+    account = account.toLowerCase(); generation = generation.toLowerCase(); boot = boot.toLowerCase();
+    return this.journal.revoke(account,generation,boot,async () => {
+      await this.stopInner(account,generation,false);
+      if (this.sessions.get(account)?.generation === generation ||
+          this.cleanups.get(account)?.has(generation) ||
+          !this.closedGenerations.has(this.generationKey(account,generation))) return;
+      return {account_id:account,generation,boot_id:boot,revocation:'fsynced',closure:'tracked_closed'};
+    });
   }
   private async stopInner(account: string, generation: string, logout: boolean, saved?: object|null): Promise<StopOutcome> {
     if (logout) this.revoked.add(this.generationKey(account,generation));

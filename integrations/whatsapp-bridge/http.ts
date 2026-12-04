@@ -85,6 +85,11 @@ export function controlServer(bridge: Bridge, secret: string, journal?: CommandJ
         if (saved != null && !record(saved)) throw new Refused(400);
         if (!journal || !bridge.ownsJournal(journal) || !data.logout) throw new Refused(503);
         const boot = uuid(data.boot_id);
+        if (data.local_proof === true) {
+          const proof = await bridge.localRevocationProof(account,generation,boot);
+          return reply(res,proof ? 200 : 202,proof ?? {state:'pending'});
+        }
+        if (data.local_proof !== undefined && data.local_proof !== false) throw new Refused(400);
         const outcome = await bridge.stop(account,generation,data.logout,saved,boot);
         return reply(res,outcome.state === 'pending' ? 202 : 200,outcome);
       }

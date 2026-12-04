@@ -51,3 +51,45 @@ async def test_unbound_logged_out_response_does_not_confirm_cleanup(monkeypatch)
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
     assert not await bridge.WhatsAppPersonalBridgeClient().stop(uuid4(), uuid4(), None)
+
+
+@pytest.mark.parametrize(
+    "bad_field", [None, "account_id", "generation", "boot_id", "revocation", "closure"]
+)
+async def test_local_proof_requires_exact_binding(monkeypatch, bad_field):
+    boot, account, generation = uuid4(), uuid4(), uuid4()
+    proof = {
+        "account_id": str(account),
+        "generation": str(generation),
+        "boot_id": str(boot),
+        "revocation": "fsynced",
+        "closure": "tracked_closed",
+    }
+    if bad_field:
+        proof[bad_field] = "unknown"
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"boot_id": str(boot)})
+        return httpx.Response(200, json=proof)
+
+    new_client = httpx.AsyncClient
+    client = new_client(transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(bridge.httpx, "AsyncClient", lambda **kwargs: client)
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr("x" * 32))
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
+    # Only the synthetic test asserts a verified ownership boundary.
+    monkeypatch.setattr(bridge, "_LOCAL_ERASURE_BOUNDARY_VERIFIED", True)
+    result = await bridge.WhatsAppPersonalBridgeClient().local_revocation_closed(
+        account, generation
+    )
+    assert result is (bad_field is None)
+    if bad_field is None:
+        monkeypatch.setattr(bridge, "_LOCAL_ERASURE_BOUNDARY_VERIFIED", False)
+        client = new_client(transport=httpx.MockTransport(reply))
+        monkeypatch.setattr(bridge.httpx, "AsyncClient", lambda **kwargs: client)
+        assert not await bridge.WhatsAppPersonalBridgeClient().local_revocation_closed(
+            account, generation
+        )

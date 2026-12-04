@@ -662,3 +662,47 @@ async def test_sweep_retains_expired_unconfirmed_cleanup(db, monkeypatch):
     assert cleanup.expires_at > datetime.now(UTC)
     assert cleanup.next_attempt_at is not None
     assert cleanup.id in queued
+
+
+@pytest.mark.parametrize("local_proof", [False, True])
+async def test_manual_erasure_requires_bound_local_closure_even_with_corrupt_expired_auth(
+    db: AsyncSession, monkeypatch, local_proof: bool
+):
+    import app.services.whatsapp_personal_linking as linking
+
+    owner, org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db,
+        organization_id=org.id,
+        user_id=owner.id,
+        consent_version="synthetic-test-v1",
+        token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.state = "authenticated"
+    account.auth_state_encrypted = "corrupt-synthetic-ciphertext"
+    ctx = AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
+    service = WhatsAppPersonalLinkingService(db)
+    cleanup = await service._begin_unlink(account)
+    assert cleanup is not None
+    cleanup.expires_at = datetime.now(UTC) - timedelta(days=1)
+    account_id, generation = account.id, cleanup.generation
+
+    async def verify(_self, actual_account, actual_generation):
+        assert (actual_account, actual_generation) == (account_id, generation)
+        return local_proof
+
+    monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "local_revocation_closed", verify)
+    if not local_proof:
+        with pytest.raises(ConflictError, match="awaiting local socket closure"):
+            await service.erase_locally(ctx, confirmed=True)
+        assert cleanup.auth_state_encrypted == "corrupt-synthetic-ciphertext"
+        return
+    result = await service.erase_locally(ctx, confirmed=True)
+    await db.flush()
+    await db.refresh(cleanup)
+    assert result.unlink_status == "local_erased"
+    assert cleanup.auth_state_encrypted is None
+    assert cleanup.status == "local_erased"
+    assert cleanup.generation == generation
+    assert await cleanup_repo.owner_account(db, organization_id=org.id, user_id=owner.id) is None
