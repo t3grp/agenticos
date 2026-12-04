@@ -21,7 +21,7 @@ class WhatsAppPersonalCleanup(Base, TimestampMixin):
     This record deliberately has no foreign keys to the owner, membership,
     organization, or account: a member or organization removal must not cascade
     away the only state that can still log out a device. Auth state is Vault
-    ciphertext, never plaintext, and is erased on confirmation or expiry.
+    ciphertext, never plaintext, and remains until closure and revocation are proven.
     """
 
     __tablename__ = "whatsapp_personal_cleanups"

@@ -528,9 +528,14 @@ async def test_expired_cleanup_keeps_snapshot_and_retries_without_closure_proof(
 
     owner, org = await seed_member(db)
     cleanup = WhatsAppPersonalCleanup(
-        organization_id=org.id, owner_user_id=owner.id, account_id=uuid4(),
-        generation=uuid4(), secret_key_version=1, status="failed",
-        auth_state_encrypted="synthetic-envelope", next_attempt_at=datetime.now(UTC) - timedelta(seconds=1),
+        organization_id=org.id,
+        owner_user_id=owner.id,
+        account_id=uuid4(),
+        generation=uuid4(),
+        secret_key_version=1,
+        status="failed",
+        auth_state_encrypted="synthetic-envelope",
+        next_attempt_at=datetime.now(UTC) - timedelta(seconds=1),
         expires_at=datetime.now(UTC) - timedelta(days=1),
     )
     db.add(cleanup)
@@ -542,13 +547,19 @@ async def test_expired_cleanup_keeps_snapshot_and_retries_without_closure_proof(
 
     monkeypatch.setattr(linking, "_worker_db_context", worker_db)
     monkeypatch.setattr(linking, "unseal", lambda *args, **kwargs: "{}")
+
     async def pending(*args, **kwargs):
         return False
+
     monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "stop", pending)
-    await WhatsAppPersonalCleanupService().stop(StopWhatsAppPersonal(
-        cleanup_id=cleanup.id, account_id=cleanup.account_id,
-        organization_id=cleanup.organization_id, generation=cleanup.generation,
-    ))
+    await WhatsAppPersonalCleanupService().stop(
+        StopWhatsAppPersonal(
+            cleanup_id=cleanup.id,
+            account_id=cleanup.account_id,
+            organization_id=cleanup.organization_id,
+            generation=cleanup.generation,
+        )
+    )
     assert cleanup.auth_state_encrypted == "synthetic-envelope"
     assert cleanup.status == "failed"
     assert cleanup.expires_at > datetime.now(UTC)
@@ -560,9 +571,14 @@ async def test_sweep_retains_expired_unconfirmed_cleanup(db, monkeypatch):
 
     owner, org = await seed_member(db)
     cleanup = WhatsAppPersonalCleanup(
-        organization_id=org.id, owner_user_id=owner.id, account_id=uuid4(),
-        generation=uuid4(), secret_key_version=1, status="failed",
-        auth_state_encrypted="synthetic-envelope", next_attempt_at=None,
+        organization_id=org.id,
+        owner_user_id=owner.id,
+        account_id=uuid4(),
+        generation=uuid4(),
+        secret_key_version=1,
+        status="failed",
+        auth_state_encrypted="synthetic-envelope",
+        next_attempt_at=None,
         expires_at=datetime.now(UTC) - timedelta(days=1),
     )
     db.add(cleanup)
@@ -573,8 +589,10 @@ async def test_sweep_retains_expired_unconfirmed_cleanup(db, monkeypatch):
         yield db
 
     queued = []
+
     async def queue(_self, item):
         queued.append(item.id)
+
     monkeypatch.setattr(linking, "_worker_db_context", worker_db)
     monkeypatch.setattr(linking.WhatsAppPersonalLinkingService, "_queue_stop", queue)
     await WhatsAppPersonalCleanupService().sweep()
