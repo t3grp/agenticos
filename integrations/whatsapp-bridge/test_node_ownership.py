@@ -62,6 +62,20 @@ class NodeOwnershipTests(unittest.TestCase):
             extra_groups=[],
         )
 
+    def assert_socket_created(self, child):
+        ready = bool(select.select([child.stdout], [], [], 10)[0])
+        marker = child.stdout.readline().strip() if ready else b""
+        if marker != b"synthetic-socket-created":
+            try:
+                child.wait(timeout=1 if ready else 0)
+            except subprocess.TimeoutExpired:
+                child.kill()
+            _, stderr = child.communicate(timeout=5)
+            self.assertEqual(
+                marker, b"synthetic-socket-created",
+                f"fixture exit={child.returncode}; stderr={stderr.decode(errors='replace')}",
+            )
+
     def test_actual_inode_swap_after_acquisition_refuses_before_backend_or_socket(self):
         env = self.environment()
         listener = socket.socket()
@@ -72,10 +86,7 @@ class NodeOwnershipTests(unittest.TestCase):
             "ownership_socket_fixture.ts", env=env, stdout=subprocess.PIPE
         )
         try:
-            self.assertTrue(select.select([baseline.stdout], [], [], 10)[0])
-            self.assertEqual(
-                baseline.stdout.readline().strip(), b"synthetic-socket-created"
-            )
+            self.assert_socket_created(baseline)
             self.assertIsNone(baseline.poll())
         finally:
             if baseline.poll() is None:
@@ -142,15 +153,7 @@ class NodeOwnershipTests(unittest.TestCase):
             script="ownership_socket_fixture.ts", stdout=subprocess.PIPE
         )
         try:
-            if not select.select([child.stdout], [], [], 10)[0]:
-                child.kill()
-                child.wait(timeout=5)
-                self.fail(
-                    f"socket fixture failed; stderr={child.stderr.read().decode(errors='replace')}"
-                )
-            self.assertEqual(
-                child.stdout.readline().strip(), b"synthetic-socket-created"
-            )
+            self.assert_socket_created(child)
             os.kill(child.pid, signal.SIGSTOP)
             rival = self.start_node(
                 script="ownership_socket_fixture.ts", stdout=subprocess.PIPE
@@ -168,10 +171,7 @@ class NodeOwnershipTests(unittest.TestCase):
                 script="ownership_socket_fixture.ts", stdout=subprocess.PIPE
             )
             try:
-                self.assertTrue(select.select([replacement.stdout], [], [], 10)[0])
-                self.assertEqual(
-                    replacement.stdout.readline().strip(), b"synthetic-socket-created"
-                )
+                self.assert_socket_created(replacement)
             finally:
                 replacement.kill()
                 replacement.wait(timeout=5)

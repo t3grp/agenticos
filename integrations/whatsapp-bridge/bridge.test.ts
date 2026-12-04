@@ -554,7 +554,7 @@ test('start failure retains a socket when closing throws, then retries it', asyn
     },async sendMessage() { return {}; }
   }) as unknown as ReturnType<typeof defaultSocket>,5);
   await assert.rejects(bridge.start(account,generation,null,[]));
-  assert.deepEqual(await bridge.stop(account,generation,false),{state:'pending',request_sent:false});
+  assert.equal(ends,1);
   assert.deepEqual(await bridge.stop(account,generation,false),{state:'stopped'});
   assert.equal(ends,2);
 });

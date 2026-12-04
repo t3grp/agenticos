@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError, BadRequestError
-from app.repositories import whatsapp_bridge_owner, whatsapp_bridge_request
+from app.services.whatsapp_bridge_owner import WhatsAppBridgeOwnerService
 from app.services.whatsapp_bridge_signed_request import SignedRequest, verify_signature
 
 _MAX_BODY = 4 * 1024 * 1024
@@ -69,16 +69,8 @@ async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -
             now=datetime.now(UTC),
         )
         # Hold the same owner row lock through reservation and the route's DB effects.
-        owner = await whatsapp_bridge_owner.lock(db)
-        if not bootstrap and owner.boot_id != envelope.boot_id:
-            _invalid_request()
-        accepted = await whatsapp_bridge_request.reserve(
-            db,
-            request_id=envelope.request_id,
-            boot_id=envelope.boot_id,
-            account_id=envelope.account_id,
-            generation=envelope.generation,
-            expires_at=datetime.fromtimestamp(envelope.expires, UTC),
+        accepted = await WhatsAppBridgeOwnerService(db).reserve_callback(
+            envelope=envelope, bootstrap=bootstrap
         )
         if not accepted:
             _invalid_request()

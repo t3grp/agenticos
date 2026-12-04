@@ -363,7 +363,7 @@ jobs:
       - name: Verify synthetic WhatsApp ownership and signed controls
         if: matrix.shard == 1
         timeout-minutes: 10
-        run: bash scripts/ci-whatsapp-ownership.sh
+        run: make ci-whatsapp-ownership
 
       - name: Cycle the migration chain forwards and back
         # Once per run, not once per shard: it checks the migrations rather than
