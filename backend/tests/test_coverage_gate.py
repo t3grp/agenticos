@@ -98,8 +98,8 @@ PLATFORM_MODULES = (
     "app/services/rag/remote_names.py",
     "app/services/rag/filters.py",
     "app/services/sharing.py",
-    # TOTP for console sign-in: the code, its service and its schemas.
-    "app/core/totp.py",
+    # TOTP for console sign-in: its service and its schemas (upstream MFA;
+    # the fork's app/core/totp.py is retired).
     "app/services/mfa.py",
     "app/schemas/mfa.py",
     "app/services/skills.py",

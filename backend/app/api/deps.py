@@ -15,7 +15,7 @@ is why every write in this API used to be acknowledged before it was durable
 
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends
 from fastapi import Header
@@ -85,7 +85,12 @@ Redis = Annotated[RedisClient, Depends(get_redis)]
 
 
 from app.services.mentions import MentionService
-from app.services.mfa import MfaService
+from app.services.mfa import (
+    MfaService,
+    deployment_requires_mfa,
+    require_organization_session,
+    require_policy_session,
+)
 from app.services.personal_data import PersonalDataService
 from app.services.browser_sign_in import BrowserSignInService
 from app.services.browser_credentials import (
@@ -100,6 +105,8 @@ from app.services.browser_procedure_teaching._generation import (
     BrowserProcedureTeachingDraftService,
 )
 from app.services.user import UserService
+from app.schemas.mfa import MFA_METHODS
+from app.services.credential_revocation import CredentialRevocationService
 from app.services.session import SessionService
 from app.services.web_push import WebPushService
 from app.services.apns import ApnsService
@@ -157,9 +164,8 @@ def get_session_service(db: DBSession) -> SessionService:
     return SessionService(db)
 
 
-def get_mfa_service(db: DBSession) -> MfaService:
-    """Create MfaService instance with database session."""
-    return MfaService(db)
+def get_credential_revocation_service(db: DBSession) -> CredentialRevocationService:
+    return CredentialRevocationService(db)
 
 
 def get_impersonation_service(db: DBSession) -> ImpersonationService:
@@ -180,10 +186,19 @@ def get_device_pairing_service(redis: Redis, db: DBSession) -> DevicePairingServ
 UserSvc = Annotated[UserService, Depends(get_user_service)]
 PersonalDataSvc = Annotated[PersonalDataService, Depends(get_personal_data_service)]
 SessionSvc = Annotated[SessionService, Depends(get_session_service)]
-MfaSvc = Annotated[MfaService, Depends(get_mfa_service)]
+CredentialRevocationSvc = Annotated[
+    CredentialRevocationService, Depends(get_credential_revocation_service)
+]
 ImpersonationSvc = Annotated[ImpersonationService, Depends(get_impersonation_service)]
 OAuthExchangeSvc = Annotated[OAuthExchangeService, Depends(get_oauth_exchange_service)]
 DevicePairingSvc = Annotated[DevicePairingService, Depends(get_device_pairing_service)]
+
+
+def get_mfa_service(db: DBSession, redis: Redis, sessions: SessionSvc) -> MfaService:
+    return MfaService(db, redis, sessions)
+
+
+MfaSvc = Annotated[MfaService, Depends(get_mfa_service)]
 
 
 def get_web_push_service(db: DBSession) -> WebPushService:
@@ -656,6 +671,17 @@ def get_agent_message_service(db: DBSession) -> AgentMessageService:
 
 
 AgentMessageSvc = Annotated[AgentMessageService, Depends(get_agent_message_service)]
+from app.services.project_execution_readiness import ProjectExecutionReadinessService
+
+
+def get_project_execution_readiness_service(db: DBSession) -> ProjectExecutionReadinessService:
+    return ProjectExecutionReadinessService(db)
+
+
+ProjectExecutionReadinessSvc = Annotated[
+    ProjectExecutionReadinessService, Depends(get_project_execution_readiness_service)
+]
+
 from app.services.project_resources import ProjectResourceService
 
 
@@ -703,8 +729,6 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login
 oauth2_scheme_optional = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False
 )
-
-_RECENT_AUTH_MAX_AGE_SECONDS = 300
 
 
 async def _authenticate_api_key(request: Request, token: str, api_keys: ApiKeyService) -> User:
@@ -788,12 +812,27 @@ async def get_current_user(
         raise AuthenticationError(message="Invalid token payload")
 
     await impersonation.verify(payload=payload, token=token, subject=user_id)
-    await session.verify_access_session(payload=payload, subject=user_id)
+    method = await session.verify_access_session(payload=payload, subject=user_id)
 
     user = await user_service.get_by_id(UUID(user_id))
     if not user.is_active:
         raise AuthenticationError(message="User account is disabled")
 
+    verified = isinstance(method, str) and method in MFA_METHODS
+    request.state.mfa_verified = verified
+    request.state.mfa_method = method if verified else None
+    if not verified and await deployment_requires_mfa(session.db):
+        request.state.mfa_required = True
+        recovery_paths = {
+            "/auth/me",
+            "/auth/mfa",
+            "/auth/mfa/totp/enroll",
+            "/auth/mfa/totp/confirm",
+            "/auth/impersonation",
+        }
+        path = request.url.path.removeprefix(request.scope.get("root_path", ""))
+        if path not in {f"{settings.API_V1_STR}{route}" for route in recovery_paths}:
+            require_policy_session(verified=False)
     return user
 
 
@@ -801,24 +840,6 @@ async def get_current_user(
 # organization is a permission from the catalog, checked with `require(...)` or
 # resolved per row by `resolve_access` - never a role name on a route. The one
 # global privilege is `CurrentAppAdmin` below, which gates the deployment's own
-# administration rather than a tenant's.
-def require_recent_authentication(
-    token: Annotated[str, Depends(oauth2_scheme)],
-) -> None:
-    """Require an access token minted within five minutes of authentication."""
-    payload = verify_token(token)
-    auth_time = payload.get("auth_time") if payload else None
-    if (
-        payload is None
-        or payload.get("type") != "access"
-        or isinstance(auth_time, bool)
-        or not isinstance(auth_time, (int, float))
-        or not 0 <= datetime.now(UTC).timestamp() - auth_time <= _RECENT_AUTH_MAX_AGE_SECONDS
-    ):
-        raise AuthenticationError(message="Please sign in again before changing MFA settings")
-
-
-RecentAuth = Annotated[None, Depends(require_recent_authentication)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
@@ -867,6 +888,59 @@ async def get_current_session_id(
 
 
 CurrentSessionId = Annotated[UUID | None, Depends(get_current_session_id)]
+
+
+async def get_access_payload(
+    token: Annotated[str | None, Depends(oauth2_scheme_optional)],
+) -> dict[str, Any] | None:
+    """The claims of the caller's access token, or None for an API key or no token.
+
+    Read beside `CurrentUser`, which has already refused a token that does not
+    verify, so this only re-reads what that dependency accepted.
+    """
+    if token is None or is_api_key(token):
+        return None
+    return verify_token(token)
+
+
+AccessPayload = Annotated[dict[str, Any] | None, Depends(get_access_payload)]
+
+
+async def require_recent_sign_in(
+    user: CurrentUser, payload: AccessPayload, sessions: SessionSvc
+) -> None:
+    """Refuse a sensitive account action unless the caller signed in, or confirmed it is them, lately.
+
+    An API key has no session to prove anything in, so it is refused as well.
+
+    Raises:
+        AuthorizationError: An API key, or an impersonation.
+        StepUpRequiredError: The session has no recent proof of who it is.
+    """
+    if payload is None:
+        raise AuthorizationError(message="Sign in to do this; an API key cannot")
+    await sessions.require_recent_sign_in(payload=payload, user=user)
+
+
+async def require_recent_sign_in_unless_key(
+    request: Request, user: CurrentUser, payload: AccessPayload, sessions: SessionSvc
+) -> None:
+    """:func:`require_recent_sign_in`, except that a key a person issued, or an
+    application they connected, passes.
+
+    For inviting people only: issuing that key and connecting that application
+    both needed the person to confirm it was them, and provisioning members is
+    what scripts use one for. A key the platform minted for a run passes nothing:
+    it carries whatever session started the run.
+    """
+    caller = _key_caller(request)
+    if caller is not None and not caller.context.key_internal:
+        return
+    await require_recent_sign_in(user, payload, sessions)
+
+
+RecentSignIn = Depends(require_recent_sign_in)
+RecentSignInUnlessKey = Depends(require_recent_sign_in_unless_key)
 from app.db.models.organization import Organization, OrganizationMember, OrgRole
 
 # Module-level alias so tests can patch via `app.api.deps._member_repo`.
@@ -914,6 +988,10 @@ async def get_active_organization(
                 ),
                 details={"header": "X-Organization-Id"},
             )
+        if org.require_mfa is True:
+            require_policy_session(
+                verified=getattr(request.state, "mfa_verified", False), organization_id=org.id
+            )
         return org
 
     # The membership and the organization in one query, and the membership kept
@@ -930,6 +1008,10 @@ async def get_active_organization(
         )
     membership, org = found
     request.state.active_membership = membership
+    if org.require_mfa is True:
+        require_policy_session(
+            verified=getattr(request.state, "mfa_verified", False), organization_id=org.id
+        )
     return org
 
 
@@ -1728,6 +1810,8 @@ async def get_path_org_context(
         raise NotFoundError(
             message="Organization not found or access denied", details={"org_id": org_id}
         )
+    if hasattr(request.state, "mfa_verified"):
+        await require_organization_session(db, org_id, verified=request.state.mfa_verified)
     ctx = AuthContext(
         user_id=user.id,
         organization_id=org_id,
@@ -2495,6 +2579,14 @@ async def get_active_organization_ws(
             if found is None:
                 raise WebSocketException(code=4003, reason="Organization access denied")
             _membership, org = found
+
+        if org.require_mfa is True:
+            try:
+                await authenticate_socket_token(
+                    db, websocket.state.auth_token, organization_id=org.id
+                )
+            except AuthenticationError as exc:
+                raise WebSocketException(code=4003, reason=exc.message) from None
 
         # Detach so attribute access survives the session closing (same reason as
         # the user in get_current_user_ws).

@@ -7,6 +7,12 @@ import { KeyRound } from "lucide-react";
 import { toast } from "sonner";
 
 import { ChatGPTSignInSteps } from "@/components/vault/chatgpt-sign-in";
+import {
+  ENDPOINT_FIELDS,
+  EndpointsField,
+  endpointsError,
+  endpointsOf,
+} from "@/components/vault/endpoints-field";
 import { ProviderIcon } from "@/components/vault/provider-icon";
 import { ProviderRow } from "@/components/vault/provider-row";
 import { useChatGPTSignIn, useSecretPurposes } from "@/hooks";
@@ -169,6 +175,7 @@ function AddSecretForm({
   const [callbackUrl, setCallbackUrl] = useState("");
   const [deviceState, setDeviceState] = useState<string | null>(null);
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const [endpoints, setEndpoints] = useState("");
 
   const inCategory = purposes.filter((entry) => entry.category === category);
   // Falls back to the first in the category so the select is never blank: an
@@ -216,6 +223,7 @@ function AddSecretForm({
     setCallbackUrl("");
     setDeviceState(null);
     setErrors({});
+    setEndpoints("");
   }
 
   /** A different family means a different list, and nothing chosen from it yet. */
@@ -274,6 +282,9 @@ function AddSecretForm({
           purpose: fixedKind === undefined ? (chosen?.id ?? "custom") : "custom",
           visibility,
           ...(browserCredential ? { usage_scope: "personal" as const } : {}),
+          ...(effectiveKind === "api_key" && endpointsOf(endpoints).length > 0
+            ? { endpoints: endpointsOf(endpoints) }
+            : {}),
         });
       }
       if (!active.current) return;
@@ -293,6 +304,7 @@ function AddSecretForm({
               : browserCredential
                 ? []
                 : secretFieldNames(info.json_schema)),
+            ...ENDPOINT_FIELDS,
           ],
           identifiedBy: "name",
         },
@@ -451,6 +463,15 @@ function AddSecretForm({
                 errors={errors}
               />
             )}
+            {info && effectiveKind === "api_key" && (
+              <EndpointsField
+                value={endpoints}
+                onChange={setEndpoints}
+                error={endpointsError(errors, t)}
+                disabled={pending}
+                idPrefix="secret"
+              />
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField
@@ -606,6 +627,9 @@ function RotateSecretForm({
   const [callbackUrl, setCallbackUrl] = useState("");
   const [deviceState, setDeviceState] = useState<string | null>(null);
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  // Unset until edited, so the field opens on what the key is stored for now.
+  const [endpoints, setEndpoints] = useState<string | null>(null);
+  const shownEndpoints = endpoints ?? (secret?.endpoints ?? []).join("\n");
   const chatgpt = useChatGPTSignIn(
     isChatGPTSignInKind(secret?.kind) ? secret.kind : "openai_codex",
   );
@@ -627,6 +651,7 @@ function RotateSecretForm({
     setCallbackUrl("");
     setDeviceState(null);
     setErrors({});
+    setEndpoints(null);
   }
 
   function changeOpen(next: boolean) {
@@ -645,14 +670,24 @@ function RotateSecretForm({
             : { id: secret.id, callback_url: callbackUrl.trim() },
         );
       } else {
-        await onSubmit({ id: secret.id, value: toSecretPayload(secret.kind, value) });
+        await onSubmit({
+          id: secret.id,
+          value: toSecretPayload(secret.kind, value),
+          ...(secret.kind === "api_key" && endpoints !== null
+            ? { endpoints: endpointsOf(endpoints) }
+            : {}),
+        });
       }
       if (!active.current) return;
       onOpenChange(false);
       clear();
     } catch (error) {
       if (!active.current) return;
-      const fields = reconnects ? ["callback_url"] : secretFieldNames(info.json_schema);
+      const fields = reconnects
+        ? ["callback_url"]
+        : browserCredential
+          ? secretFieldNames(info.json_schema)
+          : [...secretFieldNames(info.json_schema), ...ENDPOINT_FIELDS];
       const failure = submitFailure(error, { fields }, tErrors);
       setErrors(failure.fields);
       if (failure.toast) toast.error(failure.toast);
@@ -698,14 +733,25 @@ function RotateSecretForm({
                   idPrefix="rotate"
                 />
               ) : (
-                <SecretFields
-                  info={info}
-                  value={value}
-                  onChange={setValue}
-                  disabled={pending}
-                  idPrefix="rotate"
-                  errors={errors}
-                />
+                <>
+                  <SecretFields
+                    info={info}
+                    value={value}
+                    onChange={setValue}
+                    disabled={pending}
+                    idPrefix="rotate"
+                    errors={errors}
+                  />
+                  {secret.kind === "api_key" && (
+                    <EndpointsField
+                      value={shownEndpoints}
+                      onChange={setEndpoints}
+                      error={endpointsError(errors, t)}
+                      disabled={pending}
+                      idPrefix="rotate"
+                    />
+                  )}
+                </>
               )}
             </fieldset>
           </div>

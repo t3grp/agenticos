@@ -65,7 +65,7 @@ interface WorkspaceFilesProps {
    * gets nothing, and before this the panel had nothing to show either.
    */
   attachments: ChatMessageFile[];
-  /** Where the closed panel's button is drawn - among the composer's controls. */
+  /** The host for the panel toggle, floating in main chat or beside embedded controls. */
   buttonSlot: HTMLElement | null;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -341,7 +341,7 @@ function Files({
               }
             }}
             className={cn(
-              "text-muted-foreground hover:text-foreground hover:bg-accent/60 relative inline-flex size-8 items-center justify-center rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-35",
+              "pressable-icon text-muted-foreground hover:text-foreground hover:bg-accent/60 focus-visible:outline-ring relative inline-flex size-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-35",
               responsive && "size-11 @min-[900px]/browser-layout:size-9",
               visible && "bg-foreground/[0.06] text-foreground",
             )}

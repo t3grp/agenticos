@@ -1,5 +1,7 @@
 "use client";
 
+import { AgentAccessPage } from "@/components/agents/agent-access-page";
+
 import { MonetaryInput } from "@/components/money/monetary-input";
 import { useMonetaryInputs } from "@/hooks/use-monetary-inputs";
 import { useMoney } from "@/components/providers/currency-provider";
@@ -114,6 +116,7 @@ import { ThinkingSetting } from "@/components/agents/thinking-setting";
 import { EnvironmentsPanel } from "@/components/agents/environments-panel";
 import { useGuardedPromotion } from "@/components/agents/promotion-dialog";
 import { useAgentEvalSuites } from "@/hooks/use-eval-suites";
+import { useNarrowScreen } from "@/hooks/use-narrow-screen";
 import { DraftEvalNote } from "@/components/evals/draft-eval-note";
 import { EvalsPanel } from "@/components/evals/evals-panel";
 import { EvalSuitesCard } from "@/components/evals/suites/eval-suites-card";
@@ -263,7 +266,17 @@ function toolChoice(
   };
 }
 
-export default function AgentBuilderPage({ params }: PageProps) {
+export default function AgentPage({ params }: PageProps) {
+  const { id } = use(params);
+  return (
+    <AgentAccessPage agentId={id}>
+      <AgentBuilderPage params={params} />
+    </AgentAccessPage>
+  );
+}
+
+function AgentBuilderPage({ params }: PageProps) {
+  const narrow = useNarrowScreen();
   const monetary = useMonetaryInputs();
   const money = useMoney();
   const t = useTranslations("pages.agents");
@@ -1341,7 +1354,18 @@ export default function AgentBuilderPage({ params }: PageProps) {
                     <MoreHorizontal className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuContent
+                  align="end"
+                  className="w-64"
+                  style={
+                    narrow
+                      ? {
+                          maxHeight:
+                            "min(18rem, var(--radix-dropdown-menu-content-available-height))",
+                        }
+                      : undefined
+                  }
+                >
                   <DropdownMenuItem onSelect={() => setDetailsOpen(true)}>
                     <Pencil className="size-4" />
                     {tc("details")}
@@ -1668,7 +1692,7 @@ export default function AgentBuilderPage({ params }: PageProps) {
               account: "organization",
               connection_id: connection.id,
               allowed_tools: null,
-              approval: "none",
+              approval: "writes",
             };
             update({ mcp_servers: [...spec.mcp_servers, ref] });
             setToolBinding(bindingKey(ref));
@@ -2135,6 +2159,10 @@ export default function AgentBuilderPage({ params }: PageProps) {
                   onSubagentsChange={(subagents) => update({ subagents })}
                   externalAgents={spec.external_agents ?? []}
                   onExternalAgentsChange={(external_agents) => update({ external_agents })}
+                  skipDocumentTextCompanions={spec.skip_document_text_companions ?? false}
+                  onSkipDocumentTextCompanionsChange={(skip_document_text_companions) =>
+                    update({ skip_document_text_companions })
+                  }
                   resources={resources}
                   // So promoting a specialist that runs on the parent's model can
                   // resolve one for the standalone agent it becomes.

@@ -69,6 +69,7 @@ async def test_a_correction_sent_mid_run_is_read_at_the_next_step_and_kept():
     assert any("use the EU numbers" in text for text in _said(result.all_messages()))
     applied.assert_awaited_once_with(added_steers[0], "use the EU numbers")
     assert inbox.transcript == {"lookup": ["use the EU numbers"]}
+    assert inbox.delivered == ["use the EU numbers"]
     assert inbox.unapplied() == []
 
 

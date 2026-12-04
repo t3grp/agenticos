@@ -1,5 +1,5 @@
 ---
-source_sha: "8852031c2890"
+source_sha: "b8b044598109"
 ---
 
 # Modele i providery { #models-and-providers }
@@ -346,6 +346,9 @@ Ustawia się go w **Agents → add a model → Region**. Formularz startuje od `
 pominięty region zapisywany jest jako `eu`, więc profil opuszcza UE tylko wtedy,
 gdy zapisano go z `eea` lub `global`.
 
+Integracja używa `StavProvider` z Pydantic AI, który nadaje każdemu modelowi profil jego twórcy
+(reguły schematów, znaczniki rozumowania, które funkcje wyłącznie OpenAI mają zastosowanie), a nie profil OpenAI.
+
 Region jest wysyłany przy każdym żądaniu jako nagłówek `X-Stav-Runs-In`, a nie w
 treści, więc `extra_body` w ustawieniach profilu nie może go zastąpić.
 
@@ -369,7 +372,7 @@ Bezpośrednie selektory `provider:model` korzystają w budżetach AgenticOS z ka
 
 ## Providery { #providers }
 
-Providery czatu obsługiwane przez Pydantic AI oraz Otari przez jego pakiet integracyjny, Stav z routingiem regionalnym i MiniMax przez zgodne API.
+Providery czatu obsługiwane przez Pydantic AI, w tym Stav z routingiem regionalnym, oraz Otari przez jego pakiet integracyjny i MiniMax przez zgodne API.
 
 Standardowe providery korzystają z wnioskowania modeli i providerów w Pydantic AI. Platforma opisuje kształt poświadczeń i w razie potrzeby integruje pakiety providerów.
 
@@ -382,6 +385,10 @@ Standardowe providery korzystają z wnioskowania modeli i providerów w Pydantic
     To pole na **profilu**, a nie na kluczu. Klucz mówi, co uwierzytelnia,
     endpoint mówi, dokąd idzie żądanie — więc ten sam klucz może stać przed proxy
     stagingowym i produkcyjnym jako dwa profile.
+
+    Klucz jest wysyłany tylko do endpointu, dla którego jest zapisany. Dopisz
+    endpoint do klucza w vaulcie albo dodaj klucz z tego formularza, który zapisuje
+    go dla wpisanego tu endpointu ([Gdzie wolno wysłać klucz](secrets.md#where-a-key-may-be-sent)).
 
     Ustawisz to w **Agents → add a model → Endpoint**, które pojawia się tylko dla
     providerów oznaczonych poniżej. Zapisanie endpointu dla providera, który go

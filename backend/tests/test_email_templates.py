@@ -65,6 +65,7 @@ _REAL_TEMPLATE_CONTEXT = {
     "asked_by": "Asked by Eve",
     "balance": "100",
     "body": "First workflow line\nSecond line <details>& notes",
+    "cancel_url": "https://app.example.test/cancel?token=abc&next=%2Fhome",
     "context_url": "https://app.example.test/updates?token=abc&next=%2Fhome",
     "confirm_url": "https://app.example.test/confirm?token=abc&next=%2Fhome",
     "dashboard_url": "https://app.example.test/dashboard?token=abc&next=%2Fhome",

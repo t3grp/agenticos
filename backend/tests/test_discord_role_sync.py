@@ -287,11 +287,13 @@ class TestTheSyncRacingItself:
         ]
         return members, groups, audit
 
-    async def _sync(self) -> bool:
+    async def _sync(self, *, audit_changes: bool = True) -> bool:
         for active in self.patches:
             active.start()
         try:
-            return await DiscordRoleSync(_db()).sync(self.org_id, uuid.uuid4())
+            return await DiscordRoleSync(_db(), audit_changes=audit_changes).sync(
+                self.org_id, uuid.uuid4()
+            )
         finally:
             for active in reversed(self.patches):
                 active.stop()
@@ -304,6 +306,16 @@ class TestTheSyncRacingItself:
 
         audit.assert_awaited_once()  # the group joined; nobody admitted twice
         assert audit.await_args.kwargs["action"] == "discord.group_joined"
+
+    async def test_a_sweep_that_skips_audits_writes_no_group_joined_row(self):
+        # A sweep with audit_changes=False still places the person, but the
+        # aggregate audit it writes itself replaces the per-change rows.
+        _, groups, audit = self._patched(membership=None)
+        groups.add_member = AsyncMock()
+
+        assert await self._sync(audit_changes=False)
+
+        audit.assert_not_awaited()
 
     async def test_a_group_membership_created_concurrently_is_not_an_error(self):
         _, _, audit = self._patched(membership=MagicMock(source="manual", role="member"))

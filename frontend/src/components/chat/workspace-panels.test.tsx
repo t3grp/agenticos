@@ -464,7 +464,7 @@ describe("manual workspace launchers", () => {
     await userEvent.click(screen.getByRole("button", { name: /Show the files/ }));
     const drawer = screen.getByRole("complementary", { name: "Files" });
     expect(drawer).toHaveClass("fixed");
-    expect(drawer.className).toContain("@min-[1000px]/browser-layout:relative");
+    expect(drawer.className).toContain("@min-[900px]/browser-layout:relative");
     expect(apiClient.post).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: "Escape" });
     // The Files frame stays mounted in this harness (its frame answers to

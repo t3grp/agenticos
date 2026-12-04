@@ -37,6 +37,7 @@ from pydantic_ai.tools import DeferredToolRequests
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents import prompt_variables
+from app.agents.ask_user import clearing
 from app.agents.browser_events import BrowserEventSink
 from app.agents.capabilities.approval import ApprovalMode
 from app.agents.capabilities.budget import BudgetExceeded, BudgetScope
@@ -47,7 +48,7 @@ from app.agents.computer_on_use import ComputerAccessCallback
 from app.agents.connect_on_use import ConnectionCallback
 from app.agents.deps import AgentDeps, AskUserCallback, CompactionSink, QuestionsCallback
 from app.agents.ephemeral_media import dump_messages
-from app.agents.factory import AgentOutput, answer_text
+from app.agents.factory import AgentOutput, answer_text, redacts_question_secrets
 from app.agents.failures import first_leaf, run_failure_summary
 from app.agents.loop_guard import ToolLoopStopped
 from app.agents.runtime_questions import RuntimeQuestionsCallback
@@ -59,6 +60,7 @@ from app.core.audit import current_impersonator
 from app.core.exceptions import AuthorizationError, BadRequestError, RunFailedError
 from app.core.field_errors import field_problems
 from app.core.permissions import AuthContext, Perm
+from app.core.redaction import scrubbed
 from app.db.models.agent_run import RunStatus, RunSurface
 from app.db.models.chat_file import ChatFile
 from app.db.models.organization import Organization
@@ -519,6 +521,32 @@ class ChatAgentRunner:
         agent = await self.runner.registry.get(ctx, agent_id, perm=Perm.AGENTS_RUN)
         refuse_system_agent(agent, action=f"a {RunSurface.WEB.value} run")
 
+    async def turn_redacts_question_secrets(
+        self,
+        *,
+        user: User,
+        organization_id: UUID,
+        agent_id: UUID,
+        environment_id: UUID | None,
+        draft: bool,
+    ) -> bool:
+        """Whether the spec this turn runs clears secrets from what the person writes.
+
+        Read before the turn is stored, so it is kept as the agent's guardrail asks;
+        `prepare` resolves the spec again for the run itself, and refuses there.
+
+        Raises:
+            AppException: If the agent cannot be resolved for this person.
+        """
+        ctx = await self._context(user, organization_id)
+        if draft:
+            _, spec = await self.runner.registry.get_draft_spec(ctx, agent_id)
+        else:
+            _, spec, _ = await self.runner.registry.get_runnable_spec(
+                ctx, agent_id, environment_id=environment_id
+            )
+        return redacts_question_secrets(spec)
+
     async def run(
         self,
         *,
@@ -531,6 +559,7 @@ class ChatAgentRunner:
         conversation_id: UUID | None,
         prompt_message_id: UUID | None = None,
         accepted_queue_id: UUID | None = None,
+        said: str | None = None,
         ask_user: AskUserCallback,
         stream: ChatStream,
         ask_questions: QuestionsCallback | None = None,
@@ -575,6 +604,9 @@ class ChatAgentRunner:
                 it first and hands the id here rather than waiting, because a
                 build that refuses must not lose what somebody typed - and that
                 refusal happens inside `prepare`.
+            said: What the person typed, without what the surface adds for the
+                model. Handed on whether or not its row was written, so a page
+                it names may be fetched unasked even when that write failed.
             ask_user: How the agent puts a question to the person who is sitting
                 there. Only a live surface can offer this.
             ask_questions: How the `ask_user` capability puts a card of
@@ -634,6 +666,7 @@ class ChatAgentRunner:
             conversation_id=conversation_id,
             accepted_queue_id=accepted_queue_id,
             user_name=user.full_name,
+            said=said,
             # The dashboard always has a signed-in person at the keyboard, so a
             # personal MCP binding speaks as them - in a shared conversation too,
             # where the answer is read by others exactly as it would be in a
@@ -666,7 +699,9 @@ class ChatAgentRunner:
         # live surface can provide. Without `ask_user`, an agent whose instructions
         # tell it to ask first has no way to ask; without `subagent_events`, a
         # delegation is a tool call named `task` that goes quiet for thirty seconds.
-        prepared.deps.ask_user = ask_user
+        prepared.deps.ask_user = (
+            clearing(ask_user) if prepared.deps.redacts_question_secrets else ask_user
+        )
         prepared.deps.ask_questions = ask_questions
         prepared.deps.runtime_questions = runtime_questions
         prepared.deps.subagent_events = subagent_events
@@ -722,21 +757,27 @@ class ChatAgentRunner:
         if attachments:
             router = AttachmentRouter(
                 prepared.workspace.workspace if prepared.workspace is not None else None,
-                can_parse=prepared.workspace is not None and prepared.workspace.parses_documents,
+                can_parse=prepared.spec.skip_document_text_companions
+                or (prepared.workspace is not None and prepared.workspace.parses_documents),
                 # Screened before a file is written, not only once the run starts
                 # (#2559): a refused file must not outlive its turn.
                 screen=input_edge,
             )
             user_input = await router.build_prompt(_as_text(user_input), attachments)
-            replay_attachments = router.context or None
+            briefing = (
+                scrubbed(router.context)
+                if router.context and prepared.deps.redacts_question_secrets
+                else router.context
+            )
+            replay_attachments = briefing or None
             # Kept on the prompt's row so the next turn's history still carries
             # the file - it is otherwise in this one request and nowhere else.
-            if router.context and prompt_message_id is not None and conversation_id is not None:
+            if briefing and prompt_message_id is not None and conversation_id is not None:
                 await conversation_repo.set_attachment_context(
                     self.db,
                     message_id=prompt_message_id,
                     conversation_id=conversation_id,
-                    context=router.context,
+                    context=briefing,
                 )
                 briefed = (prompt_message_id, conversation_id)
 

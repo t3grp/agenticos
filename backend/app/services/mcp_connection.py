@@ -88,7 +88,12 @@ from app.core.exceptions import (
 from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, Perm
 from app.core.sanitize import UrlRefusedError
-from app.core.secret_kinds import GithubAppSecret, MicrosoftOAuthAppSecret, SecretKind
+from app.core.secret_kinds import (
+    GithubAppSecret,
+    MicrosoftOAuthAppSecret,
+    SecretKind,
+    endpoint_origin,
+)
 from app.core.vault import SealedSecret, VaultScope, current_key_version, seal, unseal
 from app.db.locks import LockScope, hold_name
 from app.db.models.mcp_connection import AUTHORIZATION_EXPIRED, McpConnection
@@ -238,6 +243,29 @@ def _payload_pinned_to_google(
 
 def _now_epoch() -> float:
     return datetime.now(UTC).timestamp()
+
+
+def _refuse_token_left_behind(connection: McpConnection, update_data: dict[str, Any]) -> None:
+    """A stored token does not follow its connection to another host.
+
+    It was typed for one server, and a move by somebody who never saw it would
+    hand it to whatever answers at the new one. So a move to another host names
+    the token again, or clears it with an empty one; a new path on the same host
+    keeps it.
+
+    Raises:
+        BadRequestError: On `auth_token`, for a move to another host that does
+            not send it.
+    """
+    if (
+        connection.auth_token is not None
+        and "auth_token" not in update_data
+        and endpoint_origin(update_data["url"]) != endpoint_origin(connection.url)
+    ):
+        raise refused_field(
+            "auth_token",
+            "Enter the token again: moving this connection to another host sends it there",
+        )
 
 
 async def _checked_url(url: str) -> str:
@@ -1117,6 +1145,9 @@ class McpConnectionService:
         update_data: dict[str, Any] = writable(
             data, over=McpConnection, exclude={"clear_allowed_tools"}
         )
+        edited_fields = set(update_data)
+        if data.clear_allowed_tools:
+            edited_fields.add("allowed_tools")
 
         if is_managed_auth_type(db_connection.auth_type):
             # The managed lifecycle owns the endpoint and credential. These
@@ -1143,6 +1174,7 @@ class McpConnectionService:
 
         if "url" in update_data:
             update_data["url"] = await _checked_url(update_data["url"])
+            _refuse_token_left_behind(db_connection, update_data)
 
         if "name" in update_data and update_data["name"] != db_connection.name:
             collision = await mcp_connection_repo.get_by_name(
@@ -1231,9 +1263,21 @@ class McpConnectionService:
 
         if not update_data:
             return db_connection
-        return await mcp_connection_repo.update(
+        connection = await mcp_connection_repo.update(
             self.db, db_connection=db_connection, update_data=update_data
         )
+        # Repointing or re-keying a member's own credential is a security event too.
+        # Field names only: the token is sealed and must not reach the log.
+        await record_audit(
+            self.db,
+            actor_user_id=user_id,
+            organization_id=connection.organization_id,
+            action="mcp_connection.updated",
+            target_type="mcp_connection",
+            target_id=str(connection.id),
+            details={"fields": sorted(edited_fields)},
+        )
+        return connection
 
     async def delete(self, *, user_id: UUID, connection_id: UUID) -> None:
         db_connection = await self._get_owned(user_id=user_id, connection_id=connection_id)
@@ -2907,6 +2951,7 @@ class McpConnectionService:
 
         if "url" in update_data:
             update_data["url"] = await _checked_url(update_data["url"])
+            _refuse_token_left_behind(db_connection, update_data)
 
         if "label" in update_data:
             update_data["label"] = _stored_label(update_data["label"])

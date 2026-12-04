@@ -17,6 +17,7 @@ from app.core.exceptions import (
     BadRequestError,
     NotFoundError,
 )
+from app.db.models.organization import Organization
 from app.services.conversation_share import (
     SHARED_MAX_DRAFT_CHARS,
     SHARED_MAX_DRAFTS,
@@ -33,6 +34,14 @@ def service(monkeypatch: pytest.MonkeyPatch) -> ConversationShareService:
     monkeypatch.setattr(
         "app.repositories.room_thread_context_access.external_context_edges",
         AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        f"{MODULE}.organization_repo.get_by_id",
+        AsyncMock(
+            return_value=Organization(
+                id=ORG, name="Optional policy", slug="optional-policy", require_mfa=False
+            )
+        ),
     )
     return ConversationShareService(AsyncMock())
 
