@@ -1,16 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { Bridge } from './bridge.ts';
-import { spawnSync } from 'node:child_process';
+import { verifyOwnership } from './ownership.ts';
 import { backendClient, controlServer } from './http.ts';
-
-function verifyOwnership() {
-  const fd = Number(process.env.WHATSAPP_BRIDGE_OWNERSHIP_FD);
-  if (!Number.isSafeInteger(fd) || fd < 3) throw new Error('ownership_unavailable');
-  const check = spawnSync('python3',['process_ownership.py','verify','3'],{
-    stdio:['ignore','ignore','ignore',fd], env:process.env
-  });
-  if (check.error || check.status !== 0) throw new Error('ownership_unavailable');
-}
 
 async function main() {
   verifyOwnership();
@@ -32,7 +23,10 @@ async function main() {
   process.once('SIGTERM',stop);
   process.once('SIGINT',stop);
 }
-main().catch(() => {
-  process.stderr.write('WhatsApp bridge initialization failed. Check service configuration and backend availability.\n');
+main().catch((error: unknown) => {
+  const reason = error instanceof Error && error.message === 'ownership_unavailable'
+    ? 'WhatsApp bridge ownership unavailable.\n'
+    : 'WhatsApp bridge initialization failed. Check service configuration and backend availability.\n';
+  process.stderr.write(reason);
   process.exit(1);
 });

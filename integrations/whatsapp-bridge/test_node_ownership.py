@@ -2,6 +2,7 @@
 
 import http.server
 import os
+import select
 import signal
 import socket
 import subprocess
@@ -69,7 +70,7 @@ class NodeOwnershipTests(unittest.TestCase):
         os.setgid(65534)
         os.setuid(65534)
 
-    def start_node(self):
+    def start_node(self, script="server.ts", *, env=None, stdout=subprocess.DEVNULL):
         return subprocess.Popen(
             [
                 sys.executable,
@@ -78,11 +79,11 @@ class NodeOwnershipTests(unittest.TestCase):
                 self.node,
                 "--import",
                 "./quiet.ts",
-                "server.ts",
+                script,
             ],
             cwd=self.bridge,
-            env=self.environment(),
-            stdout=subprocess.DEVNULL,
+            env=env or self.environment(),
+            stdout=stdout,
             stderr=subprocess.PIPE,
             user=65534,
             group=65534,
@@ -93,9 +94,12 @@ class NodeOwnershipTests(unittest.TestCase):
         Backend.seen.clear()
         first = self.start_node()
         try:
-            self.assertTrue(
-                Backend.seen.wait(10), "first Node did not reach synthetic backend"
-            )
+            if not Backend.seen.wait(10):
+                first.kill()
+                first.wait(timeout=5)
+                self.fail(
+                    f"first Node did not reach backend; stderr={first.stderr.read().decode(errors='replace')}"
+                )
             self.assertIsNone(first.poll())
             os.kill(first.pid, signal.SIGSTOP)
             second = self.start_node()
@@ -106,7 +110,12 @@ class NodeOwnershipTests(unittest.TestCase):
             Backend.seen.clear()
             third = self.start_node()
             try:
-                self.assertTrue(Backend.seen.wait(10), "replacement Node did not start")
+                if not Backend.seen.wait(10):
+                    third.kill()
+                    third.wait(timeout=5)
+                    self.fail(
+                        f"replacement Node failed; stderr={third.stderr.read().decode(errors='replace')}"
+                    )
                 self.assertIsNone(third.poll())
             finally:
                 third.kill()
@@ -119,20 +128,38 @@ class NodeOwnershipTests(unittest.TestCase):
             first.stderr.close()
 
     def test_actual_inode_swap_after_acquisition_refuses_before_backend_or_socket(self):
+        env = self.environment()
+        Backend.seen.clear()
+        baseline = self.start_node(env=env)
+        try:
+            if not Backend.seen.wait(10):
+                baseline.kill()
+                baseline.wait(timeout=5)
+                self.fail(
+                    f"baseline Node failed; stderr={baseline.stderr.read().decode(errors='replace')}"
+                )
+            self.assertIsNone(baseline.poll())
+        finally:
+            if baseline.poll() is None:
+                baseline.kill()
+                baseline.wait(timeout=5)
+            baseline.stderr.close()
         ready_r, ready_w = os.pipe()
         proceed_r, proceed_w = os.pipe()
+        err_r, err_w = os.pipe()
         Backend.seen.clear()
         pid = os.fork()
         if pid == 0:
             try:
                 os.close(ready_r)
                 os.close(proceed_w)
+                os.close(err_r)
+                os.dup2(err_w, 2)
                 self.drop_privileges()
                 os.chdir(self.bridge)
                 fd = ownership.acquire(self.path)
                 os.write(ready_w, b"1")
                 os.read(proceed_r, 1)
-                env = self.environment()
                 env["WHATSAPP_BRIDGE_OWNERSHIP_FD"] = str(fd)
                 os.execve(
                     self.node, [self.node, "--import", "./quiet.ts", "server.ts"], env
@@ -141,18 +168,79 @@ class NodeOwnershipTests(unittest.TestCase):
                 os._exit(127)
         os.close(ready_w)
         os.close(proceed_r)
+        os.close(err_w)
         try:
+            self.assertTrue(
+                select.select([ready_r], [], [], 10)[0], "child did not acquire lock"
+            )
             self.assertEqual(os.read(ready_r, 1), b"1")
             replacement = self.path + ".replacement"
             self.assertTrue(os.path.exists(replacement))
             os.replace(replacement, self.path)
             os.write(proceed_w, b"1")
+            if not select.select([err_r], [], [], 10)[0]:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+                self.fail(
+                    f"inode-swap Node hung; stderr={os.read(err_r, 4096).decode(errors='replace')}"
+                )
             _, status = os.waitpid(pid, 0)
-            self.assertNotEqual(os.waitstatus_to_exitcode(status), 0)
+            self.assertEqual(os.waitstatus_to_exitcode(status), 1)
+            self.assertIn(
+                b"WhatsApp bridge ownership unavailable", os.read(err_r, 4096)
+            )
             self.assertFalse(Backend.seen.wait(0.3), "replaced inode reached backend")
         finally:
             os.close(ready_r)
             os.close(proceed_w)
+            os.close(err_r)
+
+    def test_synthetic_socket_owns_lock_for_entire_node_lifetime(self):
+        child = self.start_node(
+            script="ownership_socket_fixture.ts", stdout=subprocess.PIPE
+        )
+        try:
+            if not select.select([child.stdout], [], [], 10)[0]:
+                child.kill()
+                child.wait(timeout=5)
+                self.fail(
+                    f"socket fixture failed; stderr={child.stderr.read().decode(errors='replace')}"
+                )
+            self.assertEqual(
+                child.stdout.readline().strip(), b"synthetic-socket-created"
+            )
+            os.kill(child.pid, signal.SIGSTOP)
+            rival = self.start_node(
+                script="ownership_socket_fixture.ts", stdout=subprocess.PIPE
+            )
+            try:
+                self.assertNotEqual(rival.wait(timeout=10), 0)
+                self.assertNotIn(b"synthetic-socket-created", rival.stdout.read())
+                self.assertIn(b"Bridge ownership unavailable", rival.stderr.read())
+            finally:
+                rival.stdout.close()
+                rival.stderr.close()
+            os.kill(child.pid, signal.SIGKILL)
+            child.wait(timeout=5)
+            replacement = self.start_node(
+                script="ownership_socket_fixture.ts", stdout=subprocess.PIPE
+            )
+            try:
+                self.assertTrue(select.select([replacement.stdout], [], [], 10)[0])
+                self.assertEqual(
+                    replacement.stdout.readline().strip(), b"synthetic-socket-created"
+                )
+            finally:
+                replacement.kill()
+                replacement.wait(timeout=5)
+                replacement.stdout.close()
+                replacement.stderr.close()
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+            child.stdout.close()
+            child.stderr.close()
 
 
 if __name__ == "__main__":
