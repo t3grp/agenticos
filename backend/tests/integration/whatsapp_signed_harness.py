@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import shutil
 import socket
 import ssl
 import subprocess
@@ -67,9 +68,13 @@ class SignedMtlsHarness:
         self.connections: set[asyncio.Task] = set()
 
     def _certificates(self):
+        openssl = shutil.which("openssl")
+        if openssl is None:
+            raise FileNotFoundError("openssl is required for the synthetic mTLS fixture")
+
         def run(*args):
             subprocess.run(
-                ["openssl", *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                [openssl, *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
 
         def path(name):

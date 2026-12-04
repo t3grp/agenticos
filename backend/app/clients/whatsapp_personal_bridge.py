@@ -81,9 +81,9 @@ def _tls_context() -> ssl.SSLContext:
     try:
         context = ssl.create_default_context(cafile=ca)
         context.load_cert_chain(certfile=certificate, keyfile=key)
-        return context
     except OSError, ssl.SSLError, ValueError:
         raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
+    return context
 
 
 def available_for_start() -> bool:

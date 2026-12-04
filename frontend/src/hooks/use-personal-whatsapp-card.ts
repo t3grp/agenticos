@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -52,8 +52,10 @@ export function usePersonalWhatsAppCard() {
   const qrController = useRef<AbortController | null>(null);
   const activeOrgIdRef = useRef(personal.activeOrgId);
   const statusRef = useRef(personal.status);
-  activeOrgIdRef.current = personal.activeOrgId;
-  statusRef.current = personal.status;
+  useLayoutEffect(() => {
+    activeOrgIdRef.current = personal.activeOrgId;
+    statusRef.current = personal.status;
+  }, [personal.activeOrgId, personal.status]);
 
   const clearQr = useCallback(() => {
     qrRequestId.current += 1;
@@ -66,6 +68,8 @@ export function usePersonalWhatsAppCard() {
   }, []);
 
   useEffect(() => {
+    // Reset tenant-scoped selections and abort any QR request when the organization changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Clearing sensitive state is required on organization change.
     setAgentId("");
     setWarnings(EMPTY_WARNINGS);
     setActionError(null);
@@ -73,6 +77,7 @@ export function usePersonalWhatsAppCard() {
   }, [personal.activeOrgId, clearQr]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Abort and clear a QR when pairing is no longer valid.
     if (personal.status?.state !== "pairing" || personal.status.available !== true) clearQr();
   }, [personal.status?.available, personal.status?.state, clearQr]);
 
@@ -97,6 +102,7 @@ export function usePersonalWhatsAppCard() {
 
   useEffect(() => {
     if (!qr || secondsRemaining > 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Erase the expired QR and its in-flight request immediately.
     clearQr();
     setQrExpired(true);
   }, [qr, secondsRemaining, clearQr]);
@@ -138,12 +144,18 @@ export function usePersonalWhatsAppCard() {
         qrController.current = null;
       }
     }
-  }, [clearQr, personal.activeOrgId, personal.status?.available, personal.status?.state]);
+  }, [clearQr, personal.activeOrgId, personal.status]);
+
+  const {
+    start: startPersonal,
+    unlink: unlinkPersonal,
+    eraseAfterManualRemoval: erasePersonal,
+  } = personal;
 
   const start = useCallback(async () => {
     setActionError(null);
     try {
-      await personal.start({
+      await startPersonal({
         agent_id: agentId,
         consent_version: PERSONAL_WHATSAPP_CONSENT_VERSION,
         accepted_warnings: {
@@ -157,27 +169,27 @@ export function usePersonalWhatsAppCard() {
     } catch {
       setActionError(t("startFailed"));
     }
-  }, [agentId, personal.start, t]);
+  }, [agentId, startPersonal, t]);
 
   const unlink = useCallback(async () => {
     clearQr();
     setActionError(null);
     try {
-      await personal.unlink();
+      await unlinkPersonal();
     } catch {
       setActionError(t("unlinkFailedAction"));
     }
-  }, [clearQr, personal.unlink, t]);
+  }, [clearQr, unlinkPersonal, t]);
 
   const eraseAfterManualRemoval = useCallback(async () => {
     clearQr();
     setActionError(null);
     try {
-      await personal.eraseAfterManualRemoval();
+      await erasePersonal();
     } catch {
       setActionError(t("eraseFailedAction"));
     }
-  }, [clearQr, personal.eraseAfterManualRemoval, t]);
+  }, [clearQr, erasePersonal, t]);
 
   const onWarningChange = useCallback((warning: PersonalWhatsAppWarning, accepted: boolean) => {
     setWarnings((current) => ({ ...current, [warning]: accepted }));

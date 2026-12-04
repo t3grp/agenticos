@@ -41,9 +41,10 @@ export function usePersonalWhatsApp() {
     },
     [queryClient, queryKey],
   );
+  const { refetch: refetchStatus } = statusQuery;
   const refresh = useCallback(async () => {
-    await statusQuery.refetch();
-  }, [statusQuery.refetch]);
+    await refetchStatus();
+  }, [refetchStatus]);
 
   const startMutation = useMutation({
     mutationFn: (input: StartPersonalWhatsAppRequest) => startPersonalWhatsApp(input),

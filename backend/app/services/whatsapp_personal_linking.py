@@ -1,6 +1,5 @@
 """Owner consent, status and durable full unlink for personal WhatsApp."""
 
-import json
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
@@ -755,13 +754,12 @@ class WhatsAppPersonalCleanupService:
             if locally_closed:
                 operation.state = "settled"
                 await db.flush()
-            if confirmed and locally_closed:
-                if not await operation_repo.has_unsettled(
-                    db, account_id=job.account_id, generation=job.generation
-                ):
-                    await self._drop_account_rows(db, cleanup, account)
-                    await db.delete(cleanup)
-                    return
+            if confirmed and locally_closed and not await operation_repo.has_unsettled(
+                db, account_id=job.account_id, generation=job.generation
+            ):
+                await self._drop_account_rows(db, cleanup, account)
+                await db.delete(cleanup)
+                return
             cleanup.status = "failed"
             cleanup.last_error_code = error_code
 

@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime
+from typing import NoReturn
 from uuid import UUID
 
 from fastapi import Request
@@ -21,6 +22,10 @@ _BOOT_REGISTRY_FENCING_READY = False
 _BOOT_REGISTRATION_READY = False
 
 
+def _invalid_request() -> NoReturn:
+    raise ValueError
+
+
 async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -> None:
     bootstrap = request.url.path.endswith(("/owner-epoch", "/register-owner"))
     if (
@@ -31,7 +36,7 @@ async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -
         raise AuthenticationError(message="Bridge intake is disabled")
     try:
         if request.url.query:
-            raise ValueError
+            _invalid_request()
         headers = request.headers
         envelope = SignedRequest(
             request_id=UUID(headers["x-bridge-request-id"]),
@@ -48,11 +53,11 @@ async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -
                 or UUID(data["account_id"]) != envelope.account_id
                 or UUID(data["generation"]) != envelope.generation
             ):
-                raise ValueError
+                _invalid_request()
             if "boot_id" in data and UUID(data["boot_id"]) != envelope.boot_id:
-                raise ValueError
+                _invalid_request()
         elif envelope.account_id != _ZERO or envelope.generation != _ZERO:
-            raise ValueError
+            _invalid_request()
         secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value()
         verify_signature(
             envelope=envelope,
@@ -66,7 +71,7 @@ async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -
         # Hold the same owner row lock through reservation and the route's DB effects.
         owner = await whatsapp_bridge_owner.lock(db)
         if not bootstrap and owner.boot_id != envelope.boot_id:
-            raise ValueError
+            _invalid_request()
         accepted = await whatsapp_bridge_request.reserve(
             db,
             request_id=envelope.request_id,
@@ -76,7 +81,7 @@ async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -
             expires_at=datetime.fromtimestamp(envelope.expires, UTC),
         )
         if not accepted:
-            raise ValueError
+            _invalid_request()
         request.state.bridge_envelope = envelope
     except (
         KeyError,
