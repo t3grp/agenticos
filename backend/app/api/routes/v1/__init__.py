@@ -44,7 +44,7 @@ from app.api.routes.v1 import agent
 from app.api.routes.v1 import rag
 from app.api.routes.v1 import files
 from app.api.routes.v1 import generated_media
-from app.api.routes.v1 import channels
+from app.api.routes.v1 import channels, whatsapp_personal_bridge
 from app.api.routes.v1 import audit
 from app.api.routes.v1 import sharing
 from app.api.routes.v1 import agent_embeds
@@ -357,6 +357,7 @@ v1_router.include_router(
 v1_router.include_router(admin_users.router, prefix="/admin/users", tags=["admin:users"])
 
 v1_router.include_router(channels.router, prefix="/channels", tags=["channels"])
+v1_router.include_router(whatsapp_personal_bridge.router, prefix="/channels/whatsapp-personal/bridge", tags=["channels"])
 
 v1_router.include_router(telegram_webhook.router, prefix="/telegram", tags=["telegram"])
 v1_router.include_router(sms_webhook.router, prefix="/sms", tags=["sms"])

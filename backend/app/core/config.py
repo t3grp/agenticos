@@ -64,6 +64,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    WHATSAPP_BRIDGE_SHARED_SECRET: SecretStr = SecretStr("")
+    """Private bridge credential; unset disables all bridge endpoints."""
+
     # Personal provider accounts and native conversation runtimes. Each person
     # answers for their own account's terms; these switches let an operator
     # withhold a runtime or attest plan-usage eligibility.
