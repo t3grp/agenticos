@@ -45,7 +45,166 @@ async def register_synthetic_owner(db: AsyncSession) -> None:
     await db.flush()
 
 
-async def test_corrupt_vault_state_requires_manual_recovery(db, monkeypatch):
+@pytest.mark.parametrize("advance_epoch", [False, True])
+async def test_uncertain_stop_reuses_intent_until_fresh_closure_proof(db, monkeypatch, advance_epoch):
+    import app.services.whatsapp_personal_linking as linking
+    from app.db.models.whatsapp_cleanup_operation import WhatsAppCleanupOperation
+
+    owner, org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db, organization_id=org.id, user_id=owner.id,
+        consent_version="synthetic-test-v1", token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.state = "authenticated"
+    account.auth_state_encrypted = "synthetic-recovery-snapshot"
+    cleanup = await WhatsAppPersonalLinkingService(db)._begin_unlink(account)
+    assert cleanup is not None
+    await register_synthetic_owner(db)
+
+    @asynccontextmanager
+    async def worker_db():
+        yield db
+
+    attempts = []
+
+    async def stop(_self, _account, _generation, _auth, operation_id, epoch):
+        assert _auth is None
+        attempts.append((operation_id, epoch))
+        return False
+
+    async def proof(_self, _account, _generation, _operation_id, _epoch):
+        return len(attempts) > 1
+
+    monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    monkeypatch.setattr(linking, "unseal", lambda *_args, **_kwargs: pytest.fail("stop decrypted recovery state"))
+    monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "stop", stop)
+    monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "local_revocation_closed", proof)
+    job = StopWhatsAppPersonal(
+        cleanup_id=cleanup.id, account_id=cleanup.account_id,
+        organization_id=cleanup.organization_id, generation=cleanup.generation,
+    )
+    await WhatsAppPersonalCleanupService().stop(job)
+    if advance_epoch:
+        (await linking.owner_repo.lock(db)).epoch += 1
+    cleanup.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+    await WhatsAppPersonalCleanupService().stop(job)
+    assert len(attempts) == 2 and attempts[0][0] == attempts[1][0]
+    assert attempts[1][1] == attempts[0][1] + int(advance_epoch)
+    rows = (await db.execute(select(WhatsAppCleanupOperation))).scalars().all()
+    assert len(rows) == 1 and rows[0].state == "settled"
+    assert cleanup.auth_state_encrypted == "synthetic-recovery-snapshot"
+
+
+async def test_crashed_stop_intent_is_retried_without_revealing_snapshot(db, monkeypatch):
+    import app.services.whatsapp_personal_linking as linking
+    from app.db.models.whatsapp_cleanup_operation import WhatsAppCleanupOperation
+
+    owner, org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db, organization_id=org.id, user_id=owner.id,
+        consent_version="synthetic-test-v1", token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.auth_state_encrypted = "synthetic-recovery-snapshot"
+    cleanup = await WhatsAppPersonalLinkingService(db)._begin_unlink(account)
+    assert cleanup is not None
+    await register_synthetic_owner(db)
+    operation = await linking.operation_repo.create(
+        db, cleanup_id=cleanup.id, account_id=cleanup.account_id,
+        generation=cleanup.generation, owner_epoch=1, kind="stop",
+    )
+    operation_id = operation.id
+
+    @asynccontextmanager
+    async def worker_db():
+        yield db
+
+    async def stop(_self, _account, _generation, auth, received_id, _epoch):
+        assert auth is None and received_id == operation_id
+        return False
+
+    async def proof(_self, _account, _generation, received_id, _epoch):
+        assert received_id == operation_id
+        return True
+
+    monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "stop", stop)
+    monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "local_revocation_closed", proof)
+    await WhatsAppPersonalCleanupService().stop(StopWhatsAppPersonal(
+        cleanup_id=cleanup.id, account_id=cleanup.account_id,
+        organization_id=cleanup.organization_id, generation=cleanup.generation,
+    ))
+    rows = (await db.execute(select(WhatsAppCleanupOperation))).scalars().all()
+    assert len(rows) == 1 and rows[0].id == operation_id and rows[0].state == "settled"
+    assert cleanup.auth_state_encrypted == "synthetic-recovery-snapshot"
+
+
+async def test_paused_old_stop_cannot_undo_newer_closure_proof(db, engine, monkeypatch):
+    import app.services.whatsapp_personal_linking as linking
+    from app.db.models.whatsapp_cleanup_operation import WhatsAppCleanupOperation
+
+    owner, org = await seed_member(db)
+    account = await whatsapp_personal_provisioning.create_pair(
+        db, organization_id=org.id, user_id=owner.id,
+        consent_version="synthetic-test-v1", token_encrypted="synthetic-envelope",
+        secret_key_version=1,
+    )
+    account.auth_state_encrypted = "synthetic-recovery-snapshot"
+    cleanup = await WhatsAppPersonalLinkingService(db)._begin_unlink(account)
+    assert cleanup is not None
+    await register_synthetic_owner(db)
+    job = StopWhatsAppPersonal(
+        cleanup_id=cleanup.id, account_id=cleanup.account_id,
+        organization_id=cleanup.organization_id, generation=cleanup.generation,
+    )
+    await db.commit()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def worker_db():
+        async with factory() as session, session.begin():
+            yield session
+
+    entered, release = asyncio.Event(), asyncio.Event()
+    attempts = []
+
+    async def stop(_self, _account, _generation, auth, operation_id, epoch):
+        assert auth is None
+        attempts.append((operation_id, epoch))
+        if len(attempts) == 1:
+            entered.set()
+            await release.wait()
+        return False
+
+    async def proof(_self, _account, _generation, _operation_id, _epoch):
+        return len(attempts) > 1
+
+    monkeypatch.setattr(linking, "_worker_db_context", worker_db)
+    monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "stop", stop)
+    monkeypatch.setattr(linking.WhatsAppPersonalBridgeClient, "local_revocation_closed", proof)
+    old = asyncio.create_task(WhatsAppPersonalCleanupService().stop(job))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        async with factory() as session, session.begin():
+            current = await cleanup_repo.cleanup_by_id(session, cleanup_id=job.cleanup_id, for_update=True)
+            current.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+        await asyncio.wait_for(WhatsAppPersonalCleanupService().stop(job), 5)
+        release.set()
+        await asyncio.wait_for(old, 5)
+        async with factory() as session:
+            rows = (await session.execute(select(WhatsAppCleanupOperation))).scalars().all()
+            assert len(rows) == 1 and rows[0].state == "settled"
+            current = await cleanup_repo.cleanup_by_id(session, cleanup_id=job.cleanup_id)
+            assert current.auth_state_encrypted == "synthetic-recovery-snapshot"
+        assert len(attempts) == 2 and attempts[0] == attempts[1]
+    finally:
+        release.set()
+        if not old.done():
+            await asyncio.wait_for(old, 5)
+
+
+async def test_corrupt_vault_state_stays_encrypted_when_bridge_unavailable(db, monkeypatch):
     import app.services.whatsapp_personal_linking as linking
 
     owner, org = await seed_member(db)
@@ -79,7 +238,7 @@ async def test_corrupt_vault_state_requires_manual_recovery(db, monkeypatch):
         )
     )
     assert cleanup.status == "failed"
-    assert cleanup.last_error_code == "auth_state_invalid"
+    assert cleanup.last_error_code == "bridge_unavailable"
     assert cleanup.next_attempt_at is not None
     assert cleanup.auth_state_encrypted == "malformed"
     assert (await service.status(ctx)).manual_removal_required
@@ -558,7 +717,7 @@ async def test_delayed_old_cleanup_preserves_new_disconnected_generation(db):
     assert persisted.authorization_generation != old.generation
 
 
-async def test_missing_vault_key_requires_visible_bounded_manual_recovery(db, monkeypatch):
+async def test_missing_vault_key_does_not_expose_snapshot_during_stop(db, monkeypatch):
     import app.services.whatsapp_personal_linking as linking
     from app.core.exceptions import ConfigurationError
 
@@ -599,7 +758,7 @@ async def test_missing_vault_key_requires_visible_bounded_manual_recovery(db, mo
     assert cleanup.status == "failed"
     assert cleanup.auth_state_encrypted == "synthetic-ciphertext"
     assert cleanup.next_attempt_at is not None
-    assert cleanup.last_error_code == "auth_state_invalid"
+    assert cleanup.last_error_code == "bridge_unavailable"
     status = await service.status(
         AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
     )

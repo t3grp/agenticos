@@ -80,3 +80,22 @@ async def unsettled_erase_for_update(
         .with_for_update()
     )
     return (await db.execute(statement)).scalar_one_or_none()
+
+
+async def unsettled_stop_for_update(
+    db: AsyncSession, *, account_id: UUID, generation: UUID,
+) -> WhatsAppCleanupOperation | None:
+    statement = (
+        select(WhatsAppCleanupOperation)
+        .where(
+            WhatsAppCleanupOperation.account_id == account_id,
+            WhatsAppCleanupOperation.generation == generation,
+            WhatsAppCleanupOperation.kind == "stop",
+            WhatsAppCleanupOperation.state != "settled",
+        )
+        .order_by(WhatsAppCleanupOperation.created_at, WhatsAppCleanupOperation.id)
+        .limit(1)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return (await db.execute(statement)).scalar_one_or_none()

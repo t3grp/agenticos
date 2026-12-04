@@ -649,41 +649,31 @@ class WhatsAppPersonalCleanupService:
                 return
             if cleanup.expires_at <= now:
                 cleanup.expires_at = now + _TOMBSTONE_RETENTION
-            operation = await operation_repo.create(
-                db, cleanup_id=cleanup.id, account_id=cleanup.account_id,
-                generation=cleanup.generation, owner_epoch=owner.epoch, kind="stop",
+            operation = await operation_repo.unsettled_stop_for_update(
+                db, account_id=cleanup.account_id, generation=cleanup.generation
             )
+            if operation is not None and operation.cleanup_id != cleanup.id:
+                return
+            if operation is None:
+                operation = await operation_repo.create(
+                    db, cleanup_id=cleanup.id, account_id=cleanup.account_id,
+                    generation=cleanup.generation, owner_epoch=owner.epoch, kind="stop",
+                )
+            else:
+                # The current owner fences any older attempt. Rebinding is not
+                # closure proof: the operation remains pending until a fresh proof.
+                operation.owner_epoch = owner.epoch
             operation_id, epoch = operation.id, owner.epoch
-            ciphertext, key_version = cleanup.auth_state_encrypted, cleanup.secret_key_version
-            organization_id, owner_user_id = cleanup.organization_id, cleanup.owner_user_id
             cleanup.attempt_count += 1
             cleanup.last_attempt_at = now
             cleanup.next_attempt_at = now + timedelta(
                 seconds=min(60 * (2 ** min(cleanup.attempt_count, 8)), 21600)
             )
-        auth_state: dict[str, object] | None = None
-        parsed: object = None
-        invalid_auth = False
-        if ciphertext is not None:
-            try:
-                parsed = json.loads(unseal(
-                    ciphertext,
-                    scope=VaultScope.channel_account(
-                        organization_id=organization_id, account_id=job.account_id,
-                        owner_user_id=owner_user_id,
-                    ),
-                    key_version=key_version,
-                ))
-            except BadRequestError, ConfigurationError, ValueError, TypeError:
-                invalid_auth = True
-            else:
-                if isinstance(parsed, dict):
-                    auth_state = parsed
-                else:
-                    invalid_auth = True
         try:
             client = WhatsAppPersonalBridgeClient()
-            confirmed = await client.stop(job.account_id, job.generation, auth_state, operation_id, epoch)
+            # A journal-owned bridge never restores a socket from saved state
+            # for stop. Keep the snapshot encrypted across overlapping retries.
+            confirmed = await client.stop(job.account_id, job.generation, None, operation_id, epoch)
             locally_closed = await client.local_revocation_closed(
                 job.account_id, job.generation, operation_id, epoch
             )
@@ -692,11 +682,6 @@ class WhatsAppPersonalCleanupService:
             error_code = "bridge_unavailable"
         else:
             error_code = "logout_unconfirmed"
-        if invalid_auth:
-            error_code = "auth_state_invalid"
-        # Drop plaintext references before any operation can settle.
-        auth_state = None
-        parsed = None
         async with _worker_db_context() as db:
             owner = await owner_repo.lock(db)
             account = await cleanup_repo.account_for_update(
@@ -706,7 +691,6 @@ class WhatsAppPersonalCleanupService:
             operation = await operation_repo.get_for_update(db, operation_id=operation_id)
             if operation is None:
                 return
-            operation.state = "uncertain"
             if (
                 cleanup is None or cleanup.organization_id != job.organization_id
                 or cleanup.account_id != job.account_id or cleanup.generation != job.generation
@@ -716,6 +700,9 @@ class WhatsAppPersonalCleanupService:
                 or cleanup.status not in {"pending", "failed"}
             ):
                 return
+            if operation.state == "settled":
+                return
+            operation.state = "uncertain"
             if locally_closed:
                 operation.state = "settled"
                 await db.flush()
