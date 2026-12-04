@@ -41,8 +41,13 @@ def _verify_topology(fd: int, parent: str, name: str) -> None:
         named = os.stat(name, dir_fd=directory, follow_symlinks=False)
     finally:
         os.close(directory)
-    if (not stat.S_ISREG(opened.st_mode) or opened.st_uid != 0 or opened.st_nlink != 1
-            or opened.st_mode & 0o022 or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)):
+    if (
+        not stat.S_ISREG(opened.st_mode)
+        or opened.st_uid != 0
+        or opened.st_nlink != 1
+        or opened.st_mode & 0o022
+        or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)
+    ):
         raise OwnershipError("unsafe_lock_inode")
     # fstatfs begins with a native long f_type on Linux; the buffer is larger
     # than every supported Linux statfs structure.
@@ -50,7 +55,10 @@ def _verify_topology(fd: int, parent: str, name: str) -> None:
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.fstatfs(fd, buffer) != 0:
         raise OwnershipError("lock_filesystem_unavailable")
-    if ctypes.cast(buffer, ctypes.POINTER(ctypes.c_long)).contents.value not in _LOCAL_FILESYSTEMS:
+    if (
+        ctypes.cast(buffer, ctypes.POINTER(ctypes.c_long)).contents.value
+        not in _LOCAL_FILESYSTEMS
+    ):
         raise OwnershipError("unsupported_lock_filesystem")
 
 
@@ -72,7 +80,11 @@ def acquire(path: str) -> int:
             os.close(fd)
             raise
     except OSError as exc:
-        code = "ownership_busy" if exc.errno in {errno.EAGAIN, errno.EACCES} else "lock_unavailable"
+        code = (
+            "ownership_busy"
+            if exc.errno in {errno.EAGAIN, errno.EACCES}
+            else "lock_unavailable"
+        )
         raise OwnershipError(code) from None
 
 
@@ -97,7 +109,11 @@ def verify_existing(path: str, fd: int) -> None:
         _verify_topology(fd, parent, name)
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as exc:
-        code = "ownership_busy" if exc.errno in {errno.EAGAIN, errno.EACCES} else "lock_unavailable"
+        code = (
+            "ownership_busy"
+            if exc.errno in {errno.EAGAIN, errno.EACCES}
+            else "lock_unavailable"
+        )
         raise OwnershipError(code) from None
 
 

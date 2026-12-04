@@ -4,7 +4,6 @@ import os
 import signal
 import subprocess
 import sys
-import time
 import unittest
 from pathlib import Path
 
@@ -22,8 +21,18 @@ class OwnershipTests(unittest.TestCase):
         helper = str(Path(ownership.__file__).resolve())
         env = dict(os.environ, WHATSAPP_BRIDGE_LOCK_PATH=path)
         child = subprocess.Popen(
-            [sys.executable, helper, "exec", sys.executable, "-c", "import time; print('ready',flush=True); time.sleep(60)"],
-            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            [
+                sys.executable,
+                helper,
+                "exec",
+                sys.executable,
+                "-c",
+                "import time; print('ready',flush=True); time.sleep(60)",
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         )
         try:
             self.assertEqual(child.stdout.readline().strip(), "ready")
