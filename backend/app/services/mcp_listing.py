@@ -429,7 +429,9 @@ async def page(
     excluded = set(accounts) if state == "not-connected" else set()
     if not google_app and not reviewed_only:
         candidates = await mcp_registry_server_repo.with_hosts(db, hosts=GOOGLE_MCP_HOSTS)
-        excluded.update(key for key, url in candidates if key not in accounts and is_google_mcp(url))
+        excluded.update(
+            key for key, url in candidates if key not in accounts and is_google_mcp(url)
+        )
     if reviewed_only:
         # No mirror rows and no mirror count: a page that never shows them has
         # no use for either, and searching the mirror is the expensive half of

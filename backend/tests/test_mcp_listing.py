@@ -1018,7 +1018,9 @@ async def test_approved_custom_org_server_is_discoverable_without_org_management
 
 
 async def test_mirror_excludes_only_unconnected_google_mcp_before_pagination(
-    caller: AuthContext, repositories: ListingRepositories, mock_db_session: AsyncSession,
+    caller: AuthContext,
+    repositories: ListingRepositories,
+    mock_db_session: AsyncSession,
 ) -> None:
     repositories.google_app.return_value = []
     repositories.host_candidates.return_value = [
