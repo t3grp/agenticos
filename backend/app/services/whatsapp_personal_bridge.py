@@ -7,15 +7,15 @@ then revalidates the live organization, membership, account and generation.
 import json
 import re
 from datetime import UTC, datetime, timedelta
-from typing import cast
 from uuid import UUID
 
+from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.vault import VaultScope, seal, unseal
 from app.db.models.channel_bot import ChannelBot
-from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount, WhatsAppPersonalState
+from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
 from app.repositories import channel_bot as channel_bot_repo
 from app.repositories import channel_identity as identity_repo
 from app.repositories import whatsapp_personal_bridge as bridge_repo
@@ -115,7 +115,7 @@ class WhatsAppPersonalBridgeService:
         await self._check_chat(account, chat_id, sender_id)
 
     async def auth_state(
-        self, account_id: UUID, generation: UUID, auth_state: dict[str, object]
+        self, account_id: UUID, generation: UUID, auth_state: dict[str, JsonValue]
     ) -> None:
         account = await self._account(account_id, generation)
         payload = json.dumps(auth_state, separators=(",", ":"), allow_nan=False)
@@ -174,7 +174,7 @@ class WhatsAppPersonalBridgeService:
                 raise AuthorizationError(message="Bridge account is not authorized")
             account.self_jid = self_jid
             account.linked_at = datetime.now(UTC)
-        account.state = cast(WhatsAppPersonalState, state)
+        account.state = state
         account.last_error_code = error_code
         await self.db.flush()
 
