@@ -26,6 +26,7 @@ from tests.integration.proxy_task_ownership import (
     accept_boot_refusal,
     close_writers_preserving_error,
     pump_both,
+    response_has_explicit_boundary,
 )
 from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
 from tests.integration.workflow_run_support import seed_member
@@ -575,6 +576,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
                 ]
                 writer.write(b"\r\n".join(lines) + b"\r\nConnection: close\r\n\r\n" + response_body)
                 await writer.drain()
+                return response_has_explicit_boundary(response_head)
         finally:
             await close_writers_preserving_error(upstream_writer)
 

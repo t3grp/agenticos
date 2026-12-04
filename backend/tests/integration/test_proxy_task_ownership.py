@@ -14,6 +14,8 @@ from tests.integration.proxy_task_ownership import (
     close_one_shot_writer,
     close_writers_preserving_error,
     pump_both,
+    read_http_message,
+    response_has_explicit_boundary,
 )
 
 pytestmark = pytest.mark.anyio
@@ -133,6 +135,89 @@ async def test_forward_and_close_errors_are_both_preserved():
             await close_writers_preserving_error(upstream, downstream)
     assert [type(error) for error in failure.value.exceptions] == [ValueError, ConnectionResetError]
     assert upstream.closed and downstream.closed
+
+
+async def test_completed_downstream_reset_is_scoped_to_that_writer():
+    downstream = Writer(ConnectionResetError("downstream"))
+    await close_writers_preserving_error(Writer(), downstream, completed_downstream=downstream)
+    assert downstream.closed
+    with pytest.raises(ConnectionResetError):
+        await close_writers_preserving_error(Writer(ConnectionResetError("upstream")), Writer())
+
+
+async def test_peer_close_before_response_completion_is_not_suppressed():
+    downstream = Writer(ConnectionResetError("early"))
+    with pytest.raises(BaseExceptionGroup) as failure:
+        try:
+            raise BrokenPipeError("peer closed before response drain")
+        finally:
+            await close_writers_preserving_error(downstream)
+    assert {type(error) for error in failure.value.exceptions} == {BrokenPipeError, ConnectionResetError}
+
+
+async def test_truncated_response_cannot_be_marked_complete():
+    reader = asyncio.StreamReader()
+    reader.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nab")
+    reader.feed_eof()
+    downstream = Writer(ConnectionResetError("close"))
+    complete = False
+    with pytest.raises(BaseExceptionGroup) as failure:
+        try:
+            await read_http_message(reader)
+            complete = True
+        finally:
+            await close_writers_preserving_error(
+                downstream, completed_downstream=downstream if complete else None
+            )
+    assert {type(error) for error in failure.value.exceptions} == {
+        asyncio.IncompleteReadError,
+        ConnectionResetError,
+    }
+
+
+def test_ambiguous_or_unframed_response_is_not_complete():
+    assert not response_has_explicit_boundary(b"HTTP/1.1 200 OK\r\n\r\n")
+    assert not response_has_explicit_boundary(
+        b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n"
+    )
+
+
+@pytest.mark.parametrize("body", [b"1\r\naXX0\r\n\r\n", b"1\r\n"])
+async def test_malformed_or_truncated_chunked_response_cannot_allow_reset(body):
+    reader = asyncio.StreamReader()
+    head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+    reader.feed_data(head + body)
+    reader.feed_eof()
+    downstream = Writer(ConnectionResetError("close"))
+    complete = False
+    with pytest.raises(BaseExceptionGroup) if body == b"1\r\n" else pytest.raises(ConnectionResetError):
+        try:
+            response_head, _ = await read_http_message(reader)
+            complete = response_has_explicit_boundary(response_head)
+        finally:
+            await close_writers_preserving_error(
+                downstream, completed_downstream=downstream if complete else None
+            )
+    assert not complete
+
+
+async def test_upstream_and_downstream_close_errors_are_both_preserved():
+    upstream = Writer(OSError("upstream"))
+    downstream = Writer(ConnectionResetError("downstream"))
+    with pytest.raises(ExceptionGroup) as failure:
+        await close_writers_preserving_error(upstream, downstream, completed_downstream=downstream)
+    assert [type(error) for error in failure.value.exceptions] == [OSError, ConnectionResetError]
+
+
+async def test_successful_framed_response_allows_only_completed_downstream_close():
+    reader = asyncio.StreamReader()
+    reader.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+    reader.feed_eof()
+    head, body = await read_http_message(reader)
+    assert body == b"ok" and response_has_explicit_boundary(head)
+    downstream = Writer(ConnectionResetError("close"))
+    await close_writers_preserving_error(Writer(), downstream, completed_downstream=downstream)
+    assert downstream.closed
 
 
 async def test_first_close_timeout_still_closes_second_writer():

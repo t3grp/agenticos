@@ -15,6 +15,44 @@ def _raise_pump_failures(errors):
     raise BaseExceptionGroup("synthetic pump failures", errors)
 
 
+async def read_http_message(reader):
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)
+    lines = head.split(b"\r\n")
+    length = next(
+        (int(line.split(b":", 1)[1]) for line in lines if line.lower().startswith(b"content-length:")),
+        0,
+    )
+    if any(line.lower() == b"transfer-encoding: chunked" for line in lines):
+        chunks = bytearray()
+        while True:
+            line = await asyncio.wait_for(reader.readline(), 10)
+            size = int(line.split(b";", 1)[0].strip(), 16)
+            chunks.extend(line)
+            chunks.extend(await asyncio.wait_for(reader.readexactly(size + 2), 10))
+            if size == 0:
+                break
+        return head, bytes(chunks)
+    return head, await asyncio.wait_for(reader.readexactly(length), 10)
+
+
+def response_has_explicit_boundary(head):
+    lines = head.split(b"\r\n")
+    status = lines[0].split(b" ", 2)
+    if len(status) < 2 or not status[1].isdigit():
+        return False
+    code = int(status[1])
+    lengths = [line.split(b":", 1)[1].strip() for line in lines[1:] if line.lower().startswith(b"content-length:")]
+    encodings = [line.split(b":", 1)[1].strip().lower() for line in lines[1:] if line.lower().startswith(b"transfer-encoding:")]
+    if len(lengths) > 1 or len(encodings) > 1 or (lengths and encodings):
+        return False
+    if encodings:
+        # The synthetic reader does not validate chunk terminators or trailers.
+        return False
+    if lengths:
+        return lengths[0].isdigit()
+    return 100 <= code < 200 or code in {204, 304}
+
+
 def accept_boot_refusal(state, stage, error):
     identity = state.get("identity")
     if (
@@ -160,7 +198,7 @@ class ProxyTasks:
             raise BaseExceptionGroup("synthetic proxy failures", failures)
 
 
-async def close_writers_preserving_error(*writers):
+async def close_writers_preserving_error(*writers, completed_downstream=None):
     """Close both sides without replacing an in-flight forwarding exception."""
     original = sys.exception()
     failures = []
@@ -172,15 +210,22 @@ async def close_writers_preserving_error(*writers):
             writer.close()
             active.append(writer)
         except BaseException as error:
-            failures.append(error)
+            failures.append((writer, error))
     for writer in active:
         try:
             async with asyncio.timeout(2):
                 await writer.wait_closed()
         except BaseException as error:
-            failures.append(error)
+            failures.append((writer, error))
     if failures:
-        errors = [original, *failures] if original is not None else failures
+        if (
+            original is None
+            and len(failures) == 1
+            and failures[0][0] is completed_downstream
+            and isinstance(failures[0][1], ConnectionResetError)
+        ):
+            return
+        errors = ([original] if original is not None else []) + [error for _, error in failures]
         if len(errors) == 1:
             raise errors[0]
         raise BaseExceptionGroup("forward and close failed", errors) from None

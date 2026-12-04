@@ -33,6 +33,8 @@ from tests.integration.proxy_task_ownership import (
     close_one_shot_writer,
     close_writers_preserving_error,
     pump_both,
+    read_http_message,
+    response_has_explicit_boundary,
 )
 
 logger = logging.getLogger(__name__)
@@ -256,33 +258,11 @@ class SignedMtlsHarness:
     async def _start_backend_pause_proxy(self, after_response):
         upstream_port = self.backend_port
 
-        async def message(reader):
-            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)
-            lines = head.split(b"\r\n")
-            length = next(
-                (
-                    int(line.split(b":", 1)[1])
-                    for line in lines
-                    if line.lower().startswith(b"content-length:")
-                ),
-                0,
-            )
-            if any(line.lower() == b"transfer-encoding: chunked" for line in lines):
-                chunks = bytearray()
-                while True:
-                    line = await asyncio.wait_for(reader.readline(), 10)
-                    size = int(line.split(b";", 1)[0].strip(), 16)
-                    chunks.extend(line)
-                    chunks.extend(await asyncio.wait_for(reader.readexactly(size + 2), 10))
-                    if size == 0:
-                        break
-                return head, bytes(chunks)
-            return head, await asyncio.wait_for(reader.readexactly(length), 10)
-
         async def forward(reader, writer):
             upstream_writer = None
+            response_complete = False
             try:
-                head, body = await message(reader)
+                head, body = await read_http_message(reader)
                 upstream_reader, upstream_writer = await asyncio.open_connection(
                     "127.0.0.1",
                     upstream_port,
@@ -291,7 +271,7 @@ class SignedMtlsHarness:
                 )
                 upstream_writer.write(head + body)
                 await upstream_writer.drain()
-                response_head, response_body = await message(upstream_reader)
+                response_head, response_body = await read_http_message(upstream_reader)
                 await after_response(head, response_head)
                 lines = [
                     line
@@ -300,8 +280,11 @@ class SignedMtlsHarness:
                 ]
                 writer.write(b"\r\n".join(lines) + b"\r\nConnection: close\r\n\r\n" + response_body)
                 await writer.drain()
+                response_complete = response_has_explicit_boundary(response_head)
             finally:
-                await close_writers_preserving_error(upstream_writer, writer)
+                await close_writers_preserving_error(
+                    upstream_writer, writer, completed_downstream=writer if response_complete else None
+                )
 
         self.backend_proxy = await asyncio.start_server(
             lambda reader, writer: self.connections.start(reader, writer, forward),
@@ -351,9 +334,10 @@ class SignedMtlsHarness:
         async def forward(reader, writer):
             upstream_writer = None
             stage = "handler" if handler is not None else "connect"
+            response_complete = False
             try:
                 if handler is not None:
-                    await handler(reader, writer)
+                    response_complete = await handler(reader, writer) is True
                     return
                 upstream_reader, upstream_writer = await asyncio.open_connection(
                     "127.0.0.1", bridge_port
@@ -371,7 +355,9 @@ class SignedMtlsHarness:
                 self.proxy_failure(stage, error)
                 raise
             finally:
-                await close_writers_preserving_error(upstream_writer, writer)
+                await close_writers_preserving_error(
+                    upstream_writer, writer, completed_downstream=writer if response_complete else None
+                )
 
         self.proxy = await asyncio.start_server(
             lambda reader, writer: self.connections.start(reader, writer, forward),
