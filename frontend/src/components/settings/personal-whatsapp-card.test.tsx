@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +10,10 @@ import { PersonalWhatsAppCard } from "./personal-whatsapp-card";
 
 vi.mock("@/hooks/use-agents", () => ({ useAgents: vi.fn() }));
 vi.mock("@/hooks/use-personal-whatsapp", () => ({ usePersonalWhatsApp: vi.fn() }));
-vi.mock("@/lib/personal-whatsapp-api", () => ({ getPersonalWhatsAppQr: vi.fn() }));
+vi.mock("@/lib/personal-whatsapp-api", () => ({
+  getPersonalWhatsAppQr: vi.fn(),
+  PERSONAL_WHATSAPP_CONSENT_VERSION: "personal-whatsapp-v1",
+}));
 
 const STATUS: PersonalWhatsAppStatus = {
   available: true,
@@ -141,7 +144,7 @@ describe("personal WhatsApp settings", () => {
     const personal = mockHooks({ ...STATUS, available: false, state: "linked" });
     render(<PersonalWhatsAppCard />);
 
-    expect(screen.getByText("Personal WhatsApp is not enabled for this organization.")).toBeVisible();
+    expect(screen.getByText("WhatsApp remains linked, but this feature is disabled and messages are not being processed.")).toBeVisible();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Unlink WhatsApp" }));
     await user.click(screen.getByRole("button", { name: "Unlink account" }));
@@ -182,15 +185,15 @@ describe("personal WhatsApp settings", () => {
 
   it("clears a displayed QR when it expires", async () => {
     vi.useFakeTimers({ now: 1_700_000_000_000 });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     mockHooks({ ...STATUS, state: "pairing" });
     vi.mocked(getPersonalWhatsAppQr).mockResolvedValue({
       qr_code: "synthetic-pairing-payload",
       expires_at: new Date(Date.now() + 1_500).toISOString(),
     });
     const { container } = render(<PersonalWhatsAppCard />);
-    await user.click(screen.getByRole("button", { name: "Show pairing code" }));
-    await act(async () => Promise.resolve());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Show pairing code" }));
+    });
     expect(screen.getByRole("img", { name: "WhatsApp device pairing code" })).toBeVisible();
     expect(container.innerHTML).not.toContain("synthetic-pairing-payload");
 
