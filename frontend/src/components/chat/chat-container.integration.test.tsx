@@ -2695,7 +2695,7 @@ describe("the chat container - @-mentions (#2189)", () => {
     // Found live: the composer held the chip, and the container's send dropped it.
     const base = get.getMockImplementation()!;
     get.mockImplementation((url: string) =>
-      url === "/agents/a-chief/mentionables"
+      url === "/agents/a-chief/chat-mentions"
         ? Promise.resolve({
             items: [{ kind: "agent", id: "a-fin", name: "Finance Analyst" }],
             total: 1,
@@ -4046,4 +4046,137 @@ it("opens only the rendered chat settings entry point from the slash command", a
   } finally {
     hiddenTrigger.remove();
   }
+});
+
+// The fork puts the workspace entry in the composer's controls in main chat
+// (composerFilesSlot) and in the workspace rail when embedded - not in the
+// floating bar upstream 1.103.0 moved it to, so these tests assert the fork's
+// hosts rather than upstream's.
+describe("workspace entry placement", () => {
+  const agentId = "11111111-1111-4111-8111-111111111111";
+  function existingConversation(environment = false) {
+    const base = get.getMockImplementation()!;
+    get.mockImplementation((url: string) => {
+      if (url.startsWith("/conversations?"))
+        return Promise.resolve({
+          items: [{ id: "c-files", user_id: SIGNED_IN.id, agents: [] }],
+          total: 1,
+        });
+      if (url === "/conversations/c-files/metadata")
+        return Promise.resolve({ id: "c-files", user_id: SIGNED_IN.id });
+      if (url === "/agents" && environment)
+        return Promise.resolve({
+          items: [
+            {
+              id: agentId,
+              name: "Environment agent",
+              slug: "environment-agent",
+              status: "published",
+              can_run: true,
+              published_capabilities: ["browser_use"],
+            },
+          ],
+          total: 1,
+        });
+      if (url.startsWith("/conversations/c-files/environments?"))
+        return Promise.resolve({ items: [] });
+      if (url === "/conversations/c-files/workspace")
+        return Promise.resolve({
+          scope: "conversation",
+          owner_label: "This conversation",
+          backend: "state",
+          items: [],
+          total: 0,
+          bytes_total: 0,
+          truncated: false,
+        });
+      return base(url);
+    });
+    if (environment) useAgentSelectionStore.setState({ selectedAgentId: agentId });
+    useConversationStore.getState().setCurrentConversationId("c-files");
+    // loadTranscript, not a bare setCurrentMessages: the fork only copies the
+    // conversation store's messages into the chat when the loadedTranscript
+    // identity matches, and a bare seed leaves it null.
+    loadTranscript([
+      {
+        id: "saved-1",
+        conversation_id: "c-files",
+        role: "user",
+        content: "Existing prompt",
+        created_at: "2026-11-30T10:00:00Z",
+      },
+    ]);
+  }
+
+  it.each([false, true])(
+    "opens and closes from the composer host, environment=%s",
+    async (environment) => {
+      existingConversation(environment);
+      const { container } = mount(undefined, undefined, undefined, undefined, true);
+      // The toggle's label flips when the panel opens ("Show the files" ->
+      // "Files", "Open workspace" -> "Close workspace"), and the composer
+      // slot remounts with ChatInput while the conversation loads, so every
+      // lookup re-queries by either label and asserts against a fresh node.
+      const findButton = () => {
+        // By tour id, not by role+name alone: once the panel opens it
+        // renders its own "Close workspace" button, which shares the
+        // toggle's label but carries no tour id.
+        const toggles = [...container.querySelectorAll('[data-tour="chat-workspace-open"]')];
+        const match = toggles.find((el) =>
+          (environment ? /^(Open|Close) workspace$/ : /^(Show the files|Files)/).test(
+            el.getAttribute("aria-label") ?? "",
+          ),
+        );
+        if (!match) throw new Error("workspace toggle not found");
+        return match as HTMLButtonElement;
+      };
+      await waitFor(() => {
+        const button = findButton();
+        expect(button.isConnected).toBe(true);
+        expect(button.closest("[data-chat-floating-controls]")).toBeNull();
+        expect(button.closest(".composer-box")).not.toBeNull();
+        expect(container.querySelectorAll('[data-tour="chat-workspace-open"]')).toHaveLength(
+          // The fork renders both the files button and the environments
+          // toggle in the composer controls when an environment agent is
+          // selected; upstream suppresses the files button there.
+          environment ? 2 : 1,
+        );
+        expect(button).toBeEnabled();
+      });
+      findButton().focus();
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(findButton()).toHaveAttribute("aria-expanded", "true"));
+      await userEvent.click(findButton());
+      await waitFor(() => {
+        const button = findButton();
+        expect(button).toHaveAttribute("aria-expanded", "false");
+        expect(button).toHaveFocus();
+      });
+      expect(apiClient.post).not.toHaveBeenCalledWith("/conversations", expect.anything());
+      expect(
+        vi.mocked(apiClient.post).mock.calls.some(([path]) => path.includes("/environments/")),
+      ).toBe(false);
+    },
+  );
+
+  it("keeps the empty-chat workspace button disabled without creating a conversation", async () => {
+    const { container } = mount(undefined, undefined, undefined, undefined, true);
+    const button = await screen.findByRole("button", { name: /^Show the files/ });
+    expect(button.closest("[data-chat-floating-controls]")).toBeNull();
+    expect(button.closest(".composer-box")).not.toBeNull();
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(container.querySelectorAll('[data-tour="chat-workspace-open"]')).toHaveLength(1);
+    expect(apiClient.post).not.toHaveBeenCalled();
+    expect(socket.send).not.toHaveBeenCalled();
+  });
+
+  it("keeps embedded file access in the workspace rail", async () => {
+    existingConversation();
+    const { container } = mount();
+    const button = await screen.findByRole("button", { name: /^Show the files/ });
+    expect(button.closest('[data-tour="chat-workspace"]')).not.toBeNull();
+    expect(button.closest(".composer-box")).toBeNull();
+    expect(container.querySelector("[data-chat-floating-controls]")).toBeNull();
+  });
 });

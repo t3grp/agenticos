@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.core.exceptions import BadRequestError, NotFoundError
-from app.core.permissions import AuthContext
+from app.core.permissions import AuthContext, OrgRoleName
 from app.core.secret_kinds import ApiKeySecret, SecretKind, seal_secret
 from app.core.vault import VaultScope
 from app.db.models.credential import ModelProfile
@@ -40,6 +40,7 @@ from app.services.rag.image_describer import PydanticAIImageDescriber
 pytestmark = pytest.mark.anyio
 
 ORG = uuid.uuid4()
+CTX = AuthContext(user_id=uuid.uuid4(), organization_id=ORG, role=OrgRoleName.OWNER)
 
 
 def _db() -> MagicMock:
@@ -398,6 +399,7 @@ class TestResolvingTheModelThatReadsImages:
         profile, credential = _profile_and_credential()
         profile.model = "whisper-1"
         profile.base_url = "http://local/v1"
+        credential.endpoints = ["http://local/v1"]
         config = IngestionConfig(
             describe_images=True, image_description=ImageDescription(model_profile_id=profile.id)
         )
@@ -594,7 +596,7 @@ class TestLlamaParseCredential:
         """The same refusal, where the person who can fix it is looking."""
         with pytest.raises(BadRequestError) as refusal:
             await IngestionConfigService(_db()).check_llamaparse_secret(
-                ORG, IngestionConfig(pdf_parser=PdfParserName.LLAMAPARSE)
+                ORG, IngestionConfig(pdf_parser=PdfParserName.LLAMAPARSE), ctx=CTX
             )
 
         assert refusal.value.details["fields"][0]["field"] == "llamaparse_secret_id"
@@ -607,7 +609,9 @@ class TestLlamaParseCredential:
             ),
             pytest.raises(BadRequestError, match="vault"),
         ):
-            await IngestionConfigService(_db()).check_llamaparse_secret(ORG, self._llamaparse())
+            await IngestionConfigService(_db()).check_llamaparse_secret(
+                ORG, self._llamaparse(), ctx=CTX
+            )
 
     async def test_a_key_for_something_else_is_refused_by_purpose(self) -> None:
         with (
@@ -615,29 +619,58 @@ class TestLlamaParseCredential:
                 "app.services.ingestion_config.organization_secret_repo.get",
                 new=AsyncMock(return_value=MagicMock(purpose="tavily")),
             ),
+            patch("app.services.ingestion_config.resolve_access", new=AsyncMock(return_value=True)),
             pytest.raises(BadRequestError, match="not LlamaParse"),
         ):
-            await IngestionConfigService(_db()).check_llamaparse_secret(ORG, self._llamaparse())
+            await IngestionConfigService(_db()).check_llamaparse_secret(
+                ORG, self._llamaparse(), ctx=CTX
+            )
 
     async def test_an_app_scoped_collection_cannot_parse_with_llamaparse(self) -> None:
         """No organization, no vault, no key - so the parser is what is wrong."""
         with pytest.raises(BadRequestError) as refusal:
-            await IngestionConfigService(_db()).check_llamaparse_secret(None, self._llamaparse())
+            await IngestionConfigService(_db()).check_llamaparse_secret(
+                None, self._llamaparse(), ctx=CTX
+            )
 
         assert refusal.value.details["fields"][0]["field"] == "pdf_parser"
 
     async def test_another_parser_passes_the_form_check_whatever_the_key_field_says(self) -> None:
-        await IngestionConfigService(_db()).check_llamaparse_secret(ORG, IngestionConfig())
+        await IngestionConfigService(_db()).check_llamaparse_secret(ORG, IngestionConfig(), ctx=CTX)
         await IngestionConfigService(_db()).check_llamaparse_secret(
-            None, IngestionConfig(llamaparse_secret_id=uuid.uuid4())
+            None, IngestionConfig(llamaparse_secret_id=uuid.uuid4()), ctx=CTX
         )
 
-    async def test_a_valid_key_passes_the_form_check(self) -> None:
-        with patch(
-            "app.services.ingestion_config.organization_secret_repo.get",
-            new=AsyncMock(return_value=MagicMock(purpose="llamaparse")),
+    @pytest.mark.security
+    async def test_a_key_the_caller_cannot_see_is_refused_as_missing(self) -> None:
+        """Naming a key lends it to every upload; seeing it is what allows that."""
+        with (
+            patch(
+                "app.services.ingestion_config.organization_secret_repo.get",
+                new=AsyncMock(return_value=MagicMock(purpose="llamaparse")),
+            ),
+            patch(
+                "app.services.ingestion_config.resolve_access", new=AsyncMock(return_value=False)
+            ),
+            pytest.raises(BadRequestError, match="not in this organization's vault") as refusal,
         ):
-            await IngestionConfigService(_db()).check_llamaparse_secret(ORG, self._llamaparse())
+            await IngestionConfigService(_db()).check_llamaparse_secret(
+                ORG, self._llamaparse(), ctx=CTX
+            )
+
+        assert refusal.value.details["fields"][0]["field"] == "llamaparse_secret_id"
+
+    async def test_a_valid_key_passes_the_form_check(self) -> None:
+        with (
+            patch(
+                "app.services.ingestion_config.organization_secret_repo.get",
+                new=AsyncMock(return_value=MagicMock(purpose="llamaparse")),
+            ),
+            patch("app.services.ingestion_config.resolve_access", new=AsyncMock(return_value=True)),
+        ):
+            await IngestionConfigService(_db()).check_llamaparse_secret(
+                ORG, self._llamaparse(), ctx=CTX
+            )
 
     @pytest.mark.security
     async def test_background_parsing_cannot_select_a_personal_key(self) -> None:
@@ -647,10 +680,11 @@ class TestLlamaParseCredential:
                 "app.services.ingestion_config.organization_secret_repo.get",
                 new=AsyncMock(return_value=MagicMock(usage_scope="personal", purpose="llamaparse")),
             ) as looked_up,
+            patch("app.services.ingestion_config.resolve_access", new=AsyncMock(return_value=True)),
             patch("app.services.ingestion_config.unseal_secret") as unseal,
             pytest.raises(BadRequestError, match="personal model connection") as refused,
         ):
-            await IngestionConfigService(_db()).check_llamaparse_secret(ORG, config)
+            await IngestionConfigService(_db()).check_llamaparse_secret(ORG, config, ctx=CTX)
         assert looked_up.await_args is not None
         assert looked_up.await_args.kwargs["organization_id"] == ORG
         assert refused.value.details["fields"][0]["field"] == "llamaparse_secret_id"
@@ -980,6 +1014,7 @@ class TestResolvingTheDoclingTarget:
             kind=SecretKind.API_KEY.value,
             key_version=sealed.key_version,
             purpose="docling",
+            endpoints=[_DOCLING_URL],
         )
 
     async def _build(self, service: MagicMock):
@@ -1047,7 +1082,10 @@ class TestResolvingTheDoclingTarget:
     async def test_build_processor_unseal_failure_refused(self) -> None:
         service = _docling_service(secret_id=uuid.uuid4(), requires_key=True)
         broken = MagicMock(
-            sealed_secret="not-a-ciphertext", kind=SecretKind.API_KEY.value, key_version=1
+            sealed_secret="not-a-ciphertext",
+            kind=SecretKind.API_KEY.value,
+            key_version=1,
+            endpoints=[_DOCLING_URL],
         )
         with (
             patch(_VAULT, new=AsyncMock(return_value=broken)),
@@ -1096,7 +1134,9 @@ async def test_a_collection_is_checked_as_its_own_scope(
     seen: dict[str, uuid.UUID | None] = {}
 
     def record(name: str) -> AsyncMock:
-        async def check(organization_id: uuid.UUID | None, config: IngestionConfig) -> None:
+        async def check(
+            organization_id: uuid.UUID | None, config: IngestionConfig, **_: object
+        ) -> None:
             seen[name] = organization_id
 
         return AsyncMock(side_effect=check)

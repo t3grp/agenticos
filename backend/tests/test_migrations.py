@@ -36,6 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from queue import Queue
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import pytest
@@ -1125,13 +1126,17 @@ class TestBotTranscriptionSwitch:
         try:
             with engine.begin() as connection:
                 connection.execute(text("SET LOCAL session_replication_role = replica"))
+                connection.execute(
+                    _HISTORICAL_USER_INSERT,
+                    {"id": owner, "email": "paired-bot-owner@example.test"},
+                )
                 for org_id, slug in ((org, "acme"), (other_org, "other")):
                     connection.execute(
                         text(
                             "INSERT INTO organizations (id, name, slug, is_personal, "
-                            "created_by_user_id) VALUES (:id, :slug, :slug, false, :id)"
+                            "created_by_user_id) VALUES (:id, :slug, :slug, false, :owner)"
                         ),
-                        {"id": org_id, "slug": slug},
+                        {"id": org_id, "slug": slug, "owner": owner},
                     )
                 for name, (secret_id, org_id, purpose, kind, visibility) in secrets.items():
                     connection.execute(
@@ -2262,7 +2267,7 @@ def test_published_thread_chain_preserves_saved_profiles_and_matches_models(prev
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0395_whatsapp_personal"
+                "0402_mfa_totp_carryover"
             ]
             row = connection.execute(
                 text(
@@ -2375,7 +2380,7 @@ class TestRoomThreadMigration:
             "0365_merge_t3_v1930",
             "0358_room_thread_context",
         )
-        assert script.get_heads() == ["0395_whatsapp_personal"]
+        assert script.get_heads() == ["0402_mfa_totp_carryover"]
 
     def test_existing_quotes_survive_roundtrip_and_models_match_head(self) -> None:
         reset = _alembic("downgrade", "base")
@@ -2403,7 +2408,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0395_whatsapp_personal"]
+                ).all() == ["0402_mfa_totp_carryover"]
                 rows = connection.execute(
                     text(
                         "SELECT id,reply_to_message_id,thread_root_message_id FROM messages "
@@ -2505,7 +2510,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0395_whatsapp_personal"]
+                ).all() == ["0402_mfa_totp_carryover"]
             check = _alembic("check")
             assert check.returncode == 0, check.stderr
         finally:
@@ -2708,7 +2713,7 @@ class TestRoomThreadMigration:
         assert resumed.returncode == 0, resumed.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0395_whatsapp_personal"
+                "0402_mfa_totp_carryover"
             ]
             assert connection.execute(
                 text("SELECT content, thread_root_message_id FROM messages WHERE id = :id"),
@@ -3662,7 +3667,7 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
         assert "personal_context_cache" in inspector.get_table_names()
         with engine.begin() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0395_whatsapp_personal"
+                "0402_mfa_totp_carryover"
             ]
             assert (
                 connection.scalar(
@@ -5125,10 +5130,7 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
     engine = create_engine(_url(MIGRATION_DATABASE))
     try:
         with DatabaseSession(engine) as db:
-            db.add(
-                User(id=actor, email=f"{actor}@example.test", is_active=True, is_app_admin=False)
-            )
-            db.flush()
+            db.execute(_HISTORICAL_USER_INSERT, {"id": actor, "email": f"{actor}@example.test"})
             db.add(
                 Organization(
                     id=organization,
@@ -5193,10 +5195,168 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         assert result.returncode == 0, result.stderr
         config = Config("alembic.ini")
         heads = ScriptDirectory.from_config(config).get_heads()
-        assert heads == ["0395_whatsapp_personal"]
+        assert heads == ["0402_mfa_totp_carryover"]
         with engine.connect() as db:
             assert (
                 db.execute(text("SELECT version_num FROM alembic_version")).scalars().all() == heads
             )
     finally:
+        engine.dispose()
+
+
+def test_totp_migration_preserves_existing_accounts_and_matches_models() -> None:
+    previous = "0392_mcp_app_approvals"
+    revision = "0394_user_totp"
+    upgraded = _alembic("upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+    downgraded = _alembic("downgrade", previous)
+    assert downgraded.returncode == 0, downgraded.stderr
+    actor = uuid4()
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                _HISTORICAL_USER_INSERT, {"id": actor, "email": f"{actor}@example.com"}
+            )
+        upgraded = _alembic("upgrade", revision)
+        assert upgraded.returncode == 0, upgraded.stderr
+        with engine.connect() as connection:
+            factors = connection.execute(
+                text(
+                    "SELECT totp_secret, totp_secret_key_version, totp_last_step, totp_recovery_hashes "
+                    "FROM users WHERE id=:id"
+                ),
+                {"id": actor},
+            ).one()
+            assert tuple(factors) == (None, None, None, None)
+
+        downgraded = _alembic("downgrade", previous)
+        assert downgraded.returncode == 0, downgraded.stderr
+        with engine.connect() as connection:
+            names = {column["name"] for column in inspect(connection).get_columns("users")}
+            # 0394 owns totp_secret, totp_secret_key_version and totp_last_step:
+            # all three are gone. The fork's own 0305_mfa_totp columns stay -
+            # its downgrade is what removes them, and 0394's downgrade
+            # deliberately keeps totp_recovery_hashes while 0305 is applied.
+            assert not {"totp_secret", "totp_secret_key_version", "totp_last_step"} & names
+            assert {
+                "totp_secret_encrypted",
+                "totp_key_version",
+                "totp_enabled",
+                "totp_recovery_hashes",
+            } <= names
+            assert (
+                connection.scalar(text("SELECT id FROM users WHERE id=:id"), {"id": actor}) == actor
+            )
+
+        upgraded = _alembic("upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        checked = _alembic("check")
+        assert checked.returncode == 0, checked.stderr
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.security
+def test_mfa_budget_migration_refuses_to_restore_spent_attempts_on_downgrade() -> None:
+    upgraded = _alembic("upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+    actor = uuid4()
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                _HISTORICAL_USER_INSERT, {"id": actor, "email": f"{actor}@example.com"}
+            )
+            connection.execute(
+                text("INSERT INTO user_mfa_attempts (user_id, totp_failures) VALUES (:id, 1)"),
+                {"id": actor},
+            )
+        refused = _alembic("downgrade", "0395_mfa_policy")
+        assert refused.returncode != 0 and "MFA failure budgets are not empty" in refused.stderr
+        with engine.begin() as connection:
+            assert (
+                connection.scalar(
+                    text("SELECT totp_failures FROM user_mfa_attempts WHERE user_id=:id"),
+                    {"id": actor},
+                )
+                == 1
+            )
+            connection.execute(
+                text("UPDATE user_mfa_attempts SET totp_failures=0 WHERE user_id=:id"),
+                {"id": actor},
+            )
+        downgraded = _alembic("downgrade", "0395_mfa_policy")
+        assert downgraded.returncode == 0, downgraded.stderr
+        with engine.connect() as connection:
+            assert "user_mfa_attempts" not in inspect(connection).get_table_names()
+            assert (
+                connection.scalar(text("SELECT id FROM users WHERE id=:id"), {"id": actor}) == actor
+            )
+        restored = _alembic("upgrade", "head")
+        assert restored.returncode == 0, restored.stderr
+        checked = _alembic("check")
+        assert checked.returncode == 0, checked.stderr
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.security
+def test_mfa_budget_downgrade_rechecks_a_writer_that_commits_while_it_waits() -> None:
+    upgraded = _alembic("upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+    actor = uuid4()
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        with engine.begin() as setup:
+            setup.execute(_HISTORICAL_USER_INSERT, {"id": actor, "email": f"{actor}@example.com"})
+            setup.execute(
+                text("INSERT INTO user_mfa_attempts (user_id) VALUES (:id)"), {"id": actor}
+            )
+        with engine.connect() as writer, engine.connect() as observer:
+            transaction = writer.begin()
+            try:
+                writer.execute(
+                    text("UPDATE user_mfa_attempts SET totp_failures=1 WHERE user_id=:id"),
+                    {"id": actor},
+                )
+                downgrade = pool.submit(_alembic, "downgrade", "0395_mfa_policy")
+                deadline = monotonic() + 15
+                waiting = False
+                while not downgrade.done() and monotonic() < deadline:
+                    waiting = bool(
+                        observer.scalar(
+                            text(
+                                "SELECT EXISTS(SELECT 1 FROM pg_locks "
+                                "WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database()) "
+                                "AND relation='user_mfa_attempts'::regclass "
+                                "AND mode='AccessExclusiveLock' AND NOT granted)"
+                            )
+                        )
+                    )
+                    if waiting:
+                        break
+                    sleep(0.02)
+                assert waiting, "Downgrade did not reach its table lock while the writer held it"
+                transaction.commit()
+                refused = downgrade.result(timeout=15)
+                assert refused.returncode != 0, (
+                    "Downgrade discarded a newly committed spent attempt"
+                )
+                assert "MFA failure budgets are not empty" in refused.stderr
+                assert (
+                    observer.scalar(
+                        text("SELECT totp_failures FROM user_mfa_attempts WHERE user_id=:id"),
+                        {"id": actor},
+                    )
+                    == 1
+                )
+            finally:
+                if transaction.is_active:
+                    transaction.rollback()
+    finally:
+        pool.shutdown(wait=True)
+        with engine.begin() as cleanup:
+            cleanup.execute(text("DELETE FROM users WHERE id=:id"), {"id": actor})
         engine.dispose()

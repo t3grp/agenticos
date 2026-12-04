@@ -7,7 +7,10 @@ import { useConsoleRouter as useRouter } from "@/hooks/use-console-router";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { resetSessionState, useAuthStore } from "@/stores";
+import { accessTokenIdentity } from "@/lib/access-token-identity";
+import { isTimeout, SessionChangedError } from "@/lib/api-error";
 import { apiClient, ApiError } from "@/lib/api-client";
+import type { MfaChallenge } from "@/lib/mfa-api";
 import type { DirectoryLoginRequest, User, LoginRequest, RegisterRequest } from "@/types";
 import {
   goToDestination,
@@ -88,18 +91,6 @@ interface SignInResponse {
 
 interface DesktopMfaHandoff {
   desktop_callback_url: string;
-}
-
-/**
- * The password step passed and the sign-in is waiting on the second factor.
- * Carried through `signIn` untouched - no user is adopted, nothing
- * navigates - so the form that asked can show the code step instead.
- */
-export interface MfaChallenge {
-  mfa_required: true;
-  mfa_token: string;
-  expires_in: number;
-  return_to?: string | null;
 }
 
 function ensureTokenRefresh(adopt: (u: User) => void): void {
@@ -219,6 +210,7 @@ export function useReauthenticate(): () => Promise<void> {
 export function sessionUnavailable(error: unknown): boolean {
   return (
     isNetworkFailure(error) ||
+    isTimeout(error) ||
     (error instanceof ApiError && (error.status === 429 || error.status >= 500))
   );
 }
@@ -247,6 +239,10 @@ function runAuthCheck(setUser: (u: User | null) => void): Promise<void> {
       answer = await readSession();
     } catch (error) {
       if (epoch !== identityEpoch) return;
+      if (error instanceof SessionChangedError) {
+        authCheckPromise = null;
+        return;
+      }
       if (stayOffline(error)) {
         useAuthStore.getState().setLoading(false);
         authCheckPromise = null;
@@ -324,8 +320,8 @@ export function useAuth() {
   // through untouched: no user is adopted, nothing navigates, and the form
   // that asked shows the code step.
   const signIn = useCallback(
-    async (
-      request: () => Promise<SignInResponse | MfaChallenge | DesktopMfaHandoff>,
+    async <Result extends SignInResponse | MfaChallenge | DesktopMfaHandoff>(
+      request: () => Promise<Result>,
       returnTo?: string | null,
     ) => {
       setLoading(true);
@@ -371,17 +367,17 @@ export function useAuth() {
     [signIn],
   );
 
-  // Complete the second step: the challenge token from the password step,
-  // plus the authenticator code. It signs in through the same path as the
+  // Complete the second step: the challenge from the password step, plus
+  // the authenticator code. It signs in through the same path as the
   // password did, so a challenge that arrived by magic link still lands
   // where the link was headed.
-  const verifyMfa = useCallback(
-    (mfaToken: string, code: string, returnTo?: string | null) =>
+  const completeMfa = useCallback(
+    (challenge: string, code: string, returnTo?: string | null) =>
       signIn(
         () =>
-          apiClient.post<SignInResponse | DesktopMfaHandoff>(
+          apiClient.post<SignInResponse & { return_to?: string }>(
             "/auth/mfa/verify",
-            { mfa_token: mfaToken, code },
+            { challenge, code },
             {
               signal: AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
             },
@@ -405,7 +401,7 @@ export function useAuth() {
         : "/auth/ldap/login";
       return signIn(
         () =>
-          apiClient.post<SignInResponse | MfaChallenge>(path, credentials, {
+          apiClient.post<SignInResponse>(path, credentials, {
             signal: AbortSignal.timeout(SIGN_IN_TIMEOUT_MS),
           }),
         returnTo,
@@ -424,12 +420,33 @@ export function useAuth() {
     return response;
   }, []);
 
-  const handleLogout = useCallback(async () => {
-    try {
-      await apiClient.post("/auth/logout");
-    } catch {
-      // Ignore logout errors
-    } finally {
+  const handleLogout = useCallback(
+    async (returnTo?: string) => {
+      const starting = useAuthStore.getState();
+      const token = accessTokenIdentity(starting.accessToken);
+      let changed = false;
+      const unsubscribe = useAuthStore.subscribe((state) => {
+        const current = accessTokenIdentity(state.accessToken);
+        if (
+          state.sessionOwnerId !== starting.sessionOwnerId ||
+          (state.user !== null && state.user.id !== starting.user?.id) ||
+          (state.user === null && starting.sessionOwnerId === null && starting.user !== null) ||
+          (token.sid !== null && token.sid !== current.sid) ||
+          (token.sub !== null && token.sub !== current.sub) ||
+          (!starting.impersonationRevoked && state.impersonationRevoked)
+        )
+          changed = true;
+      });
+      try {
+        await apiClient.post("/auth/logout");
+      } catch (error) {
+        if (error instanceof SessionChangedError) changed = true;
+        // Offline sign-out still clears this session locally.
+      } finally {
+        unsubscribe();
+      }
+      if (changed) return;
+
       // A read that set out before this sign-out must not land after it and
       // sign the person who just left back in.
       identityEpoch += 1;
@@ -451,9 +468,12 @@ export function useAuth() {
         toast.error(t("nativeLogoutFailed"));
       }
       if (!cleanupFailed) toast.success(t("loggedOut"));
-      router.push(ROUTES.LOGIN);
-    }
-  }, [logout, router, queryClient, t]);
+      router.push(
+        returnTo ? `${ROUTES.LOGIN}?returnTo=${encodeURIComponent(returnTo)}` : ROUTES.LOGIN,
+      );
+    },
+    [logout, router, queryClient, t],
+  );
 
   const refreshToken = useCallback(async () => {
     try {
@@ -476,8 +496,8 @@ export function useAuth() {
     isAuthenticated,
     isLoading,
     login,
+    completeMfa,
     loginWithDirectory,
-    verifyMfa,
     register,
     logout: handleLogout,
     refreshToken,

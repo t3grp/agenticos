@@ -17,6 +17,7 @@ import {
   ORG_GROUPS,
   ORG_MEMBERS,
   ORG_RETENTION,
+  ALL_FEATURES,
   ORG_ROLES,
   pageHasSteps,
   pageKey,
@@ -333,6 +334,32 @@ describe("visibleTourSteps", () => {
 });
 
 describe("stepsForPage", () => {
+  it("explains only the public profile when configuration is unavailable", () => {
+    expect(
+      stepsForPage("/agents/public", () => true, false, ALL_FEATURES, true).map((step) => step.id),
+    ).toEqual(["agent-chat-profile"]);
+    expect(
+      stepsForPage("/agents/public?improve=baseline", () => true, false, ALL_FEATURES, true).map(
+        (step) => step.id,
+      ),
+    ).toEqual(["agent-chat-profile"]);
+    expect(stepsForPage("/agents/public", () => false, false, ALL_FEATURES, true)).toEqual([]);
+    expect(
+      stepsForPage("/agents/public?improve=new", () => true, false, ALL_FEATURES, true).map(
+        (step) => step.id,
+      ),
+    ).toEqual(["agent-chat-profile"]);
+    expect(stepsForPage("/agents/configurable", () => true).map((step) => step.id)).not.toContain(
+      "agent-chat-profile",
+    );
+  });
+
+  it("keeps unrelated tours unchanged when leaving a public profile", () => {
+    expect(stepsForPage(ROUTES.CHAT, () => true, false, ALL_FEATURES, true)).toEqual(
+      stepsForPage(ROUTES.CHAT, () => true),
+    );
+  });
+
   it("returns every highlight on a standalone page — launch and '?'-only — never an interstitial", () => {
     expect(stepsForPage(ROUTES.CHAT, () => true).map((step) => step.id)).toEqual([
       "chat-start",

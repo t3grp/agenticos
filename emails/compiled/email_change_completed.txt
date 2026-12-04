@@ -1,0 +1,12 @@
+Subject: The email address of your [[app_name]] account was changed
+
+Email address changed
+
+Hi [[name]], this [[app_name]] account now uses [[new_email]]. Mail for the account goes there from now on, and every other device signed in to it was signed out.
+
+New address: [[new_email]]
+Status: Changed
+
+If you did not make this change, tell whoever administers this deployment now. They can move the account back to this address.
+
+[[app_name]]

@@ -41,18 +41,18 @@ import { ROUTES } from "@/lib/constants";
  */
 export const SETTINGS_TABS: readonly PageTab[] = [
   { labelKey: "profile", href: ROUTES.SETTINGS_PROFILE, icon: UserCircle },
-  { labelKey: "subscriptions", href: ROUTES.SETTINGS_SUBSCRIPTIONS, icon: CreditCard },
   {
-    labelKey: "account",
+    labelKey: "accountSecurity",
     href: ROUTES.SETTINGS_ACCOUNT,
     icon: Shield,
     matchHrefs: [ROUTES.SETTINGS_MOBILE, ROUTES.SETTINGS_ASSISTANT],
   },
-  { labelKey: "slashCommands", href: ROUTES.SETTINGS_SLASH_COMMANDS, icon: Slash },
+  { labelKey: "subscriptions", href: ROUTES.SETTINGS_SUBSCRIPTIONS, icon: CreditCard },
   { labelKey: "memory", href: ROUTES.SETTINGS_MEMORY, icon: Brain },
   { labelKey: "signIns", href: ROUTES.SETTINGS_SIGN_INS, icon: Globe },
   { labelKey: "aiConnections", href: ROUTES.SETTINGS_AI_CONNECTIONS, icon: KeyRound },
   { labelKey: "notifications", href: ROUTES.SETTINGS_NOTIFICATIONS, icon: Bell },
+  { labelKey: "slashCommands", href: ROUTES.SETTINGS_SLASH_COMMANDS, icon: Slash },
   {
     labelKey: "developerAccess",
     href: ROUTES.SETTINGS_API_KEYS,

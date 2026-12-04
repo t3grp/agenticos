@@ -1,5 +1,5 @@
 ---
-source_sha: "e84c0975e059"
+source_sha: "26e26ab7c787"
 ---
 
 # La app del móvil { #the-phone-app }
@@ -52,9 +52,9 @@ teléfono; `localhost` en un teléfono se refiere al propio teléfono, no al ord
 de desarrollo. La [versión del navegador/pantalla de inicio](#installing-the-console-instead)
 permite usar la consola sin compilar la app nativa.
 
-La distribución móvil pública está desactivada por defecto en el workflow de versiones.
-Activarla más adelante requiere `AGENTICOS_MOBILE_RELEASES_ENABLED=true`; iOS también
-requiere `AGENTICOS_TESTFLIGHT_ENABLED=true` y la configuración de firma descrita en
+El workflow de versiones activa la distribución por separado para cada plataforma.
+Android usa `AGENTICOS_MOBILE_RELEASES_ENABLED=true`. iOS usa
+`AGENTICOS_TESTFLIGHT_ENABLED=true` y la configuración de firma descrita en
 [versiones de aplicaciones](desktop.md#installers-and-updates). Los builds normales de CI siguen activos.
 
 ## Iniciar sesión { #signing-in }
@@ -62,13 +62,15 @@ requiere `AGENTICOS_TESTFLIGHT_ENABLED=true` y la configuración de firma descri
 Al escanear se muestran primero el nombre y el correo de la cuenta de destino. Confirma la cuenta para iniciar sesión; cancelar mantiene la sesión actual. La vista previa no consume el código ni prolonga su minuto de validez.
 
 **Ajustes → App móvil** en la consola muestra un código QR; al escanearlo con la
-app, puedes confirmar el inicio de sesión con tu cuenta. Un código sirve una vez, durante un minuto, y la
+app, puedes confirmar el inicio de sesión con tu cuenta. Mostrarlo pide confirmar que eres tú si
+iniciaste sesión hace tiempo. Un código sirve una vez, durante un minuto, mientras la sesión de la
+consola que lo mostró siga iniciada, y la
 sesión del móvil se abre solo tras confirmarlo, con el nombre del propio móvil.
 También funciona escribir la dirección del servidor e iniciar sesión. La sesión
 sobrevive a los reinicios, y la app se bloquea tras Face ID, Touch ID o la huella
 después de cinco minutos fuera.
 
-**Sesiones activas**, en Ajustes → Perfil, lista cada dispositivo con sesión
+**Sesiones activas**, en Ajustes → Cuenta y seguridad, lista cada dispositivo con sesión
 iniciada: «AgenticOS for iOS 0.2.0» para la app, el navegador en otro caso, y
 cuáles reciben push. Revocar una allí cierra la sesión de esa app al instante.
 
@@ -188,7 +190,8 @@ mensaje nuevo. Con la app bloqueada no se adjunta nada.
 - **Un chat como una app de mensajería.** El `+` del campo de mensaje abre Cámara,
   Fotos y Archivos, luego la entrada de voz y los comandos, la llamada, el modelo y
   las aprobaciones. Al abrir el chat se ofrece una foto hecha hace un momento; solo
-  llegan al mensaje las fotos que tocas.
+  llegan al mensaje las fotos que tocas. Toca una foto adjunta en el campo del
+  mensaje para ver su vista previa antes de enviarla.
 - **Gestos.** Desliza una aprobación pendiente a la derecha para aprobarla o a la
   izquierda para rechazarla, y tira de una página hacia abajo para volver a leerla,
   con una vibración cuando soltar va a actuar.

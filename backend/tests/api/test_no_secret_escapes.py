@@ -12,7 +12,9 @@ responses never. The *field* check catches a new schema that spells a secret out
 by hand without going through those models at all.
 
 Reading a stored credential must fail here. Newly issued authenticator enrolment
-material has one schema-and-field exception, pinned to its setup route below.
+material (`TotpEnrollment`, from the enroll route only) is pinned by the route
+assertion below rather than by a schema-and-field exception: its fields are
+not secret-named, so there is nothing to exempt.
 """
 
 import re
@@ -67,9 +69,13 @@ _SECRET_FIELDS = frozenset(
     }
 )
 
-# A freshly generated key shown to its recently authenticated owner at enrolment,
-# never a read of an enabled factor. The route assertion below bounds this exception.
-_ISSUED_FIELDS = frozenset({("MfaSetupRead", "secret")})
+# The fork's `MfaSetupRead` (a `secret` field returned by `POST
+# /auth/mfa/setup`) retired with the fork's MFA in 1.101.0: upstream's
+# `TotpEnrollment` carries the newly issued material instead, as
+# `provisioning_uri` and `manual_key` - neither secret-named, so no
+# schema-and-field exception is needed. The route assertion below still
+# bounds where that material may appear: the enroll route only.
+_ISSUED_FIELDS = frozenset()
 
 # Names on the list above are the ones somebody thought of. This pattern
 # catches the ones nobody did - any string-ish field whose name says "secret".
@@ -92,7 +98,6 @@ _PATTERN_ALLOWED: dict[str, str] = {
     "token_hint": "the last four characters, so two keys can be told apart",
     "access_token": "minted for the caller who just authenticated - it is theirs",
     "refresh_token": "same: issued to this caller, not read from storage",
-    "mfa_token": "a five-minute challenge issued after the first factor, never a session credential",
     "token_type": "the string 'bearer'",
     "expires_in": "a lifetime in seconds",
     "share_token": (
@@ -300,22 +305,27 @@ class TestNoSecretShapeIsReturned:
     def test_the_new_authenticator_key_is_only_returned_by_setup(
         self, document: dict[str, Any]
     ) -> None:
-        """A second response reusing this schema must not inherit its issuance exception."""
+        """A second response reusing this schema must not inherit its issuance exception.
+
+        Upstream 1.101.0 retired the fork's `MfaSetupRead` (a `secret` field
+        from `POST /auth/mfa/setup`): enrollment material is now
+        `TotpEnrollment`, returned only by `POST /auth/mfa/totp/enroll`.
+        """
         uses = {
             (method, path)
             for path, methods in document["paths"].items()
             for method, operation in methods.items()
             if isinstance(operation, dict)
-            and "MfaSetupRead"
+            and "TotpEnrollment"
             in _response_schema_names(
                 {"components": document["components"], "paths": {path: {method: operation}}}
             )
         }
         from app.core.config import settings
 
-        assert uses == {("post", f"{settings.API_V1_STR}/auth/mfa/setup")}
-        schema = document["components"]["schemas"]["MfaSetupRead"]
-        assert _properties(schema) & _SECRET_FIELDS == {"secret"}
+        assert uses == {("post", f"{settings.API_V1_STR}/auth/mfa/totp/enroll")}
+        schema = document["components"]["schemas"]["TotpEnrollment"]
+        assert _properties(schema) == {"enrollment", "provisioning_uri", "manual_key"}
 
     def test_the_embedding_test_result_is_reachable_so_its_token_is_swept(
         self, document: dict[str, Any]

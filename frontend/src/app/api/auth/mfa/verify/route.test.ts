@@ -15,7 +15,7 @@ function request() {
   return new NextRequest("http://localhost:3000/api/auth/mfa/verify", {
     method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": "10.0.0.9" },
-    body: JSON.stringify({ mfa_token: "challenge", code: "123456" }),
+    body: JSON.stringify({ challenge: "challenge", code: "123456" }),
   });
 }
 

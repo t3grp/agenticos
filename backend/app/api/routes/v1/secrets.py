@@ -142,6 +142,7 @@ async def create_secret(data: SecretCreate, service: SecretSvc, ctx: Auth) -> An
         purpose=data.purpose,
         visibility=Visibility(data.visibility),
         usage_scope=data.usage_scope,
+        endpoints=data.endpoints,
     )
 
 
@@ -247,6 +248,7 @@ async def update_secret(secret_id: UUID, data: SecretUpdate, service: SecretSvc,
         name=data.name,
         description=data.description,
         value=data.value,
+        endpoints=data.endpoints,
     )
 
 

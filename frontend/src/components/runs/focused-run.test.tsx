@@ -24,6 +24,8 @@ import type { AgentRun } from "@/types/runs";
  * friction this view exists to remove.
  */
 
+vi.mock("@/hooks/use-agent-card", () => ({ useAgentCard: () => ({ data: undefined }) }));
+
 const useRunMock = vi.fn();
 const prefetched = vi.fn();
 const refetch = vi.fn();

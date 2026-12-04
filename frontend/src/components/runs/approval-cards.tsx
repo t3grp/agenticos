@@ -202,7 +202,7 @@ export function PendingApproval({
                 )}
               </p>
             </div>
-            <ApprovalDelegate approval={approval} />
+            <ApprovalDelegate name={approval.subagent_name} agentId={approval.subagent_agent_id} />
             {isBrowserCredentialPreparation(approval.capability_tool_id ?? approval.tool_id) && (
               <p className="text-muted-foreground text-sm">{browser("requestPreparationOnly")}</p>
             )}
@@ -377,6 +377,7 @@ export function DecidedApproval({
             toolName={approval.tool_id}
             args={approval.tool_args}
             platformCall={approval.platform_call}
+            folded
           />
         </div>
       </div>

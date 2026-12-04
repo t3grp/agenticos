@@ -161,6 +161,7 @@ async def create(
     created_by_user_id: UUID | None,
     usage_scope: str = "organization",
     mcp_oauth_server: str | None = None,
+    endpoints: list[str] | None = None,
 ) -> OrganizationSecret:
     secret = OrganizationSecret(
         organization_id=organization_id,
@@ -176,6 +177,7 @@ async def create(
         created_by_user_id=created_by_user_id,
         usage_scope=usage_scope,
         mcp_oauth_server=mcp_oauth_server,
+        endpoints=endpoints or [],
     )
     db.add(secret)
     await db.flush()
