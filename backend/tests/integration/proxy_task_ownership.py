@@ -188,7 +188,7 @@ async def pump_both(first, second):
     tasks = {asyncio.create_task(first), asyncio.create_task(second)}
     errors = []
     observed = set()
-    owned_cancellations = set()
+    owned_cancellations = {}
     try:
         done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
         for task in done:
@@ -199,16 +199,15 @@ async def pump_both(first, second):
                 errors.append(error)
         if errors:
             for task in pending:
-                if not task.cancelling():
-                    owned_cancellations.add(task)
-                    task.cancel()
+                if task.cancel():
+                    owned_cancellations[task] = owned_cancellations.get(task, 0) + 1
         done, pending = await asyncio.wait(pending, timeout=5) if pending else (set(), set())
         for task in done:
             observed.add(task)
             try:
                 task.result()
             except asyncio.CancelledError as error:
-                if task not in owned_cancellations:
+                if task.cancelling() > owned_cancellations.get(task, 0):
                     errors.append(error)
             except BaseException as error:
                 errors.append(error)
@@ -218,9 +217,8 @@ async def pump_both(first, second):
             _raise_pump_failures(errors)
     except BaseException as original:
         for task in tasks:
-            if not task.done() and not task.cancelling():
-                owned_cancellations.add(task)
-                task.cancel()
+            if not task.done() and task.cancel():
+                owned_cancellations[task] = owned_cancellations.get(task, 0) + 1
         remaining = {task for task in tasks if not task.done()}
         if remaining:
             _, remaining = await asyncio.wait(remaining, timeout=5)
@@ -229,7 +227,7 @@ async def pump_both(first, second):
             try:
                 task.result()
             except asyncio.CancelledError as error:
-                if task not in owned_cancellations:
+                if task.cancelling() > owned_cancellations.get(task, 0):
                     cleanup_errors.append(error)
             except BaseException as error:
                 cleanup_errors.append(error)

@@ -347,35 +347,70 @@ async def test_failed_pump_cancels_and_awaits_sibling():
     assert finished.is_set()
 
 
-async def test_externally_cancelled_sibling_is_not_claimed_by_failed_pump():
+@pytest.mark.parametrize("order", ["external_before", "external_after", "swallowed_before"])
+async def test_pump_preserves_external_cancellation(monkeypatch, order):
     sibling_task = asyncio.get_running_loop().create_future()
-    finalizing, release, fail_now, failed = (asyncio.Event() for _ in range(4))
+    started, finalizing, release, fail_now, second_wait = (asyncio.Event() for _ in range(5))
+    original_wait = asyncio.wait
+    pump_task = None
+    calls = 0
+
+    async def observed_wait(*args, **kwargs):
+        nonlocal calls
+        if asyncio.current_task() is pump_task:
+            calls += 1
+            if calls == 2:
+                second_wait.set()
+        return await original_wait(*args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "wait", observed_wait)
 
     async def sibling():
         sibling_task.set_result(asyncio.current_task())
+        started.set()
         try:
-            await asyncio.Event().wait()
+            if order == "swallowed_before":
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    finalizing.set()
+                await asyncio.Event().wait()
+            else:
+                await asyncio.Event().wait()
         finally:
             finalizing.set()
             await release.wait()
 
     async def failing():
         await fail_now.wait()
-        try:
-            raise ValueError("synthetic failure")
-        finally:
-            failed.set()
+        raise ValueError("synthetic failure")
 
-    task = asyncio.create_task(pump_both(sibling(), failing()))
-    (await sibling_task).cancel()
-    await finalizing.wait()
-    fail_now.set()
-    await failed.wait()
-    release.set()
-    with pytest.raises(BaseExceptionGroup) as failure:
-        await task
-    assert any(isinstance(error, ValueError) for error in failure.value.exceptions)
-    assert any(isinstance(error, asyncio.CancelledError) for error in failure.value.exceptions)
+    pump_task = asyncio.create_task(pump_both(sibling(), failing()))
+    target = await sibling_task
+    await started.wait()
+    try:
+        if order != "external_after":
+            target.cancel()
+            await asyncio.wait_for(finalizing.wait(), 2)
+        fail_now.set()
+        await asyncio.wait_for(second_wait.wait(), 2)
+        if order == "external_after":
+            await asyncio.wait_for(finalizing.wait(), 2)
+            target.cancel()
+        release.set()
+        with pytest.raises(BaseExceptionGroup) as failure:
+            await asyncio.wait_for(pump_task, 2)
+        assert any(isinstance(error, ValueError) for error in failure.value.exceptions)
+        assert any(isinstance(error, asyncio.CancelledError) for error in failure.value.exceptions)
+        assert target.cancelling() == 2
+    finally:
+        release.set()
+        if not pump_task.done():
+            pump_task.cancel()
+        await asyncio.gather(pump_task, return_exceptions=True)
+        if not target.done():
+            target.cancel()
+        await asyncio.gather(target, return_exceptions=True)
 
 
 async def test_resistant_pump_exposes_pending_for_eventual_cleanup():
