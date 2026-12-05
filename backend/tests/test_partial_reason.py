@@ -8,10 +8,11 @@ constraint drifting from the enum.
 
 import itertools
 import uuid
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, AsyncGenerator
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -313,7 +314,7 @@ async def test_a_queued_api_run_result_carries_the_reason() -> None:
 
 
 @asynccontextmanager
-async def _admit(*args: Any, **kwargs: Any) -> AsyncGenerator[bool, None]:
+async def _admit(*args: Any, **kwargs: Any) -> AsyncGenerator[bool]:
     yield True
 
 
