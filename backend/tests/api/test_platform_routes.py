@@ -628,6 +628,7 @@ CALLS: tuple[Call, ...] = (
     ),
     Call("DELETE", "/providers/model-profiles/{profile_id}", Perm.CONNECTIONS_MANAGE),
     Call("GET", "/audit", Perm.AUDIT_READ),
+    Call("GET", "/audit/member-accounts", Perm.ORG_DELETE),
     Call(
         "GET",
         "/audit/export",
@@ -1882,6 +1883,7 @@ class TestResumeAnswersWithWhatTheContinuationDid:
             conversation_id=uuid4(),
             status="awaiting_approval",
             cost_usd=Decimal("0.02"),
+            partial_reason=None,
             input_tokens=13,
             output_tokens=7,
             cache_read_tokens=9,
@@ -1957,6 +1959,7 @@ class TestAContinuationSaysWhereItsAnswerGoes:
             status="completed",
             cost_usd=Decimal("0"),
             cost_is_partial=False,
+            partial_reason=None,
             input_tokens=0,
             output_tokens=0,
             cache_read_tokens=0,
@@ -2759,6 +2762,7 @@ class TestAQuestionTheRunParkedOn:
             status="completed",
             cost_usd=Decimal("0.01"),
             cost_is_partial=False,
+            partial_reason=None,
             input_tokens=3,
             output_tokens=2,
         )

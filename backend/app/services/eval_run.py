@@ -1484,6 +1484,7 @@ class EvalRunService:
                         ctx,
                         plan,
                         evidence_run_ids=proposal_check.evidence_run_ids,
+                        evidence_input_hashes=proposal_check.evidence_input_hashes,
                         evidence_conversations=exclude_conversations,
                         holdout=proposal_check.attempt_holdout,
                     )
@@ -1569,10 +1570,13 @@ class EvalRunService:
         *,
         evidence_run_ids: Sequence[UUID],
         evidence_conversations: Sequence[UUID],
+        evidence_input_hashes: Collection[str] = (),
         holdout: Collection[UUID] | None = None,
     ) -> ImprovementMeasurement:
         """The questions a check learns from and is measured on, by the dataset's stored
-        partition or, given `holdout`, by an attempt's own draw."""
+        partition or, given `holdout`, by an attempt's own draw. A case whose input hashes
+        to one of `evidence_input_hashes` is a copy of a question learned from elsewhere,
+        and is not measured."""
         cases, sources = await self._identities(
             ctx,
             plan,
@@ -1584,6 +1588,7 @@ class EvalRunService:
             cases,
             evidence_inputs=sources.inputs,
             evidence_run_ids=sources.run_ids,
+            evidence_hashes=evidence_input_hashes,
             already_excluded=plan.excluded_case_ids,
         )
 
@@ -1945,6 +1950,7 @@ class EvalRunService:
                         ctx,
                         plan,
                         evidence_run_ids=proposal_check.evidence_run_ids,
+                        evidence_input_hashes=proposal_check.evidence_input_hashes,
                         evidence_conversations=exclude_conversations,
                         holdout=proposal_check.attempt_holdout,
                     )

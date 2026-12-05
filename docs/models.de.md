@@ -1,5 +1,5 @@
 ---
-source_sha: "b8b044598109"
+source_sha: "620fce16821c"
 ---
 
 # Modelle und Provider { #models-and-providers }
@@ -269,42 +269,22 @@ Ein Profile kann Fallback-Profiles auflisten, die der Reihe nach versucht werden
 Der Ausfall eines Providers sollte die Agents einer Organisation nicht lahmlegen,
 wenn sie einen zweiten Key oder einen zweiten Provider konfiguriert hat.
 
-Ein Fallback ist im Run-Datensatz nicht mehr unsichtbar. Wenn ein
-Fallback-Modell eine Anfrage des Runs bedient, zeichnet die Run-Zeile
-`fallback_used` und die reine Modell-Id, die die letzte erfolgreiche Anfrage
-beantwortet hat, als `serving_model` auf, und die Detailansicht des Runs zeigt
-unter den Fakten „Beantwortet von … (Fallback)". Die Zeile wird weiterhin vor
-der ersten Anfrage geschrieben, also nennt sie bis zum Abschluss des Runs das
-primäre Profil; ein geparkter Run trägt, was seine abgeschlossenen Segmente
-bisher aufgezeichnet haben.
+!!! warning "Ein Fallback ist im Run-Datensatz unsichtbar"
 
-Zwei blinde Flecken bleiben, bevor Sie sich während eines Ausfalls auf die Zahlen
-verlassen:
+    Die Run-Zeile wird vor der ersten Anfrage geschrieben und trägt Label, Provider
+    und Secret-Id des **primären** Profiles. Hat ein Fallback den Zug bedient, nennt
+    der Run trotzdem das primäre.
 
-- „Was haben wir bei OpenAI ausgegeben" und „welcher Key kostet am meisten"
-  beantwortet weiterhin das primäre Profil, das zuerst *gefragt* wurde, nicht
-  das, das geantwortet hat — die Kosten werden dem primären Profil zugeordnet.
-  Die neuen Spalten sagen, welches Modell geantwortet hat, nicht welches Profil
-  bezahlt hat.
-- Ein Fehler **nach** dem ersten gestreamten Ereignis löst nie einen Fallback
-  aus. Pydantic AI übergibt den Stream beim ersten Ereignis an den Aufrufer,
-  also beendet ein Fehler mitten im Stream den Run, statt das nächste Modell
-  der Kette zu versuchen.
+    "Was haben wir bei OpenAI ausgegeben" und "welcher Key kostet am meisten"
+    antworten also mit dem Profile, das zuerst *gefragt* wurde, nicht mit dem, das
+    geantwortet hat. Wissenswert, bevor Sie sich während eines Ausfalls auf diese
+    Zahlen verlassen.
 
 ### Model Settings { #model-settings }
 
 Pro Profile, und pro Agent über die `model_settings` des Specs überschreibbar:
-`temperature`, `top_p`, `max_tokens`, `parallel_tool_calls`, `timeout`,
-`request_timeout`, `first_event_timeout`. Siehe
+`temperature`, `top_p`, `max_tokens`, `parallel_tool_calls`, `timeout`. Siehe
 [die Spec-Referenz](reference/spec.md#model-settings).
-
-Eine Anfrage hat außerdem standardmäßig Deadlines: 300 Sekunden für eine
-Modellanfrage (`request_timeout`, und `timeout` pro Versuch) und 120 Sekunden
-für das erste gestreamte Ereignis (`first_event_timeout`). Ein Profil oder ein
-Agent-Spec kann sie erhöhen oder senken. Läuft die Deadline ab, endet der Run
-als `timed_out` — mit der Deadline im gespeicherten Fehler — statt endlos
-„Working" anzuzeigen; wo eine Fallback-Kette konfiguriert ist, wird sie
-zuerst versucht.
 
 **Prompt-Caching ist standardmäßig an**, über die anbieterneutrale
 `cache`-Einstellung von Pydantic AI. Jeder Request eines Runs schickt die
@@ -434,7 +414,7 @@ Standard-Provider verwenden die Modell- und Provider-Ableitung von Pydantic AI. 
 | OpenAI | `openai` | API-Key, oder keine | ✓ |
 | Anthropic | `anthropic` | API-Key | ✓ |
 | Google Gemini | `google` | API-Key | ✓ |
-| TypeSafe (Jev) | `typesafe` | API-Schlüssel | ✓ |
+| TypeSafe (Jev) | `typesafe` | API key | ✓ |
 | OpenRouter | `openrouter` | API-Key |  ✓ |
 | Otari | `otari` | API-Key | ✓ |
 | Alibaba Cloud | `alibaba` | API-Key | ✓ |
@@ -447,6 +427,7 @@ Standard-Provider verwenden die Modell- und Provider-Ableitung von Pydantic AI. 
 | Heroku AI | `heroku` | API-Key | ✓ |
 | LLMTR | `llmtr` | API-Key | |
 | MartLLM | `martllm` | API-Key | ✓ |
+| Requesty | `requesty` | API-Key | ✓ |
 | Mistral | `mistral` | API-Key | |
 | MiniMax | `minimax` | API-Key | ✓ |
 | Kimi Code (plan) | `kimi_code` | API-Key | ✓ |
@@ -492,7 +473,7 @@ Ein Planschlüssel ist nicht mit dem nutzungsabhängigen API-Schlüssel des Anbi
 
 OpenCode Go ist für typische Coding-Agent-Anfragen vorgesehen. Diese Routing-Header ändern die erlaubte Nutzung des Abonnements nicht; ein Go-Profil ist keine uneingeschränkte Inferenz-API für allgemeine Zwecke.
 
-**Weitere OpenAI-kompatible Konten.** Nous Portal, Inception, Cline, MartLLM, Chutes und Synthetic nehmen den Schlüssel aus der Konsole des jeweiligen Dienstes. Ein leerer Endpoint verwendet die Standardadresse unten, und die Modellliste stammt aus dem Katalog des Schlüssels. Abos von Nous Portal, Chutes und Synthetic gelten als unbepreist; Cline-Guthaben sowie Inception-Nutzung werden nur bepreist, wo AgenticOS den Modellpreis kennt.
+**Weitere OpenAI-kompatible Konten.** Nous Portal, Inception, Cline, MartLLM, Requesty, Chutes und Synthetic nehmen den Schlüssel aus der Konsole des jeweiligen Dienstes. Ein leerer Endpoint verwendet die Standardadresse unten, und die Modellliste stammt aus dem Katalog des Schlüssels. Abos von Nous Portal, Chutes und Synthetic gelten als unbepreist. AgenticOS bepreist Cline-Guthaben und Inception-Nutzung, wenn der Modellpreis bekannt ist.
 
 | Provider | Standard-Endpunkt |
 |---|---|
@@ -500,8 +481,13 @@ OpenCode Go ist für typische Coding-Agent-Anfragen vorgesehen. Diese Routing-He
 | Inception | `https://api.inceptionlabs.ai/v1` |
 | Cline | `https://api.cline.bot/api/v1` |
 | MartLLM | `https://api.martllm.com/v1` |
+| Requesty | `https://router.requesty.ai/v1` |
 | Chutes | `https://llm.chutes.ai/v1` |
 | Synthetic | `https://api.synthetic.new/openai/v1` |
+
+**Requesty in der EU.** Mit dem Endpoint `https://router.eu.requesty.ai/v1` bleibt die Verarbeitung durch Requesty in der EU; die Inferenz bleibt dort nur mit einer EU-Modell-Id (Endung `@eu`).
+
+**Requesty-Preise.** Requesty kann auf den Tarif des Modellanbieters einen Aufschlag erheben. Lege für Läufe mit einem Kostenlimit eigene Tokenpreise im Profil fest. Ohne diese Preise bleiben Läufe ohne Kostenlimit verfügbar, und ihre Requesty-Kosten gelten als unbepreist. Siehe [Requesty-Preise](https://www.requesty.ai/pricing).
 
 **MartLLM-Preise.** Die Marktplatzpreise hängen von der Route ab. AgenticOS berechnet keine Rechnung aus der Preisliste des Modellherstellers oder dem gleitenden Katalogdurchschnitt. Lege für Runs mit einem Dollar-Limit eigene Tokenpreise im Profil fest; ohne diese bleiben Runs ohne Kostenlimit verfügbar und ihre Kosten unbepreist. Eigene Preise sind deine Abrechnungsregel, keine bestätigte Marktplatzrechnung. Siehe [MartLLM-Abrechnung und Preislimits](https://martllm.com/docs/pricing).
 
@@ -573,7 +559,7 @@ Gateways beschreibt die [Konfiguration](configuration.md#subscription-accounts).
 
 | Provider | id | Zugangsdaten | Custom URL |
 |---|---|---|---|
-| System One API | `system-one` | API-Schlüssel oder keine Zugangsdaten | ✓ |
+| System One API | `system-one` | API key, or none | ✓ |
 | Ollama | `ollama` | keine | ✓ |
 | LiteLLM proxy | `litellm` | keine | ✓ (`api_base`) |
 
@@ -655,10 +641,7 @@ eingeben, nach einem Test gegen ihre gespeicherten Chunks. Siehe [Dateiverarbeit
 | Google Vertex AI | `google_cloud` | Service-Account-JSON |
 | ChatGPT (Codex-Abonnement) | `openai_codex` | eine ChatGPT-Anmeldung, gespeichert durch Anmelden statt durch Eintippen |
 | ChatGPT (offizielle Plannutzung) | `openai_chatgpt` | eine durch Anmeldung erstellte Anwendungsfreigabe mit gesonderter Planzustimmung |
-| Claude (Abonnement) | `claude-subscription` | native Claude-Laufzeit des Profileigentümers, kein Vault-Key |
 | Abonnement-Konten | `subscription_accounts` | die eigenen Abonnement-Anmeldungen jeder Person, über das mitgelieferte Gateway; kein Schlüssel |
-
-`claude-subscription` erhält die bestehende, vom Betreiber konfigurierte native Claude-Laufzeit für Profile mit festem Besitzer. Sie ist vom mitgelieferten `subscription_accounts`-Gateway getrennt; nur der gespeicherte Besitzer des Profils kann sie auflisten, bearbeiten oder ausführen.
 
 Die ersten drei sind der Grund, warum ein Secret überhaupt eine *Art* hat. Ein
 Formular, das für Azure ein einzelnes undurchsichtiges Token einsammelte, würde
@@ -810,7 +793,7 @@ Live-Katalog-Endpunkte liefern aktuelle Modelllisten für diese Provider:
 `cohere`, `deepseek`, `xai`, `sambanova`, `vercel`, `ovhcloud`, `huggingface`,
 `cerebras`, `fireworks`, `nebius`, `moonshotai`, `zai`, `alibaba`,
 `kimi_code`, `alibaba_coding_plan`, `opencode_go`, `ollama_cloud`, `cliproxyapi`, `nous_portal`,
-`inception`, `cline`, `martllm`, `chutes`, `synthetic`, `llmtr`, `otari`, `stav`.
+`inception`, `cline`, `martllm`, `requesty`, `chutes`, `synthetic`, `llmtr`, `otari`, `stav`.
 
 Die Antwortformen sind uneinheitlich — das Array liegt bei `data`, bei `models`
 oder in der Dokumentwurzel; die Id ist `id`, `name` oder `model`; Gemini stellt
@@ -932,15 +915,14 @@ richtig bleibt, wenn ein Agent auf ein anderes Modell umzieht.
 !!! danger "Warum sie gespeichert und nicht pro Run aufgelöst wird"
 
     Der Anfragepfad darf keinen Provider aufrufen, und das Einzige, was er sonst
-    heranziehen könnte, ist der mitgelieferte Preis-Snapshot — ein Bundle eines
-    Drittanbieters, dessen Zahlen nicht maßgeblich sind: ein früherer Snapshot
-    verzeichnete 1.000.000 für `anthropic:claude-sonnet-4-5` gegen reale
-    200.000, ein Auslöser bei 90 % landete also oberhalb der echten Obergrenze,
-    und die Verdichtung griff nie, bevor der Provider die Anfrage ablehnte
-    (#773). Der angepinnte Snapshot verzeichnet heute die richtigen 200.000,
-    doch ein Bundle-Update kann eine Zahl verschieben, ohne dass dieses Repo es
-    bemerkt. Ein Profile mit Fallbacks ist schlimmer: es baut ein
-    `FallbackModel`, dessen zusammengesetzte Id auf gar nichts auflöst.
+    heranziehen könnte, ist der mitgelieferte Preis-Snapshot — der hier in genau der
+    Richtung falsch liegt, die einen Run kaputtmacht.
+
+    Dieser Snapshot verzeichnet 1.000.000 für `anthropic:claude-sonnet-4-5` gegen
+    reale 200.000, ein Auslöser bei 90 % landet also oberhalb der echten Obergrenze,
+    und die Verdichtung greift nie, bevor der Provider die Anfrage ablehnt. Ein
+    Profile mit Fallbacks ist schlimmer: es baut ein `FallbackModel`, dessen
+    zusammengesetzte Id auf gar nichts auflöst.
 
 Null bedeutet **nicht erfasst**, nicht null als Zahl: ein Profile, das älter ist
 als die Spalte, ein Provider, der keine Länge veröffentlicht, eine kuratierte
@@ -1131,13 +1113,13 @@ Für einen weiteren Endpunkt mit demselben Anbieter und Modell wählen Sie im Bu
 
 ## Entscheidungsmodelle { #decision-models }
 
-Entscheidungsprofile verwenden die native API `decisions` statt Textgenerierung. Wählen Sie Anbieter, Modell und Vault-Schlüssel im Modellformular. OpenAI, Google und OpenRouter bieten Chat- und Entscheidungs-APIs; TypeSafe und ein eigener System-One-Endpunkt sind für Entscheidungen verfügbar. Ein Entscheidungsprofil kann weder das Gesprächsmodell eines Agents sein noch als Ersatzmodell für ein Chatmodell dienen.
+Entscheidungsprofile verwenden die native API `decisions` statt Textgenerierung. Anbieter, Modell und Tresorschlüssel werden im Modellformular gewählt. OpenAI, Google und OpenRouter bieten Chat- und Entscheidungs-APIs; TypeSafe und ein eigener System-One-Endpunkt dienen Entscheidungen. Ein Entscheidungsprofil kann weder das Gesprächsmodell eines Agents sein noch auf ein Chatmodell zurückfallen.
 
 Die Adapter stammen aus Pydantic AI. Aktuelle Vorschläge umfassen OpenAI `gpt-6-luna`, Google `gemini-decision-1` und TypeSafe `jev-1.14.0` / `jev-latest`. OpenRouter lädt Entscheidungsmodelle getrennt von Textmodellen. Ein eigener System-One-Endpunkt benötigt URL und Modell-ID. Verfügbarkeit und Kontozugang bestimmt der Anbieter; Vorschläge garantieren keinen Zugang.
 
-Workflow-Schritte **Entscheidungsmodelle** (Decision models) wählen ein natives Profil. Bestehende `decide.*`-IDs und TypeSafe-Schlüsselkonfigurationen bleiben gültig. Unterhalb der Konfidenzschwelle folgt der Schritt dem Port `unsure`. Jede Ausführung prüft Schlüssel und Berechtigungen erneut; Kosten zählen zum Workflow- und Organisationsbudget.
+Die Workflow-Schritte **Decision models** wählen ein natives Profil. Bestehende `decide.*`-IDs und TypeSafe-Schlüsselkonfigurationen bleiben gültig. Unterhalb der Konfidenzschwelle folgt der Schritt dem Port `unsure`. Jede Ausführung prüft Schlüssel und Berechtigungen erneut; Kosten zählen zum Workflow- und Organisationsbudget.
 
-Die Kanaloption **Automatisch an Gesprächen teilnehmen** (Join conversations automatically) kann ein natives Entscheidungsprofil oder ein gewöhnliches LLM mit strukturierter Ausgabe verwenden. Native Ja/Nein-Entscheidungen liefern die Wahrscheinlichkeit des Mitredens; ein begrenztes Zahlenfeld erhält diesen Wert. Ein LLM liefert eine Nützlichkeitsbewertung von 0 bis 100, keine kalibrierte Wahrscheinlichkeit. Beide Werte werden mit dem Regler **Agent starten ab (%)** (Run the agent from (%)) verglichen; der Grenzwert selbst zählt mit. Der Klassifikator hat keine Tools. Die Teilnahme muss ausdrücklich aktiviert werden und richtet sich nach den konfigurierten Intervallen; der Hauptagent darf organisatorische MCP-Konten nutzen, niemals private Zugangsdaten eines Teilnehmers.
+Automatisches Mitreden in Kanälen kann ein natives Modell oder ein gewöhnliches LLM mit strukturierter Ausgabe verwenden. Native Ja/Nein-Entscheidungen liefern die Wahrscheinlichkeit des Mitredens; ein begrenztes Zahlenfeld erhält diesen Wert. Ein LLM liefert eine Nützlichkeitsbewertung von 0 bis 100, keine kalibrierte Wahrscheinlichkeit. Beide werden einschließlich Gleichheit mit dem Schwellenregler verglichen. Der Klassifikator hat keine Tools. Die Funktion ist optional und beachtet die Intervalle; der Hauptagent darf organisatorische MCP-Konten nutzen, niemals private Zugangsdaten eines Teilnehmers.
 
 Anbieterquellen: [Pydantic AI](https://pydantic.dev/docs/ai/models/decision/), [OpenAI](https://developers.openai.com/api/docs/guides/decisions), [Google](https://ai.google.dev/gemini-api/docs/decisions-api), [TypeSafe](https://docs.typesafe.ai/models), [OpenRouter](https://github.com/OpenRouterTeam/skills/tree/main/skills/openrouter-decisions).
 

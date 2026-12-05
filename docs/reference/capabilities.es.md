@@ -1,5 +1,5 @@
 ---
-source_sha: "787ca8c3f90b"
+source_sha: "9d50bb8af0d4"
 ---
 
 # El catálogo de capabilities { #the-capability-catalog }
@@ -140,22 +140,14 @@ contabilidad. El modo de código mantiene esas paradas al cruzar el límite del 
 | `code_execution` | Cálculos | analysis | `run_python` | `code:execute` | — | tal cual |
 | `mirage` | Terminal virtual | analysis | `mirage_ls`, `mirage_read_file`, `mirage_glob`, `mirage_grep`, `mirage_write_file`, `mirage_edit_file`, `mirage_execute` | — | por carpeta, con el extra `mirage` | delegada |
 | `charts` | Gráficos | analysis | `create_chart` | — | — | tal cual |
-| `visuals` | Visuals | analysis | `draw`, `revise_visual`, `read_visual`, `preview_visual` | — | — | tal cual |
+| `visuals` | Visuals | analysis | `draw`, `revise_visual`, `list_visuals`, `read_visual`, `preview_visual` | — | — | tal cual |
 | `image_generation` | Generación de imágenes | analysis | `generate_image` | — | obligatoria | tal cual |
 | `text_to_speech` | Texto a voz | analysis | `generate_speech` | — | obligatoria | tal cual |
 | `video_generation` | Generación de vídeo | analysis | `generate_video` | — | obligatoria | delegada |
 | `coding_agent` | Coding agent | analysis | `run_coding_agent` | `sandbox:execute` | obligatoria | delegada |
-| `harness` | Harness | analysis | `harness_start`, `harness_prompt`, `harness_stop`, `harness_sessions` | `sandbox:execute` | obligatoria | delegada |
 | `monitor` | Watch a command | analysis | `start_monitor`, `list_monitors`, `stop_monitor` | `sandbox:execute` | — | delegada |
-| `council` | Consejo | analysis | `run_council_review` | `agents:delegate` | — | delegada |
-| `babysit_pr` | Babysit PR | analysis | `babysit_pr_check`, `babysit_pr_rate_limit`, `babysit_pr_stop` | — | — | delegada |
-| `sol_loop` | Sol-loop | analysis | `run_sol_loop_review` | `agents:delegate` | — | delegada |
-| `eval_tool_tuning` | Ajuste de herramientas con evals | analysis | `record_eval_tool_tuning` | — | — | tal cual |
-| `burst` | Burst | analysis | `run_burst` | `agents:delegate` | — | delegada |
-| `proof_scenario` | Escenario con evidencia | analysis | `proof_scenario_record`, `proof_scenario_verdict` | — | — | delegada |
 | `subagents` | Subagents | reasoning | `task`, `check_task`, `wait_tasks`, `list_active_tasks`, `answer_subagent`, `send_message_to_subagent`, `soft_cancel_task`, `hard_cancel_task`, `create_agent`, `delegate` | `agents:delegate` | — | delegada |
 | `background_tasks` | Temas en segundo plano | reasoning | `start_background_task`, `list_background_tasks`, `stop_background_task` | — | — | delegado |
-| `agent_messages` | Mensajes de agentes | reasoning | `agent_send_message`, `agent_read_messages`, `agent_list_threads`, `agent_react` | `agents:message` | — | sin cambios |
 | `planning` | Planificación | reasoning | `write_plan`, `read_plan`, `add_task`, `update_task_status`, `update_task_statuses`, `remove_task`, `add_subtask`, `set_dependency`, `get_available_tasks` | — | — | tal cual |
 | `thinking` | Razonamiento | reasoning | ninguna, a propósito | — | — | mapeada |
 | `system_reminders` | Recordatorio de instrucciones | reasoning | ninguna, a propósito | — | — | sin efecto |
@@ -164,12 +156,14 @@ contabilidad. El modo de código mantiene esas paradas al cruzar el límite del 
 | `guardrails` | Reglas de protección | utility | ninguna, a propósito | — | — | en las transcripciones |
 | `compaction` | Conversaciones largas | utility | ninguna, a propósito | — | — | sin efecto |
 | `media` | Imágenes fuera del historial | utility | ninguna, a propósito | — | — | sin efecto |
+| `run_limits` | [Límites del run](#run-limits) | utility | ninguna, a propósito | — | — | sin efecto |
+| `require_verification` | [Exigir verificación](#require-verification) | utility | ninguna, a propósito | — | — | sin efecto |
+| `completion_check` | [Comprobación de finalización](#completion-check) | utility | ninguna, a propósito | — | — | sin efecto |
 | `tool_output_limits` | Límites de resultados de herramientas | utility | `read_tool_result` | — | — | tal cual |
 | `artifacts` | Aplicaciones | utility | `publish_artifact`, `read_artifact`, `list_artifacts`, `preview_artifact`, `export_artifact`, `share_artifact` | — | — | tal cual |
 | `channel_tools` | Información del canal de chat | channels | `get_channel_info`, `list_channel_members`, `search_channels`, `read_channel_history`, `send_channel_file` | — | — | no disponible |
 | `phone_calls` | [Llamadas telefónicas](../voice.md#telephone-calls) | channels | `get_phone_contact_policy`, `call_me`, `list_phone_transfer_contacts`, `transfer_phone_call`, `end_phone_call` | `endpoint_id` | — | — |
 | `ask_user` | Preguntar al usuario | utility | `ask_user_question` | — | — | en pantalla |
-| `secret_request` | Solicitar un secreto | utility | `request_secret` | — | — | en pantalla |
 | `drafts` | Borradores | utility | `write_draft` | — | — | no disponible |
 | `follow_ups` | Follow-ups | utility | `suggest_next_steps`, `propose_setup` | — | — | no disponible |
 
@@ -180,6 +174,8 @@ herramientas diferidas — por sí sola no declara nada —, `guardrails` inspec
 reescribe el texto que circula por un run, `compaction` reescribe el historial que
 lleva una petición, `media` reescribe cómo se _almacena_ un historial compactado, y
 `system_reminders` añade texto de guía al final de la petición.
+
+`run_limits`, `require_verification` y `completion_check` tampoco las tienen: mantienen un run dentro de límites y comprobaciones.
 
 Ninguna de las siete deja nada que aprobar a una persona, así que ninguna
 declara una herramienta. Una capability sin herramientas de verdad lo dice con
@@ -234,32 +230,23 @@ y que un eval retiene y registra:
 
 | id | Herramientas que escriben |
 | --- | --- |
-| `agent_messages` | `agent_send_message`, `agent_react` |
 | `artifacts` | `publish_artifact`, `export_artifact`, `share_artifact` |
 | `ask_user` | `ask_user_question` |
 | `background_tasks` | `start_background_task`, `list_background_tasks`, `stop_background_task` |
-| `babysit_pr` | `babysit_pr_stop` |
-| `browser_use` | `browse_web`, `browser_open`, `browser_new_tab`, `browser_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_read`, `browser_click`, `browser_type`, `browser_select`, `browser_scroll`, `browser_back`, `browser_procedures`, `browser_credential_options`, `browser_fill_credential` |
-| `burst` | `run_burst` |
+| `browser_use` | `browse_web`, `browser_open`, `browser_new_tab`, `browser_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_read`, `browser_click`, `browser_type`, `browser_select`, `browser_scroll`, `browser_back` |
 | `channel_actions` | `react_to_chat_message`, `send_chat_message` |
 | `coding_agent` | `run_coding_agent` |
 | `computer_use` | `computer_screenshot`, `computer_act`, `computer_apps`, `computer_save_screenshot` |
-| `council` | `run_council_review` |
 | `drafts` | `write_draft` |
-| `eval_tool_tuning` | `record_eval_tool_tuning` |
 | `external_acp` | `run_acp_agent`, `inspect_acp_agent` |
 | `follow_ups` | `suggest_next_steps`, `propose_setup` |
-| `harness` | `harness_start`, `harness_prompt`, `harness_stop` |
 | `image_generation` | `generate_image` |
 | `memory_files` | `write_memory`, `edit_memory`, `delete_memory`, `remember`, `correct_memory`, `share_memory` |
 | `mirage` | `mirage_ls`, `mirage_read_file`, `mirage_glob`, `mirage_grep`, `mirage_write_file`, `mirage_edit_file`, `mirage_execute` |
 | `monitor` | `start_monitor`, `list_monitors`, `stop_monitor` |
 | `phone_calls` | `get_phone_contact_policy`, `list_phone_transfer_contacts`, `call_me`, `transfer_phone_call`, `end_phone_call` |
 | `projects` | `write_project_file`, `transfer_project_file` |
-| `proof_scenario` | `proof_scenario_record` |
 | `sandbox` | `write_file`, `edit_file`, `execute` |
-| `secret_request` | `request_secret` |
-| `sol_loop` | `run_sol_loop_review` |
 | `text_to_speech` | `generate_speech` |
 | `video_generation` | `generate_video` |
 | `visuals` | `draw`, `revise_visual`, `read_visual` |
@@ -674,17 +661,6 @@ puede hacerlo por otra; ambos borran las notas de aquí y los claims registrados
 ## Temas en segundo plano { #background-tasks }
 
 Trabajo explícito en un tema nuevo que dura más que la respuesta de origen. El agente original resume el resultado con el historial actual, sin herramientas. [Temas en segundo plano](../console.es.md#background-topics) explica límites, aprobaciones, detención e interrupciones. Es independiente de `background_tools` y los subagentes asíncronos temporales de una ejecución.
-
-## Mensajes de agentes { #agent-messages }
-
-Mensajes directos entre dos agents, en un hilo que muestra la consola. Hay un
-hilo por pareja de agents dentro de una organización; el mensaje se guarda,
-nunca se entrega como un run. Enviar requiere `agents:run` sobre ambos agents;
-leer, sobre al menos uno, y ambos deben estar publicados. Consulta [Mensajes de
-agentes](../agent-messages.md) para respuestas, reacciones, archivos y límites.
-Es la forma abierta de delegación: una delegación oculta el intercambio dentro
-del padre, mientras que cualquiera que pueda ejecutar uno de los agents puede
-leer el hilo.
 
 ## Conversaciones anteriores { #conversation-search }
 
@@ -2039,108 +2015,6 @@ sin `model` su uso se anota sin precio y el coste del run se marca como parcial.
 Igual se anota una tarea que termina antes de que su harness diga cuánto gastó:
 fallida, agotado su tiempo o detenida.
 
-## Harness { #harness }
-
-`harness_start` — *Abre una sesión de harness con nombre con un primer prompt, y la mantiene abierta.*
-`harness_prompt` — *Envía un prompt de seguimiento a una sesión de harness con nombre.*
-`harness_stop` — *Cierra una sesión de harness con nombre.*
-`harness_sessions` — *Lista las sesiones de harness que esta conversación tiene abiertas.*
-
-Un agente respaldado por una sesión de **Claude Code**, **Codex**, **OpenCode**,
-**Gemini CLI** o **Pi** en su propio [sandbox](../sandbox.md), mantenida abierta
-a lo largo de los turnos: el agente inicia una sesión
-por línea de trabajo y le envía prompts a medida que avanza el trabajo, en lugar de entregar una
-tarea a un harness e informar. La sesión es del CLI: recuerda lo que sus prompts anteriores leyeron y cambiaron, y una persona ve en el chat cómo
-trabaja cada prompt. Otro agente llega a un agente respaldado por harness mediante
-[delegación](#delegation) ordinaria, como a cualquier especialista.
-
-| Configuración | Por defecto | Valores |
-|---|---|---|
-| `harness` | `claude_code` | `claude_code` (una clave API de Anthropic o un token de suscripción de Claude), `codex` (una clave API de OpenAI), `opencode` (la clave del modelo elegido), `gemini` (una clave API de Gemini), `pi` (la clave del modelo elegido) |
-| `access` | `read_only` | `read_only` lee el código y responde; `edit` cambia archivos y ejecuta comandos |
-| `model` | el modelo por defecto del harness | Claude Opus, Sonnet o Haiku 5.5 para Claude Code; GPT-5.6 Sol, Terra, Luna o GPT-5.3 Codex para Codex; `provider/model` para OpenCode y Pi (hay que elegir un modelo para determinar el proveedor de la clave); Gemini CLI conserva el valor predeterminado del harness (`auto`) |
-| `base_url` | Anthropic directamente | Solo Claude Code: un gateway que habla la API de Anthropic, como `https://openrouter.ai/api`, cuya clave guarda entonces el vault. Se descarta cuando se elige Codex |
-| `timeout_minutes` | 30 | 1–60, para un prompt. La sesión se mantiene abierta |
-
-**Cuatro herramientas, y el binding decide lo que pueden hacer.** Con `edit`, el harness edita
-cualquier archivo y ejecuta cualquier comando en el sandbox, con sus propios prompts
-desactivados (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`):
-nadie se sienta en su terminal, y el contenedor es el límite para el que ambos flags están
-documentados. Con `read_only`, Claude Code corre en modo plan sin ninguna herramienta
-que escriba —sin sus herramientas de edición ni la shell— y lee con Read, Grep y Glob;
-se le dice que nada más puede aprobarse. Codex en un contenedor no tiene `read_only`: su modo de solo lectura es
-un sandbox propio, que no puede arrancar dentro del contenedor del agente, y la publicación
-rechaza la combinación.
-
-Con `read_only`, OpenCode usa su agente de planificación, que deniega las
-ediciones; Gemini CLI usa su modo de aprobación de planes. Pi ejecuta solo sus
-herramientas de lectura (`read,grep,find,ls`), porque nunca pide aprobación.
-Que una persona diga que sí antes de cada prompt es la
-**Aprobación humana** de la capability —como cada gate, está apagada
-hasta que alguien la enciende. No hay pestaña de Herramientas: las cuatro herramientas son la capability.
-
-**Sesiones con nombre.** Cada prompt nombra una `session` —`main` cuando no nombra ninguna. El mismo nombre continúa el trabajo anterior de esa sesión en la conversación; un nombre nuevo abre otra. `harness_start` sobre un nombre ya abierto la reinicia, y `harness_stop` la cierra, así que un prompt posterior con ese nombre abre una nueva. Los prompts de un toolset corren uno a la vez, así que dos prompts a la misma sesión no pueden entrelazarse. Una sesión de harness nunca es reanudada por el coding agent, y una tarea del coding agent nunca continúa una sesión de harness: sus archivos de sesión viven separados, `.agenticos/harness/` y `.agenticos/coding-agent/`.
-
-**Las sesiones de una conversación continúan a través de los prompts.** El id de sesión del harness se guarda
-en el sandbox junto al trabajo, en `.agenticos/harness/`, uno por
-conversación y nombre de sesión, así que el segundo prompt de un chat sabe lo que leyó el primero —y un
-chat nunca continúa la sesión de otro en un sandbox compartido por varios, en un proyecto o en un ámbito
-de una persona o un agente. Una sesión que el sandbox ya no guarda empieza de nuevo por sí sola, una vez.
-
-**La persona ve cómo trabaja.** Un prompt corre como una tarea del coding agent: el harness se inicia separado en el sandbox,
-`claude -p --output-format stream-json`, `codex exec --json`, `opencode run --format json`,
-`gemini -p --output-format stream-json` o `pi --mode json`, y su archivo de eventos
-se lee cada segundo y medio. Cada paso llega al chat cuando ocurre, en un
-panel propio bajo la marca del harness, como los pasos de una delegación:
-el archivo que lee, la edición, el comando que ejecuta, lo que dice entre ellos. Cuando
-termina, el resultado de la llamada contiene la respuesta, cada paso y los archivos que
-cambió. Un prompt pasado `timeout_minutes`, y uno que la persona detiene, termina con todo
-su grupo de procesos detenido.
-
-**Lo que necesita.** La capability `sandbox` en el backend `service` con los comandos de shell
-activados —la publicación rechaza cualquier otra cosa— y un runtime con el harness
-instalado: el runtime `workbench` fija Claude Code 2.1.288 y Codex 0.160.0.
-No se ha establecido si incluye OpenCode, Gemini CLI o Pi; un harness que no
-esté instalado informa del fallo en lugar de afirmar lo contrario. La
-credencial viene del vault a través del `secret_id` del binding y llega al
-comando por su entorno, nunca en su línea de comandos. En un [proyecto](../projects.md)
-que guarda sus archivos sin contenedor no hay shell, así que el harness queda
-fuera de los runs allí y al agente se le dice por qué.
-
-**Una clave, no un inicio de sesión.** Claude Code acepta una clave API de Anthropic, o el token
-que imprime `claude setup-token` para una suscripción Claude Pro o Max, guardado como clave —
-se distingue por su prefijo `sk-ant-oat`, y solo inicia sesión en Anthropic, no
-en un gateway. Codex acepta una clave API de OpenAI. OpenCode y Pi aceptan la
-clave del modelo elegido, por lo que el binding debe seleccionar un modelo;
-Gemini CLI siempre acepta una clave API de Gemini.
-
-Un inicio de sesión con ChatGPT aún no se acepta aquí: el flujo de inicio de
-sesión del coding agent —un home aislado, una comprobación de visibilidad y
-rotación de tokens leída de vuelta desde el sandbox— no está conectado en esta
-capability, así que el selector solo ofrece claves API.
-
-Una clave API es del agente, como el token de un bot en Slack, así que
-cada run la usa, pregunte quien pregunte —y cualquier cosa que ejecute un prompt puede leerla. Vincula
-una clave que puedan compartir todos los que puedan ejecutar el agente.
-Usar una suscripción personal está sujeto a los términos de Anthropic para
-esos planes, que pueden no permitirlo en un deployment compartido.
-
-**La clave encaja con el harness.** El selector ofrece a Claude Code solo claves guardadas para
-Anthropic, y a Codex solo claves de OpenAI. OpenCode y Pi ofrecen solo la clave
-del proveedor del modelo, y Gemini CLI solo claves de Gemini. Una clave guardada
-para `custom` encaja con cualquier harness, igual que la clave ya vinculada.
-La publicación rechaza una clave
-guardada para otro proveedor y nombra las que acepta el harness: una clave de OpenAI
-vinculada a Claude Code se publicaría y luego fallaría en cada prompt. Con `base_url`
-fijado, la clave es la del gateway —OpenRouter, LiteLLM u otro— así que Claude Code
-acepta entonces cualquier clave.
-
-**Su gasto se mide.** Los harness informan de sus tokens por modelo, que se
-apuntan en el ledger del run como cualquier petición de modelo, y el presupuesto se comprueba antes
-de cada prompt. Codex no nombra ningún modelo en sus eventos, así que sin `model` fijado su uso se
-apunta sin precio y el coste del run se marca parcial. Un prompt que termina antes de que su
-harness informe de lo que gastó —fallido, agotado o detenido— se apunta igual.
-
 ## Watch a command { #monitor }
 
 `start_monitor`, `list_monitors`, `stop_monitor` — _Vigila un comando de larga duración y entérate de su salida a medida que aparece._
@@ -2161,6 +2035,7 @@ Antes de cada petición al modelo se leen las líneas nuevas, se filtran con las
 
 `draw` — _Dibuja en la conversación: un diagrama, un mapa, un flujo, una explicación, una escena 3D._
 `revise_visual` — _Cambia un visual con reemplazos exactos, sin dibujarlo de nuevo._
+`list_visuals` — _Enumera los identificadores y títulos de los visuales de esta conversación._
 `read_visual` — _Lee un visual de esta conversación tal como está, con las revisiones aplicadas._
 `preview_visual` — _Inspecciona un visual de esta conversación: captura de pantalla y diagnóstico de renderizado._
 
@@ -2214,11 +2089,14 @@ completa. Los scripts se ejecutan una vez, cuando la llamada está completa: has
 entonces el marcado se muestra sin scripts ni atributos `on*`, así que una escena a
 medio escribir nunca arranca.
 
-**Vive en la conversación.** Solo se guarda la llamada a la herramienta, que la
-transcripción ya conserva, así que una recarga y un hilo compartido lo vuelven a
-dibujar. Un turno anterior llega al modelo solo como texto, por eso la capability
-nombra en sus instrucciones los visuales anteriores de la conversación, por id y
-título, y `read_visual` recupera uno antes de una revisión.
+**Vive en la conversación.** La transcripción conserva la llamada a la herramienta
+para volver a renderizar el dibujo al recargar o compartir el hilo. Las
+instrucciones iniciales mencionan hasta 20 visuales recientes. `list_visuals`
+devuelve los identificadores y títulos de todos los dibujos y revisiones de la
+conversación, incluidos los que se completaron en la ejecución actual antes de
+compactar el contexto. Usa `read_visual` para recuperar el código fuente antes de
+editarlo. Si el identificador es desconocido, la herramienta devuelve una
+indicación sin consumir un reintento.
 
 **El modelo sabe cómo se renderizó.** Mientras alguien mira en el chat web, la consola
 informa de los errores de script, las cargas fallidas y las peticiones rechazadas de
@@ -2249,7 +2127,7 @@ propia ruta de teselas del despliegue. Consulte [Visuals](../artifacts.md#visual
 
 ## Aplicaciones { #artifacts }
 
-`export_artifact` guarda la versión publicada actual como PDF real en el workspace. Usa el renderer aislado, admite informes A4 y presentaciones web 16:9, conserva las comprobaciones de acceso y audiencia de la vista previa y rechaza datos vinculados no disponibles. Requiere configurar el renderer y el extra `browser`. Los archivos tienen nombres únicos y un límite de 50 páginas y 20 MB. Consulta los [recursos de diseño](../skills.md#design-resources).
+`export_artifact` guarda la versión publicada actual como PDF real en el workspace. Usa el renderer aislado, admite informes A4 y presentaciones web 16:9, conserva las comprobaciones de acceso y audiencia de la vista previa y rechaza datos vinculados no disponibles. Requiere configurar el renderer y el extra `browser`. Los archivos tienen nombres únicos y un límite de 50 páginas y 20 MB. Consulta los [recursos de diseño](../skills.es.md#design-resources).
 
 `publish_artifact` — _Publica una página terminada — un informe, un pequeño
 dashboard, un resumen — bajo un enlace estable._
@@ -3138,6 +3016,80 @@ salga la petición, y eso es lo que mantiene correcto el run. Reescribirlas a un
 URL que el modelo descargue por su cuenta es otra función y necesitaría la URL
 pública que este almacén deliberadamente no emite.
 
+## Límites del run { #run-limits }
+
+`run_limits` mantiene los runs de un agente dentro de límites que el límite de pasos
+por sí solo no puede expresar. No aporta herramientas.
+
+| Campo | Por defecto | Significado |
+|---|---|---|
+| `report_remaining` | activado | Decir al modelo cuántos pasos quedan, solo en la petición más reciente, para que el prompt anterior siga en caché. Solo pasos, nunca una cantidad de dinero |
+| `total_tool_calls` | sin definir | El máximo de llamadas a herramientas de un run |
+| `per_tool` | ninguno | El máximo de llamadas a una herramienta, por su id estable, de modo que renombrarla no rompe nada. El Builder los edita por herramienta |
+
+- **Responder en el límite.** Siempre activo con la capability. Cuando el límite de
+  pasos o de llamadas deja sitio para una petición más, esa es la última: las
+  herramientas están apagadas y el modelo responde con lo que tiene. El run se
+  completa y se registra como parcial (`request_limit` o `tool_calls_limit`).
+- **Una llamada que supera un presupuesto se rechaza.** Se avisa al modelo y el run
+  sigue. El presupuesto se comprueba antes de la puerta de aprobación, así que una
+  llamada excedida se rechaza sin preguntar a nadie; una llamada aparcada para
+  aprobación conserva su hueco y, una vez aprobada, no se cuenta de nuevo.
+- **A través de una aprobación** los contadores se conservan, así que un run
+  reanudado no recupera sus límites.
+
+## Exigir verificación { #require-verification }
+
+`require_verification` devuelve a probar su trabajo a un agente que editó código en
+su sandbox antes de que el run pueda terminar. No aporta herramientas y es opcional
+por agente. Publicar exige la capability Sandbox en una conexión que permita
+comandos de shell.
+
+| Campo | Por defecto | Significado |
+|---|---|---|
+| `max_attempts` | 2 (de 1 a 5) | Cuántas veces se devuelve un run a probar sus ediciones |
+
+- **Qué cuenta como edición.** Una escritura o edición con las herramientas de
+  archivos del sandbox, o un comando de shell que cambia archivos, deja obsoletos
+  los resultados de pruebas anteriores.
+- **Qué cuenta como comprobación.** Un comando de test, lint, comprobación de tipos
+  o build cuyo estado de salida es el propio del comando. Un timeout, un error de
+  transporte o una salida cortada no se leen como un éxito.
+- **Qué registra.** Un run que termina sin una comprobación superada sigue
+  `completed` y se registra como parcial (`unverified`); la marca se retira si algo
+  después en el run lo verifica. En la última petición permitida ya no se pide nada
+  al modelo y el run se registra como detenido por el límite.
+- **A través de una aprobación** se conservan los intentos ya usados.
+- **Límite.** Las ediciones que hace por su cuenta un arnés de código externo
+  (`coding_agent`, `external_acp`) no las ve esta capability.
+
+## Comprobación de finalización { #completion-check }
+
+`completion_check` comprueba la respuesta de un run sin supervisión antes de que el
+run pueda terminar. No aporta herramientas y es opcional por agente.
+
+| Campo | Por defecto | Significado |
+|---|---|---|
+| `criteria` | vacío | El listón permanente de toda respuesta, hasta 4000 caracteres. Necesario para publicar cuando la comprobación está activa |
+| `refine_rounds` | 0 (de 0 a 2) | Cuántas veces el agente revisa y corrige su respuesta |
+| `goal` | desactivado | Un modelo juez comprueba la respuesta frente a los criterios y devuelve al agente con lo que falta |
+| `model_profile_id` | ninguno | El modelo juez. Necesario para publicar cuando la comprobación está activa |
+| `effort` | ninguno | Cuánto razona el juez. Necesario para publicar cuando la comprobación está activa |
+
+- **Qué lee el juez.** Los criterios, la petición con la que arrancó el run, lo que
+  devolvieron las herramientas y la respuesta. Un juez con effort bajo rechaza
+  respuestas correctas.
+- **Nunca bloquea un run.** Una llamada al juez que el presupuesto o la moderación
+  rechazan, o que falla, deja la respuesta sin comprobar: el run se completa y se
+  registra como parcial (`unverified`). Un juez que nunca acepta se escucha hasta el
+  último reintento de salida; luego la respuesta se mantiene, registrada como
+  `goal_unmet`. En la última petición permitida no hay revisión ni rechazo.
+- **Dónde se ejecuta.** En runs por API, A2A, programación, workflow y eval. Nunca en
+  chat ni en un canal, y nunca en un delegado, aunque su propio spec la lleve.
+- **Coste.** Cada llamada al juez y cada ronda de revisión es una petición al modelo,
+  medida e informada en el run. Las rondas ya usadas se conservan a través de una
+  aprobación.
+
 ## Límites de resultados de herramientas { #tool-output-limits }
 
 Una herramienta, `read_tool_result`. Donde `compaction` recorta el historial _dentro_
@@ -3153,8 +3105,9 @@ reducción en sí es el `ToolOutputLimits` de
 
 | Configuración | Valor por defecto |  |
 | --- | --- | --- |
-| `action` | `spill` | `spill`, `truncate`, `summarize` |
+| `action` | `spill` | `spill`, `truncate`, `summarize`, `pack` |
 | `threshold` | 60000 | tamaño a partir del cual se reduce un retorno; 15000 cuando `over_tokens` está activado |
+| `pack_threshold` | 10000 | para `pack`: caracteres por encima de los cuales un resultado de un turno anterior se envía como extracto; por debajo del límite de tamaño |
 | `over_tokens` | `false` | mide el umbral en tokens estimados, no en caracteres |
 | `max_chars` | 20000 | caracteres que se conservan cuando se trunca un retorno, o cuando un volcado recae en un truncado; sin fijar, nunca más que el umbral |
 | `truncation_strategy` | `head_tail` | `head`, `tail`, `head_tail`: qué extremo o extremos conservar |
@@ -3204,6 +3157,45 @@ pasa por un `Agent` que el harness construye él mismo, fuera del guardián de b
 así que sus tokens se anotan en el libro del run por la misma vía de uso ambiental;
 consulta [cómo se cuenta el coste de un run](../governance.md). `spill` y `truncate`
 no llaman a ningún modelo y no cuestan nada.
+
+**`pack` envía los resultados grandes de turnos anteriores como extractos.** Una
+conversación guarda en su historial cada resultado de herramienta, así que cada
+petición de cada turno posterior vuelve a enviar uno grande. `pack` hace el volcado en
+`threshold` exactamente como `spill`, y además sustituye los resultados de más de
+`pack_threshold` de _turnos anteriores_ por un marcador: un handle, el tamaño y líneas
+completas de ambos extremos. El modelo lee el resto con `read_tool_result`, como lee un
+volcado. Solo cambia la copia que lleva cada petición; el historial del run, la
+transcripción y la conversación guardada conservan el resultado entero.
+
+Solo empaqueta cuando la caché del prompt del proveedor ha caducado. Sustituir un
+resultado mueve el prefijo en caché, así que la siguiente petición vuelve a escribir
+todo lo que va detrás. Con los precios de Anthropic, una lectura de caché cuesta 0,1
+y una escritura 1,25 veces el precio de entrada. Empaquetar un resultado de 2.500
+tokens (unos 10.000 caracteres) en un marcador de 350 tokens ahorra
+0,1 × 2.150 ≈ 215 precios de token en cada petición posterior.
+
+Mientras la caché está caliente, la petición que empaqueta el resultado también vuelve
+a escribir los tokens que van detrás en vez de leerlos, lo que cuesta unas 1,15 veces
+su número más. Con 10.000 tokens de historial detrás del resultado son unos 11.500,
+que solo se recuperan tras más de 50 peticiones posteriores. Cuando la caché ya ha
+caducado, esa petición escribe su prefijo de todos modos, así que empaquetar solo
+ahorra. Un umbral más alto no cambia esto; el momento sí.
+
+Así que un resultado se empaqueta solo cuando queda antes de la última pausa entre dos
+runs más larga que la retención de la caché: la que piden los ajustes del modelo, si
+no la que documenta el proveedor, y si no una hora. La falta de un id de run o de una
+marca de tiempo, como en un historial reconstruido desde la transcripción, cuenta como
+una pausa que la caché sobrevivió. Un run nunca empaqueta sus propios resultados, así
+que un delegado, que empieza con el historial vacío, no empaqueta nada; uno reanudado
+tras una aprobación más larga que la retención empaqueta lo anterior.
+
+Los resultados fallidos, los que llevan un fichero, los de forma tipada y los leídos
+con `read_tool_result` siempre van enteros. Un handle nombra el resultado, no un
+fichero: solo se resuelve en el run que lo empaquetó, y no se escribe nada en el
+backend del agente. El manifiesto del run registra en cada petición cuántos tokens
+quitó el empaquetado (`packed_tokens`), y
+[`agenticos cmd tool-output-report`](../commands.md) valora las dos reglas de
+empaquetado con runs reales antes de que lo actives.
 
 El harness compone reducciones a partir de una lista ordenada de _bandas_ de tamaño;
 aquí un autor elige una `action` en un `threshold`, porque el formulario del Builder
@@ -3454,10 +3446,14 @@ revisa: una censura no se puede escribir en un enlace sin romperlo, así que una
 coincidencia en él bloquea. Como los bytes ya no deciden, la revisión previa a
 la escritura prevé un turno con imagen igual que cualquier otro.
 
-**El filtrado de los resultados de herramienta es la razón de que este borde sea el que
-más importa.** Es la única guarda sobre el contenido no confiable que entra en el
-bucle — una página descargada, un archivo, la respuesta de un servidor MCP — donde si
-no una carga de inyección de prompt llegaría al modelo sin leerse.
+**El filtrado de los resultados de herramienta censura y bloquea; no detecta
+instrucciones.** Quita secretos y datos personales de lo que devolvió una herramienta
+y bloquea con las palabras indicadas. No reconoce una instrucción plantada en una
+página descargada, un archivo o la respuesta de un servidor MCP. Lo que impide que
+esa instrucción actúe es la [puerta de aprobación](../governance.md) de las
+herramientas que cambian algo. Lo que llega al modelo desde fuera - un fragmento de
+documento, un resultado de búsqueda web, la respuesta de un servidor MCP externo, un
+archivo adjunto - va cercado y marcado como datos, no como instrucciones.
 
 Una cosa queda deliberadamente fuera de alcance: el
 veredicto `approve` de herramienta del harness no se ha portado: las
@@ -3720,7 +3716,7 @@ comprobados cuando se ensambla el agent:
 | `projects:write` | `projects` |
 | `sandbox:execute` | `sandbox` |
 | `agents:delegate` | `subagents` |
-| `tables:read` | Cada [nodo de workflow para tablas](workflow-nodes.md#virtual-tables) |
+| `tables:read` | `virtual_tables` y cada [nodo de workflow para tablas](workflow-nodes.md#virtual-tables) |
 | `tables:write` | los nodos de workflow para tablas que escriben |
 | `workflows:run` | `workflows` |
 | `computer:use` | `computer_use` |

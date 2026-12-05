@@ -5,6 +5,7 @@ import {
   type ConversationCost,
   type UserRating,
 } from "./chat";
+import type { PartialReason } from "./runs";
 import type { RatingsByDay } from "./stats";
 import type { RoomMessageReactionSummary } from "./room-message-reaction";
 import type { RoomThreadMovedStub } from "./room-thread-context";
@@ -164,6 +165,8 @@ export interface ConversationMessage {
    * "exact" - a client draws the caveat on `true` alone.
    */
   cost_is_partial?: boolean | null;
+  /** Why this answer is only part of what was asked; absent for a whole one. */
+  partial_reason?: PartialReason | null;
   /**
    * Tokens the history sent with this turn occupied, after any compaction.
    *
@@ -323,6 +326,8 @@ export interface AdminUser {
   conversation_count: number;
   last_seen_at?: string | null;
   active_sessions?: number;
+  /** When the address was confirmed; null while it is not. */
+  email_verified_at?: string | null;
   created_at: string;
 }
 

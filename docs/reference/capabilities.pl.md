@@ -1,5 +1,5 @@
 ---
-source_sha: "787ca8c3f90b"
+source_sha: "9d50bb8af0d4"
 ---
 
 # Katalog capability { #the-capability-catalog }
@@ -137,22 +137,14 @@ zatrzymania po przejściu przez granicę sandboxa.
 | `code_execution` | Obliczenia | analiza | `run_python` | `code:execute` | — | bez zmian |
 | `mirage` | Wirtualny terminal | analiza | `mirage_ls`, `mirage_read_file`, `mirage_glob`, `mirage_grep`, `mirage_write_file`, `mirage_edit_file`, `mirage_execute` | — | dla każdego folderu, przez extra `mirage` | przekazana |
 | `charts` | Wykresy | analiza | `create_chart` | — | — | bez zmian |
-| `visuals` | Wizualizacje | analiza | `draw`, `revise_visual`, `read_visual`, `preview_visual` | — | — | bez zmian |
+| `visuals` | Wizualizacje | analiza | `draw`, `revise_visual`, `list_visuals`, `read_visual`, `preview_visual` | — | — | bez zmian |
 | `image_generation` | Generowanie obrazów | analiza | `generate_image` | — | wymagany | bez zmian |
 | `text_to_speech` | Zamiana tekstu na mowę | analiza | `generate_speech` | — | wymagany | bez zmian |
 | `video_generation` | Generowanie wideo | analiza | `generate_video` | — | wymagany | przekazana |
 | `coding_agent` | Coding agent | analiza | `run_coding_agent` | `sandbox:execute` | wymagany | przekazana |
-| `harness` | Harness | analiza | `harness_start`, `harness_prompt`, `harness_stop`, `harness_sessions` | `sandbox:execute` | wymagany | przekazana |
 | `monitor` | Obserwuj polecenie | analiza | `start_monitor`, `list_monitors`, `stop_monitor` | `sandbox:execute` | — | przekazana |
-| `council` | Rada | analiza | `run_council_review` | `agents:delegate` | — | przekazana |
-| `babysit_pr` | Babysit PR | analiza | `babysit_pr_check`, `babysit_pr_rate_limit`, `babysit_pr_stop` | — | — | przekazana |
-| `sol_loop` | Sol-loop | analiza | `run_sol_loop_review` | `agents:delegate` | — | przekazana |
-| `eval_tool_tuning` | Dostrajanie narzędzi na podstawie ewaluacji | analiza | `record_eval_tool_tuning` | — | — | bez zmian |
-| `burst` | Burst | analiza | `run_burst` | `agents:delegate` | — | przekazana |
-| `proof_scenario` | Scenariusz dowodowy | analiza | `proof_scenario_record`, `proof_scenario_verdict` | — | — | przekazana |
 | `subagents` | Subagenci | rozumowanie | `task`, `check_task`, `wait_tasks`, `list_active_tasks`, `answer_subagent`, `send_message_to_subagent`, `soft_cancel_task`, `hard_cancel_task`, `create_agent`, `delegate` | `agents:delegate` | — | przekazana |
 | `background_tasks` | Tematy w tle | reasoning | `start_background_task`, `list_background_tasks`, `stop_background_task` | — | — | przekazywane |
-| `agent_messages` | Wiadomości agentów | reasoning | `agent_send_message`, `agent_read_messages`, `agent_list_threads`, `agent_react` | `agents:message` | — | bez zmian |
 | `planning` | Planowanie | rozumowanie | `write_plan`, `read_plan`, `add_task`, `update_task_status`, `update_task_statuses`, `remove_task`, `add_subtask`, `set_dependency`, `get_available_tasks` | — | — | bez zmian |
 | `thinking` | Myślenie | rozumowanie | brak, celowo | — | — | odwzorowana |
 | `system_reminders` | Przypomnienia instrukcji | rozumowanie | brak, celowo | — | — | bez efektu |
@@ -161,12 +153,14 @@ zatrzymania po przejściu przez granicę sandboxa.
 | `guardrails` | Zabezpieczenia | użytkowe | brak, celowo | — | — | na transkrypcjach |
 | `compaction` | Długie rozmowy | użytkowe | brak, celowo | — | — | bez efektu |
 | `media` | Odciążenie z obrazów | użytkowe | brak, celowo | — | — | bez efektu |
+| `run_limits` | [Limity runa](#run-limits) | użytkowe | brak, celowo | — | — | bez efektu |
+| `require_verification` | [Wymagana weryfikacja](#require-verification) | użytkowe | brak, celowo | — | — | bez efektu |
+| `completion_check` | [Kontrola ukończenia](#completion-check) | użytkowe | brak, celowo | — | — | bez efektu |
 | `tool_output_limits` | Limity wyników narzędzi | użytkowe | `read_tool_result` | — | — | bez zmian |
 | `artifacts` | Aplikacje | użytkowe | `publish_artifact`, `read_artifact`, `list_artifacts`, `preview_artifact`, `export_artifact`, `share_artifact` | — | — | bez zmian |
 | `channel_tools` | Informacje o kanale czatu | kanały | `get_channel_info`, `list_channel_members`, `search_channels`, `read_channel_history`, `send_channel_file` | — | — | niedostępna |
 | `phone_calls` | [Połączenia telefoniczne](../voice.md#telephone-calls) | channels | `get_phone_contact_policy`, `call_me`, `list_phone_transfer_contacts`, `transfer_phone_call`, `end_phone_call` | `endpoint_id` | — | — |
 | `ask_user` | Pytania do użytkownika | narzędzia | `ask_user_question` | — | — | na ekranie |
-| `secret_request` | Prośba o sekret | narzędzia | `request_secret` | — | — | na ekranie |
 | `drafts` | Wersje robocze | narzędzia | `write_draft` | — | — | niedostępna |
 | `follow_ups` | Następne kroki | narzędzia | `suggest_next_steps`, `propose_setup` | — | — | niedostępna |
 
@@ -178,6 +172,8 @@ narzędzi zawierający narzędzia odroczone — w izolacji nie deklaruje niczego
 historię, którą niesie żądanie, `media` przepisuje to, jak _zapisywana_ jest
 skompaktowana historia, a `system_reminders` dokleja tekst sterujący na końcu
 żądania.
+
+`run_limits`, `require_verification` i `completion_check` też ich nie mają: trzymają run w limitach i kontrolach.
 
 Żadna z tej siódemki nie zostawia niczego, co człowiek mógłby
 zatwierdzić, więc żadna nie deklaruje narzędzia. Capability, która naprawdę nie
@@ -228,32 +224,23 @@ wstrzymuje i zapisuje:
 
 | id | Narzędzia, które zapisują |
 | --- | --- |
-| `agent_messages` | `agent_send_message`, `agent_react` |
 | `artifacts` | `publish_artifact`, `export_artifact`, `share_artifact` |
 | `ask_user` | `ask_user_question` |
 | `background_tasks` | `start_background_task`, `list_background_tasks`, `stop_background_task` |
-| `babysit_pr` | `babysit_pr_stop` |
-| `browser_use` | `browse_web`, `browser_open`, `browser_new_tab`, `browser_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_read`, `browser_click`, `browser_type`, `browser_select`, `browser_scroll`, `browser_back`, `browser_procedures`, `browser_credential_options`, `browser_fill_credential` |
-| `burst` | `run_burst` |
+| `browser_use` | `browse_web`, `browser_open`, `browser_new_tab`, `browser_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_read`, `browser_click`, `browser_type`, `browser_select`, `browser_scroll`, `browser_back` |
 | `channel_actions` | `react_to_chat_message`, `send_chat_message` |
 | `coding_agent` | `run_coding_agent` |
 | `computer_use` | `computer_screenshot`, `computer_act`, `computer_apps`, `computer_save_screenshot` |
-| `council` | `run_council_review` |
 | `drafts` | `write_draft` |
-| `eval_tool_tuning` | `record_eval_tool_tuning` |
 | `external_acp` | `run_acp_agent`, `inspect_acp_agent` |
 | `follow_ups` | `suggest_next_steps`, `propose_setup` |
-| `harness` | `harness_start`, `harness_prompt`, `harness_stop` |
 | `image_generation` | `generate_image` |
 | `memory_files` | `write_memory`, `edit_memory`, `delete_memory`, `remember`, `correct_memory`, `share_memory` |
 | `mirage` | `mirage_ls`, `mirage_read_file`, `mirage_glob`, `mirage_grep`, `mirage_write_file`, `mirage_edit_file`, `mirage_execute` |
 | `monitor` | `start_monitor`, `list_monitors`, `stop_monitor` |
 | `phone_calls` | `get_phone_contact_policy`, `list_phone_transfer_contacts`, `call_me`, `transfer_phone_call`, `end_phone_call` |
 | `projects` | `write_project_file`, `transfer_project_file` |
-| `proof_scenario` | `proof_scenario_record` |
 | `sandbox` | `write_file`, `edit_file`, `execute` |
-| `secret_request` | `request_secret` |
-| `sol_loop` | `run_sol_loop_review` |
 | `text_to_speech` | `generate_speech` |
 | `video_generation` | `generate_video` |
 | `visuals` | `draw`, `revise_visual`, `read_visual` |
@@ -476,10 +463,9 @@ się pod `/api/v1/context`, a wiąże się je z agentem po id
 
 `list_memory`, `read_memory`, `write_memory`, `edit_memory`, `delete_memory`
 
-Notatki, które agent prowadzi sam dla siebie w poprzek rozmów, zindeksowane
-jedną, którą sam utrzymuje. Tam gdzie `context` jest biblioteką, którą pisze
-człowiek i wiąże z wieloma agentami, pamięć należy do agenta: pisze do niej
-narzędziami w trakcie runa. Użytkownik może poprawiać własne notatki w **Ustawienia → Pamięć → Notatki** (Settings → Memory → Notes), bez dostępu do notatek innych osób. Korekta zachowuje datę pierwotnego zapisu agenta i stan wyciszenia, sprawdza rewizję oraz zapisuje audyt bez treści notatki. Nie wiąże się jej po
+Notatki, które agent prowadzi sam dla siebie w poprzek rozmów. Tam gdzie
+`context` jest biblioteką, którą pisze człowiek i wiąże z wieloma agentami, pamięć należy do agenta: pisze do niej
+narzędziami w trakcie runa. Użytkownik może poprawiać własne notatki w **Settings → Memory → Notes**, bez dostępu do notatek innych osób. Korekta zachowuje datę pierwotnego zapisu agenta i stan wyciszenia, sprawdza rewizję oraz zapisuje audyt bez treści notatki. Nie wiąże się jej po
 id — włączenie capability daje agentowi jego notatki.
 
 **Agent widzi listę swoich notatek, nigdy ich treści.** W rozmowie prywatnej
@@ -661,16 +647,6 @@ jego przyborniku, obok capability.
 ## Tematy w tle { #background-tasks }
 
 Jawne zadanie w nowym temacie, które trwa dłużej niż odpowiedź źródłowa. Agent źródłowy podsumowuje wynik z aktualną historią, bez narzędzi. [Tematy w tle](../console.pl.md#background-topics) opisują limity, zgody, zatrzymanie i przerwaną pracę. To mechanizm oddzielny od tymczasowego `background_tools` i asynchronicznych subagentów jednego uruchomienia.
-
-## Wiadomości agentów { #agent-messages }
-
-Bezpośrednie wiadomości między dwoma agentami, w wątku widocznym w konsoli.
-Jedna para agentów ma jeden wątek w jednej organizacji; wiadomość jest zapisywana,
-a nie dostarczana jako run. Wysyłanie wymaga `agents:run` dla obu agentów, odczyt
-dla co najmniej jednego, a obaj muszą być opublikowani. Zobacz [Wiadomości
-agentów](../agent-messages.md), aby poznać odpowiedzi, reakcje, pliki i ograniczenia.
-To otwarta forma delegacji: delegacja ukrywa wymianę wewnątrz rodzica, a wątek
-może czytać każdy, kto może uruchomić choć jednego z agentów.
 
 ## Poprzednie rozmowy { #conversation-search }
 
@@ -1990,108 +1966,6 @@ jego zużycie jest księgowane bez ceny, a koszt runa oznaczony jako częściowy
 samo księgowane jest zadanie, które kończy się, zanim harness poda, ile wydał -
 nieudane, przerwane limitem czasu albo zatrzymane.
 
-## Harness { #harness }
-
-`harness_start` — *Otwiera nazwaną sesję harnessu z pierwszym promptem i trzyma ją otwartą.*
-`harness_prompt` — *Wysyła kolejny prompt do nazwanej sesji harnessu.*
-`harness_stop` — *Zamyka nazwaną sesję harnessu.*
-`harness_sessions` — *Wymienia sesje harnessu otwarte w tej rozmowie.*
-
-Agent oparty na sesji **Claude Code**, **Codex**, **OpenCode**, **Gemini CLI** albo
-**Pi** we własnym [sandboxie](../sandbox.md), trzymanej otwartej przez kolejne tury:
-agent otwiera jedną sesję
-na wątek pracy i wysyła do niej prompty w miarę postępu, zamiast przekazać jedno
-zadanie harnessowi i zdać raport. Sesja należy do CLI: pamięta, co wcześniejsze prompty czytały i zmieniały, a osoba widzi na czacie, jak pracuje każdy
-prompt. Inny agent dociera do agenta opartego na harnessie przez zwykłą
-[delegację](#delegation), tak jak do każdego specjalisty.
-
-| Konfiguracja | Domyślnie | Wartości |
-|---|---|---|
-| `harness` | `claude_code` | `claude_code` (klucz API Anthropic albo token subskrypcji Claude), `codex` (klucz API OpenAI), `opencode` (klucz wybranego modelu), `gemini` (klucz API Gemini), `pi` (klucz wybranego modelu) |
-| `access` | `read_only` | `read_only` czyta kod i odpowiada; `edit` zmienia pliki i uruchamia polecenia |
-| `model` | domyślny model harnessu | Claude Opus, Sonnet albo Haiku 5.5 dla Claude Code; GPT-5.6 Sol, Terra, Luna albo GPT-5.3 Codex dla Codexa; `provider/model` dla OpenCode i Pi (model trzeba wybrać, aby określić dostawcę klucza); Gemini CLI zachowuje domyślne ustawienie harnessu (`auto`) |
-| `base_url` | bezpośrednio Anthropic | Tylko Claude Code: bramka obsługująca API Anthropic, np. `https://openrouter.ai/api`, której klucz trzyma wtedy vault. Usuwane, gdy wybrano Codex |
-| `timeout_minutes` | 30 | 1–60, na jeden prompt. Sesja pozostaje otwarta |
-
-**Cztery narzędzia, a binding decyduje, co mogą robić.** Przy `edit` harness edytuje
-dowolny plik i uruchamia dowolne polecenie w sandboxie, z własnymi promptami wyłączonymi
-(`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`):
-nikt nie siedzi przy jego terminalu, a kontener jest granicą, dla której obie flagi są
-udokumentowane. Przy `read_only` Claude Code działa w trybie planu bez żadnego narzędzia,
-które zapisuje — bez narzędzi edycji i powłoki — i czyta za pomocą Read, Grep i Glob;
-jest poinformowany, że nic więcej nie może zostać zatwierdzone. Codex w kontenerze nie ma `read_only`: jego tryb tylko do odczytu to
-własny sandbox, który nie może wystartować wewnątrz kontenera agenta, a publikacja
-odrzuca to połączenie.
-
-OpenCode przy `read_only` używa agenta planowania, który odmawia edycji;
-Gemini CLI używa trybu zatwierdzania planu; Pi uruchamia tylko narzędzia
-odczytu (`read,grep,find,ls`), ponieważ nigdy nie pyta o zgodę.
-Czy osoba wyraża zgodę przed każdym promptem, to
-**Zatwierdzenie przez człowieka** tej capability — jak każda bramka, jest wyłączone,
-dopóki ktoś go nie włączy. Nie ma zakładki Narzędzia: cztery narzędzia to capability.
-
-**Nazwane sesje.** Każdy prompt nazywa `session` — `main`, gdy nie nazwano żadnej. Ta sama nazwa kontynuuje wcześniejszą pracę tej sesji w rozmowie; nowa nazwa otwiera kolejną. `harness_start` na nazwie już otwartej zaczyna ją od nowa, a `harness_stop` ją zamyka, więc późniejszy prompt pod tą nazwą otwiera nową. Prompty w jednym zestawie narzędzi działają po kolei, więc dwa prompty do tej samej sesji nie mogą się przeplatać. Sesja harnessu nigdy nie jest wznawiana przez coding agenta, a zadanie coding agenta nigdy nie kontynuuje sesji harnessu: ich pliki sesji leżą osobno, `.agenticos/harness/` i `.agenticos/coding-agent/`.
-
-**Sesje rozmowy trwają przez prompty.** Identyfikator sesji harnessu jest trzymany
-w sandboxie obok pracy, w `.agenticos/harness/`, jeden na
-rozmowę i nazwę sesji, więc drugi prompt w czacie wie, co czytał pierwszy — a
-czat nigdy nie kontynuuje sesji innego czatu w sandboxie współdzielonym przez kilka, w projekcie ani w zakresie
-osoby czy agenta. Sesja, której sandbox już nie trzyma, zaczyna od nowa sama, raz.
-
-**Osoba widzi, jak pracuje.** Prompt działa tak jak zadanie coding agenta: harness startuje odłączony w sandboxie,
-`claude -p --output-format stream-json`, `codex exec --json`, `opencode run --format json`,
-`gemini -p --output-format stream-json` albo `pi --mode json`, a jego plik zdarzeń
-jest odczytywany co półtorej sekundy. Każdy krok dociera do czatu, gdy się dzieje, w
-własnym panelu pod znakiem harnessu, tak jak kroki delegacji:
-plik, który czyta, edycja, polecenie, które uruchamia, co mówi pomiędzy. Gdy
-skończy, wynik wywołania zawiera odpowiedź, każdy krok i pliki, które zmienił.
-Prompt po `timeout_minutes` oraz prompt zatrzymany przez osobę kończy się zatrzymaniem
-całej jego grupy procesów.
-
-**Czego potrzebuje.** Capability `sandbox` na backendzie `service` z włączonymi poleceniami powłoki
-— publikacja odrzuca wszystko inne — oraz runtime z zainstalowanym harnessem:
-runtime `workbench` przypina Claude Code 2.1.288 i Codex 0.160.0.
-Nie ustalono, czy dostarcza OpenCode, Gemini CLI albo Pi; brakujący harness
-zgłasza niepowodzenie zamiast udawać, że jest dostępny. Poświadczenie
-pochodzi z vault poprzez `secret_id` bindingu i trafia do
-polecenia poprzez jego środowisko, nigdy w linii poleceń. W [projekcie](../projects.md),
-który trzyma pliki bez kontenera, nie ma powłoki, więc harness jest
-pominięty w runach tam, a agent dowiaduje się dlaczego.
-
-**Klucz, nie logowanie.** Claude Code przyjmuje klucz API Anthropic albo token,
-który wypisuje `claude setup-token` dla subskrypcji Claude Pro albo Max, przechowywany jako klucz —
-odróżnia go prefiks `sk-ant-oat`, a loguje się tylko do Anthropic, nie
-do bramki. Codex przyjmuje klucz API OpenAI. OpenCode i Pi przyjmują klucz
-wybranego modelu, więc binding musi wskazywać model; Gemini CLI zawsze
-przyjmuje klucz API Gemini.
-
-Logowanie ChatGPT nie jest tu jeszcze akceptowane: przepływ logowania coding
-agenta — odizolowany katalog domowy, sprawdzenie widoczności, rotacja tokenów
-odczytywana z powrotem z sandboxu — nie jest podłączony do tej capability,
-więc selektor oferuje tylko klucze API.
-
-Klucz API należy do agenta, jak token bota w Slacku, więc
-każdy run go używa, ktokolwiek zapytał — a wszystko, co uruchamia prompt, może go odczytać. Powiąż
-klucz, który mogą współdzielić wszyscy, którzy mogą uruchamiać agenta.
-Korzystanie z osobistej subskrypcji podlega warunkom Anthropic dla
-tych planów, które mogą na to nie pozwalać we wspólnym deploymentcie.
-
-**Klucz pasuje do harnessu.** Selektor oferuje Claude Code tylko klucze przechowywane dla
-Anthropic, a Codexowi tylko klucze OpenAI. OpenCode i Pi oferują tylko klucz
-dostawcy wybranego modelu, a Gemini CLI tylko klucze Gemini. Klucz przechowywany
-dla `custom` pasuje do każdego harnessu, podobnie jak klucz już powiązany.
-Publikacja odrzuca klucz
-przechowywany dla innego providera i nazywa te, które przyjmuje harness: klucz OpenAI
-powiązany z Claude Code opublikowałby się, a potem nie działał przy każdym prompcie. Gdy ustawiono `base_url`,
-klucz jest kluczem bramki — OpenRouter, LiteLLM albo innej — więc Claude Code
-przyjmuje wtedy dowolny klucz.
-
-**Jego koszt jest mierzony.** Harnessy zgłaszają swoje tokeny na model, które są
-księgowane w rejestrze runu jak każde żądanie modelu, a budżet jest sprawdzany przed
-każdym promptem. Codex nie nazywa modelu w swoich zdarzeniach, więc bez ustawionego `model` jego zużycie jest
-księgowane bez ceny, a koszt runu jest oznaczony jako częściowy. Prompt, który kończy się, zanim jego
-harness zgłosi, ile wydał — nieudany, przekroczony w czasie albo zatrzymany — jest księgowany tak samo.
-
 ## Obserwuj polecenie { #monitor }
 
 `start_monitor`, `list_monitors`, `stop_monitor` — _Obserwuj długo działające polecenie i dowiaduj się o jego wyjściu, gdy się pojawia._
@@ -2110,6 +1984,7 @@ Pozwala agentowi uruchomić polecenie, które działa długo - watcher testów, 
 
 `draw` — _Narysuj w rozmowie: diagram, mapę, przepływ, explainer, scenę 3D._
 `revise_visual` — _Zmień wizual dokładnymi zamianami, bez rysowania go od nowa._
+`list_visuals` — _Wyświetla identyfikatory i tytuły wizuali z tej rozmowy._
 `read_visual` — _Przeczytaj wizual z tej rozmowy w obecnej postaci, z naniesionymi poprawkami._
 `preview_visual` — _Sprawdź wizualizację z tej rozmowy: zrzut ekranu i raport renderowania._
 
@@ -2159,11 +2034,13 @@ i HTML rosną na ekranie, a Mermaid przerysowuje się po każdej pełnej linii. 
 startują raz, po zakończeniu wywołania: do tego czasu znaczniki są pokazywane bez
 skryptów i atrybutów `on*`, więc w połowie napisana scena nigdy nie rusza.
 
-**Żyje w rozmowie.** Zapisywane jest tylko wywołanie narzędzia, które transkrypt i tak
-przechowuje, więc przeładowanie i udostępniony wątek rysują je ponownie. Wcześniejsza
-tura trafia do modelu tylko jako tekst, dlatego capability wymienia w instrukcjach
-wcześniejsze wizuale rozmowy - po id i tytule - a `read_visual` przywraca jeden przed
-poprawką.
+**Żyje w rozmowie.** Transkrypt zachowuje wywołanie narzędzia, dzięki czemu
+rysunek wyświetla się ponownie po przeładowaniu lub udostępnieniu wątku.
+Instrukcje początkowe wymieniają do 20 najnowszych wizuali. `list_visuals`
+zwraca identyfikatory i tytuły wszystkich rysunków i poprawek w rozmowie,
+w tym ukończonych w bieżącym uruchomieniu przed skróceniem kontekstu. Użyj
+`read_visual`, aby pobrać kod źródłowy przed edycją. W przypadku nieznanego
+identyfikatora narzędzie zwraca wskazówkę bez zużywania ponownej próby.
 
 **Model słyszy, jak się wyrenderował.** Gdy ktoś patrzy w czacie, konsola zgłasza błędy
 skryptów, nieudane ładowania i odrzucone żądania każdego rysunku, a `draw` czeka na ten
@@ -2192,7 +2069,7 @@ Zobacz [Wizualizacje](../artifacts.md#visuals).
 
 ## Aplikacje { #artifacts }
 
-`export_artifact` zapisuje bieżącą opublikowaną wersję jako prawdziwy PDF w workspace. Korzysta z izolowanego renderera, obsługuje raporty A4 i prezentacje przeglądarkowe 16:9, zachowuje kontrolę dostępu oraz odbiorców podglądu i odmawia przy niedostępnych danych powiązanych. Wymaga skonfigurowanego renderera i dodatku `browser`. Pliki mają unikalne nazwy oraz limit 50 stron i 20 MB. Zobacz [materiały projektowe](../skills.md#design-resources).
+`export_artifact` zapisuje bieżącą opublikowaną wersję jako prawdziwy PDF w workspace. Korzysta z izolowanego renderera, obsługuje raporty A4 i prezentacje przeglądarkowe 16:9, zachowuje kontrolę dostępu oraz odbiorców podglądu i odmawia przy niedostępnych danych powiązanych. Wymaga skonfigurowanego renderera i dodatku `browser`. Pliki mają unikalne nazwy oraz limit 50 stron i 20 MB. Zobacz [materiały projektowe](../skills.pl.md#design-resources).
 
 `publish_artifact` — _Opublikuj gotową stronę — raport, mały dashboard,
 podsumowanie — pod stałym linkiem._
@@ -3052,6 +2929,80 @@ wysłaniem żądania, i właśnie to utrzymuje poprawność runa. Przepisanie ic
 który model pobiera sam, to inna funkcja i wymagałaby publicznego URL-a, którego
 ten magazyn świadomie nie wystawia.
 
+## Limity runa { #run-limits }
+
+`run_limits` trzyma runy agenta w limitach, których sam limit kroków nie wyrazi.
+Nie wnosi narzędzi.
+
+| Pole | Domyślnie | Znaczenie |
+|---|---|---|
+| `report_remaining` | włączone | Mówi modelowi, ile kroków zostało, tylko w najnowszym żądaniu, więc wcześniejszy prompt zostaje w cache. Tylko kroki, nigdy kwota |
+| `total_tool_calls` | brak | Największa liczba wywołań narzędzi w jednym runie |
+| `per_tool` | brak | Największa liczba wywołań jednego narzędzia, po jego stałym id, więc zmiana nazwy narzędzia niczego nie psuje. Builder edytuje je per narzędzie |
+
+- **Odpowiedź przy limicie.** Zawsze włączona z capability. Gdy limit kroków lub
+  wywołań narzędzi zostawia miejsce na jeszcze jedno żądanie, to żądanie jest
+  ostatnie: narzędzia są wyłączone, a model odpowiada tym, co ma. Run kończy się
+  jako ukończony i jest zapisany jako częściowy (`request_limit` lub
+  `tool_calls_limit`).
+- **Wywołanie ponad budżet jest odrzucane.** Model dostaje informację, a run trwa.
+  Budżet jest sprawdzany przed bramką zatwierdzeń, więc wywołanie ponad budżet jest
+  odrzucane bez pytania kogokolwiek; wywołanie zaparkowane na zatwierdzenie
+  zachowuje swoje miejsce i po zatwierdzeniu nie jest liczone ponownie.
+- **Przez zatwierdzenie** liczniki są przenoszone, więc wznowiony run nie dostaje
+  limitów z powrotem.
+
+## Wymagana weryfikacja { #require-verification }
+
+`require_verification` odsyła agenta, który edytował kod w sandboxie, do
+przetestowania go, zanim run może się zakończyć. Nie wnosi narzędzi i jest
+opcjonalna per agent. Publikacja wymaga capability Sandbox na połączeniu
+dopuszczającym polecenia powłoki.
+
+| Pole | Domyślnie | Znaczenie |
+|---|---|---|
+| `max_attempts` | 2 (od 1 do 5) | Ile razy jeden run jest odsyłany do przetestowania edycji |
+
+- **Co jest edycją.** Zapis lub edycja narzędziami plikowymi sandboxa albo polecenie
+  powłoki zmieniające pliki unieważnia wcześniejsze wyniki testów.
+- **Co jest kontrolą.** Polecenie testu, lintu, sprawdzenia typów lub builda,
+  którego status wyjścia jest jego własny. Timeout, błąd transportu lub ucięte
+  wyjście nie wygląda jak sukces.
+- **Co zapisuje.** Run, który kończy się bez przechodzącej kontroli, zostaje
+  `completed` i jest zapisany jako częściowy (`unverified`); znacznik jest zdejmowany,
+  jeśli coś później w runie to zweryfikuje. Przy ostatnim dozwolonym żądaniu model
+  o nic już nie jest proszony, a run jest zapisany jako zatrzymany przez limit.
+- **Przez zatwierdzenie** wykorzystane próby są przenoszone.
+- **Ograniczenie.** Edycji, które wykonuje zewnętrzna uprząż kodująca
+  (`coding_agent`, `external_acp`), ta capability nie widzi.
+
+## Kontrola ukończenia { #completion-check }
+
+`completion_check` sprawdza odpowiedź runa bez nadzoru, zanim run może się
+zakończyć. Nie wnosi narzędzi i jest opcjonalna per agent.
+
+| Pole | Domyślnie | Znaczenie |
+|---|---|---|
+| `criteria` | puste | Stała poprzeczka dla każdej odpowiedzi, do 4000 znaków. Wymagana do publikacji, gdy kontrola jest włączona |
+| `refine_rounds` | 0 (od 0 do 2) | Ile razy agent przegląda i poprawia odpowiedź |
+| `goal` | wyłączone | Model-sędzia sprawdza odpowiedź względem kryteriów i odsyła agenta z tym, co zostało |
+| `model_profile_id` | brak | Model sędziego. Wymagany do publikacji, gdy kontrola jest włączona |
+| `effort` | brak | Jak mocno sędzia rozumuje. Wymagany do publikacji, gdy kontrola jest włączona |
+
+- **Co czyta sędzia.** Kryteria, prośbę, z którą run ruszył, to, co zwróciły
+  narzędzia, i odpowiedź. Sędzia o niskim effort odrzuca poprawne odpowiedzi.
+- **Nigdy nie blokuje runa.** Wywołanie sędziego odrzucone przez budżet lub
+  moderację albo zakończone błędem zostawia odpowiedź niesprawdzoną: run kończy się,
+  zapisany jako częściowy (`unverified`). Sędzia, który nigdy nie akceptuje, jest
+  wysłuchany do ostatniej ponowionej próby wyniku, po czym odpowiedź zostaje,
+  zapisana jako `goal_unmet`. Przy ostatnim dozwolonym żądaniu nie ma przeglądu ani
+  odrzucenia.
+- **Gdzie działa.** W runach przez API, A2A, harmonogram, workflow i eval. Nigdy
+  w czacie ani na kanale, i nigdy na delegacie, nawet gdy jego własny spec ją ma.
+- **Koszt.** Każde wywołanie sędziego i runda przeglądu to żądanie do modelu,
+  mierzone i raportowane na runie. Wykorzystane rundy są przenoszone przez
+  zatwierdzenie.
+
 ## Limity wyników narzędzi { #tool-output-limits }
 
 Jedno narzędzie, `read_tool_result`. Tam gdzie `compaction` przycina historię
@@ -3067,8 +3018,9 @@ redukcja to `ToolOutputLimits` z
 
 | Konfiguracja | Domyślnie |  |
 | --- | --- | --- |
-| `action` | `spill` | `spill`, `truncate`, `summarize` |
+| `action` | `spill` | `spill`, `truncate`, `summarize`, `pack` |
 | `threshold` | 60000 | rozmiar, od którego zwrot jest redukowany; 15000, gdy ustawione jest `over_tokens` |
+| `pack_threshold` | 10000 | dla `pack`: liczba znaków, powyżej której wynik z wcześniejszej tury idzie jako fragment; mniej niż limit rozmiaru |
 | `over_tokens` | `false` | mierz próg w szacowanych tokenach, nie w znakach |
 | `max_chars` | 20000 | znaki zachowane przy przycięciu zwrotu albo gdy zrzut cofa się do przycięcia; nieustawione, nigdy więcej niż próg |
 | `truncation_strategy` | `head_tail` | `head`, `tail`, `head_tail` — który koniec (lub końce) zachować |
@@ -3116,6 +3068,41 @@ idzie przez `Agent`, którego harness buduje sam, poza strażnikiem budżetu, wi
 tokeny są księgowane w rejestrze runa tą samą ścieżką zużycia otoczkowego — zobacz
 [jak liczony jest koszt runa](../governance.md). `spill` i `truncate` nie wołają
 żadnego modelu i nie kosztują nic.
+
+**`pack` wysyła duże wyniki z wcześniejszych tur jako fragmenty.** Rozmowa trzyma
+w historii każdy wynik narzędzia, więc każdy request każdej kolejnej tury wysyła duży
+wynik ponownie. `pack` robi zrzut przy `threshold` dokładnie tak jak `spill`, a do
+tego zastępuje wyniki powyżej `pack_threshold` z _wcześniejszych tur_ placeholderem:
+uchwytem, rozmiarem i całymi liniami z obu końców. Resztę model czyta przez
+`read_tool_result`, tak jak czyta zrzut. Zmienia się tylko kopia, którą niesie
+request; historia runa, transkrypt i zapisana rozmowa zachowują cały wynik.
+
+Pakuje dopiero po wygaśnięciu cache promptu u dostawcy. Zastąpienie wyniku przesuwa
+zcache'owany prefiks, więc następny request zapisuje wszystko za nim od nowa. W cenach
+Anthropic odczyt z cache kosztuje 0,1, a zapis 1,25 ceny inputu. Spakowanie wyniku
+o 2 500 tokenach (około 10 000 znaków) do placeholdera o 350 tokenach oszczędza
+0,1 × 2 150 ≈ 215 cen tokena na każdym kolejnym requeście.
+
+Gdy cache jest ciepły, request, który pakuje wynik, zapisuje też od nowa tokeny za nim,
+zamiast je odczytać, co kosztuje około 1,15 razy ich liczbę więcej. Przy 10 000 tokenów
+historii za wynikiem to około 11 500, co zwraca się dopiero po ponad 50 kolejnych
+requestach. Gdy cache już wygasł, ten request i tak zapisuje swój prefiks, więc
+pakowanie tylko oszczędza. Wyższy próg tego nie zmienia; zmienia to wybór momentu.
+
+Wynik jest więc pakowany dopiero wtedy, gdy leży przed ostatnią przerwą między dwoma
+runami dłuższą niż retencja cache: tą, o którą proszą ustawienia modelu, a jeśli nie
+proszą — tą, którą podaje dostawca, a jeśli nie podaje — godzina. Brak identyfikatora
+runa albo znacznika czasu, jak w historii odtworzonej z transkryptu, liczy się jako
+przerwa, którą cache przetrwał. Run nigdy nie pakuje własnych wyników, więc delegat,
+który zaczyna z pustą historią, nic nie pakuje; wznowiony po zatwierdzeniu dłuższym
+niż retencja pakuje to, co było przed nim.
+
+Wyniki zakończone błędem, niosące plik, o typowanym kształcie albo odczytane przez
+`read_tool_result` zawsze idą w całości. Uchwyt nazywa wynik, nie plik: działa tylko
+w runie, który go spakował, i nic nie jest zapisywane w backendzie agenta. Manifest
+runa zapisuje przy każdym requeście, ile tokenów usunęło pakowanie (`packed_tokens`),
+a [`agenticos cmd tool-output-report`](../commands.md) wycenia obie reguły pakowania
+na prawdziwych runach, zanim je włączysz.
 
 Harness składa redukcje z uporządkowanej listy _pasm_ rozmiaru; tutaj autor wybiera
 jedno `action` przy jednym `threshold`, bo formularz Buildera nie umie narysować
@@ -3360,10 +3347,14 @@ redakcji nie da się wpisać w link bez jego zepsucia, więc dopasowanie w linku
 blokuje. Ponieważ bajty już nie decydują, sprawdzenie przed
 zapisem przewiduje turę z obrazem tak samo jak każdą inną.
 
-**Prześwietlanie wyników narzędzi jest powodem, dla którego ta krawędź znaczy
-najwięcej.** Jest jedynym strażnikiem nad niezaufaną treścią wchodzącą do pętli —
-pobraną stroną, plikiem, odpowiedzią serwera MCP — gdzie ładunek z prompt injection
-inaczej dotarłby do modelu nieprzeczytany.
+**Prześwietlanie wyników narzędzi redaguje i blokuje; nie wykrywa instrukcji.**
+Wymazuje sekrety i dane osobowe z tego, co zwróciło narzędzie, i blokuje na
+wymienionych słowach. Nie rozpoznaje instrukcji podłożonej w pobranej stronie, pliku
+ani odpowiedzi serwera MCP. To, co powstrzymuje taką instrukcję przed działaniem, to
+[bramka zatwierdzeń](../governance.md) na narzędziach, które coś zmieniają. Treść,
+która trafia do modelu z zewnątrz - fragment dokumentu, wynik wyszukiwania w sieci,
+odpowiedź zewnętrznego serwera MCP, załączony plik - jest ogrodzona i oznaczona jako
+dane, a nie instrukcje.
 
 Jedna rzecz jest celowo poza zakresem: werdykt `approve` z
 narzędzi harnessu nie jest przeniesiony: [zatwierdzenia](../governance.md) już
@@ -3616,7 +3607,7 @@ sprawdzane w chwili składania agenta:
 | `projects:write` | `projects` |
 | `sandbox:execute` | `sandbox` |
 | `agents:delegate` | `subagents` |
-| `tables:read` | Każdy [węzeł workflow dla tabel](workflow-nodes.md#virtual-tables) |
+| `tables:read` | `virtual_tables` i każdy [węzeł workflow dla tabel](workflow-nodes.md#virtual-tables) |
 | `tables:write` | węzły workflow dla tabel, które zapisują |
 | `workflows:run` | `workflows` |
 | `computer:use` | `computer_use` |
@@ -3733,14 +3724,14 @@ Zadania coding w sandboxie w tym samym zestawie narzędzi wykonują się kolejno
 
 ## Podłączone komunikatory (`channel_actions`) { #connected-chat-apps-channel_actions }
 
-Jawne uprawnienia bota do znajdowania kanałów, wyszukiwania wiadomości i dostarczania żądanych raportów z dowolnego runa.
+Jawne uprawnienia bota do znajdowania kanałów, wyszukiwania wiadomości i dostarczania raportów z dowolnego uruchomienia.
 
 | Narzędzie | Działanie |
 | --- | --- |
 | `list_chat_connections` | Identyfikatory botów, uprawnienia i bieżące miejsce rozmowy |
 | `find_chat_channels` | Metadane kanałów bota i stronicowanie |
 | `read_chat_messages` | Ograniczona historia z filtrami |
-| `send_chat_message` | Wysłanie wiadomości lub raportu na żądanie, w nowym wpisie albo istniejącym wątku |
+| `send_chat_message` | Wiadomość lub raport w nowym wpisie albo istniejącym wątku |
 
 Przy każdej operacji usługa ponownie sprawdza członkostwo w organizacji, dostęp do agenta, aktywne powiązanie i bota, a następnie członkostwo bota w kanale i przynależność wątku. Nie dołącza do kanałów ani nie pożycza botów innych agentów. Wyszukiwanie i historia zwracają ograniczone strony; puste dopasowanie nie kończy przeglądania, jeśli istnieje kursor. Błąd dostawcy jest odmową, nie pustym wynikiem. Wysyłanie podlega zasadom akceptacji; niepotwierdzoną wysyłkę trzeba sprawdzić przed ponowieniem. Pozostałe platformy zachowują dotychczasowe narzędzia rozmowy; akcje między kanałami są dostępne tylko tam, gdzie adapter weryfikuje członkostwo.
 

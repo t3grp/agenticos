@@ -1,5 +1,5 @@
 ---
-source_sha: "8cd4ed76ebd2"
+source_sha: "6f39fe07dbce"
 ---
 
 # Verzeichnisanmeldung und Gruppen { #directory-sign-in-and-groups }
@@ -39,10 +39,6 @@ Ein Gruppen-Grant erreicht, wer in der Gruppe ist, **wenn der Zugriff geprüft
 wird**. Wer der Gruppe nächsten Monat beitritt, erreicht die Ressource; wer sie
 verlässt, erreicht sie nicht mehr. Es gibt nichts, was je Person widerrufen
 werden müsste.
-
-Gruppenfreigaben laufen standardmäßig nach 90 Tagen ab. Bestehende
-Gruppenfreigaben erhalten nach der Installation dieser Version eine Frist von
-90 Tagen; teilen Sie die Ressource erneut, um die Freigabe zu verlängern.
 
 Eine Gruppe trägt keine Rolle. Was ein Mitglied in der Organisation darf, ist
 weiterhin die Rolle seiner Mitgliedschaft, und eine Gruppe fügt nur die Grants
@@ -189,7 +185,10 @@ Das Konto hängt an der eigenen stabilen Kennung des Verzeichnisses:
 OpenLDAP und FreeIPA. Es hängt nicht an der Adresse, sodass eine umbenannte
 Person ihre Historie behält. Bei der ersten Anmeldung wird das Konto nach der
 [Registrierungsrichtlinie](deployment.md#who-may-register) angelegt, und ein
-bestehendes Konto mit derselben Adresse wird damit verknüpft.
+bestehendes Konto mit derselben Adresse wird damit verknüpft, sobald diese Adresse
+bestätigt ist. Ein Konto, dessen Adresse niemand bestätigt hat, wird abgewiesen,
+und an die Adresse geht ein Anmeldelink: Ihn zu öffnen bestätigt die Adresse, und
+die nächste Anmeldung über das Verzeichnis verknüpft.
 
 ```bash
 # backend/.env - Active Directory over LDAPS
@@ -303,12 +302,8 @@ Stellt Ihr Unternehmen bereits einen Identitätsanbieter vor sein Verzeichnis,
 richten Sie AgenticOS stattdessen auf diesen, über
 [OIDC](configuration.md#single-sign-on-generic-oidc). Nutzen Sie seinen
 Gruppen-Claim für die Zuordnungen. Die native LDAP- und Kerberos-Anmeldung wird
-dann nicht gebraucht. Wenn Ihre Bereitstellung MFA erfordert, erzwingen Sie sie
-beim Identitätsanbieter. AgenticOS prüft bei OIDC weder `amr`, `acr` noch einen
-anderen MFA-Nachweis und kann eine Anmeldung ohne diesen Nachweis nicht ablehnen.
-Kerberos hat dieselbe Einschränkung; erzwingen Sie MFA in der Kerberos-Richtlinie
-des Identitätsanbieters. LDAP-Passwortanmeldungen können den AgenticOS-Authenticator
-des Kontos verwenden.
+dann nicht gebraucht. Das ist auch die Antwort auf Multi-Faktor-Authentifizierung,
+die die native Anmeldung nicht leistet.
 
 **Keycloak** föderiert beides. Fügen Sie unter **User federation** einen
 **LDAP**-Provider für Ihr Verzeichnis hinzu, und schalten Sie dort **Allow
@@ -369,13 +364,10 @@ entfernen, die das andere angelegt hat, daher startet der Prozess mit beiden nic
   Verzeichnis zu deaktivieren verhindert seine nächste Anmeldung, und die nächste
   Anmeldung ist der Zeitpunkt, zu dem Zuordnungen neu gelesen werden. Eine bereits
   offene Session hält, bis ihr Refresh Token abläuft, was
-  `REFRESH_TOKEN_EXPIRE_MINUTES` ist und standardmäßig sieben Tage - es sei
-  denn, die Synchronisierung entfernt die Mitgliedschaft der Person, was ihre
-  Sessions im gleichen Schritt schließt und die von ihr veröffentlichten
-  Exposures und Embeds pausiert. Um eine Session früher zu beenden, ohne die
-  Mitgliedschaft zu entfernen, deaktivieren Sie das Konto unter
-  **Admin → Users**, was es überall sofort abweist. Es gibt kein SCIM und keine
-  geplante Verzeichnissynchronisierung.
+  `REFRESH_TOKEN_EXPIRE_MINUTES` ist und standardmäßig sieben Tage. Um eine
+  früher zu beenden, deaktivieren Sie das Konto unter **Admin → Users**, was es
+  überall sofort abweist. Es gibt kein SCIM und keine geplante
+  Verzeichnissynchronisierung.
 - **Ein Verzeichniskonto kann weiterhin Passwort-Reset und Magic Link nutzen.**
   Sie gehen an die Adresse des Kontos, wie bei jedem anderen Konto. Soll das
   Verzeichnis der einzige Weg hinein sein, halten Sie diese Adressen unter der

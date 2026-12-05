@@ -1,5 +1,5 @@
 ---
-source_sha: "7468a2236cfc"
+source_sha: "c92eb3a635a5"
 ---
 
 # Skills { #skills }
@@ -280,27 +280,6 @@ almacenados: nombre de 1 a 64 caracteres y descripción de hasta 500. Una
 propuesta fuera de estos límites se omite con una advertencia; sus archivos
 originales permanecen intactos. Un savepoint aísla la escritura para que una
 propuesta rechazada no impida guardar el estado y el coste del turno.
-
-### Skills aprendidos — una propuesta aprobada actualiza el skill que nombra { #learned-skills-an-approved-proposal-becomes-a-skill-on-its-own }
-
-Aplicar una propuesta edita el skill que nombra. El aprendizaje automático de
-skills escribe después el texto aprobado en ese skill mediante
-`POST /v1/agents/{agent_id}/learned-skills`. La propuesta guardada aporta el
-skill destino, el texto y la procedencia. La petición sigue enviando `content`,
-que debe coincidir con el texto de la propuesta. El `name` y el `description`
-que envía quien llama están obsoletos y se ignoran.
-
-El aprendizaje solo actualiza un skill existente, así que la respuesta informa
-siempre `created` como `false`. Una propuesta sin skill destino, o que no está
-aplicada o fue revertida, devuelve 404. Un campo de la petición que no coincide
-con la propuesta guardada devuelve 409, igual que un skill que cambió desde que
-se escribió la propuesta. Ese skill se rechaza en lugar de sobrescribirse.
-
-Cada escritura se audita como `skill.learned` con la propuesta, la entrada del
-libro de registro y la clave del patrón que la motivaron. Aprender la misma
-propuesta dos veces no escribe nada la segunda vez. Un cambio aprendido es a
-partir de ahí una edición ordinaria: versionado con el mismo incremento que
-cualquier edición, y deshecho con una edición nueva en lugar de una restauración.
 
 Un cambio registra la versión del skill para la que se escribió: en un run, la
 versión que ese run recibió, y un turno posterior que reescribe el cambio
@@ -1040,6 +1019,50 @@ disponible; seguir mejorando exige comprobar de nuevo los cambios primero. Si la
 calcular el precio: el siguiente paso comprueba los cambios en la versión más
 reciente.
 
+#### Buscar variantes de un skill { #searching-variants-of-a-skill }
+
+Una sesión puede buscar entre muchas versiones del contenido del skill en lugar de
+una propuesta por intento, como [puede hacerlo la sesión de un
+agente](authoring.md#searching-many-variants). Elija **Search variants** al
+iniciar, o envíe `mode: "search"`, los ajustes de `search` y un
+`search_agent_id` opcional a la estimación y al inicio. La búsqueda solo cambia
+el contenido: la descripción y los archivos se quedan como están, así que basta
+una comprobación rápida.
+
+Las preguntas de prueba propias de un skill se reservan enteras para su
+comprobación, así que la búsqueda aprende de un agente de la línea: el que usted
+elija, por defecto el que más usó el skill. Su versión publicada, la misma que
+ejecuta la comprobación, responde a cada variante en las preguntas de
+entrenamiento del dataset que usa su comprobación. Las preguntas reservadas de ese
+dataset, las preguntas de todos los demás agentes y el conjunto de prueba del
+skill siguen sin verse hasta la comprobación.
+
+El inicio lista cada agente que usted ve con sus usos y sus preguntas de
+entrenamiento. Uno con menos de diez, que usted no puede ejecutar o cuyo dataset no
+puede ejecutar, aparece con el motivo y no se puede elegir; con muy pocas preguntas
+la API responde `422` en `mode`. Un contenido de más de 60.000 caracteres no se puede
+buscar, porque cada variante lo reescribe entero; la API responde `400` en `mode`.
+
+La búsqueda se ejecuta después de **Understand**, así que la sesión sigue
+necesitando respuestas valoradas negativamente o fallidas para empezar. Su budget,
+sus límites, cómo termina y **Bring to Changes instead** funcionan como para un
+agente, y su ganadora llega a **Changes** como cambios del contenido, comprobados en
+cada agente de la línea.
+
+Lo que gasta la búsqueda - sus respuestas, su calificación y las propuestas del
+asistente - se guarda en el intento aparte del coste de la comprobación y cuenta
+para el límite de la sesión. Una respuesta cuyo coste no se puede leer cuenta por lo
+máximo que se le permitía. Un intento posterior vuelve a buscar con el mismo agente
+y se valora al budget de la búsqueda.
+
+La búsqueda se detiene como obsoleta cuando su agente publica otra versión o deja
+la línea, o cuando cambia la calificación del dataset. Cuando quien dio el paso ya no
+puede ejecutar el agente o su dataset, se detiene por falta de acceso, y el mismo paso
+vuelve a ejecutarse cuando el acceso regresa. Solo quien podría iniciarla
+- con acceso de edición al skill, `runs:view` y derecho a ejecutar el agente y su
+dataset - lee el texto de las variantes; los demás ven los recuentos, y un agente
+que no ven no se nombra.
+
 El [Architect](console.md#the-assistant) lee los agents, las versiones y las
 sesiones de un skill, y los agents fijados y los forks que main ha dejado atrás.
 Inicia una sesión, ejecuta o reintenta un paso, acepta un resultado, termina una
@@ -1144,6 +1167,6 @@ Los ejemplos incluyen un filtro de evidencias, criterios editables, una comparac
 
 Apps exporta páginas HTML/Markdown publicadas o presentaciones web mediante `export_artifact`. El operador configura `ARTIFACT_RENDER_CDP_URL` e instala el extra `browser`; el agente necesita un workspace para guardar el PDF real. Se aplican las reglas de acceso y audiencia de la vista previa y se rechazan datos vinculados no disponibles. Cada archivo admite hasta 50 páginas y 20 MB y recibe un nombre único. Revisa el PDF, los saltos y todas las diapositivas. No se añade un formato PowerPoint.
 
-Chat puede incrustar contenido interactivo. Mattermost y otros canales de texto reciben un enlace autorizado a la App, una imagen renderizada cuando se admite o un PDF solicitado mediante envío de archivos; HTML no se ejecuta en el mensaje. Un enlace no concede acceso público. Las instalaciones existentes usan la actualización normal de biblioteca: se actualizan copias intactas, los skills que siguen los agents esperan su comprobación y las personalizaciones se protegen.
+Chat puede incrustar contenido interactivo. Mattermost y otros canales de texto reciben un enlace autorizado a la App, una imagen renderizada cuando se admite o un PDF solicitado mediante envío de archivos; HTML no se ejecuta en el mensaje. Un enlace no concede acceso público. Las instalaciones existentes usan la actualización normal de biblioteca: se actualizan copias intactas, los skills utilizados esperan su comprobación y las personalizaciones se protegen.
 
 Los skills de plataforma incluidos en la biblioteca y los que acompañan al AI Architect se leen y usan con los permisos normales del recurso. Cambiar su contenido, archivos, versiones o forks, eliminarlos o reservar su nombre requiere permiso para editar agentes en toda la organización (Owner/Admin en los roles integrados). Una concesión de edición del skill no evita esta protección. Los skills ordinarios de la organización conservan sus reglas de propiedad y uso compartido.

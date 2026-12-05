@@ -1,5 +1,5 @@
 ---
-source_sha: "3648568dbc4d"
+source_sha: "2a8c2741205c"
 ---
 
 # Słownik { #glossary }
@@ -120,14 +120,13 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 
 ## Capabilities { #capabilities }
 
-Nazwa widoczna w Builderze i identyfikator, do którego odwołuje się spec agenta. Każda jest opisana
+Nazwa, którą pokazuje Builder, i id, które wiąże spec agenta. Każda jest opisana
 w [Capabilities](capabilities.md).
 
 | W konsoli | W spec |
 |---|---|
 | Aplikacje | `artifacts` |
 | Pytania do użytkownika | `ask_user` |
-| Prośba o sekret | `secret_request` |
 | Wersje robocze | `drafts` |
 | Przeglądarka | `browser_use` |
 | Informacje o kanale czatu | `channel_tools` |
@@ -140,12 +139,10 @@ w [Capabilities](capabilities.md).
 | Zewnętrzny agent ACP | `external_acp` |
 | Długie rozmowy | `compaction` |
 | Obsługa komputera | `computer_use` |
-| Rada | `council` |
 | Kontekst | `context` |
 | Poprzednie rozmowy | `conversation_search` |
 | Następne kroki | `follow_ups` |
 | Zabezpieczenia | `guardrails` |
-| Harness | `harness` |
 | Generowanie obrazów | `image_generation` |
 | Wyszukiwanie wiedzy | `knowledge` |
 | Odciążenie z obrazów | `media` |
@@ -155,20 +152,17 @@ w [Capabilities](capabilities.md).
 | Projekty | `projects` |
 | Praca w trakcie narzędzi | `background_tools` |
 | Tematy w tle | `background_tasks` |
-| Wiadomości agentów | `agent_messages` |
 | Obserwuj polecenie | `monitor` |
-| Babysit PR | `babysit_pr` |
-| Scenariusz dowodowy | `proof_scenario` |
 | Sandbox | `sandbox` |
 | Skille | `skills` |
-| Sol-loop | `sol_loop` |
-| Dostrajanie narzędzi na podstawie ewaluacji | `eval_tool_tuning` |
-| Burst | `burst` |
 | Subagenci | `subagents` |
 | Przypomnienia instrukcji | `system_reminders` |
 | Zamiana tekstu na mowę | `text_to_speech` |
 | Myślenie | `thinking` |
 | Limity wyników narzędzi | `tool_output_limits` |
+| Limity przebiegu | `run_limits` |
+| Wymagana weryfikacja | `require_verification` |
+| Kontrola ukończenia | `completion_check` |
 | Wyszukiwanie narzędzi | `tool_search` |
 | Generowanie wideo | `video_generation` |
 | Wizualizacje | `visuals` |
@@ -176,5 +170,3 @@ w [Capabilities](capabilities.md).
 | Wyszukiwanie w internecie | `web_research` |
 | Tabele | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflowy | `workflows` |
-
-Angielska nazwa pozycji **Podłączone komunikatory** w konsoli to **Connected chat apps**.

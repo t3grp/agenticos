@@ -43,6 +43,7 @@ from pydantic_ai.messages import (
     ModelResponse,
     SystemPromptPart,
     ToolCallPart,
+    ToolReturnPart,
 )
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse, ToolVisibility
 from pydantic_ai.models.wrapper import WrapperModel
@@ -74,6 +75,28 @@ _RECORDED_SETTINGS = frozenset(
         "top_p",
     }
 )
+
+
+PACKED_CHARS = "agenticos_packed_chars"
+"""The `ToolReturnPart.metadata` key a capability sets on a result it shortened for one request.
+
+Its value is how many characters that request no longer carries. Metadata is not
+sent to the model, so the mark costs nothing on the wire and lets the recorder
+say what each request was spared without knowing who did it."""
+
+
+def packed_tokens(messages: list[ModelMessage]) -> int:
+    """Estimated tokens the capabilities took out of this request, at four characters each."""
+    chars = sum(
+        part.metadata[PACKED_CHARS]
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+        and isinstance(part.metadata, dict)
+        and isinstance(part.metadata.get(PACKED_CHARS), int)
+    )
+    return chars // 4
 
 
 @dataclass(slots=True)
@@ -129,6 +152,8 @@ class RecordedRequest:
     cache_missed_tokens: int = 0
     tool_counts: dict[ToolVisibility, int] | None = None
     visible_tool_names: list[str] | None = None
+    #: Estimated tokens a capability took out of this request's tool results.
+    packed_tokens: int = 0
 
 
 @dataclass
@@ -197,6 +222,7 @@ class RunRecorder:
     proof_scenarios: list[dict[str, Any]] = field(default_factory=list)
     #: Each burst the run recorded (#10), with its merged outcome and every part.
     burst_runs: list[dict[str, Any]] = field(default_factory=list)
+    _packed_tokens: int = field(default=0, repr=False)
 
     def observe_request(
         self,
@@ -231,6 +257,7 @@ class RunRecorder:
         )
         self.settings = _settings(model_settings)
         self.messages = dump_messages(recorded_channel_messages(messages))
+        self._packed_tokens = packed_tokens(messages)
 
     def observe_response(
         self, response: ModelResponse, *, started: datetime, elapsed_ms: int, messages: int
@@ -257,6 +284,7 @@ class RunRecorder:
                 visible_tool_names=None
                 if self.visible_tool_names is None
                 else list(self.visible_tool_names),
+                packed_tokens=self._packed_tokens,
             )
         )
 
@@ -287,6 +315,7 @@ class RunRecorder:
                 visible_tool_names=None
                 if self.visible_tool_names is None
                 else list(self.visible_tool_names),
+                packed_tokens=self._packed_tokens,
             )
         )
 
@@ -495,6 +524,7 @@ def as_payload(recorder: RunRecorder) -> dict[str, Any]:
                 "failed": request.failed,
                 "cache": request.cache,
                 "cache_missed_tokens": request.cache_missed_tokens,
+                "packed_tokens": request.packed_tokens,
                 **(
                     {
                         "tool_counts": dict(request.tool_counts),

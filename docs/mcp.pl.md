@@ -1,5 +1,5 @@
 ---
-source_sha: "e615c02f1dbb"
+source_sha: "ded3cc94db5a"
 ---
 
 # MCP — narzędzia, których nikt tutaj nie musi pisać { #mcp-the-tools-nobody-here-has-to-write }
@@ -11,8 +11,8 @@ Organizacja wskazuje serwer, jego narzędzia pojawiają się w Builderze i po na
 stronie nie zmienia się żaden kod.
 
 Wszystko w [katalogu capability](reference/capabilities.md) to kod, który
-napisaliśmy i utrzymujemy z 100% pokryciem. Połączenia MCP udostępniają narzędzia
-przez adres URL serwera lub zarządzane połączenie aplikacji.
+napisaliśmy i trzymamy na 100% pokrycia. Wszystko tutaj to URL, który ktoś
+wkleił.
 
 !!! info "To nie są alternatywy"
 
@@ -23,55 +23,6 @@ przez adres URL serwera lub zarządzane połączenie aplikacji.
     **MCP** to właściwy kształt dla kilkudziesięciu produktów SaaS, z których
     firma akurat korzysta, gdzie jedyną liczącą się gwarancją jest „narzędzia są
     tymi, które opublikował dostawca”.
-
-## Łączenie aplikacji przez Composio { #connect-an-app-through-composio }
-
-W T3OS **Connections → Apps** umożliwia wyszukiwanie i przeglądanie katalogu
-aplikacji Composio. Wybrany cel wyróżnia propozycje, ale nie ukrywa pozostałych
-aplikacji. Zarządzane uwierzytelnianie jest dostępne tam, gdzie obsługuje je
-dostawca; aplikacje wymagające konfiguracji uwierzytelniania operatora pokazują
-**Setup required**. Zgadzasz się osobno na każde konto, a backend sprawdza, czy
-zwrócone konto należy do Ciebie.
-
-Konta są przypisane do nadawcy każdej wiadomości. Pierwszych siedem integracji
-zachowuje sprawdzone operacje odczytu. Dla innych obsługiwanych aplikacji podczas
-łączenia zapisywana jest jawna lista narzędzi, a każda akcja wymaga Twojej zgody.
-Późniejsza zmiana katalogu nie może po cichu rozszerzyć dostępu tego konta.
-
-**Connections → MCP servers** służy do zarządzania istniejącymi osobistymi,
-organizacyjnymi i niestandardowymi serwerami MCP. Oba typy połączeń korzystają z
-tej samej infrastruktury własności kont, limitów narzędzi i zatwierdzeń. Kanały
-czatu, zdalne agenty, vault i sandboxy znajdziesz w **More**. Istniejące linki
-`?tab=advanced` nadal otwierają MCP servers.
-
-Composio przechowuje poświadczenia dostawców i przekazuje żądania oraz wyniki.
-Połączenie aplikacji nie synchronizuje jej automatycznie z bazą wiedzy. Opcjonalna
-konfiguracja nadal jest dostępna pod `/onboarding` i w menu konta.
-
-Operator konfiguruje klucz projektu runtime, osobny klucz metadanych katalogu,
-niestandardowe konfiguracje uwierzytelniania toolkitów oraz weryfikację tożsamości
-callbacków. Konfigurację, przetwarzanie danych i wymagane testy odbiorcze na żywo
-opisuje [przewodnik konfiguracji Composio w forku](https://github.com/t3grp/agenticos/blob/t3/integrations/composio/README.md).
-
-## Urządzenia i sieci { #tailscale-device-connections }
-
-W **Connections → More → Devices & networks** możesz dodać połączenie Tailscale do bieżącej organizacji T3OS. Wybierz rekord osobisty, widoczny tylko dla Ciebie, albo organizacyjny, widoczny w tej organizacji. Utworzenie rekordu nie rozpoczyna logowania; wybierz **Connect**, aby rozpocząć logowanie dla tego rekordu.
-
-Adres logowania jest dostępny wyłącznie w sesji, która rozpoczęła proces. Nie udostępniaj go ani nie proś innej osoby o dokończenie logowania. Tailscale może wymagać zatwierdzenia nowego urządzenia przez administratora. Próba rejestracji wygasa po 10 minutach; po tym czasie wybierz ponownie **Connect**.
-
-Po rejestracji T3OS pokazuje tailnet połączenia i migawkę jego peerów. Wybierz **Refresh**, aby pobrać nową migawkę; nie jest ona aktualizowana na bieżąco.
-
-**Pause** zatrzymuje runtime połączenia i zachowuje jego tożsamość Tailscale do późniejszego użycia. **Revoke** natychmiast blokuje T3OS możliwość korzystania z połączenia. Gdy runtime się zatrzyma, T3OS usuwa lokalnie przechowywane klucze. Jeśli sprzątanie ma stan **Manual**, usuń nieaktywny węzeł w panelu administracyjnym Tailscale; T3OS nie potwierdza automatycznie usunięcia po stronie serwera.
-
-Rekordy połączeń należą do organizacji T3OS. Ta sama osoba musi osobno zarejestrować połączenie w każdej organizacji T3OS, w której ma z niego korzystać.
-
-- W organizacji można mieć jedną oczekującą rejestrację na osobę i maksymalnie cztery oczekujące rejestracje łącznie.
-- Każdy twórca może mieć w organizacji maksymalnie 10 nieodwołanych rekordów połączeń.
-- Rejestracja wygasa po 10 minutach.
-
-Ta funkcja jest domyślnie wyłączona w każdym wdrożeniu. Gdy jest wyłączona, **Devices & networks** wyjaśnia, że funkcja jest niedostępna, i nie pozwala tworzyć połączeń.
-
-Funkcja obsługuje tylko rejestrację i inwentarz peerów. Nie udostępnia jeszcze agentom ani aplikacjom ruchu urządzeń, terminali, przeglądarek ani plików przez Tailscale.
 
 ## Połączenie { #a-connection }
 
@@ -293,7 +244,12 @@ go jako `writes`. Spec zapisany w wersji 15 lub wcześniejszej zachowuje `none` 
 powiązania, które niczego nie określało, więc zapisany agent działa tak jak dotąd.
 W Builderze karta serwera pokazuje **Zmiany bez pytania**, gdy jego powiązanie ma
 `none`, a dozwolone narzędzie zmienia coś bez pytania. Przejrzyj takie powiązania
-i wybierz **Najpierw zapytaj** tam, gdzie zmiana powinna czekać na człowieka.
+i wybierz **Najpierw zapytaj** tam, gdzie zmiana powinna czekać na człowieka, albo
+przełącz je wszystkie poleceniem
+[`agenticos cmd mcp-approvals`](commands.md#moving-mcp-bindings-to-ask-before-writes).
+
+Wersje, które publikuje, są zapisane jako opublikowane przez pierwszego Ownera
+organizacji, z notatką, że utworzyła je komenda operatora.
 
 Powiązanie platformy wymusza co najmniej `writes`. Zaufane wartości domyślne pozwalają
 bez potwierdzenia wykonywać autoryzowane odczyty, przygotowywać wersje robocze,
@@ -527,21 +483,19 @@ co zwykły klient dostaje z resolvera, bez pytania DNS po raz drugi. Nazwa
 odpowiadająca jednym adresem publicznym i jednym prywatnym zostaje odrzucona
 **w całości**, a nie zawężona do swojej publicznej połowy.
 
-**URL zgody** jest sprawdzany, a potem przekazywany przeglądarce, która sama
-rozwiązuje nazwę. To połączenie przeglądarki nie jest przypinane przez serwer.
+Zostają dwa brzegi, oba wąskie i oba celowe:
 
-**Własny URL połączenia** jest sprawdzany przy zapisie, a każde żądanie HTTP lub
-SSE jest ponownie sprawdzane i łączy się z dopuszczonym adresem. Połączenie osobiste
-kontroluje członek, nie operator wdrożenia. Ponowne połączenie powtarza kontrolę.
-Przekierowania SDK zachowują origin endpointu (lub dozwolone przejście na HTTPS)
-i metodę żądania. POST narzędzia o niepewnym wyniku nie jest ponawiany.
-
-Hosty prywatne dopuszczają tylko listy operatora `OUTBOUND_PRIVATE_ALLOWLIST`
-i `MCP_ALLOWED_HOSTS`. Sprawdzana jest każda odpowiedź DNS; loopback, link-local
-i adresy metadanych pozostają odrzucane. Nazwę z listy, która jeszcze się nie
-rozwiązuje, można zapisać, ale przed połączeniem musi rozwiązać się bezpiecznie.
-Publiczne połączenie nie uzyskuje prywatnych wyjątków z przekierowania serwera
-ani jego metadanych OAuth.
+- **URL zgody** jest sprawdzany, a potem przekazywany czyjejś przeglądarce, która
+  rozwiązuje go sama. Nie ma tu czego przypinać.
+- **Własny URL połączenia** jest sprawdzany przy zapisie i rozwiązywany ponownie,
+  gdy agent działa — wpisuje go operator, więc przestawienie go wymaga bycia
+  operatorem. Host z listy (`OUTBOUND_PRIVATE_ALLOWLIST` albo
+  `MCP_ALLOWED_HOSTS`) też jest rozwiązywany, a każda odpowiedź sprawdzana:
+  odpowiedź prywatna przechodzi tylko dla hosta, który lista dopuszcza, odpowiedź
+  loopback lub metadanych nigdy, a host wpisany po nazwie, który jeszcze się nie
+  rozwiązuje, nadal można zapisać. Żądania OAuth połączenia, którego własny host
+  jest na liście, mogą sięgać do hostów z listy, przypięte jak każdy inny
+  krok.
 
 Nic, co wybiera _model_, w ogóle nie dociera do tego sprawdzenia — i nie powinno:
 URL wybrany przez agenta należy do `safe_download` z Pydantic AI.
@@ -1679,9 +1633,8 @@ Serwer MCP wyjaśnia te same rozróżnienia co instrukcje agentów: Desktop moż
 
 - Serwer MCP to **URL, który ktoś wkleił**, a jego narzędzia pojawiają się bez
   deploymentu.
-- W prywatnym runie połączenia **osobiste** są wiązane w czasie uruchomienia z
-  nadawcą dla dowolnego agenta; wspólne pokoje je pomijają. Tylko połączenia
-  **organizacji** może wskazywać opublikowany spec.
+- Połączenia **osobiste** docierają do asystenta jednego członka; tylko
+  połączenia **organizacji** może wskazać opublikowany spec.
 - Każdy adres we flow OAuth jest **sprawdzany i przypinany**, łącznie z tymi,
   które wybrał zdalny serwer.
 - Token nigdy nie podąża za przeniesionym URL-em, wyłączone połączenie nie wydaje

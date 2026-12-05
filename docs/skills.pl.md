@@ -1,5 +1,5 @@
 ---
-source_sha: "7468a2236cfc"
+source_sha: "c92eb3a635a5"
 ---
 
 # Skille { #skills }
@@ -272,28 +272,6 @@ od 1 do 64 znaków i opis do 500 znaków. Zmiana poza limitem jest pomijana z
 ostrzeżeniem; oryginalne pliki pozostają bez zmian. Zapis propozycji używa
 savepointu, więc odrzucona propozycja nie wycofa tury ani nie zablokuje zapisania
 jej statusu i kosztu.
-
-### Skille wyuczone — zatwierdzona propozycja aktualizuje wskazany skill { #learned-skills-an-approved-proposal-becomes-a-skill-on-its-own }
-
-Zastosowanie propozycji edytuje skill, który ona wskazuje. Automatyczne uczenie
-skilli zapisuje potem zatwierdzony tekst propozycji w tym skillu, przez
-`POST /v1/agents/{agent_id}/learned-skills`. Zapisana propozycja dostarcza
-skill docelowy, tekst i pochodzenie. Żądanie nadal wysyła `content`, który musi
-być identyczny z tekstem propozycji. `name` i `description` przekazane przez
-wywołującego są przestarzałe i ignorowane.
-
-Uczenie aktualizuje tylko istniejący skill, więc odpowiedź zawsze zwraca
-`created` jako `false`. Propozycja bez skilla docelowego albo taka, która nie
-jest zastosowana lub została cofnięta, zwraca 404. Pole żądania, które nie
-zgadza się z zapisaną propozycją, zwraca 409. Ten sam kod 409 zwraca skill
-zmieniony od czasu napisania propozycji. Taki skill jest odrzucany zamiast
-nadpisywany.
-
-Każdy zapis jest audytowany jako `skill.learned` wraz z propozycją, wpisem w
-ledgerze i kluczem wzorca, które go zmotywowały. Dwukrotne wyuczenie tej samej
-propozycji za drugim razem niczego nie zapisuje. Wyuczona zmiana jest od tej
-pory zwykłą edycją: wersjonowana tym samym przyrostem wersji co każda edycja i
-cofana nową edycją, a nie przywróceniem.
 
 Zmiana zapisuje wersję skilla, dla której powstała: przy runie jest to wersja,
 którą ten run dostał, a późniejsza tura, która ją nadpisuje, zapisuje swoją. Apply
@@ -1017,6 +995,50 @@ zmian. Gdy linia zmieni się,
 kiedy sesja czeka na Changes, krok jest wyceniany ponownie: Następny krok sprawdza
 zmiany na najnowszej wersji.
 
+#### Wyszukiwanie wariantów skilla { #searching-variants-of-a-skill }
+
+Sesja może przeszukać wiele wersji treści skilla zamiast jednej propozycji na
+próbę, tak jak [może to zrobić sesja agenta](authoring.md#searching-many-variants).
+Wybierz **Szukaj wariantów** przy starcie albo wyślij `mode: "search"`,
+ustawienia `search` i opcjonalny `search_agent_id` do wyceny i do startu.
+Wyszukiwanie zmienia tylko treść: opis i pliki zostają bez zmian, więc wystarczy
+szybkie sprawdzenie.
+
+Własne pytania testowe skilla są w całości odłożone do jego sprawdzenia, więc
+wyszukiwanie uczy się od jednego agenta linii: tego, którego wybierzesz, domyślnie
+tego, który najczęściej używał skilla. Jego opublikowana wersja, ta sama, którą
+uruchamia sprawdzenie, odpowiada na każdy wariant na pytaniach treningowych
+datasetu, którego używa jego sprawdzenie. Pytania tego datasetu odłożone na bok,
+pytania wszystkich innych agentów i zestaw testowy skilla pozostają niewidoczne aż
+do sprawdzenia.
+
+Start wymienia każdego agenta, którego widzisz, z liczbą użyć i pytań treningowych.
+Agent z mniej niż dziesięcioma pytaniami, którego nie możesz uruchamiać albo którego
+datasetu nie możesz uruchamiać, jest wymieniony z powodem i nie da się go wybrać;
+przy zbyt małej liczbie pytań API odpowiada `422` na `mode`. Treści dłuższej niż
+60 000 znaków nie da się przeszukać, bo każdy wariant przepisuje ją w całości; API
+odpowiada wtedy `400` na `mode`.
+
+Wyszukiwanie rusza po **Zrozumieniu**, więc sesja nadal potrzebuje ocenionych w dół
+albo nieudanych odpowiedzi, żeby wystartować. Jego budget, limity, sposób
+zakończenia i **Przenieś do Zmian zamiast tego** działają jak u agenta, a zwycięzca
+trafia do **Zmian** jako zmiany treści, sprawdzane na każdym agencie linii.
+
+To, co wydaje wyszukiwanie - odpowiedzi, ich ocenianie i propozycje pomocnika - jest
+zapisywane w próbie osobno od kosztu sprawdzenia i liczy się do limitu sesji.
+Odpowiedź, której kosztu nie da się odczytać, liczy się w najwyższej dozwolonej
+kwocie. Kolejna próba szuka ponownie z tym samym agentem i jest wyceniana na budget
+wyszukiwania.
+
+Wyszukiwanie zatrzymuje się jako nieaktualne, gdy jego agent opublikuje inną
+wersję albo opuści linię, albo gdy zmieni się ocenianie datasetu. Gdy osoba, która
+wykonała krok, nie może już uruchamiać agenta albo jego datasetu, wyszukiwanie
+zatrzymuje się z braku dostępu, a ten sam krok rusza ponownie, gdy dostęp wróci.
+Tekst wariantów
+czyta tylko ktoś, kto mógłby je uruchomić - z prawem edycji skilla, `runs:view`
+oraz prawem uruchamiania agenta i jego datasetu; pozostali widzą liczby, a agent,
+którego nie widzą, nie jest nazwany.
+
 [Architekt](console.md#the-assistant) czyta agentów skilla, jego wersje i sesje.
 Widzi też agentów przypiętych i forki, które main wyprzedził. Zaczyna sesję,
 uruchamia albo ponawia krok, akceptuje wynik, kończy sesję, przesuwa agenta na
@@ -1114,10 +1136,10 @@ Szacowany koszt uwzględnia pełną proponowaną treść dla każdej odpowiedzi 
 
 `artifact-pages` prowadzi tworzenie wielokrotnie używanych Apps, raportów z dowodami, narzędzi decyzyjnych i prezentacji przeglądarkowych. `visual-design` obejmuje interaktywne wyjaśnienia, porównania, diagramy i autorskie grafiki proceduralne. Oba dobierają kompozycję, styl i interakcje do nauki, zabawy lub pracy, zamiast wszędzie stosować ten sam dashboard. Szczegółowe poradniki i kompletne przykłady HTML są wczytywane tylko w razie potrzeby.
 
-Przykłady zawierają filtr dowodów, edytowalne kryteria decyzji, jawne porównanie kosztów, powtarzalną grafikę generatywną i prezentację obsługiwaną klawiaturą: przegląd slajdów, cztery motywy oraz pełny układ wydruku. Dane przykładowe i założenia są oznaczone. Weryfikacja obejmuje kontrolki, stany błędów, reset, telefon i ograniczenie animacji.
+Przykłady zawierają filtr dowodów, edytowalne kryteria decyzji, jawne porównanie kosztów, powtarzalną grafikę generatywną i prezentację obsługiwaną klawiaturą: przegląd slajdów, cztery motywy oraz pełny układ wydruku. Dane przykładowe i założenia są oznaczone. Weryfikacja obejmuje kontrolki, błędne dane, reset, telefon i ograniczenie animacji.
 
 Apps eksportuje opublikowaną stronę HTML/Markdown lub prezentację przez `export_artifact`. Operator konfiguruje `ARTIFACT_RENDER_CDP_URL` i dodatek `browser`; agent potrzebuje workspace do zapisania prawdziwego PDF. Eksport stosuje te same zasady dostępu i odbiorców co podgląd App oraz odmawia przy niedostępnych danych powiązanych. Plik ma limit 50 stron i 20 MB oraz unikalną nazwę. Sprawdź PDF, podział stron i komplet slajdów. Nie dodaje to formatu PowerPoint.
 
-Chat może osadzać treści interaktywne. Mattermost i inne kanały tekstowe otrzymują uprawniony link do App, renderowany obraz tam, gdzie jest obsługiwany, lub zamówiony PDF przez wysyłanie plików; HTML nie uruchamia się w wiadomości. Link nie nadaje dostępu publicznego. Istniejące instalacje korzystają ze zwykłego odświeżania biblioteki: nieedytowane kopie są aktualizowane, skille obserwowane przez agentów czekają na sprawdzenie aktualizacji, a własne zmiany pozostają chronione.
+Chat może osadzać treści interaktywne. Mattermost i inne kanały tekstowe otrzymują uprawniony link do App, renderowany obraz tam, gdzie jest obsługiwany, lub zamówiony PDF przez wysyłanie plików; HTML nie uruchamia się w wiadomości. Link nie nadaje dostępu publicznego. Istniejące instalacje korzystają ze zwykłego odświeżania biblioteki: nieedytowane kopie są aktualizowane, używane skille czekają na sprawdzenie, a własne zmiany pozostają chronione.
 
 Skille platformowe z biblioteki oraz skille dostarczane z AI Architect można czytać i używać według zwykłych uprawnień do zasobu. Zmiana ich treści, plików, wersji lub forków, usunięcie oraz zajęcie zarezerwowanej nazwy wymaga uprawnienia edycji agentów w całej organizacji (Owner/Admin we wbudowanych rolach). Grant edycji skilla nie omija tej ochrony. Zwykłe skille organizacji zachowują dotychczasowe zasady własności i udostępniania.

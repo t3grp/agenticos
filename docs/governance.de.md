@@ -1,5 +1,5 @@
 ---
-source_sha: "d7866bcad559"
+source_sha: "d512a3bb6694"
 ---
 
 # Governance { #governance }
@@ -66,11 +66,6 @@ Stichprobe, höchstens einmal pro Minute je Routine anhand der Datenbankuhr
 aktualisiert. Payload, Autorentext und Secrets werden nicht gespeichert; es wird
 kein Run erstellt und kein Kontingent für Run-Zulassungen verbraucht. Keine Diagnose bedeutet lediglich, dass keine Ablehnung erfasst wurde;
 sie bestätigt keinen Webhook-Eingang. Öffentliche Webhook-Antworten bleiben unverändert.
-
-Die von der Plattform aufgezeichneten Fehler fließen auch in die
-[Lernschleife aus Fehlern](failure-learning.md) ein. Sie sammelt
-wiederkehrende Fehler in einem Ledger und prüft eine Korrektur anhand des
-bisherigen Verhaltens, bevor sie angewendet wird.
 
 ## Zustellung von Routinen { #routine-delivery }
 
@@ -903,8 +898,6 @@ Nur der als er selbst angemeldete Ersteller kann diese Einschränkungen ändern.
 
 Speichern ersetzt die Werkzeugbeschränkungen der Routine, mit höchstens 1.000 Einträgen. **Agent für alle Werkzeuge folgen** entfernt diese Abweichungen, nicht die Regeln des Agenten. Einschränkungen nicht verfügbarer Werkzeuge bleiben bis zur ausdrücklichen Entfernung gespeichert. Das erneute Verbinden eines MCP-Kontos entfernt seine Werkzeugbeschränkungen nicht stillschweigend.
 
-Die erstellende Person öffnet **Aktionsfreigaben** ihrer Routine und wählt Fähigkeitsaktionen sowie einzelne MCP-Aktionen eines benannten Kontos. Das erfordert `approvals:decide` in `ALL` und den Organisationsschalter `chat_may_waive_approvals`. API-Schlüssel, Agenten, übernommene Identitäten und Administratoren für andere Personen dürfen nicht zustimmen. Ausdrücklich vom Agenten oder einer MCP-Bindung geforderte Bestätigungen bleiben bestehen.
-
 !!! warning "Speichern einer älteren Routine entfernt dauerhafte Genehmigungen"
     Der Dialog warnt vor dem Speichern: Die Routine übernimmt die Genehmigungsregeln des Agenten und entfernt atomar alle bisherigen dauerhaften Aktionsfreigaben. Gespeicherte ältere Richtlinien gelten bis zum Speichern dieser Prüfung; **Agent folgen** erhält keine frühere Ausnahme.
 
@@ -1383,7 +1376,7 @@ und außerhalb davon nicht, schickt Menschen in die Datenbank.
 
 | Frage | Antwort |
 | --- | --- |
-| `GET /runs/export` | Die Run-Historie, dieselben Filter wie `GET /runs` und dieselbe Voreinstellung nur oberste Ebene. `runs:view` |
+| `GET /runs/export` | Die Run-Historie, dieselben Filter wie `GET /runs` (auch `partial`) und dieselbe Voreinstellung nur oberste Ebene. `runs:view` |
 | `GET /approvals/export` | Der Freigabe-Datensatz, dieselben Filter wie `GET /approvals`. `approvals:decide` — wer es nur in `OWN` hält, exportiert die Zeilen eigener Runs |
 | `GET /spend/export` | Die Ausgaben-Aufschlüsselung je Agent, dasselbe Fenster wie `GET /spend`. `runs:view` |
 | `GET /audit/export` | Die Audit-Spur über ein Fenster, CSV oder JSONL (`?fmt=`). `audit:read` |
@@ -1434,6 +1427,7 @@ sechs Fragen, die die Listen-Routen nicht beantworten müssen:
   Tabellensumme überlebt. Ein Run, dessen einziges Modell unbepreist war,
   exportiert seine echten `cost_usd` von `0` neben `cost_is_partial=true` — nie
   eine nackte `0`, die ein Leser für kostenlos hält.
+- **Teilantworten.** Die Run-Filter nehmen `partial`, bei `GET /runs` wie bei `GET /runs/export`. `partial=true` fügt abgeschlossene Runs hinzu, deren Antwort nur teilweise ist — oder liefert ohne `status` nur diese. `partial=false` lässt sie weg. Der Export hat eine Spalte `partial_reason`, die letzte, leer bei einem Run mit vollständiger Antwort.
 - **Delegierte Runs.** Der Run-Export nimmt voreingestellt nur Zeilen der obersten
   Ebene, genau wie die Liste, sodass die Summe von `cost_usd` die Rechnung ergibt
   und nicht das Doppelte. Die Haltung steht in der Datei und nicht nur hier: Jede
@@ -1483,15 +1477,43 @@ wird nie fertig. Ein Budget rechnet dafür nur ab. `max_steps` deckelt, wie viel
 Modellanfragen ein Run stellen darf, und ist das, was sie tatsächlich stoppt.
 
 Der Schleifenwächter stoppt die meisten Schleifen früher und sagt, warum. Jeder
-Agent hat ihn, standardmäßig eingeschaltet. Ruft ein Run ein Tool viermal in
-Folge mit denselben Argumenten auf oder durchläuft er einen Zyklus aus zwei oder
-drei Aufrufen dreimal, wird dem Modell gesagt, dass es in einer Schleife steckt
-und anders vorgehen soll. Laufen die Aufrufe nach dieser Warnung wieder in eine
-Schleife, endet der Run als `loop_stopped`, mit einer Begründung, die die Tools
-nennt - nie ihre Argumente. Aufrufe mit anderen Argumenten sind nie eine
-Schleife, und nur die Aufrufe des Runs selbst zählen. Der Builder setzt beide
-Schwellen oder schaltet den Wächter aus, neben `max_steps` (`loop_guard` im
-Spec).
+Agent hat ihn, standardmäßig eingeschaltet. Er achtet auf drei Muster:
+
+- ein Aufruf, dasselbe Tool mit denselben Argumenten, liefert `repeats`-mal
+  (standardmäßig 4) dasselbe Ergebnis, ohne Fortschritt dazwischen;
+- derselbe Aufruf wird 3 x `repeats`-mal gemacht, auch wenn sich seine Ergebnisse ändern;
+- zwei Aufrufe wechseln sich `cycles`-mal ab (standardmäßig 3).
+
+Passt ein Run auf eines davon, wird dem Modell gesagt, dass es in einer Schleife
+steckt und anders vorgehen soll. Die Warnung bleibt im Verlauf des Runs und wird
+einmal gesendet. Laufen die Aufrufe danach wieder in eine Schleife, endet der Run
+als `loop_stopped`, mit einer Begründung, die die Tools nennt - nie ihre
+Argumente. Aufrufe mit anderen Argumenten sind nie eine Schleife, und nur die
+Aufrufe des Runs selbst zählen. Der Builder setzt beide Schwellen oder schaltet
+den Wächter aus, neben `max_steps` (`loop_guard` im Spec). Ein optionaler
+Schalter, `within_response`, fängt auch eine Schleife innerhalb einer einzigen
+Antwort: derselbe Aufruf vielfach auf einmal oder eine wiederholte Passage.
+
+**Limits gelten über eine Genehmigung hinweg.** Ein Run, der auf eine Genehmigung
+geparkt und danach fortgesetzt wird, behält seine verbrauchten Schritte, seine
+Tool-Budgets, seinen Schleifenzustand und seine Verifikationsversuche; das Warten
+auf eine Person gibt die Limits also nicht zurück. Ein fortgesetzter Run zählt
+auf `max_steps`. Ein Run, der auf seinem letzten erlaubten Schritt parkt, bekommt
+eine letzte Antwort ohne Tools.
+
+Dazu gehört die Capability [Run-Limits](reference/capabilities.md#run-limits).
+Lässt das Schritt- oder Tool-Aufruf-Limit noch Platz für eine weitere Anfrage,
+ist diese die letzte: Tools sind aus, und das Modell antwortet mit dem, was es
+hat. Der Run wird abgeschlossen und als Teilantwort erfasst (`request_limit` oder
+`tool_calls_limit`; siehe [Run-Status](concepts.md#run)). Die Capability sagt dem
+Modell auch, wie viele Schritte übrig sind, und begrenzt die Aufrufe eines Tools
+oder aller Tools zusammen pro Run.
+
+**Eine abgebrochene Modellanfrage wird ohne Preis gebucht.** Wird eine Anfrage
+mitten im Lauf abgebrochen, hat der Anbieter womöglich berechnet, was er bis dahin
+erzeugt hatte, und nichts sagt, wie viel. Sie wird ohne Preis erfasst, die Kosten
+des Runs lesen sich also als Untergrenze, und dieses Geld zählt nicht gegen ein
+Ausgabenlimit. Ein Anbieterfehler bucht nichts.
 
 ### Run-Reviewer { #run-reviewers }
 
@@ -1717,7 +1739,9 @@ Fünf Eigenschaften, die man kennen sollte:
   ausstehenden Aufrufen (die zu entscheidende Freigabe, das Tool, seine
   Argumente), und so baut der Chat das Freigabe-Panel wieder auf, das der
   Live-Frame `tool_approval_required` demjenigen gab, der gerade zusah. Er
-  antwortet für einen Run, der nicht geparkt ist, leer, und er ist wie die Queue auf das Entscheiden des Runs gegated — ein privilegierter Entscheider, oder die Person, die ihn gestartet hat — weil seine Zeilen zur Entscheidung angeboten werden ([#601](https://github.com/vstorm-co/agenticos/issues/601)). Der Schritt
+  antwortet für einen Run, der nicht geparkt ist, leer, und er ist wie die Queue
+  auf `approvals:decide` gegated, weil seine Zeilen zur Entscheidung angeboten
+  werden ([#601](https://github.com/vstorm-co/agenticos/issues/601)). Der Schritt
   liest sich nicht als ewig wartend: Ein Fortsetzen erledigt ihn mit dem, was der
   Aufruf zurückgab, ein Ablauf mit dem Hinweis auf das Zeitlimit.
 - **Eine Fortsetzung sagt, was sie getan hat.** `POST /runs/{id}/resume` antwortet
@@ -1879,8 +1903,11 @@ Vier Dinge machen es zu einer Sitzungseinstellung statt zu einem Loch im Modell:
   könnte.
 - **Ein Verzicht braucht `approvals:decide` und die Erlaubnis der Organisation.**
   Eine stehende Zustimmung _ist_ die Entscheidung, zu deren Festhalten die
-  Freigabe-Queue existiert, und `member` und `builder` halten sie in `OWN` — nur für eigene Runs — sodass sie für einen Run, den sie selbst starten, aus einer angemeldeten Web- oder Chat-Sitzung verzichten können, und für keinen anderen. Ohne die Berechtigungsprüfung gewährte sich also der alltägliche Chat-Nutzer mit einem Klick die Autorität, die die API ihm einen Endpunkt weiter verweigert. Der eigene Schalter der Organisation (`chat_may_waive_approvals`,
-  für neue Organisationen voreingestellt ein, geändert nur von jemandem, der `approvals:decide` in `ALL` hält) ist die
+  Freigabe-Queue existiert, und `member` und `builder` führen Agents aus, ohne sie
+  zu halten — ohne die Berechtigungsprüfung gewährte sich also der alltägliche
+  Chat-Nutzer mit einem Klick die Autorität, die die API ihm einen Endpunkt weiter
+  verweigert. Der eigene Schalter der Organisation (`chat_may_waive_approvals`,
+  für neue Organisationen voreingestellt ein, geändert von jemandem, der `approvals:decide` hält) ist die
   Obergrenze: Ohne ihn ist das bewusste Gate eines Builders auf `send_email` in
   jeder Unterhaltung einen Klick von nichts entfernt und das Modell je Tool nur
   beratend.
@@ -1921,7 +1948,7 @@ im Anruf:
 - **60 Sekunden** ohne Entscheidung lassen sie ablaufen, ohne entscheidende
   Person - dasselbe null, das der Sweep schreibt. Ein Anruf, der aus
   irgendeinem Grund endet, lässt alles ablaufen, worauf er noch gewartet hat.
-- Wer `approvals:decide` nicht hat, bekommt das klar gesagt, und das Tool
+- Ein Mitglied ohne `approvals:decide` bekommt das klar gesagt, und das Tool
   wird abgelehnt. Ein Besucher auf einem Widget oder einer gehosteten Seite sieht
   nie ein Tool, das eine Freigabe braucht: Es wird aus seinem Anruf
   weggelassen.
@@ -1947,12 +1974,6 @@ Ein solcher Run steht in der Historie und im Alter der ältesten Wartezeit auf d
 Dashboard, also folgt der Sweep jedem abgelaufenen Aufruf hinab bis zum Run
 dahinter und beendet ihn, `cancelled` — niemand kam zurück, und was er vor dem
 Parken ausgegeben hat, bleibt stehen.
-
-Der Eigentümer des Runs erfährt, dass er gestorben ist, mit dem Grund und dem Run, von dem aus er ihn neu starten kann: Ein Run, der in einem Chat geparkt ist, hat den Ablauf dort bereits gehört, also erfährt der Eigentümer eines Web-Konsolen-Runs es stattdessen über das Benachrichtigungszentrum — eine Benachrichtigung, die den Agent und das Tool nennt, und einen Link zum Run, wo Retry ein Klick ist. Die Zeile allein liest sich nur als `cancelled`, was überhaupt keine Benachrichtigung ist.
-
-Der Starter öffnet diesen Run, liest sein Transkript und wiederholt ihn ohne `runs:view`, das ein `member` nicht hat: Der Run gehört ihm über den gespeicherten Starter, aus einer angemeldeten Web-Sitzung mit aktiver Mitgliedschaft, und nur solange er noch `approvals:decide` hält — er braucht den Run, um zu entscheiden. Kein anderer Run öffnet sich so, und das Manifest des Runs, die Run-Liste und Exporte bleiben bei `runs:view`. Ein API-Schlüssel, die Ersatzidentität eines Veröffentlichers, eine Routine, eine imitierte Sitzung und der Run eines anderen `member` werden abgelehnt.
-
-Die Benachrichtigung geht nur an einen Starter, der die Approval noch entscheiden könnte, nach derselben Prüfung wie die Entscheidung selbst — ein zum `viewer` zurückgestufter oder aus der Organisation entfernter Starter erfährt also nichts.
 
 Drei Dinge, die er bewusst nicht tut:
 
@@ -2104,8 +2125,8 @@ bricht seine Anfragen ab.
 
 Ein Schritt, der Freigebende oder [Genehmigungsgruppen](#approval-groups) nennt,
 benachrichtigt diese Freigebenden und die Gruppenmitglieder mit
-`approvals:decide` in `ALL`. Ein Schritt, der keines von beiden nennt, benachrichtigt alle
-mit `approvals:decide` in `ALL`. Die Benachrichtigung kommt an der Glocke, und die Anfrage
+`approvals:decide`. Ein Schritt, der keines von beiden nennt, benachrichtigt alle
+mit `approvals:decide`. Die Benachrichtigung kommt an der Glocke, und die Anfrage
 steht oben im Inbox aller, die sie entscheiden dürfen.
 
 Ein Schritt mit `editable` zeigt der freigebenden Person auch einen Vorschlag,
@@ -2348,28 +2369,30 @@ das sie berichtet, wird dort bearbeitet.
 
 ### Der Freigabe-Alert sind zwei E-Mails { #the-approval-alert-is-two-emails }
 
-`approvals:decide` in `ALL` gehört zu `owner`, `admin` und `operator`; `member` und `builder` halten es in `OWN`, für einen Run, den sie selbst gestartet haben. Das voreingestellte
+`approvals:decide` gehört zu `owner`, `admin` und `operator`. Das voreingestellte
 Publikum für einen geparkten Aufruf schließt ein, wer den Run gestartet hat, und
 ein Builder, der seinen eigenen Agent aus dem Chat startet, ist der gewöhnliche
-Initiator — der Alert erreichte also früher jemanden, den die Plattform
+Initiator — der Alert erreichte also regelmäßig jemanden, den die Plattform
 ablehnen würde. Sie bekamen **„waiting on your approval"** mit einer Schaltfläche
 **Review the request**, folgten ihr, und **Aktivität** (Aktivität) zeichnete überhaupt keinen
 Approvals-Tab: Die Ablehnung kam als abwesender Tab an statt als Satz.
 
-Das Publikum wird also danach aufgeteilt, ob der Empfänger *diesen* Run entscheiden darf, statt auf die Berechtigung beschnitten:
+Das Publikum wird also nach der Berechtigung aufgeteilt, statt darauf beschnitten:
 
 | Empfänger hält | Bekommt |
 | --- | --- |
-| `approvals:decide` in `ALL` | die Anfrage, mit dem Link zur Queue |
-| der Eigentümer des Runs, in `OWN` | die Anfrage, mit dem Link zur eigenen Queue — den Zeilen eigener Runs, nicht der Organisation |
-| nichts, ist aber die Person des Runs, und unter den Aufrufen ist ihr eigener Plattform-Aufruf, der immer fragt | die Anfrage, mit einem Link zur Unterhaltung, in der danach gefragt wurde, oder zu ihrem Posteingang für einen Run ohne Unterhaltung, solange dieser Aufruf wartet |
+| `approvals:decide` | die Anfrage, mit dem Link zur Queue |
+| nichts, ist aber die Person des Runs, und unter den Aufrufen ist ihr eigener Plattform-Aufruf, der jedes Mal fragt | die Anfrage, mit einem Link zur Unterhaltung, in der danach gefragt wurde, oder zu ihrem Posteingang für einen Run ohne Unterhaltung, solange dieser Aufruf wartet |
 | irgendetwas Geringeres | die _Tatsache_: Der Run ist angehalten, nicht gescheitert, antworten muss jemand, der über Freigaben entscheiden darf, und von ihnen wird nichts verlangt |
 
 Zu beschneiden würde stattdessen die eine Person, die definitiv auf den Run
 wartet — die Person, die ihn gestartet hat —, nichts darüber hören lassen, warum
 er gestoppt hat.
 
-Der Link unterliegt derselben Prüfung wie die Entscheidung. Der Eigentümer eines Runs, der seit dem Parken zum `viewer` zurückgestuft wurde, und ein Veröffentlicher, dessen Ersatzidentität für einen Fremden einsprang, lesen die Tatsache ohne den Link, im Posteingang wie in der E-Mail. Die Person des Runs bekommt die Anfrage zu ihrem eigenen Plattform-Aufruf auch dann, wenn der Freigabe-Alarm des Agents sie auslässt oder ausgeschaltet ist: Niemand sonst darf ihn freigeben. Ohne `approvals:decide` zeigen ihr Posteingang und `GET /approvals` solche Aufrufe - ihre eigenen und sonst nichts.
+Die Person des Runs bekommt die Anfrage zu ihrem eigenen Plattform-Aufruf auch
+dann, wenn der Freigabe-Alarm des Agents sie auslässt oder ausgeschaltet ist:
+Niemand sonst darf ihn freigeben. Ohne `approvals:decide` zeigen ihr Posteingang
+und `GET /approvals` solche Aufrufe - ihre eigenen und sonst nichts.
 
 Die zweite E-Mail trägt **keinen Link**, und das ist gewollt und nicht
 unfertig. Dass `agents:view` eine Rollenberechtigung ist, macht keinen einzelnen
@@ -2500,6 +2523,24 @@ landen zu lassen.
 
 `audit:read` gatet das Lesen. Die Umgehung eines App-Admins ist genau das, wozu
 die Spur existiert, um sie zur Verantwortung zu ziehen.
+
+**Was mit einem Konto geschieht, wird beim Konto festgehalten.** Diese Einträge
+tragen keine Organisation und landen in der Kette des ganzen Deployments:
+- eine Anmeldung, mit der Art und der Adresse, von der sie kam;
+- das Abmelden einer oder aller Sitzungen und ein erneut verwendetes Refresh-Token;
+- das Ändern oder Zurücksetzen des Passworts und das Bestätigen der E-Mail-Adresse;
+- eine Adressänderung, angefordert, abgebrochen und durchgeführt;
+- ein angezeigter Kopplungscode und ein gekoppeltes Gerät;
+- das Widerrufen von allem, was im Namen der Person handelt;
+- ein verknüpftes oder getrenntes Chat-Konto und eine hinzugefügte, geänderte oder entfernte persönliche MCP-Verbindung.
+
+Die Person liest ihre eigenen unter Einstellungen → Konto
+(`GET /users/me/security-activity`), mit der Adresse jeder Anmeldung. Die Owner
+einer Organisation lesen die ihrer aktuellen Mitglieder auf der Mitgliederseite
+(`GET /audit/member-accounts`). `org:delete` gatet das, weil keine andere Rolle es
+hält. Ein Owner sieht die Aktion, wann und wie, ab dem Beitritt des Mitglieds, nie die Details eines Eintrags oder
+die Adresse einer Anmeldung. Eine fehlgeschlagene Anmeldung wird nicht festgehalten:
+Darauf antwortet das Ratenlimit.
 
 Die Spur hält auch sich selbst ehrlich. Jeder Eintrag reiht sich in eine
 Hash-Kette je Organisation ein — er trägt einen Hash über seinen eigenen Inhalt,
@@ -2845,7 +2886,7 @@ Inbox-Vorgänge weder lesen noch erledigen.
 
 ## Genehmigungsgruppen { #approval-groups }
 
-Workflow-Schritte für menschliche Genehmigungen und MCP-Aufrufe können Personen, Organisationsgruppen oder beide nennen. Jede einzelne berechtigte Person darf entscheiden und muss unabhängig davon `approvals:decide` in `ALL` besitzen. Sind weder Personen noch Gruppen konfiguriert, gilt die bisherige berechtigungsbasierte Regel. Eine konfigurierte leere oder gelöschte Gruppe öffnet den Zugriff niemals für alle.
+Workflow-Schritte für menschliche Genehmigungen und MCP-Aufrufe können Personen, Organisationsgruppen oder beide nennen. Eine berechtigte Person entscheidet und benötigt unabhängig davon `approvals:decide`. Sind weder Personen noch Gruppen konfiguriert, gilt die bisherige berechtigungsbasierte Regel. Eine konfigurierte leere oder gelöschte Gruppe öffnet den Zugriff niemals für alle.
 
 Gruppenmitgliedschaft und aktives Konto werden bei der Entscheidung geprüft. Benachrichtigungen ermitteln berechtigte Mitglieder beim Erstellen der Anfrage und entfernen Überschneidungen mit genannten Personen. Ein späterer Beitritt kann die Entscheidung ohne erneute Benachrichtigung erlauben; Austritt oder Berechtigungsverlust entzieht sie.
 
