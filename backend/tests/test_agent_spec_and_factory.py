@@ -1991,6 +1991,7 @@ class TestWorkflowModelOnlyBoundary:
     @pytest.mark.parametrize("rewrite", ["channel", "project"])
     def test_runner_spec_rewrites_fail_closed(self, rewrite: str):
         from types import SimpleNamespace
+
         from app.services.agent_runner import _in_project
         from app.services.channel_actions import with_actions
 
@@ -1998,7 +1999,9 @@ class TestWorkflowModelOnlyBoundary:
         if rewrite == "channel":
             spec = with_actions(spec, frozenset({"send_chat_message"}), ask_before_sending=True)
         else:
-            spec = _in_project(spec, SimpleNamespace(name="synthetic", description="", instructions=""))
+            spec = _in_project(
+                spec, SimpleNamespace(name="synthetic", description="", instructions="")
+            )
         with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
             build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
 

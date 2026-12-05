@@ -501,9 +501,10 @@ class TestTheRequest:
             raise asyncio.CancelledError()
 
         runner.execute.side_effect = opened_then_cancelled
-        with context.dispatching_as(_dispatch()) as scope:
-            with pytest.raises(asyncio.CancelledError):
-                await _model_step.ask(prompt.AiPromptConfig(model_profile_id=MODEL), AgentSpec(name="x"), "go")
+        with context.dispatching_as(_dispatch()) as scope, pytest.raises(asyncio.CancelledError):
+            await _model_step.ask(
+                prompt.AiPromptConfig(model_profile_id=MODEL), AgentSpec(name="x"), "go"
+            )
         assert scope.cost == Decimal("0.02")
         owned.assert_awaited_once()
 
