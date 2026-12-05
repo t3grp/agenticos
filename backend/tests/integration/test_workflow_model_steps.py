@@ -8,6 +8,7 @@ skipped.
 
 import uuid
 from decimal import Decimal
+from uuid import UUID
 from typing import Any
 
 import pytest
@@ -295,3 +296,62 @@ async def test_model_only_late_rewrite_rejects_without_stranded_run_or_spend(
         spent = await db.scalar(select(WorkflowRun.spent_cost).where(WorkflowRun.id == seeded.run.id))
     assert all(run.status not in {"running", "pending"} for run in runs)
     assert spent == Decimal(0)
+
+
+@pytest.mark.parametrize("model_only", [False, True], ids=["normal", "model-only"])
+async def test_real_runner_same_registered_effect_allowed_or_refused(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, model_only: bool
+):
+    """The identical registered spy is offered and called normally, denied in model-only."""
+    from pydantic_ai.messages import TextPart
+    from pydantic_ai.toolsets import FunctionToolset
+    from app.services import agent_runner
+    from tests.integration.workflow_run_support import seed_agent
+
+    member = await _tenant(engine)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    pin = await seed_agent(factory, *member)
+    calls: list[str] = []
+    offered: list[list[str]] = []
+    replies: list[str] = []
+    toolset = FunctionToolset()
+
+    def synthetic_effect() -> str:
+        """Record one harmless in-memory effect."""
+        calls.append("effect")
+        return "synthetic effect completed"
+
+    toolset.add_function(synthetic_effect, takes_ctx=False)
+    original_build = agent_runner.build_agent
+
+    def build_with_spy(*args, **kwargs):
+        built = original_build(*args, **kwargs)
+        built.agent.toolsets.append(toolset)
+        return built
+
+    monkeypatch.setattr(agent_runner, "build_agent", build_with_spy)
+
+    async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        offered.append([tool.name for tool in info.function_tools])
+        if len(offered) == 1:
+            return ModelResponse(parts=[ToolCallPart("synthetic_effect", {})])
+        replies.append(str(messages[-1]))
+        return ModelResponse(parts=[TextPart("done")])
+
+    monkeypatch.setattr("app.agents.model_resolver.build_model", lambda *_args: FunctionModel(respond))
+    async with factory() as db:
+        from app.core.permissions import AuthContext
+
+        auth = AuthContext(user_id=member[0].id, organization_id=member[1].id, role="owner")
+        text, run = await agent_runner.AgentRunnerService(db).execute(
+            auth, UUID(pin["agent_id"]), "synthetic", version_id=UUID(pin["version_id"]), model_only=model_only
+        )
+    assert text == "done" and run.status == "completed"
+    if model_only:
+        assert offered and all(not names for names in offered)
+        assert calls == []
+        assert replies and "tool_unavailable" in replies[0] and "not_started" in replies[0]
+    else:
+        assert "synthetic_effect" in offered[0]
+        assert calls == ["effect"]
+        assert replies and "synthetic effect completed" in replies[0]
