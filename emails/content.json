@@ -274,5 +274,17 @@
     "note": "",
     "preview": "Your subscription to [[app_name]] updates is confirmed",
     "subject": "You are subscribed to [[app_name]] updates"
+  },
+  {
+    "id": "security_notice",
+    "family": "Account security",
+    "headline": "[[headline]]",
+    "intro": "Hi [[name]], [[what_happened]]",
+    "panel": "plain",
+    "cta": "Open account settings",
+    "url": "settings_url",
+    "note": "If this was not you, open your account settings, choose Revoke all and change your password.",
+    "preview": "[[headline]]",
+    "subject": "[[headline]] - [[app_name]]"
   }
 ]
