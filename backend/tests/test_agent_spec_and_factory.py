@@ -1865,8 +1865,8 @@ class TestWorkflowModelOnlyBoundary:
 
         def side_effect() -> str:
             """Synthetic effect used as a spy."""
-            calls.append('called')
-            return 'done'
+            calls.append("called")
+            return "done"
 
         toolset.add_function(side_effect, takes_ctx=False)
         return toolset
@@ -1875,14 +1875,21 @@ class TestWorkflowModelOnlyBoundary:
     async def test_model_only_hides_implicit_and_injected_tools(self):
         calls: list[str] = []
         seen: list[list[str]] = []
-        built = build_agent(AgentSpec(name='model-only'), _model_spec(), organization_id=uuid.uuid4(), agent_id=uuid.uuid4(), model_only=True, extra_toolsets=[self._effect_toolset(calls)])
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            model_only=True,
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
 
         async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
             seen.append([tool.name for tool in info.function_tools])
-            return ModelResponse(parts=[TextPart('done')])
+            return ModelResponse(parts=[TextPart("done")])
 
         with built.agent.override(model=FunctionModel(respond)):
-            await built.agent.run('hello', deps=built.deps)
+            await built.agent.run("hello", deps=built.deps)
         assert seen == [[]]
         assert calls == []
 
@@ -1891,10 +1898,23 @@ class TestWorkflowModelOnlyBoundary:
         seen: list[list[str]] = []
         callback = AsyncMock()
         injected = ConnectOnUse(
-            services=[PendingService(request=ConnectionRequest(catalog_key="notion", name="Notion", gap="not_connected"), resolve=AsyncMock())],
+            services=[
+                PendingService(
+                    request=ConnectionRequest(
+                        catalog_key="notion", name="Notion", gap="not_connected"
+                    ),
+                    resolve=AsyncMock(),
+                )
+            ],
             request_connection=callback,
         )
-        built = build_agent(AgentSpec(name="model-only"), _model_spec(), organization_id=uuid.uuid4(), model_only=True, extra_capabilities=[injected])
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+            extra_capabilities=[injected],
+        )
 
         async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
             seen.append([tool.name for tool in info.function_tools])
@@ -1906,10 +1926,17 @@ class TestWorkflowModelOnlyBoundary:
         callback.assert_not_awaited()
 
     @pytest.mark.anyio
-    @pytest.mark.parametrize('tool_name', ['side_effect', 'request_capability', 'delegate'])
+    @pytest.mark.parametrize("tool_name", ["side_effect", "request_capability", "delegate"])
     async def test_model_only_forged_tool_calls_do_not_execute(self, tool_name: str):
         calls: list[str] = []
-        built = build_agent(AgentSpec(name='model-only'), _model_spec(), organization_id=uuid.uuid4(), agent_id=uuid.uuid4(), model_only=True, extra_toolsets=[self._effect_toolset(calls)])
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            model_only=True,
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
         attempts = 0
 
         async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -1917,35 +1944,55 @@ class TestWorkflowModelOnlyBoundary:
             attempts += 1
             if attempts == 1:
                 return ModelResponse(parts=[ToolCallPart(tool_name, {})])
-            return ModelResponse(parts=[TextPart('done')])
+            return ModelResponse(parts=[TextPart("done")])
 
         with built.agent.override(model=FunctionModel(respond)):
-            await built.agent.run('hello', deps=built.deps)
+            await built.agent.run("hello", deps=built.deps)
         assert calls == []
 
     @pytest.mark.anyio
     async def test_normal_agent_still_offers_injected_and_setup_tools(self):
         calls: list[str] = []
         seen: list[list[str]] = []
-        built = build_agent(AgentSpec(name='normal'), _model_spec(), organization_id=uuid.uuid4(), agent_id=uuid.uuid4(), extra_toolsets=[self._effect_toolset(calls)])
+        built = build_agent(
+            AgentSpec(name="normal"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
 
         async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
             seen.append([tool.name for tool in info.function_tools])
-            return ModelResponse(parts=[TextPart('done')])
+            return ModelResponse(parts=[TextPart("done")])
 
         with built.agent.override(model=FunctionModel(respond)):
-            await built.agent.run('hello', deps=built.deps)
-        assert 'side_effect' in seen[0]
-        assert 'request_capability' in seen[0]
+            await built.agent.run("hello", deps=built.deps)
+        assert "side_effect" in seen[0]
+        assert "request_capability" in seen[0]
 
     @pytest.mark.anyio
     async def test_structured_output_is_preserved(self):
-        schema = {"type": "object", "properties": {"score": {"type": "integer"}}, "required": ["score"]}
-        built = build_agent(AgentSpec(name="model-only", output_schema=schema), _model_spec(), organization_id=uuid.uuid4(), model_only=True)
+        schema = {
+            "type": "object",
+            "properties": {"score": {"type": "integer"}},
+            "required": ["score"],
+        }
+        built = build_agent(
+            AgentSpec(name="model-only", output_schema=schema),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+        )
         with built.agent.override(model=TestModel(custom_output_args={"score": 7})):
             result = await built.agent.run("score", deps=built.deps)
         assert result.output == {"score": 7}
 
     def test_action_capability_is_rejected(self):
-        with pytest.raises(BadRequestError, match='Model-only steps cannot configure'):
-            build_agent(AgentSpec(name='x', capabilities=[{'id': 'tool_search'}]), _model_spec(), organization_id=uuid.uuid4(), model_only=True)
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(
+                AgentSpec(name="x", capabilities=[{"id": "tool_search"}]),
+                _model_spec(),
+                organization_id=uuid.uuid4(),
+                model_only=True,
+            )
