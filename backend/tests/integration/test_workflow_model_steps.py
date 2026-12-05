@@ -17,14 +17,14 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
-from tests.integration.test_workflow_agent_node import _profile, _tenant
-from tests.integration.workflow_run_support import drive, node_statuses, seed_run
 
 from app.db.models.agent import Agent
 from app.db.models.agent_run import AgentRun
 from app.db.models.workflow_run import NodeAttempt, NodeRun, WorkflowRun, WorkflowRunStatus
 from app.workflows.contracts.io import Binding, NodeOutputRef
 from app.workflows.graph.model import Edge, NodeInstance, NodePosition, WorkflowGraph
+from tests.integration.test_workflow_agent_node import _profile, _tenant
+from tests.integration.workflow_run_support import drive, node_statuses, seed_run
 
 pytestmark = pytest.mark.anyio
 
@@ -211,7 +211,6 @@ async def test_model_only_runner_refuses_hidden_registered_tools(
 ):
     """Use the real runner; inject a registered spy after build, then forge its call."""
     from pydantic_ai.messages import TextPart
-    from pydantic_ai.toolsets import FunctionToolset
 
     from app.services import agent_runner
 
@@ -219,19 +218,17 @@ async def test_model_only_runner_refuses_hidden_registered_tools(
     offered: list[list[str]] = []
     replies: list[str] = []
     requests = 0
-    toolset = FunctionToolset()
 
     def effect() -> str:
         """A synthetic effect that must never run."""
         called.append(tool_name)
         return "effect"
 
-    toolset.add_function(effect, name=tool_name, takes_ctx=False)
     original_build = agent_runner.build_agent
 
     def build_with_registered_spy(*args, **kwargs):
         built = original_build(*args, **kwargs)
-        built.agent.toolsets.append(toolset)
+        built.agent.tool_plain(effect, name=tool_name)
         return built
 
     monkeypatch.setattr(agent_runner, "build_agent", build_with_registered_spy)
@@ -329,11 +326,14 @@ async def test_model_only_late_rewrite_rejects_without_stranded_run_or_spend(
     )
     assert requests == []
     async with async_sessionmaker(engine)() as db:
-        (agent,) = (
-            await db.execute(select(Agent).where(Agent.workflow_node_id == prompt.id))
-        ).scalars()
         runs = list(
-            (await db.execute(select(AgentRun).where(AgentRun.agent_id == agent.id))).scalars()
+            (
+                await db.execute(
+                    select(AgentRun)
+                    .join(Agent, AgentRun.agent_id == Agent.id)
+                    .where(Agent.workflow_node_id == prompt.id)
+                )
+            ).scalars()
         )
         spent = await db.scalar(
             select(WorkflowRun.spent_cost).where(WorkflowRun.id == seeded.run.id)
@@ -361,10 +361,9 @@ async def test_real_runner_same_registered_effect_allowed_or_refused(
 ):
     """The identical registered spy is offered and called normally, denied in model-only."""
     from pydantic_ai.messages import TextPart
-    from pydantic_ai.toolsets import FunctionToolset
-    from tests.integration.workflow_run_support import seed_agent
 
     from app.services import agent_runner
+    from tests.integration.workflow_run_support import seed_agent
 
     member = await _tenant(engine)
     factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -372,19 +371,17 @@ async def test_real_runner_same_registered_effect_allowed_or_refused(
     calls: list[str] = []
     offered: list[list[str]] = []
     replies: list[str] = []
-    toolset = FunctionToolset()
 
     def synthetic_effect() -> str:
         """Record one harmless in-memory effect."""
         calls.append("effect")
         return "synthetic effect completed"
 
-    toolset.add_function(synthetic_effect, takes_ctx=False)
     original_build = agent_runner.build_agent
 
     def build_with_spy(*args, **kwargs):
         built = original_build(*args, **kwargs)
-        built.agent.toolsets.append(toolset)
+        built.agent.tool_plain(synthetic_effect)
         return built
 
     monkeypatch.setattr(agent_runner, "build_agent", build_with_spy)
