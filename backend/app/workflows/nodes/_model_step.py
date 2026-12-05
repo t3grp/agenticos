@@ -181,6 +181,7 @@ async def ask(config: ModelStepConfig, spec: AgentSpec, prompt: str) -> Answer |
                     agent_id,
                     prompt,
                     surface=RunSurface.WORKFLOW,
+                    model_only=True,
                     version_id=version_id,
                     structured=answers,
                     on_run_open=opened,

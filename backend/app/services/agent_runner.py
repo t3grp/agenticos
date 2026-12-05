@@ -4591,6 +4591,7 @@ class AgentRunnerService:
         test: bool = False,
         aside: bool = False,
         compaction_only: bool = False,
+        model_only: bool = False,
         organization_mcp_only: bool = False,
         decision_model: bool = False,
         source_run: AgentRun | None = None,
@@ -4823,6 +4824,7 @@ class AgentRunnerService:
             local=local,
             project_execution_target=project_execution_target,
             answer_only=aside or room_lead is not None,
+            model_only=model_only,
             organization_mcp_only=organization_mcp_only,
             decision_model=decision_model,
             room_lead=room_lead,
@@ -5045,6 +5047,7 @@ class AgentRunnerService:
         local: LocalTarget | None = None,
         project_execution_target: ProjectExecutionTarget | None = None,
         answer_only: bool = False,
+        model_only: bool = False,
         organization_mcp_only: bool = False,
         decision_model: bool = False,
         specialists: Mapping[str | None, Sequence[RegisteredSpecialist]] | None = None,
@@ -6776,6 +6779,7 @@ class AgentRunnerService:
             test_bindings=test_bindings,
             voice=None if voice is None else voice.options,
             offer_setup_tools=not (answer_only or organization_mcp_only),
+            model_only=model_only,
         )
 
         # Both only assignable now, and both before the run starts. The guard and
@@ -9316,6 +9320,7 @@ class AgentRunnerService:
         watch_receipt: WatchReadReceipt | None = None,
         conversation_task_id: UUID | None = None,
         result_only: bool = False,
+        model_only: bool = False,
         organization_mcp_only: bool = False,
         decision_model: bool = False,
         on_run_open: Callable[[AgentRun], Awaitable[None]] | None = None,
@@ -9457,6 +9462,7 @@ class AgentRunnerService:
             run_limit_usd=run_limit_usd,
             public_origin=public_origin,
             aside=aside or result_only,
+            model_only=model_only,
             organization_mcp_only=organization_mcp_only,
             decision_model=decision_model,
             room_lead=room_lead,

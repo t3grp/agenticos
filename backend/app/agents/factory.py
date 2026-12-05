@@ -330,6 +330,7 @@ def build_agent(
     voice: VoiceOptions | None = None,
     answering_call: VoiceOptions | None = None,
     offer_setup_tools: bool = True,
+    model_only: bool = False,
 ) -> BuiltAgent:
     """Instantiate an agent from its spec.
 
@@ -427,6 +428,24 @@ def build_agent(
             the organization no longer has, or an approval the gate could not
             enforce because the model provider executes the tool.
     """
+    if model_only:
+        # Only the tool-free thinking capability may shape a model-only step.
+        # Fail closed if a future caller tries to add an actionable spec.
+        if (
+            any(binding.enabled and binding.id != "thinking" for binding in spec.capabilities)
+            or spec.mcp_servers
+            or spec.subagents
+            or spec.external_agents
+            or spec.code_mode.enabled
+            or spec.skill_ids
+            or spec.collection_ids
+            or spec.context_ids
+            or spec.table_bindings
+        ):
+            raise BadRequestError(message="Model-only steps cannot configure tools or delegates")
+        extra_toolsets = []
+        extra_capabilities = ()
+        offer_setup_tools = False
     session_key = conversation_id if conversation_id is not None else run_id
     session_scope = provider_session_scope or (
         ("agent", str(agent_id)) if agent_id is not None else ("inline", spec.name)
@@ -738,7 +757,7 @@ def build_agent(
         # Every agent: a provider that numbers its calls afresh on each response
         # would otherwise give a later drawing or approval an earlier one's id.
         UniqueToolCallIds(),
-        PrepareTools(_tool_strictness),
+        PrepareTools(_no_model_tools if model_only else _tool_strictness),
     ]
 
     # Profile settings first, agent overrides second - the agent is the more
@@ -1021,6 +1040,13 @@ def _output_type(schema: dict[str, Any] | None) -> OutputSpec[AgentOutput]:
         ),
         DeferredToolRequests,
     ]
+
+
+async def _no_model_tools(
+    _ctx: RunContext[AgentDeps] | None, _tool_defs: list[ToolDefinition]
+) -> list[ToolDefinition]:
+    """Never advertise function tools to a model-only step."""
+    return []
 
 
 async def _tool_strictness(
