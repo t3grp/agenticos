@@ -1887,6 +1887,25 @@ class TestWorkflowModelOnlyBoundary:
         assert calls == []
 
     @pytest.mark.anyio
+    async def test_model_only_drops_surface_capability_tools(self):
+        seen: list[list[str]] = []
+        callback = AsyncMock()
+        injected = ConnectOnUse(
+            services=[PendingService(request=ConnectionRequest(catalog_key="notion", name="Notion", gap="not_connected"), resolve=AsyncMock())],
+            request_connection=callback,
+        )
+        built = build_agent(AgentSpec(name="model-only"), _model_spec(), organization_id=uuid.uuid4(), model_only=True, extra_capabilities=[injected])
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append([tool.name for tool in info.function_tools])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert seen == [[]]
+        callback.assert_not_awaited()
+
+    @pytest.mark.anyio
     @pytest.mark.parametrize('tool_name', ['side_effect', 'request_capability', 'delegate'])
     async def test_model_only_forged_tool_calls_do_not_execute(self, tool_name: str):
         calls: list[str] = []
