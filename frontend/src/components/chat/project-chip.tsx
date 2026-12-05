@@ -8,7 +8,6 @@ import { X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
-import { useSearchParams } from "next/navigation";
 
 import { useProjectFolder } from "@/hooks/use-project-folder";
 import { useShell } from "@/hooks/use-shell";
@@ -20,7 +19,6 @@ import { getProject } from "@/lib/projects-api";
 import { ROUTES } from "@/lib/constants";
 import { qk } from "@/lib/query-keys";
 import { apiClient } from "@/lib/api-client";
-import { setUrlParam } from "@/lib/utils";
 import { useAgentSelectionStore, useConversationStore } from "@/stores";
 
 /**
@@ -44,7 +42,6 @@ export function ProjectChip({
 }) {
   const t = useTranslations("projects");
   const queryClient = useQueryClient();
-  const searchParams = useSearchParams();
   const pending = useConversationStore((state) => state.pendingProjectId);
   const setPending = useConversationStore((state) => state.setPendingProjectId);
   const selectAgent = useAgentSelectionStore((state) => state.select);

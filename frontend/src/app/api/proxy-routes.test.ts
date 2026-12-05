@@ -120,7 +120,6 @@ import * as workflows from "./workflows/[[...path]]/route";
 import * as userLocale from "./users/me/locale/route";
 import * as userAppearance from "./users/me/appearance/route";
 import * as preConfirmation from "./users/me/pre-confirmation/[[...path]]/route";
-import * as userPreferences from "./users/me/preferences/route";
 import * as userSecurityActivity from "./users/me/security-activity/route";
 import * as consoleExperience from "./users/me/console-experience/route";
 import * as sidebarPromotions from "./users/me/sidebar-promotions/route";

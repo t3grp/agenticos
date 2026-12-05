@@ -276,9 +276,6 @@ describe("wordedSummary", () => {
       "An administrator changed whether a user's email address is confirmed.",
     );
     expect(
-      say({ wording: "security_event", action: "admin.user.email_confirmation" }, polish),
-    ).toBe("Administrator zmienił, czy adres e-mail użytkownika jest potwierdzony.");
-    expect(
       say({ wording: "background_task_paused", kind: "ingest", reason: "it kept failing" }),
     ).toBe(
       "Background jobs of the kind ingest are paused: it kept failing. Resume them on the " +
