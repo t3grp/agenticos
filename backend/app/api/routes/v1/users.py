@@ -44,7 +44,7 @@ from app.schemas.pre_confirmation import (
     PreConfirmationKind,
     PreConfirmationList,
 )
-from app.schemas.user import UserAgentContext, UserLocale, UserPreferences, UserRead, UserUpdate
+from app.schemas.user import UserAgentContext, UserLocale, UserRead, UserUpdate
 from app.schemas.user_appearance import UserAppearance
 from app.services.email.service import get_email_service
 from app.services.impersonation import current_impersonation

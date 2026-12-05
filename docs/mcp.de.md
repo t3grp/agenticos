@@ -1,5 +1,5 @@
 ---
-source_sha: "ded3cc94db5a"
+source_sha: "d27b371bd39b"
 ---
 
 # MCP — die Tools, die hier niemand schreiben muss { #mcp-the-tools-nobody-here-has-to-write }
@@ -11,8 +11,8 @@ Eine Organisation zeigt auf einen Server, dessen Tools erscheinen im Builder, un
 auf unserer Seite ändert sich kein Code.
 
 Alles im [Capability-Katalog](reference/capabilities.md) ist Code, den wir
-geschrieben haben und auf 100 % Abdeckung halten. Alles hier ist eine URL, die
-jemand eingefügt hat.
+geschrieben haben und mit 100 % Abdeckung pflegen. MCP-Verbindungen erreichen
+Tools über eine Server-URL oder eine verwaltete App-Verbindung.
 
 !!! info "Die beiden sind keine Alternativen"
 
@@ -23,6 +23,58 @@ jemand eingefügt hat.
     **MCP** ist die richtige Form für die Dutzenden SaaS-Produkte, die ein
     Unternehmen zufällig nutzt, und wo die einzige Garantie, auf die es ankommt,
     lautet: „die Tools sind die, die der Anbieter veröffentlicht hat“.
+
+## Eine App über Composio verbinden { #connect-an-app-through-composio }
+
+In T3OS kannst du unter **Connections → Apps** den Composio-App-Katalog
+durchsuchen. Das gewählte Ziel hebt passende Vorschläge hervor, ohne andere Apps
+auszublenden. Verwaltete Authentifizierung ist verfügbar, wenn der Anbieter sie
+unterstützt; Apps, die eine Auth-Konfiguration des Betreibers benötigen, zeigen
+**Setup required**. Du stimmst jedem Konto einzeln zu, und das Backend prüft, ob
+das zurückgegebene Konto dir gehört.
+
+Deine Konten folgen dem Absender jeder Nachricht. Die ursprünglichen sieben
+Integrationen behalten ihre geprüften Leseaktionen. Für andere unterstützte Apps
+wird beim Verbinden eine explizite Tool-Liste gespeichert, und jede Aktion
+erfordert deine Zustimmung. Eine spätere Katalogänderung kann den Toolzugriff
+dieses Kontos nicht unbemerkt erweitern.
+
+**Connections → MCP servers** verwaltet bestehende persönliche, organisationsweite
+und benutzerdefinierte MCP-Server. Beide Verbindungstypen verwenden dieselbe
+Infrastruktur für Kontoinhaberschaft, Toolgrenzen und Freigaben. Chatkanäle,
+Remote-Agenten, Vault und Sandboxes findest du unter **More**. Bestehende
+`?tab=advanced`-Links öffnen weiterhin MCP servers.
+
+Composio hostet die Zugangsdaten der Anbieter und leitet Anfragen und Ergebnisse
+weiter. Eine App-Verbindung synchronisiert ihre Daten nicht automatisch in eine
+Wissensdatenbank. Eine optionale Einrichtung ist weiterhin unter `/onboarding`
+und im Kontomenü verfügbar.
+
+Der Betreiber konfiguriert einen Runtime-Projektschlüssel, einen separaten
+Katalog-Metadatenschlüssel, benutzerdefinierte Toolkit-Auth-Konfigurationen und
+die Identitätsprüfung für Callback-Aufrufe. Konfiguration, Datenverarbeitung und
+erforderliche Live-Abnahmetests stehen in der [Composio-Einrichtungsanleitung des
+Forks](https://github.com/t3grp/agenticos/blob/t3/integrations/composio/README.md).
+
+## Geräte und Netzwerke { #tailscale-device-connections }
+
+Unter **Connections → More → Devices & networks** kannst du eine Tailscale-Verbindung für die aktuelle T3OS-Organisation anlegen. Wähle einen persönlichen Eintrag, der nur für dich sichtbar ist, oder einen Organisationseintrag, der in dieser Organisation sichtbar ist. Das Anlegen startet keine Anmeldung; wähle **Connect**, um die Anmeldung für diesen Eintrag zu starten.
+
+Der Anmeldelink ist nur in der Sitzung verfügbar, die den Vorgang gestartet hat. Teile ihn nicht und bitte niemanden, die Anmeldung abzuschließen. Tailscale kann eine Administratorfreigabe für das neue Gerät verlangen. Jeder Anmeldeversuch läuft nach 10 Minuten ab; wähle danach erneut **Connect**.
+
+Nach der Anmeldung zeigt T3OS das Tailnet der Verbindung und eine Momentaufnahme der Peers. Wähle **Refresh**, um eine neue Momentaufnahme abzurufen; sie wird nicht laufend aktualisiert.
+
+**Pause** stoppt die Laufzeit der Verbindung und bewahrt ihre Tailscale-Identität für später. **Revoke** sperrt die Nutzung der Verbindung durch T3OS sofort. Sobald die Laufzeit beendet ist, löscht T3OS die lokal gespeicherten Schlüssel. Wenn die Bereinigung als **Manual** markiert ist, entferne den inaktiven Knoten in der Tailscale-Verwaltung; T3OS kann die serverseitige Entfernung nicht bestätigen.
+
+Verbindungseinträge gehören zu einer T3OS-Organisation. Dieselbe Person muss sich in jeder T3OS-Organisation, in der sie eine Verbindung benötigt, separat anmelden.
+
+- Pro Person ist eine ausstehende Anmeldung je Organisation möglich, insgesamt höchstens vier pro Organisation.
+- Jede erstellende Person kann bis zu 10 nicht widerrufene Verbindungseinträge in einer Organisation haben.
+- Eine Anmeldung läuft nach 10 Minuten ab.
+
+Die Funktion ist in jeder Bereitstellung standardmäßig deaktiviert. Ist sie ausgeschaltet, erklärt **Devices & networks**, dass die Funktion nicht verfügbar ist, und bietet keine Möglichkeit, Verbindungen anzulegen.
+
+Die Funktion verwaltet nur Anmeldungen und Peer-Bestände. Sie gibt Agents oder Apps noch keinen Zugriff auf Geräteverkehr, Terminals, Browser oder Dateien über Tailscale.
 
 ## Eine Connection { #a-connection }
 
@@ -503,19 +555,22 @@ was ein gewöhnlicher Client vom Resolver bekommt, ohne DNS ein zweites Mal zu
 fragen. Ein Name, der mit einer öffentlichen und einer privaten Adresse antwortet,
 wird **ganz** abgelehnt statt auf seine öffentliche Hälfte eingegrenzt.
 
-Zwei Ränder bleiben, beide schmal und beide gewollt:
+Die **Consent-URL** wird geprüft und dann dem Browser übergeben, der den Namen
+selbst auflöst. Diese Browser-Verbindung wird vom Server nicht gepinnt.
 
-- Die **Consent-URL** wird geprüft und dann einem Browser übergeben, der sie
-  selbst auflöst. Es gibt nichts zu pinnen.
-- Die **eigene URL der Connection** wird beim Speichern geprüft und erneut
-  aufgelöst, wenn ein Agent läuft — vom Betreiber getippt, sie neu zu binden
-  heißt also, der Betreiber zu sein. Ein gelisteter
-  Host (`OUTBOUND_PRIVATE_ALLOWLIST` oder `MCP_ALLOWED_HOSTS`) wird ebenfalls
-  aufgelöst und jede Antwort geprüft: Eine private Antwort geht nur für einen Host
-  durch, den die Liste zulässt, eine Loopback- oder Metadaten-Antwort nie, und ein
-  per Namen gelisteter Host, der noch nicht aufgelöst wird, kann trotzdem
-  gespeichert werden. Die OAuth-Anfragen einer Connection, deren eigener Host gelistet ist, dürfen die
-  gelisteten Hosts erreichen, gepinnt wie jeder andere Schritt.
+Die **eigene URL der Connection** wird beim Speichern geprüft. Jede HTTP- oder
+SSE-Anfrage wird erneut geprüft und verbindet sich mit einer zugelassenen Adresse.
+Persönliche Connections werden von Mitgliedern kontrolliert, nicht vom Betreiber.
+Ein erneuter Verbindungsaufbau wiederholt die Prüfung. SDK-Weiterleitungen behalten
+den Origin des Endpunkts (oder einen zulässigen HTTPS-Wechsel) und die Methode.
+Ein Tool-POST mit ungewissem Ergebnis wird nicht wiederholt.
+
+Nur die Betreiberlisten `OUTBOUND_PRIVATE_ALLOWLIST` und `MCP_ALLOWED_HOSTS`
+erlauben private Hosts. Jede DNS-Antwort wird geprüft; Loopback-, Link-Local- und
+Metadaten-Adressen bleiben gesperrt. Ein gelisteter, noch nicht auflösbarer Name
+kann gespeichert werden, muss sich aber vor der Verbindung sicher auflösen.
+Eine öffentliche Connection erhält durch Weiterleitungen oder OAuth-Metadaten
+des Servers keine privaten Ausnahmen.
 
 Nichts, was ein _Modell_ wählt, erreicht diese Prüfung überhaupt, und das soll auch
 so sein: Eine URL, die ein Agent ausgewählt hat, gehört zu Pydantic AIs
@@ -1711,9 +1766,9 @@ Der MCP-Server erklärt dieselben Unterschiede wie Agentenläufe: Desktop kann e
 
 - Ein MCP-Server ist **eine URL, die jemand eingefügt hat**, und seine Tools
   erscheinen ohne ein Deploy.
-- **Persönliche** Connections erreichen den Assistenten eines Mitglieds; nur
-  **Organisations-Connections** dürfen von einem veröffentlichten Spec benannt
-  werden.
+- In einem privaten Run werden **persönliche** Connections zur Laufzeit für den
+  Absender an jeden Agent gebunden; in gemeinsamen Räumen werden sie ausgelassen.
+  Nur **Organisations-Connections** darf ein veröffentlichter Spec benennen.
 - Jede Adresse in einem OAuth-Flow wird **geprüft und gepinnt**, auch die, die der
   entfernte Server gewählt hat.
 - Ein Token folgt nie einer verschobenen URL, eine deaktivierte Connection gibt

@@ -2749,7 +2749,7 @@ def _classify_output(
 
 
 def _partial_reason(
-    result: AgentRunResult[AgentOutput], live: LiveRunCounts | None = None
+    result: PydanticAgentRunResult[AgentOutput], live: LiveRunCounts | None = None
 ) -> PartialReason | None:
     """Why a completed answer is only part of the ask.
 
