@@ -50,6 +50,11 @@ class _User:
         self.is_active = True
         self.credential_version = 0
         self.totp_secret = None
+        # Fork: consuming a link proves the address, and the proof reads
+        # the account's password and registration-placement fields.
+        self.hashed_password = None
+        self.pending_registration_invitation_id = None
+        self.joins_default_on_confirmation = False
 
 
 @pytest.fixture

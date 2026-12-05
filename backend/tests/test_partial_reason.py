@@ -8,8 +8,10 @@ constraint drifting from the enum.
 
 import itertools
 import uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any, AsyncGenerator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -88,6 +90,9 @@ def _run(**overrides: object) -> AgentRun:
         cost_is_partial=False,
         modality="text",
         is_test=False,
+        # Fork: the run record tracks fallback use, and the read schema
+        # requires a bool, so a constructed row must say it explicitly.
+        fallback_used=False,
         **{"status": RunStatus.RUNNING.value, **overrides},
     )
 
@@ -297,11 +302,19 @@ async def test_a_queued_api_run_result_carries_the_reason() -> None:
         patch("app.services.api_runs.ConversationService") as conversations,
         patch("app.services.api_runs.load_attached_files", new=AsyncMock(return_value=[])),
         patch("app.services.api_runs.AgentRunnerService", return_value=runner),
+        # Fork: the worker run holds the conversation's admission claim;
+        # that claim is covered by test_api_runs.py, not by this test.
+        patch("app.services.api_runs.claim", new=_admit),
     ):
         conversations.return_value.for_api_run = AsyncMock(return_value=(None, []))
         result: AgentRunResult = await service.run(job)
 
     assert result.partial_reason is PartialReason.TOOL_CALLS_LIMIT
+
+
+@asynccontextmanager
+async def _admit(*args: Any, **kwargs: Any) -> AsyncGenerator[bool, None]:
+    yield True
 
 
 async def test_the_usage_report_and_its_frame_carry_the_runs_reason() -> None:
