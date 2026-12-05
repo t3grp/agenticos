@@ -73,7 +73,7 @@ async def test_a_secret_request_parks_the_run_waiting_on_an_answer() -> None:
     assert isinstance(parked.output, DeferredToolRequests)
     [call] = parked.output.calls
     assert call.tool_name == SECRET_REQUEST_TOOL
-    status, _text, _structured, state = _classify_output(parked, parked={})
+    status, _text, _structured, state = _classify_output(parked, parked={}, live=None)
 
     assert status.value == "awaiting_answer"
     assert state is not None
@@ -86,7 +86,7 @@ async def test_the_safe_result_continues_the_run_and_the_value_never_appears() -
     parked = await _agent().run("List my Acme contacts", deps=AgentDeps())
     assert isinstance(parked.output, DeferredToolRequests)
     [call] = parked.output.calls
-    _, _, _, state = _classify_output(parked, parked={})
+    _, _, _, state = _classify_output(parked, parked={}, live=None)
     assert state is not None
 
     # The fulfil stores only this string in the parked state: name and hint.
