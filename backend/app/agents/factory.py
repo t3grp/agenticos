@@ -425,6 +425,8 @@ def build_agent(
             or spec.external_agents
             or spec.code_mode.enabled
             or spec.skill_ids
+            or spec.skill_bindings
+            or spec.reviewers
             or spec.collection_ids
             or spec.context_ids
             or spec.table_bindings

@@ -1988,6 +1988,27 @@ class TestWorkflowModelOnlyBoundary:
             result = await built.agent.run("score", deps=built.deps)
         assert result.output == {"score": 7}
 
+    @pytest.mark.parametrize("field", ["skill_bindings", "reviewers"])
+    def test_additional_tool_or_reviewer_refs_are_rejected(self, field: str):
+        # Construct the post-rewrite shape without requiring actual resources.
+        spec = AgentSpec(name="model-only").model_copy(update={field: [object()]})
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
+
+    @pytest.mark.parametrize("rewrite", ["channel", "project"])
+    def test_runner_spec_rewrites_fail_closed(self, rewrite: str):
+        from types import SimpleNamespace
+        from app.services.agent_runner import _in_project
+        from app.services.channel_actions import with_actions
+
+        spec = AgentSpec(name="model-only")
+        if rewrite == "channel":
+            spec = with_actions(spec, frozenset({"send_chat_message"}), ask_before_sending=True)
+        else:
+            spec = _in_project(spec, SimpleNamespace(name="synthetic", description="", instructions=""))
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
+
     def test_action_capability_is_rejected(self):
         with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
             build_agent(
