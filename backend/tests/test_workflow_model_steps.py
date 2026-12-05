@@ -430,6 +430,7 @@ class TestTheRequest:
         assert isinstance(answer, _model_step.Answer) and answer.text == "hi"
         assert scope.cost == Decimal("0.01")
         assert runner.execute.await_args.kwargs["run_limit_usd"] == Decimal("0.2")
+        assert runner.execute.await_args.kwargs["model_only"] is True
 
     @pytest.mark.security
     async def test_the_model_gets_the_tighter_workflow_remaining_budget(self, runner):
