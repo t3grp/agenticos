@@ -74,7 +74,7 @@ export default function ChatPage() {
   // A consent started from the chat comes back here, and the outcome is in the
   // query string exactly as it is on the servers page.
   useMcpOAuthOutcome();
-  // Desktop New Chat and pinned-agent links explicitly start a fresh conversation.
+  // Projects, desktop New Chat, and pinned-agent links start a fresh conversation.
   useChatWith();
   // A `?prompt=` address — the workflows list's "Describe a workflow" — seeds
   // the composer as a draft, never sent on the reader's behalf.

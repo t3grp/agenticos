@@ -140,7 +140,7 @@ from app.schemas.system_agent import SystemAgentUpdate
 from app.schemas.table_record_access import RecordGrantUpdate
 from app.schemas.table_view import TableViewUpdate
 from app.schemas.task import TaskUpdate
-from app.schemas.user import UserUpdate
+from app.schemas.user import AdminAddressConfirmationUpdate, UserUpdate
 from app.schemas.user_slash_command import UserSlashCommandUpdate
 from app.schemas.virtual_table import RecordUpdate, RowPolicyUpdate, SchemaUpdate, TableUpdate
 from app.schemas.virtual_table_trigger import TableTriggerUpdate
@@ -256,6 +256,8 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     TriggerUpdate: AgentTrigger,
     UserSlashCommandUpdate: UserSlashCommand,
     UserUpdate: User,
+    # Sets or clears `email_verified_at` from `confirmed`.
+    AdminAddressConfirmationUpdate: User,
     VisibilityUpdate: None,
     WorkflowDraftUpdate: None,
     # Switches whichever trigger row the workflow has: an exposure or a table trigger.

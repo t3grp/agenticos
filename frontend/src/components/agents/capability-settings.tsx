@@ -13,6 +13,7 @@ import { useCapabilityFieldCopy } from "@/components/agents/capability-field-cop
 import { CouncilMembersField } from "@/components/agents/council-members-field";
 import { BrowserCredentialsField } from "@/components/agents/browser-credentials-field";
 import { SchemaForm } from "@/components/agents/schema-form";
+import type { ToolChoice } from "@/components/agents/tool-budgets-editor";
 import { ContextHelp } from "@/components/ui/context-help";
 import {
   Badge,
@@ -290,6 +291,12 @@ interface CapabilityDetailProps {
    * any approval set on it, so neither the capability's nor a tool's is offered.
    */
   approvals?: boolean;
+  /**
+   * Every tool this agent has, by stable id, for a setting that names tools - a
+   * run's per-tool budgets. Absent where the form is not for an agent's own
+   * capabilities, which then lists none to pick from.
+   */
+  toolChoices?: readonly ToolChoice[];
 }
 
 /**
@@ -321,6 +328,7 @@ export function CapabilityDetail({
   settingsFooter,
   resolvedConfig,
   approvals = true,
+  toolChoices,
 }: CapabilityDetailProps) {
   const t = useTranslations("agents");
   const keyed =
@@ -351,6 +359,7 @@ export function CapabilityDetail({
           errors={configErrors}
           copyFor={copyFor}
           rememberConditionalValues={binding.id === CODING_AGENT_ID}
+          toolChoices={toolChoices}
           onChange={(config) => onChange({ ...binding, config })}
         />
       )}

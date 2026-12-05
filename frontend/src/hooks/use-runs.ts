@@ -65,6 +65,8 @@ export function useRuns(
     rated?: "down" | "up";
     /** Narrows to these statuses - `failed,budget_exceeded` is "the problems". */
     statuses?: RunStatus[];
+    /** `true` adds the partial answers to the statuses, or lists them alone; `false` leaves them out. */
+    partial?: boolean;
     surface?: string;
     /** Conversations, an agent answering evals, or a platform agent's own work. */
     source?: RunSource;
@@ -92,6 +94,7 @@ export function useRuns(
     descending,
     rated,
     statuses,
+    partial,
     surface,
     source,
     modality,
@@ -112,6 +115,7 @@ export function useRuns(
       descending,
       rated,
       statuses,
+      partial,
       surface,
       source,
       modality,
@@ -138,6 +142,7 @@ export function useRuns(
       if (rated) params.rated = rated;
       if (isTest !== undefined) params.test = String(isTest);
       if (statuses && statuses.length > 0) params.status = statuses.join(",");
+      if (partial !== undefined) params.partial = String(partial);
       if (surface) params.surface = surface;
       if (source) params.source = source;
       if (modality) params.modality = modality;

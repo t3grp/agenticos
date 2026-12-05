@@ -12,7 +12,7 @@ it, it belongs here, not in the signature.
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from pydantic_ai_harness.ask_user import AskUserRequest, AskUserResponse
@@ -23,12 +23,16 @@ from app.agents.browser_events import BrowserEventSink
 from app.agents.code_checkpoint import CodeContinuations
 from app.agents.compaction_events import CompactionEvent
 from app.agents.named_urls import addresses_named_in
+from app.agents.run_counts import CarriedRunCounts
 from app.agents.runtime_questions import RuntimeQuestionsCallback
 from app.agents.steering import SteeringInbox
 from app.agents.subagent_events import SubagentEventSink
 from app.agents.visual_reports import VisualReports
 from app.core.tool_identity import ToolIdentity
 from app.db.vector_tables import VectorScope
+
+if TYPE_CHECKING:
+    from app.repositories.conversation import ToolCallArgs
 
 AskUserCallback = Callable[[str, list[str]], Awaitable[str]]
 """How a delegate reaches the person waiting on its parent, and back.
@@ -63,6 +67,14 @@ stopped for the length of it with nothing said. A run whose surface cannot show
 anything leaves it `None` and the summary is silent, the way a delegation is
 silent on a surface with no `subagent_events`.
 """
+
+
+@dataclass(frozen=True)
+class CompletedVisualCall:
+    """Source or edits and the effective title of a finished visual tool call."""
+
+    call: ToolCallArgs
+    title: str
 
 
 @dataclass
@@ -174,6 +186,8 @@ class AgentDeps:
     # each visual rendered, and `draw` waits a moment to hand that to the model.
     # None everywhere else, and a drawing is then simply not checked.
     visual_reports: VisualReports | None = None
+    # Compaction can remove finished calls before their transcript is available.
+    visual_calls: dict[str, CompletedVisualCall] = field(default_factory=dict, repr=False)
 
     # Set only by the web chat, which draws a draft as a card. Everywhere else the
     # `write_draft` tool is not offered and the agent writes the draft in its answer.
@@ -186,6 +200,8 @@ class AgentDeps:
     # starting from an image) reaches only these, never a leaf it was told.
     generated_files: set[str] = field(default_factory=set)
     metadata: dict[str, Any] = field(default_factory=dict)
+    carried_counts: CarriedRunCounts | None = None
+    """What the parked run this one continues had counted: steps, tool calls, limits."""
 
     def named_pages(self) -> frozenset[str] | None:
         """The person's pages, with those in corrections they sent while this run worked."""

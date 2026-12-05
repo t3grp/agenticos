@@ -212,6 +212,9 @@ def panel(design: Design) -> Section:
             return metric("Available balance", "[[balance]] credits")
         case "trial_expired" | "newsletter":
             return Section("", "")
+        case "plain":
+            # No details block: headline, intro, action and note carry it.
+            return Section("", "")
         case _:
             raise ValueError(f"Unknown panel: {design.panel}")
 

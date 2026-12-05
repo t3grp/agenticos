@@ -674,6 +674,7 @@ include = [
     "app/commands/mcp_audit.py",
     "app/commands/tables_rls.py",
     "app/commands/seed_demo.py",
+    "app/commands/mcp_approvals.py",
     "app/commands/skill_checks.py",
     "app/core/permissions.py",
     "app/core/platform_tool_policy.py",
@@ -765,6 +766,7 @@ include = [
     "app/db/vector_tables.py",
     "app/db/table_tenant.py",
     "app/db/table_rls.py",
+    "app/db/chat_json.py",
     # Which explicit `null` on an update may reach a row. It is one function and
     # it stands between a legal request and a 500 naming a database constraint
     # (#637), which is the kind of thing a branch that never runs is exactly how
@@ -1006,6 +1008,7 @@ include = [
     "app/services/mcp_listing.py",
     "app/services/mcp_registry.py",
     "app/services/mcp_audit.py",
+    "app/services/mcp_approval_upgrade.py",
     "app/services/speech_to_text.py",
     "app/services/speech_to_text_settings.py",
     "app/services/realtime_models.py",
@@ -1232,6 +1235,12 @@ include = [
     # account-settings action, independently of password recovery.
     "app/schemas/credential_revocation.py",
     "app/services/credential_revocation.py",
+    # Whether an account with an unconfirmed address may use the deployment.
+    "app/services/email_confirmation.py",
+    # What an account set up before its address was confirmed, paused for its owner.
+    "app/repositories/pre_confirmation.py",
+    "app/schemas/pre_confirmation.py",
+    "app/services/pre_confirmation.py",
     # A phone signed in from a QR the console shows: single-use, a minute, and the
     # session opened only when the phone redeems it (#2097).
     "app/services/device_pairing.py",
@@ -1385,6 +1394,8 @@ include = [
     "app/repositories/skill_improvement.py",
     "app/schemas/skill_improvement.py",
     "app/services/skill_improvement.py",
+    "app/services/skill_improvement_search.py",
+    "app/services/skill_search_access.py",
     "app/api/routes/v1/skill_improvements.py",
     "app/worker/tasks/skill_check_tasks.py",
     "app/db/models/context_proposal.py",
@@ -1824,6 +1835,7 @@ include = [
     "app/commands/mcp_audit.py",
     "app/commands/tables_rls.py",
     "app/commands/seed_demo.py",
+    "app/commands/mcp_approvals.py",
     "app/commands/skill_checks.py",
     "app/core/permissions.py",
     "app/core/platform_tool_policy.py",
@@ -1915,6 +1927,7 @@ include = [
     "app/db/vector_tables.py",
     "app/db/table_tenant.py",
     "app/db/table_rls.py",
+    "app/db/chat_json.py",
     # Which explicit `null` on an update may reach a row. It is one function and
     # it stands between a legal request and a 500 naming a database constraint
     # (#637), which is the kind of thing a branch that never runs is exactly how
@@ -2189,6 +2202,7 @@ include = [
     "app/services/mcp_listing.py",
     "app/services/mcp_registry.py",
     "app/services/mcp_audit.py",
+    "app/services/mcp_approval_upgrade.py",
     "app/services/speech_to_text.py",
     "app/services/speech_to_text_settings.py",
     "app/services/realtime_models.py",
@@ -2415,6 +2429,12 @@ include = [
     # account-settings action, independently of password recovery.
     "app/schemas/credential_revocation.py",
     "app/services/credential_revocation.py",
+    # Whether an account with an unconfirmed address may use the deployment.
+    "app/services/email_confirmation.py",
+    # What an account set up before its address was confirmed, paused for its owner.
+    "app/repositories/pre_confirmation.py",
+    "app/schemas/pre_confirmation.py",
+    "app/services/pre_confirmation.py",
     # A phone signed in from a QR the console shows: single-use, a minute, and the
     # session opened only when the phone redeems it (#2097).
     "app/services/device_pairing.py",
@@ -2568,6 +2588,8 @@ include = [
     "app/repositories/skill_improvement.py",
     "app/schemas/skill_improvement.py",
     "app/services/skill_improvement.py",
+    "app/services/skill_improvement_search.py",
+    "app/services/skill_search_access.py",
     "app/api/routes/v1/skill_improvements.py",
     "app/worker/tasks/skill_check_tasks.py",
     "app/db/models/context_proposal.py",
