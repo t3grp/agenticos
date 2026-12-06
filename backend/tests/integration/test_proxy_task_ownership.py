@@ -137,7 +137,9 @@ async def test_cancel_during_send_does_not_redirect_unrelated_operations():
         await task
     await route(None, None, "strict", 1, 2, 3, "send", {})
     assert [(call[6], call[2]) for call in calls] == [
-        ("send", "drop"), ("stop", "strict"), ("send", "strict")
+        ("send", "drop"),
+        ("stop", "strict"),
+        ("send", "strict"),
     ]
     assert route.redirects == 1
 
