@@ -118,7 +118,7 @@ export function RegisterForm() {
   if (!branding.passwordSignInEnabled) return <ProviderSignIn />;
 
   if (branding.signupMode === "closed") {
-    return <SignupClosed />;
+    return <SignupClosed returnTo={returnTo} />;
   }
 
   if (linkSent) return <ConfirmEmailSent email={email} onBack={() => router.push(ROUTES.LOGIN)} />;
