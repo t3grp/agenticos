@@ -100,6 +100,28 @@ describe("the notifications settings page", () => {
     expect(screen.getByRole("switch", { name: "Usage reports" })).toBeInTheDocument();
   });
 
+  it("announces each email switch with the run that triggers it", () => {
+    render(<NotificationsSettingsPage />);
+
+    expect(screen.getByRole("switch", { name: "Budget alerts" })).toHaveAccessibleDescription(
+      "An agent run stops because a spending limit was reached.",
+    );
+  });
+
+  it("folds the emails nobody can switch off into a card of their own", async () => {
+    render(<NotificationsSettingsPage />);
+
+    const toggle = screen.getByRole("button", { name: "Always sent" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText(
+        "Once, when your account is created - and again for each sign-in link you request.",
+      ),
+    ).toBeVisible();
+  });
+
   it("offers exactly the togglable pairs the backend produces", async () => {
     render(<NotificationsSettingsPage />);
     const available = new Set<string>();
@@ -112,10 +134,10 @@ describe("the notifications settings page", () => {
     }
 
     // Every event row offers its own channels plus the one selected chat channel.
-    // The 30 events on t3 give 81 email/in-app/push switches plus 30 chat-channel
-    // switches (111). The two room events, room_mention and room_thread_reply, offer
-    // in-app and push and the chat channel (3 each), so 111 + 6 = 117 across the 32
-    // rows and six pages of six.
+    // The 33 events give 85 email/in-app/push switches plus 33 chat-channel
+    // switches (118): the 32 on t3 (117) plus Mentions (#3746, 3 channels + chat).
+    // The three optional emails add one switch each, so 118 + 3 = 121 across the
+    // 36 rows (33 events + 3 optional emails) and six pages of six.
     expect(available.has("Run completed - In-app")).toBe(true);
     for (const channel of ["In-app", "Push"]) {
       expect(available.has(`Room mentions - ${channel}`)).toBe(true);
@@ -159,7 +181,9 @@ describe("the notifications settings page", () => {
     expect(available.has("Invited to an organization - In-app")).toBe(true);
     expect(available.has("Invited to an organization - Email")).toBe(true);
     expect(available.has("Invited to an organization - Push")).toBe(true);
-    expect(available.size).toBe(117);
+    // Mentions (#3746) adds one event with all four switches.
+    expect(available.has("Mentions - In-app")).toBe(true);
+    expect(available.size).toBe(121);
   });
 
   it("renders the stored preference, not a hardcoded on", () => {
@@ -270,7 +294,6 @@ describe("the notifications settings page", () => {
     expect(screen.getByText("Welcome")).toBeInTheDocument();
     expect(screen.getByText("Password reset")).toBeInTheDocument();
     expect(screen.getByText("Organization invitation")).toBeInTheDocument();
-    expect(screen.getAllByText(/Not optional/)).toHaveLength(3);
   });
 
   it("claims no category this deployment has no sender for", () => {

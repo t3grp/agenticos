@@ -52,6 +52,11 @@ vi.mock("@/hooks/use-mentionables", () => ({ useMentionables: () => ({ items: []
 vi.mock("@/hooks/use-suggestions", () => ({
   usePersonalStarterQuery: () => ({ data: [], isPending: false }),
 }));
+// Read for an agent with no model; `chat-empty-state.test.tsx` covers that one.
+vi.mock("@/hooks/use-permissions", () => ({
+  usePermissions: () => ({ isLoaded: true, can: () => false }),
+}));
+vi.mock("@/hooks/use-assistant", () => ({ useAssistant: () => ({ assistant: null }) }));
 
 beforeEach(() => {
   vi.spyOn(Date.prototype, "getHours").mockReturnValue(9);
@@ -319,6 +324,7 @@ describe("the slash command palette", () => {
   it("lists each command by name and description", () => {
     render(
       <SlashCommandPalette
+        query="/"
         commands={commands}
         selectedIndex={0}
         onSelectIndex={vi.fn()}
@@ -330,9 +336,24 @@ describe("the slash command palette", () => {
     expect(screen.getByText(commands[0]!.description)).toBeInTheDocument();
   });
 
-  it("shows the first alias, which is the other word people type", () => {
+  it("leaves aliases out until one is typed", () => {
     render(
       <SlashCommandPalette
+        query="/"
+        commands={commands}
+        selectedIndex={0}
+        onSelectIndex={vi.fn()}
+        onPick={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText("/reset")).toBeNull();
+  });
+
+  it("shows the alias that was typed, so the row says why it matched", () => {
+    render(
+      <SlashCommandPalette
+        query="/res"
         commands={commands}
         selectedIndex={0}
         onSelectIndex={vi.fn()}
@@ -346,6 +367,7 @@ describe("the slash command palette", () => {
   it("marks which row is about to run", () => {
     const { container } = render(
       <SlashCommandPalette
+        query="/"
         commands={commands}
         selectedIndex={1}
         onSelectIndex={vi.fn()}
@@ -363,6 +385,7 @@ describe("the slash command palette", () => {
     const onSelectIndex = vi.fn();
     render(
       <SlashCommandPalette
+        query="/"
         commands={commands}
         selectedIndex={0}
         onSelectIndex={onSelectIndex}
@@ -381,6 +404,7 @@ describe("the slash command palette", () => {
     const onPick = vi.fn();
     render(
       <SlashCommandPalette
+        query="/"
         commands={commands}
         selectedIndex={0}
         onSelectIndex={vi.fn()}
@@ -398,6 +422,7 @@ describe("the slash command palette", () => {
   it("says nothing matched rather than showing an unfiltered list", () => {
     render(
       <SlashCommandPalette
+        query="/"
         commands={[]}
         selectedIndex={0}
         onSelectIndex={vi.fn()}
@@ -421,6 +446,7 @@ describe("the slash command palette", () => {
     try {
       const draw = (selectedIndex: number) => (
         <SlashCommandPalette
+          query="/"
           commands={commands}
           selectedIndex={selectedIndex}
           onSelectIndex={vi.fn()}
@@ -453,12 +479,13 @@ describe("the empty chat", () => {
     expect(screen.getByText("Good morning, Kacper. What’s on your mind?")).toBeInTheDocument();
   });
 
-  it("falls back to the local part of the address", () => {
+  it("does not call somebody by the part of their address before the @", () => {
     auth.user = { full_name: null, email: "kacper@example.com" };
 
     render(<ChatEmptyState onPick={vi.fn()} />);
 
-    expect(screen.getByText("Good morning, kacper. What’s on your mind?")).toBeInTheDocument();
+    expect(screen.getByText("How can I help today?")).toBeInTheDocument();
+    expect(screen.queryByText(/kacper/)).toBeNull();
   });
 
   it("greets nobody in particular when it knows no name", () => {
@@ -555,6 +582,7 @@ describe("the lazily-loaded renderers", () => {
   it("shows the streamed text until the Markdown renderer arrives, then renders it", async () => {
     render(<MarkdownContent content="# Refunds" />);
 
-    expect(await screen.findByText("Refunds")).toBeInTheDocument();
+    // The plain-text stand-in reads "Refunds" too; the renderer is what makes it a heading.
+    expect(await screen.findByRole("heading", { name: "Refunds" })).toBeInTheDocument();
   });
 });

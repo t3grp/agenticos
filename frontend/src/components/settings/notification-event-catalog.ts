@@ -77,6 +77,12 @@ export const PREFERENCE_EVENTS: readonly PreferenceEvent[] = [
     channels: ["in_app", "email", "push"],
   },
   {
+    eventType: "mentioned",
+    words: "prefMentioned",
+    icon: AtSign,
+    channels: ["in_app", "email", "push"],
+  },
+  {
     eventType: "invitation_received",
     words: "prefInvitationReceived",
     icon: MailPlus,

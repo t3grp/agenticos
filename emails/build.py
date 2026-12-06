@@ -90,9 +90,23 @@ def join_sections(*sections: Section) -> Section:
     )
 
 
+def _detail_row(label: str, value: str) -> str:
+    """One label/value row, in the table the rows() helper draws."""
+    return (
+        '<tr><td class="detail-label" valign="top" width="42%" '
+        f'style="padding:12px 12px 12px 0;border-bottom:1px solid {LINE};'
+        f'font:400 13px/20px {SANS};color:{MUTED}">{label}</td>'
+        '<td class="detail-value" valign="top" '
+        f'style="padding:12px 0;border-bottom:1px solid {LINE};text-align:right;'
+        f"font:400 15px/20px {SANS};color:{INK};overflow-wrap:anywhere;"
+        f'word-wrap:break-word">{value}</td></tr>'
+    )
+
+
 def panel(design: Design) -> Section:
     match design.panel:
         case "invitation":
+            invite = rows([("Role", "[[role]]", INK), ("Expires", "[[expires_on]]", INK)])
             return Section(
                 '<div style="background:#f7f7f7;border-radius:4px;padding:24px">'
                 + paragraph("Workspace", f"font-size:12px;line-height:16px;color:{MUTED}")
@@ -103,8 +117,9 @@ def panel(design: Design) -> Section:
                 + paragraph(
                     "Invited by [[inviter_name]]", "margin-top:8px;font-size:14px;line-height:20px"
                 )
-                + "</div>",
-                "Workspace: [[org_name]]\nInvited by [[inviter_name]]",
+                + "</div>"
+                + invite.markup,
+                "Workspace: [[org_name]]\nInvited by [[inviter_name]]\n" + invite.text,
             )
         case "reset" | "expiry":
             return rows([("Link expires in", "[[expires_in]]", INK)])
@@ -134,21 +149,65 @@ def panel(design: Design) -> Section:
             return rows(
                 [("Administrator", "[[admin_email]]", INK), ("Session type", "Impersonation", INK)]
             )
-        case "approval":
+        case "approval" | "approval_pending":
             agent = rows([("Agent", "[[agent_name]]", INK)])
             # asked_by already contains the complete attribution sentence from
             # NotificationService, and is empty on older queued notifications.
+            # A notice stored before calls existed falls back to the tool list.
+            table_open = (
+                '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+                'border="0" style="table-layout:fixed;border-collapse:collapse">'
+            )
+            if design.panel == "approval":
+                call_rows = (
+                    "[[#account]]" + _detail_row("Account", "[[account]]") + "[[/account]]"
+                    + "[[#fields]]" + _detail_row("[[label]]", "[[value]]") + "[[/fields]]"
+                    + "[[#delegate]]" + _detail_row("Asked by", "[[delegate]], a delegate") + "[[/delegate]]"
+                )
+                call_text = (
+                    "[[#account]]\n  Account: [[account]][[/account]]"
+                    "[[#fields]]\n  [[label]]: [[value]][[/fields]]"
+                    "[[#delegate]]\nAsked by: [[delegate]], a delegate[[/delegate]]"
+                    "[[#more]]\n  [[more]][[/more]]"
+                )
+            else:
+                call_rows = "[[#account]]" + _detail_row("Account", "[[account]]") + "[[/account]]"
+                call_text = "[[#account]]\n  Account: [[account]][[/account]]"
             return Section(
                 '<div style="background:#f7f7f7;border-radius:4px;padding:12px 24px 24px">'
                 + agent.markup
                 + paragraph("[[asked_by]]", "font-size:13px;line-height:32px")
+                + "[[#calls]]"
+                '<div style="margin-top:16px">'
                 + paragraph(
-                    "Requested tools",
-                    f"margin-top:20px;font-size:12px;line-height:16px;color:{MUTED}",
+                    "[[action]] ([[tool]])",
+                    f"font-size:15px;line-height:20px;font-weight:500;color:{INK}",
                 )
-                + f'<code class="tools" style="display:block;margin-top:8px;font:400 13px/24px {MONO};'
-                f'color:{INK};white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere">[[tools]]</code></div>',
-                "Agent: [[agent_name]]\n[[asked_by]]\nRequested tools:\n[[tools]]",
+                + table_open
+                + call_rows
+                + "</table>"
+                + (
+                    "[[#more]]"
+                    + paragraph("[[more]]", "font-size:13px;line-height:20px")
+                    + "[[/more]]"
+                    if design.panel == "approval"
+                    else ""
+                )
+                + "</div>"
+                + "[[/calls]]"
+                + '[[#calls_more]]'
+                + paragraph("- [[calls_more]]", "font-size:13px;line-height:20px")
+                + "[[/calls_more]]"
+                + "[[^calls]]"
+                + paragraph("Waiting on: [[tools]]", "font-size:13px;line-height:20px")
+                + "[[/calls]]"
+                + "</div>",
+                "Agent: [[agent_name]]\n[[asked_by]]"
+                "[[#calls]]\n- [[action]] ([[tool]])"
+                + call_text
+                + "\n[[/calls]]"
+                "[[#calls_more]]\n- [[calls_more]][[/calls_more]]"
+                "[[^calls]]\nWaiting on: [[tools]][[/calls]]",
             )
         case "budget":
             return join_sections(
@@ -235,6 +294,12 @@ def render(design: Design) -> tuple[str, str]:
         If the button does not open, copy this link into your browser:<br>
         <a href="{url}" style="color:{MUTED};text-decoration:underline;word-break:break-all;word-wrap:break-word;overflow-wrap:anywhere">{url}</a>
       </td></tr>"""
+    footer = (
+        f"""
+      <tr><td align="center" style="padding:24px 8px 8px;font:400 12px/18px {SANS};color:{MUTED}">AgenticOS is open source &middot; <a href="https://github.com/vstorm-co/agenticos" style="color:{MUTED};text-decoration:underline">GitHub</a></td></tr>"""
+        if design.panel != "workflow"
+        else ""
+    )
     intro = paragraph(design.intro, "margin-bottom:24px") if design.intro else ""
     note = (
         paragraph(design.note, f"margin-top:24px;font-size:13px;line-height:20px;color:{MUTED}")
@@ -282,7 +347,7 @@ def render(design: Design) -> tuple[str, str]:
       <tr><td class="content" bgcolor="#ffffff" style="border:1px solid {LINE};border-radius:16px;padding:32px;word-wrap:break-word;overflow-wrap:anywhere;font:400 16px/24px {SANS}">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;border-collapse:collapse">
           <tr>
-            <td valign="top" width="60%" style="padding:0 12px 24px 0;border-bottom:1px solid {LINE};font:500 20px/24px {SANS};color:{INK};overflow-wrap:anywhere">[[app_name]]</td>
+            <td valign="top" width="60%" style="padding:0 12px 24px 0;border-bottom:1px solid {LINE};font:500 20px/24px {SANS};color:{INK};overflow-wrap:anywhere"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="32" height="32" bgcolor="#2b2547" style="width:32px;height:32px;border-radius:8px;background:#2b2547"><img src="[[logo_url]]" width="32" height="32" alt="" style="display:block;width:32px;height:32px;border:0;outline:none;text-decoration:none;border-radius:8px"></td><td style="padding-left:10px;font:500 20px/24px {SANS};color:{INK}">[[app_name]]</td></tr></table></td>
             <td valign="top" align="right" style="padding-bottom:24px;border-bottom:1px solid {LINE};font:400 12px/16px {SANS};color:{MUTED}">{escape(design.family)}</td>
           </tr>
         </table>
@@ -292,6 +357,7 @@ def render(design: Design) -> tuple[str, str]:
         {action}
         {note}
       </td></tr>
+      {footer}
       {fallback}
       </table>
       <!--[if mso]></td></tr></table><![endif]-->
@@ -304,6 +370,12 @@ def render(design: Design) -> tuple[str, str]:
     if design.cta:
         parts.append(f"{design.cta}:\n[[{design.url}]]")
     parts.extend([design.note, "[[app_name]]" if design.panel != "workflow" else ""])
+    # The HTML loads the Geist faces from this base URL; the plain part
+    # names the same value so it loses no link the HTML shows. The workflow's
+    # own message carries no project line, but the font value still applies.
+    parts.append("Email fonts: [[email_font_base_url]]/")
+    if design.panel != "workflow":
+        parts.append("AgenticOS is open source: https://github.com/vstorm-co/agenticos")
     text = f"Subject: {design.subject}\n\n" + "\n\n".join(part for part in parts if part) + "\n"
     return "\n".join(line.rstrip() for line in markup.splitlines()) + "\n", text
 

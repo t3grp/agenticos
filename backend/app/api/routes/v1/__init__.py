@@ -97,6 +97,7 @@ from app.api.routes.v1 import (
     a2a,
     agent_messages,
     external_agents,
+    google_chat_webhook,
     mattermost_webhook,
     portability,
     projects,
@@ -388,6 +389,7 @@ v1_router.include_router(
     sharing.project_sharing_router, prefix="/projects", tags=["projects:sharing"]
 )
 v1_router.include_router(teams_webhook.router, prefix="/teams", tags=["teams"])
+v1_router.include_router(google_chat_webhook.router, prefix="/google-chat", tags=["google-chat"])
 
 v1_router.include_router(organizations.router, prefix="/orgs", tags=["organizations"])
 v1_router.include_router(members.router, prefix="/orgs", tags=["members"])

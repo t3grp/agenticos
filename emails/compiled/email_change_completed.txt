@@ -10,3 +10,7 @@ Status: Changed
 If you did not make this change, tell whoever administers this deployment now. They can move the account back to this address.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

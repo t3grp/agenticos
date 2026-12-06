@@ -5,3 +5,7 @@ You are subscribed to [[app_name]] updates
 You will receive product news and updates about working with your agents.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

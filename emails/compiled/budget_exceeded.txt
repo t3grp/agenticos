@@ -13,3 +13,7 @@ Review agent run:
 Review the run and its usage before deciding what to do next.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

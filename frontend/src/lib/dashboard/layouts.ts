@@ -275,19 +275,16 @@ const DEFAULT_SECTIONS: SectionDef[] = [
       { widget: "outcomes", span: "s4", rows: "r4" },
     ],
   },
-  // What a person can act on now. Kept to five cards that are short when there
-  // is nothing to do - an approval queue, the failures, the budgets, the
-  // agent messages waiting on the reader, and the notifications - and the
-  // notifications are the one card everybody sees.
+  // What a person can act on now: three cards that are short when there is
+  // nothing to do. The notifications stay in the bell; a card here listed the
+  // same rows a second time.
   {
     id: "attention",
     titleKey: "attention",
     entries: [
-      { widget: "approvals", span: "s6", rows: "r3" },
-      { widget: "recent-failures", span: "s6", rows: "r3" },
-      { widget: "budget-headroom", span: "s6", rows: "r3" },
-      { widget: "agent-messages", span: "s6", rows: "r3" },
-      { widget: "notifications", span: "s6", rows: "r3" },
+      { widget: "approvals", span: "s4", rows: "r3" },
+      { widget: "recent-failures", span: "s4", rows: "r3" },
+      { widget: "budget-headroom", span: "s4", rows: "r3" },
     ],
   },
   {
@@ -322,9 +319,10 @@ const ME_SECTIONS: SectionDef[] = [
     entries: [
       { widget: "my-summary", span: "s12", rows: "r3" },
       { widget: "conversations", span: "s12", rows: "r3" },
+      // One agents card: "Agents you use most" beside "Your agents" listed the
+      // same agents twice, so the one left is sorted by runs.
       { widget: "projects", span: "s6", rows: "r3" },
-      { widget: "my-top-agents", span: "s6", rows: "r3" },
-      { widget: "my-agents", span: "s12", rows: "r3" },
+      { widget: "my-agents", span: "s6", rows: "r3" },
       { widget: "recent-visuals", span: "s12", rows: "r6" },
     ],
   },

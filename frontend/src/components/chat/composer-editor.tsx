@@ -197,12 +197,12 @@ export function ComposerEditor({
   onKeyDown,
   onPaste,
   placeholder,
-  idle,
   disabled = false,
   readOnly = false,
   enterKeyHint,
   className,
   ref,
+  idle,
 }: {
   value: string;
   mentions: readonly Mentionable[];
@@ -211,14 +211,13 @@ export function ComposerEditor({
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   onPaste?: (event: ClipboardEvent<HTMLDivElement>) => void;
   placeholder: string;
-  /** Shown instead of the placeholder while the box is empty, even when focused. */
-  idle?: ReactNode;
   disabled?: boolean;
   /** Shown, focusable and dimmed, but not editable - the box while a dictation runs. */
   readOnly?: boolean;
   enterKeyHint?: "enter" | "send";
   className?: string;
   ref?: Ref<ComposerEditorHandle>;
+  idle?: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [hosts, setHosts] = useState<ChipHost[]>([]);

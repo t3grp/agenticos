@@ -1,6 +1,9 @@
 ---
-source_sha: "ceb235e6b87b"
+source_sha: "e1d6e7260223"
 ---
+
+---
+source_sha: "ceb235e6b87b"---
 
 # Der Capability-Katalog { #the-capability-catalog }
 
@@ -83,6 +86,10 @@ dass die Aktion fehlgeschlagen ist. Prüfe vor einem erneuten Versuch ihren Stat
 | `permission_denied` | `stop`: Erkläre die Ablehnung. |
 | `transient_failure` | `retry`, wenn das Ergebnis bekannt und ein weiterer Versuch sicher ist; sonst `inspect_execution_status`. |
 | `execution_unknown` | `inspect_execution_status`: Stelle zuerst das Ergebnis der bestehenden Aktion fest. |
+
+Lehnen die Arbeitsbereichsregeln einen Pfad vor der Ausführung ab, gibt das
+Tool `permission_denied` mit `execution: not_started` zurück. Die abgelehnte
+Aktion endet, und der Agent kann der Person den Grund erklären.
 
 Die Suche macht nicht jeden zurückgegebenen Tool-Namen direkt aufrufbar. Ein
 Registrierungsfehler bedeutet, dass das Tool im aktuellen Aufrufkontext nicht
@@ -3133,6 +3140,11 @@ Keine Tools. Legt das aktuelle Datum und die aktuelle Uhrzeit in die Instruktion
 des Agents, damit er aufhört, eines anzunehmen — das Versagen, das dies behebt, ist
 ein Agent, der selbstbewusst über „dieses Quartal“ von seinem Trainingsstand aus
 nachdenkt.
+
+Die Uhrzeit wird einmal beim Start eines Runs gelesen und bleibt für jede Anfrage
+dieses Runs gleich, sodass die Instruktionen Byte für Byte identisch bleiben und
+der Prompt-Cache des Providers über einen langen Run hinweg hält. Die nächste
+Nachricht im Gespräch ist ein neuer Run und liest die Uhrzeit erneut.
 
 | Konfiguration | Standard |  |
 | --- | --- | --- |

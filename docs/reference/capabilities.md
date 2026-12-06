@@ -83,6 +83,10 @@ the action failed. Check its execution status before retrying.
 | `transient_failure` | `retry` when the outcome is known and another attempt is safe; otherwise `inspect_execution_status`. |
 | `execution_unknown` | `inspect_execution_status`: establish the existing action's outcome first. |
 
+If workspace policy refuses a path before dispatch, the tool returns
+`permission_denied` with `execution: not_started`. The refused operation stops,
+and the agent can still explain the refusal to the user.
+
 Discovery does not make every returned tool name directly callable. A registration
 failure says the tool is unavailable in the current invocation context; it does
 not establish missing user permission. The runtime supplies a supported route only
@@ -2802,6 +2806,11 @@ unlinked channel sender, an agent event trigger's delivery) starts none.
 No tools. Puts the current date and time into the agent's instructions, so it
 stops assuming one — the failure this fixes is an agent confidently reasoning
 about "this quarter" from its training cutoff.
+
+The time is read once when a run starts and stays the same for every request
+in that run, so the instructions stay byte-identical and the provider's prompt
+cache holds across a long run. The next message in the conversation is a new
+run and reads the time again.
 
 | Config | Default | |
 |---|---|---|

@@ -1,6 +1,9 @@
 ---
-source_sha: "ceb235e6b87b"
+source_sha: "e1d6e7260223"
 ---
+
+---
+source_sha: "ceb235e6b87b"---
 
 # Katalog capability { #the-capability-catalog }
 
@@ -82,6 +85,10 @@ działanie się nie powiodło. Sprawdź stan wykonania przed ponowną próbą.
 | `permission_denied` | `stop`: wyjaśnij odmowę. |
 | `transient_failure` | `retry`, gdy wynik jest znany, a kolejna próba bezpieczna; w innym przypadku `inspect_execution_status`. |
 | `execution_unknown` | `inspect_execution_status`: najpierw ustal wynik istniejącego działania. |
+
+Jeśli reguła obszaru roboczego odrzuci ścieżkę przed uruchomieniem narzędzia,
+narzędzie zwraca `permission_denied` z `execution: not_started`.
+Operacja zostaje zatrzymana, a agent może wyjaśnić użytkownikowi przyczynę odmowy.
 
 Wyszukanie narzędzia nie sprawia, że każdą zwróconą nazwę można wywołać bezpośrednio.
 Błąd rejestracji oznacza niedostępność narzędzia w bieżącym kontekście wywołania;
@@ -2921,6 +2928,11 @@ niczego nie uruchamia.
 Bez narzędzi. Wstawia bieżącą datę i godzinę do instrukcji agenta, żeby przestał
 ich zgadywać — porażką, którą to naprawia, jest agent pewnie rozumujący o „tym
 kwartale" na podstawie daty odcięcia swojego treningu.
+
+Godzina jest odczytywana raz, na początku runu, i pozostaje taka sama w każdym
+żądaniu tego runu, więc instrukcje są identyczne bajt w bajt, a cache promptu
+dostawcy działa przez cały długi run. Kolejna wiadomość w rozmowie to nowy run,
+który odczytuje godzinę ponownie.
 
 | Konfiguracja | Domyślnie |  |
 | --- | --- | --- |
