@@ -257,7 +257,12 @@ async def update_current_user_preferences(
     Only supplied fields change; no caller-selected user ID is accepted. Open
     consoles synchronize theme/style and in-chat changes apply immediately.
     """
-    changes = UserUpdate.model_validate(data.model_dump(exclude_unset=True))
+    # Only the fields the caller sent, as the agent-context route does: a
+    # hand dump is what `test_update_nulls` guards against, and the service
+    # still runs `writable` over the update itself.
+    changes = UserUpdate.model_validate(
+        {name: getattr(data, name) for name in data.model_fields_set}
+    )
     return await user_service.update(current_user.id, changes)
 
 

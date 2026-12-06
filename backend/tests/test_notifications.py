@@ -36,7 +36,9 @@ from app.agents.capabilities.budget import BudgetScope
 from app.agents.spec import AgentSpec, AlertAudience, AlertSpec, NotificationSpec
 from app.core.config import settings
 from app.core.currency import ReportingQuote
+from app.core.permissions import AuthContext
 from app.db.models.notification import NotificationEventType
+from app.db.models.user import User
 from app.services.email.service import EmailKey
 from app.services.email.templates import render_email
 from app.services.notification_center import (
@@ -1334,8 +1336,15 @@ class TestAnOnlookerReadsOnlyTheAction:
             },
         )
 
+        # The fork's `_render` reads the same split from the reader's context,
+        # not a role string: an operator holds `approvals:decide` at `ALL`, a
+        # member holds it at `OWN` for a run nobody stored as theirs, so the
+        # member reads the onlooker copy and the operator reads the decide one.
         key, context = NotificationDeliveryService(MagicMock())._render(
-            notification, recipient=MagicMock(is_app_admin=False), role=role
+            notification,
+            ctx=AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role=role),
+            recipient=User(id=uuid.uuid4(), email="reader@example.invalid", is_app_admin=False),
+            own_call=False,
         )
 
         assert (key is EmailKey.APPROVAL_PENDING) is pending
