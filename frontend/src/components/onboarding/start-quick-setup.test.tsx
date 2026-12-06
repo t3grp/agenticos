@@ -75,6 +75,24 @@ vi.mock("@/hooks/use-console-experience", () => ({
   }),
 }));
 vi.mock("@/hooks/use-choose-locale", () => ({ useChooseLocale: () => vi.fn() }));
+// The fork ships English only (T3_FORK.md step 5). The language step's
+// tests name other languages, so they run with a second locale stood in;
+// production keeps `locales = ["en"]`.
+vi.mock("@/lib/locales", () => ({
+  locales: ["en", "de"],
+  defaultLocale: "en",
+  retiredLocales: [],
+  hasLocaleChoice: true,
+}));
+vi.mock("@/i18n", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/i18n")>();
+  return {
+    ...actual,
+    getLocaleLabel: (locale: string) =>
+      ({ en: "English", de: "Deutsch" })[locale as "en" | "de"] ?? locale,
+    getLocaleFlag: (locale: string) => ({ en: "🇬🇧", de: "🇩🇪" })[locale as "en" | "de"] ?? "",
+  };
+});
 const warmed = vi.hoisted(() => ({ providers: vi.fn(), tools: vi.fn() }));
 vi.mock("@/hooks/use-model-providers", () => ({
   useModelProfiles: () => ({ profiles: env.profiles, loaded: true }),

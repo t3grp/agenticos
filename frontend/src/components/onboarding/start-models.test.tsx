@@ -186,7 +186,9 @@ it("uses a Vault account, searches the full catalog and saves only the personal 
   await userEvent.click(screen.getByRole("option", { name: /Work account/ }));
   expect(screen.getByText("Using Vault key: Work account")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Browse models" }));
-  expect(screen.getByPlaceholderText("Search models…")).toBeVisible();
+  // The placeholder carries the count once the catalog has loaded (#3730),
+  // so the search is found by its name, as upstream's version does.
+  expect(screen.getByRole("combobox", { name: "Search models…" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Add a key: OpenRouter" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Browse models" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Change/ })).toBeVisible();

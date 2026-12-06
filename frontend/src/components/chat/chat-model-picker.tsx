@@ -286,18 +286,24 @@ export function ChatModelPicker({
       return;
     const modelId = selectedModel.trim();
     if (!modelIdIsWellFormed(provider.id, modelId)) return;
+    // The key the caller picked, not the one this render chose: `pickKey`
+    // sets the draft and applies in the same tick, so `chosenSecretId`
+    // still names the old key here, and matching against it would re-emit
+    // the current profile instead of moving to the new key.
+    const matchesPickedKey = (profile: ModelProfile) =>
+      key === undefined ? matchesKey(profile) : profile.secret_id === key.id;
     const matching = profiles.filter(
       (profile) =>
         profile.provider === providerId &&
         profile.model === modelId &&
-        matchesKey(profile) &&
+        matchesPickedKey(profile) &&
         matchesEndpoint(profile) &&
         matchesRegion(profile),
     );
     if (
       loadingModels &&
       !matching.some(
-        (profile) => matchesKey(profile) && profile.base_url && usableForAgents(profile),
+        (profile) => matchesPickedKey(profile) && profile.base_url && usableForAgents(profile),
       )
     )
       return;
@@ -306,8 +312,9 @@ export function ChatModelPicker({
       current?.provider === provider.id &&
       current.model === modelId &&
       currentEndpointMatches &&
-      (currentProfile ? currentProfile.secret_id === chosenSecretId : chosenSecretId === null) &&
-      (!currentProfile || matchesKey(currentProfile)) &&
+      // Without a profile the agent's own model runs on the first key, so a
+      // key picked for it is a change too.
+      (currentProfile ? matchesPickedKey(currentProfile) : key?.id === effectiveKey?.id) &&
       (currentProfile === undefined || usableForAgents(currentProfile))
     ) {
       onChange(value);
@@ -343,7 +350,7 @@ export function ChatModelPicker({
       setFailure(t("modelHasNoKey", { model: modelId }));
       return;
     }
-    if (matching.some((profile) => matchesKey(profile)) || listingRefuses) {
+    if (matching.some((profile) => matchesPickedKey(profile)) || listingRefuses) {
       setFailure(t("notAChatModel", { model: modelId }));
       return;
     }

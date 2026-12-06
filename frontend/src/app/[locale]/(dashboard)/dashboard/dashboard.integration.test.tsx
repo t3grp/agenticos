@@ -949,7 +949,11 @@ describe("the arrangeable dashboard", () => {
     // preset menu is offered.
     expect(await screen.findByText("dashboard.layoutError.title")).toBeInTheDocument();
     expect(screen.queryByText("dashboard.edit.customize")).not.toBeInTheDocument();
-    expect(screen.queryByText("dashboard.presets.menu")).not.toBeInTheDocument();
+    // The preset menu is now an icon-only chevron behind Customize (upstream
+    // #3730), so it is found by its accessible name, not by text.
+    expect(
+      screen.queryByRole("button", { name: "dashboard.presets.menu" }),
+    ).not.toBeInTheDocument();
     expect(callsTo("/stats/usage")).toHaveLength(0);
     expect(callsTo("/me/dashboard-layout")).toHaveLength(1);
 
@@ -960,7 +964,7 @@ describe("the arrangeable dashboard", () => {
     expect(screen.getByText("dashboard.widgets.runs.title")).toBeInTheDocument();
     expect(screen.queryByText("dashboard.layoutError.title")).not.toBeInTheDocument();
     expect(screen.getByText("dashboard.edit.customize")).toBeInTheDocument();
-    expect(screen.getByText("dashboard.presets.menu")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "dashboard.presets.menu" })).toBeInTheDocument();
     expect(callsTo("/me/dashboard-layout")).toHaveLength(2);
     expect(
       vi.mocked(apiClient.put).mock.calls.some(([path]) => path === "/me/dashboard-layout"),

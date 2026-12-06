@@ -193,7 +193,10 @@ describe("a run history row", () => {
     render(<RunTable runs={[run()]} />);
 
     const statusCell = within(row()).getAllByRole("cell")[0]!;
-    expect(statusCell.querySelector("[title]")).toBeNull();
+    // The reason rides on the cell's own hover. The started-at time inside
+    // the cell carries its own full-date hover, so the check is the cell's
+    // wrapper, not "no titled element anywhere in the cell".
+    expect(statusCell.firstElementChild).not.toHaveAttribute("title");
   });
 
   it("marks a delegated run with the delegation that produced it", () => {

@@ -440,7 +440,7 @@ export function TableGridView({
     if (showSelection)
       tableColumns.unshift({
         key: "__select",
-        className: "bg-card sticky left-0 z-20 w-12 min-w-12 px-3 sm:px-3",
+        className: "bg-card sticky left-0 z-20 w-10 min-w-10 px-1 sm:w-16 sm:min-w-16 sm:px-2",
         header: (
           <Checkbox
             aria-label={tGrid("selectAll")}
@@ -451,35 +451,61 @@ export function TableGridView({
             }
           />
         ),
-        cell: (record) =>
-          canDeleteRecord(record, canEdit) ? (
-            <Checkbox
-              aria-label={tGrid("selectRow")}
-              checked={selected.has(record.id)}
-              onCheckedChange={(on) => toggle(record.id, on === true)}
-            />
-          ) : null,
+        // One gutter, as upstream: the row's number at rest, turning into
+        // its checkbox under the pointer and on every row once any is
+        // ticked, with the open button beside it. A row that cannot be
+        // deleted keeps only its number - never a checkbox for it.
+        cell: (record) => (
+          <div className="flex items-center gap-1">
+            <span className="max-sm:hidden">
+              <RowMarker
+                number={rowNumber.get(record.id) ?? 0}
+                select={
+                  canDeleteRecord(record, canEdit)
+                    ? {
+                        checked: selected.has(record.id),
+                        selecting: chosen.length > 0,
+                        label: tGrid("selectRow"),
+                        onChange: (on) => toggle(record.id, on),
+                      }
+                    : undefined
+                }
+              />
+            </span>
+            {/* Shown with the row's pointer or focus, like the checkbox: one open
+                button per row at rest was a second column of identical icons. */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground touch:opacity-100 size-6 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 max-sm:opacity-100"
+              aria-label={tGrid("openRecord")}
+              title={tGrid("openRecord")}
+              onClick={() => onOpenRecord(record)}
+            >
+              <PanelRightOpen className="size-3.5" />
+            </Button>
+          </div>
+        ),
       });
-    tableColumns.splice(showSelection ? 1 : 0, 0, {
-      key: "__open",
-      className: cn(
-        "bg-card sticky z-20 w-10 min-w-10 px-1 sm:px-1",
-        showSelection ? "left-12" : "left-0",
-      ),
-      header: <span className="sr-only">{tGrid("openRecord")}</span>,
-      cell: (record) => (
-        <Button
-          variant="ghost"
-          size="icon"
-          className="text-muted-foreground size-7"
-          aria-label={tGrid("openRecord")}
-          title={tGrid("openRecord")}
-          onClick={() => onOpenRecord(record)}
-        >
-          <PanelRightOpen className="size-3.5" />
-        </Button>
-      ),
-    });
+    if (!showSelection)
+      // No row can be selected, so the gutter holds only the open button.
+      tableColumns.unshift({
+        key: "__open",
+        className: "bg-card sticky left-0 z-20 w-10 min-w-10 px-1 sm:px-1",
+        header: <span className="sr-only">{tGrid("openRecord")}</span>,
+        cell: (record) => (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground size-7"
+            aria-label={tGrid("openRecord")}
+            title={tGrid("openRecord")}
+            onClick={() => onOpenRecord(record)}
+          >
+            <PanelRightOpen className="size-3.5" />
+          </Button>
+        ),
+      });
     if (onAddColumn)
       tableColumns.push({
         key: "__add",

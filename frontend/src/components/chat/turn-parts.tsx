@@ -293,6 +293,11 @@ export function TurnParts({
                 run,
                 false,
                 previous?.kind === "tools" || previous?.part.type === "thinking",
+                // A fold of thoughts alone is already labelled "Thought about
+                // it": opening it shows them, not a second row saying the
+                // same (#3730). The fork's TurnTrace call dropped this
+                // argument in the 1.110.0 merge.
+                steps === 0,
               );
             }}
           />

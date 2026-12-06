@@ -196,7 +196,11 @@ function InlineBrowser({
           }
           maximizeLabel={t("browserOpenPanel")}
           onMaximize={() => open(streamed.callId, surface)}
-          onOpenPanel={() => open(streamed.callId)}
+          // The panel menu's "Open beside the chat" opens the same browse on
+          // the same surface: without it a computer preview lands in the
+          // Browser pane (#3730 renamed the menu hook and the merge dropped
+          // the surface argument).
+          onOpenPanel={() => open(streamed.callId, surface)}
           newTabHref={streamed.runId ? `/browse/${streamed.runId}/${streamed.callId}` : undefined}
           onComment={onComment}
         />

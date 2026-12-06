@@ -4,6 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AssistantWelcome } from "./assistant-welcome";
 
+// Upstream 1.110 gates the welcome tiles on the reader's permissions, so
+// the welcome reads them through `usePermissions`; the mock stands in for
+// the read, as the sibling suites do, rather than a network round-trip.
+vi.mock("@/hooks/use-permissions", () => ({
+  usePermissions: () => ({ can: () => true }),
+}));
+
 function renderWelcome(page: { path: string; title: string } | null) {
   const onPick = vi.fn();
   render(

@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConsolePresentationContext } from "@/components/settings/console-experience-provider";
@@ -67,6 +66,7 @@ beforeEach(() => {
   waiting.mockReturnValue([]);
   navigation.hiddenItems = [];
   navigation.isLoaded = true;
+  connectionHealth.mockReturnValue({ total: 0 });
   pins.ids = [];
   pins.ready = true;
   questions.mockReturnValue(0);
@@ -595,70 +595,32 @@ it("reports a failed navigation policy and lets the reader retry", () => {
 });
 
 describe("the More row", () => {
-  function renderWithHidden(
-    hiddenNavigation: string[],
-    props: { collapsed?: boolean; onNavigate?: () => void } = {},
-  ) {
-    return render(
-      <ConsolePresentationContext.Provider
-        value={{
-          navigation: ["dashboard", "chat"],
-          hiddenNavigation,
-          dashboardDefault: null,
-          pending: false,
-          desktopInstallPrompt: false,
-          productNotices: false,
-          problem: false,
-        }}
-      >
-        <SidebarNav {...props} />
-      </ConsolePresentationContext.Provider>,
-    );
-  }
-
-  it("lists exactly the hidden pages the reader may open, in the sidebar's order", async () => {
-    // Skills is hidden too, but this reader cannot view skills: the full
+  // Upstream #3730 tests its SidebarMore menu of hidden pages; the fork
+  // never adopted it — the sidebar uses NavMore, a modal popover listing
+  // every visible non-fixed page with pin toggles, and the trigger stays
+  // even when the list is empty. The same intent, through that panel: the
+  // pages the reader may open, in the sidebar's order, and nothing the
+  // reader may not. (Rail name and close-on-navigate are covered by "the
+  // More panel" and the rail tests above.)
+  it("lists exactly the visible pages the reader may open, in the sidebar's order", () => {
+    // Skills is listed too, but this reader cannot view skills: the full
     // sidebar would not have shown it, so More must not either.
     can.mockImplementation((permission) => permission !== Perm.skillsView);
-    renderWithHidden(["skills", "eventSources", "agents"]);
+    render(<SidebarNav />);
 
     expect(screen.queryByRole("link", { name: "agents" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "more" }));
+    openMore();
 
-    const menu = await screen.findByRole("menu");
-    expect(
-      within(menu)
-        .getAllByRole("menuitem")
-        .map((item) => item.textContent),
-    ).toEqual(["agents", "eventSources"]);
-    expect(within(menu).getByRole("menuitem", { name: "agents" })).toHaveAttribute(
+    const links = within(panel())
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(links).toContain("agents");
+    expect(links).toContain("eventSources");
+    expect(links).not.toContain("skills");
+    expect(links.indexOf("agents")).toBeLessThan(links.indexOf("eventSources"));
+    expect(within(panel()).getByRole("link", { name: "agents" })).toHaveAttribute(
       "href",
       "/agents",
     );
-  });
-
-  it("is absent when the reader's selection hides nothing", () => {
-    can.mockReturnValue(true);
-    renderWithHidden([]);
-    expect(screen.queryByRole("button", { name: "more" })).not.toBeInTheDocument();
-  });
-
-  it("is absent when everything hidden is something the reader may not open", () => {
-    can.mockImplementation((permission) => permission !== Perm.skillsView);
-    renderWithHidden(["skills"]);
-    expect(screen.queryByRole("button", { name: "more" })).not.toBeInTheDocument();
-  });
-
-  it("keeps its name on the rail and closes the drawer when a page is chosen", async () => {
-    can.mockReturnValue(true);
-    const onNavigate = vi.fn();
-    renderWithHidden(["agents"], { collapsed: true, onNavigate });
-
-    const trigger = screen.getByRole("button", { name: "more" });
-    expect(trigger).toHaveAttribute("title", "more");
-    expect(trigger).not.toHaveTextContent("more");
-    await userEvent.click(trigger);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "agents" }));
-    expect(onNavigate).toHaveBeenCalledOnce();
   });
 });

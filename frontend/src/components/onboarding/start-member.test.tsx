@@ -33,6 +33,25 @@ vi.mock("@/lib/api-client", () => ({ apiClient: { patch: env.patch } }));
 vi.mock("@/hooks/use-permissions", () => ({
   usePermissions: () => ({ can: (perm: string) => env.perms.includes(perm) }),
 }));
+// The fork ships English only (T3_FORK.md step 5), so the language step
+// offers one button and the reload-in-another-language path has no trigger.
+// These tests exercise that path's wiring, so they run it with a second
+// locale stood in; production keeps `locales = ["en"]`.
+vi.mock("@/lib/locales", () => ({
+  locales: ["en", "pl"],
+  defaultLocale: "en",
+  retiredLocales: [],
+  hasLocaleChoice: true,
+}));
+vi.mock("@/i18n", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/i18n")>();
+  return {
+    ...actual,
+    getLocaleLabel: (locale: string) =>
+      ({ en: "English", pl: "Polski" })[locale as "en" | "pl"] ?? locale,
+    getLocaleFlag: (locale: string) => ({ en: "🇬🇧", pl: "🇵🇱" })[locale as "en" | "pl"] ?? "",
+  };
+});
 vi.mock("@/hooks/use-console-experience", () => ({
   useConsoleExperience: () => ({
     data: {

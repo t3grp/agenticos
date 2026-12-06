@@ -31,6 +31,12 @@ vi.mock("@/hooks/use-agents", () => ({
     refetch: state.refetchAgents,
   }),
 }));
+// The welcome the window renders reads permissions through the direct
+// `@/hooks/use-permissions` import, not the `@/hooks` barrel this file
+// already mocks, so the direct path needs the same stand-in.
+vi.mock("@/hooks/use-permissions", () => ({
+  usePermissions: () => ({ can: () => true }),
+}));
 vi.mock("@/hooks", () => ({
   useAgents: () => ({
     agents: state.agents,
@@ -75,21 +81,10 @@ vi.mock("@/components/chat/chat-container", () => ({
   ),
 }));
 vi.mock("./assistant-history", () => ({
-  AssistantHistory: ({
-    agentId,
-    onClose,
-    onNew,
-  }: {
-    agentId: string;
-    onClose: () => void;
-    onNew: () => void;
-  }) => (
+  AssistantHistory: ({ agentId, onClose }: { agentId: string; onClose: () => void }) => (
     <div data-testid="history" data-agent-id={agentId}>
       <button type="button" onClick={onClose}>
         Close history
-      </button>
-      <button type="button" onClick={onNew}>
-        Start from history
       </button>
     </div>
   ),
@@ -243,20 +238,24 @@ describe("choosing who answers in the floating assistant", () => {
     expect(useChatStore.getState().messages).toEqual([]);
   });
 
-  it("uses the selected agent for history and both new-conversation controls", async () => {
+  it("uses the selected agent for history and the new-conversation control", async () => {
     render(windowTree());
     act(() => scope!.selection.getState().select("a2"));
 
-    await userEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    // History moved into the header's More menu in 1.110 (#3730); the panel's
+    // own start-fresh button went with it, so the header button is the way
+    // to start a new conversation.
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Conversations" }));
     expect(screen.getByTestId("history")).toHaveAttribute("data-agent-id", "a2");
     expect(state.conversationsFor).toHaveBeenLastCalledWith("a2");
 
-    await userEvent.click(screen.getByRole("button", { name: "Start from history" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close history" }));
     expect(screen.queryByTestId("history")).not.toBeInTheDocument();
-    expect(state.startNewChat).toHaveBeenLastCalledWith("a2");
+    expect(state.startNewChat).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
-    expect(state.startNewChat).toHaveBeenCalledTimes(2);
+    expect(state.startNewChat).toHaveBeenCalledTimes(1);
     expect(state.startNewChat).toHaveBeenLastCalledWith("a2");
   });
 
@@ -293,7 +292,7 @@ describe("choosing who answers in the floating assistant", () => {
     expect(screen.getByTestId("chat")).toHaveAttribute("data-send-disabled", "false");
   });
 
-  it("holds an unresolved selection and an empty selection for an explicit choice", () => {
+  it("holds an unresolved selection and an empty selection for an explicit choice", async () => {
     const { unmount } = render(windowTree("not-listed"));
     expect(scope!.selection.getState().selectedAgentId).toBe("not-listed");
     expect(screen.getByTestId("chat")).toHaveAttribute("data-send-disabled", "true");
@@ -301,7 +300,11 @@ describe("choosing who answers in the floating assistant", () => {
 
     render(windowTree(null));
     expect(scope!.selection.getState().selectedAgentId).toBeNull();
-    expect(screen.getByRole("button", { name: "Conversations" })).toBeDisabled();
+    // History lives in the header's More menu now, and the panel only renders
+    // for a selected agent: choosing it with none selected shows no history.
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Conversations" }));
+    expect(screen.queryByTestId("history")).not.toBeInTheDocument();
     expect(screen.getByTestId("chat")).toHaveAttribute("data-send-disabled", "true");
   });
 });

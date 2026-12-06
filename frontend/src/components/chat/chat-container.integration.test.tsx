@@ -543,7 +543,7 @@ describe("the chat container - answering a durable question", () => {
 
     it("sends the header's selected profile without editing the agent or discarding the draft", async () => {
       mount();
-      const composer = await screen.findByRole("textbox", { name: "Type a message..." });
+      const composer = await screen.findByRole("textbox", { name: /^Message / });
       await userEvent.type(composer, "Use the selected model");
       await userEvent.click(
         await screen.findByRole("button", { name: "Choose chat model: Default GPT" }),
@@ -573,7 +573,7 @@ describe("the chat container - answering a durable question", () => {
       );
       await userEvent.click(screen.getByRole("button", { name: /Use agent's model/ }));
       await userEvent.type(
-        screen.getByRole("textbox", { name: "Type a message..." }),
+        screen.getByRole("textbox", { name: /^Message / }),
         "Use the agent default",
       );
       await userEvent.click(screen.getByRole("button", { name: "Send message" }));
@@ -792,11 +792,7 @@ describe("the chat container - answering a durable question", () => {
       );
       useConversationStore.getState().setCurrentConversationId("c-room");
       mount(undefined, client);
-      const directComposer = await screen.findByRole(
-        "textbox",
-        { name: "Type a message..." },
-        SETTLE,
-      );
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
       await userEvent.type(directComposer, "Keep this draft in its converted room");
 
       isRoom = true;
@@ -854,11 +850,7 @@ describe("the chat container - answering a durable question", () => {
         project_id: "p-room",
       } as never);
       mount();
-      const directComposer = await screen.findByRole(
-        "textbox",
-        { name: "Type a message..." },
-        SETTLE,
-      );
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
       await userEvent.type(directComposer, "Keep this question in the new room");
 
       act(() => useConversationStore.getState().setPendingProjectId("p-room"));
@@ -910,11 +902,7 @@ describe("the chat container - answering a durable question", () => {
       });
       vi.mocked(apiClient.post).mockReturnValueOnce(creation as never);
       mount();
-      const directComposer = await screen.findByRole(
-        "textbox",
-        { name: "Type a message..." },
-        SETTLE,
-      );
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
       await userEvent.type(directComposer, "Draft from the selection that left");
       act(() => useConversationStore.getState().setPendingProjectId("p-room"));
       await userEvent.click(await screen.findByRole("button", { name: "New team room" }, SETTLE));
@@ -980,11 +968,7 @@ describe("the chat container - answering a durable question", () => {
       );
       useConversationStore.getState().setCurrentConversationId("c-private");
       mount();
-      const directComposer = await screen.findByRole(
-        "textbox",
-        { name: "Type a message..." },
-        SETTLE,
-      );
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
       await userEvent.type(directComposer, "Private draft for A");
 
       act(() => useConversationStore.getState().setCurrentConversationId("c-room-b"));
@@ -1000,7 +984,7 @@ describe("the chat container - answering a durable question", () => {
       "resets a new-chat draft when its %s owner changes",
       async (boundary) => {
         mount();
-        const before = await screen.findByRole("textbox", { name: "Type a message..." }, SETTLE);
+        const before = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
         await userEvent.type(before, "Only the original identity can see this");
 
         act(() => {
@@ -1014,7 +998,7 @@ describe("the chat container - answering a durable question", () => {
           }
         });
 
-        const after = await screen.findByRole("textbox", { name: "Type a message..." }, SETTLE);
+        const after = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
         expect(after).not.toBe(before);
         expect(messageOf(after)).toBe("");
       },
@@ -3741,7 +3725,7 @@ describe("the chat container - a conversation shared with the reader", () => {
     const read = get.getMockImplementation()!;
     get.mockImplementation((url: string) => {
       if (url === `/conversations/${fork.id}/metadata`) return Promise.resolve(fork);
-      if (url === `/conversations/${fork.id}/messages?latest=true&limit=101`) {
+      if (url === `/conversations/${fork.id}/messages?latest=true&limit=101&top_level_only=true`) {
         return Promise.resolve({
           items: [
             {
@@ -3791,7 +3775,7 @@ describe("the chat container - a conversation shared with the reader", () => {
     const read = get.getMockImplementation()!;
     get.mockImplementation((url: string) => {
       if (url === `/conversations/${id}/metadata`) return pendingMetadata.promise;
-      if (url === `/conversations/${id}/messages?latest=true&limit=101`) {
+      if (url === `/conversations/${id}/messages?latest=true&limit=101&top_level_only=true`) {
         return Promise.resolve({
           items: [
             {
@@ -3864,7 +3848,7 @@ describe("the floating assistant's context submission boundary", () => {
         <ChatContainer agentFixed pageContext={() => current} />
       </QueryClientProvider>,
     );
-    const editor = await screen.findByRole("textbox", { name: "Type a message..." });
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
     await userEvent.type(editor, "Explain this page");
     await userEvent.click(screen.getByRole("button", { name: "Send message" }));
 

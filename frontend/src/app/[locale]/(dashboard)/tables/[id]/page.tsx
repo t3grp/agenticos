@@ -2,7 +2,7 @@
 
 import { TABLE_SYSTEM_COLUMNS } from "@/lib/table-system-columns";
 
-import { use, useState } from "react";
+import { use, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuthStore } from "@/stores/auth-store";
@@ -13,6 +13,7 @@ import {
   List,
   Lock,
   MoreHorizontal,
+  Pencil,
   Plus,
   Save,
   Settings2,
@@ -26,6 +27,7 @@ import { TableIcon as Table2 } from "@/components/icons/product-icons";
 
 import { cn } from "@/lib/utils";
 import { ResourceIcon, ResourceIconPicker } from "@/components/ui/resource-icon";
+import { InlineRename } from "@/components/ui/inline-rename";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { getErrorMessage, schemaDependents } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
@@ -46,6 +48,7 @@ import { ViewSettingsPopover } from "@/components/tables/view-settings-popover";
 import { TableDisplayContext } from "@/components/tables/table-display-context";
 import { DEFAULT_TABLE_DISPLAY, orderedTableColumns } from "@/lib/table-display";
 import type { TableDisplay } from "@/types/tables";
+import { MAX_TABLE_LABEL } from "@/types/tables";
 import { useFormulaProblem } from "@/components/tables/formula-problem";
 import { RecordDetailSheet } from "@/components/tables/record-detail-sheet";
 import { filterable, isComplete } from "@/components/tables/record-filters";
@@ -159,6 +162,7 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
     error,
     changeSchema,
     update: updateMetadata,
+    rename: renameTable,
     archive,
     unarchive,
     invalidate: refreshTable,
@@ -175,6 +179,8 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
 
   const [schemaOpen, setSchemaOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [renamingTable, setRenamingTable] = useState(false);
+  const titleField = useRef<HTMLInputElement>(null);
   const [triggersOpen, setTriggersOpen] = useState(false);
   const [archivingTable, setArchivingTable] = useState(false);
   // What the Add record form opens with - null while it is closed. Each opening
@@ -431,7 +437,21 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         className="mb-4"
-        title={table.name}
+        title={
+          canManage ? (
+            <InlineRename
+              value={table.name}
+              maxLength={MAX_TABLE_LABEL}
+              onRename={(name) => renameTable.mutateAsync(name)}
+              editing={renamingTable}
+              onEditingChange={setRenamingTable}
+              fieldRef={titleField}
+            />
+          ) : (
+            table.name
+          )
+        }
+        compactTitle={table.name}
         icon={
           canManage ? (
             <ResourceIconPicker
@@ -496,10 +516,25 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent
+                align="end"
+                // "Rename" opens the title as a field: focus goes there, not
+                // back to this menu's button, which would close it at once.
+                onCloseAutoFocus={(event) => {
+                  if (!titleField.current) return;
+                  event.preventDefault();
+                  titleField.current.focus();
+                }}
+              >
                 {!taskBoard && (
                   <DropdownMenuItem onClick={() => setShareOpen(true)}>
                     <Share2 className="h-4 w-4" /> {t("share")}
+                  </DropdownMenuItem>
+                )}
+
+                {canManage && (
+                  <DropdownMenuItem onSelect={() => setRenamingTable(true)}>
+                    <Pencil className="h-4 w-4" /> {tc("rename")}
                   </DropdownMenuItem>
                 )}
 

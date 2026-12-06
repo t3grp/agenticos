@@ -214,7 +214,9 @@ it("mounts the native renderer in the desktop console", () => {
 });
 
 it("offers no maximise action for a docked remote browse", async () => {
-  useBrowserPanelStore.setState({ openCallId: "c1" });
+  // The panel only mounts for a chosen surface; opening the call the usual
+  // way names it "browser", where the docked panel used to offer Maximise.
+  useBrowserPanelStore.getState().open("c1");
   render(<BrowserPanel browses={[browse()]} />);
   await userEvent.click(screen.getByRole("button", { name: "Browser options" }));
   expect(screen.queryByRole("menuitem", { name: "Maximize" })).toBeNull();

@@ -124,8 +124,11 @@ function ScopedApprovalsTab({ period, onFocusRun, periodControl }: ApprovalsTabP
   return (
     <>
       <ListCard
+        namedByPage
         fill
         title={t("approvalsTitle")}
+        // An empty queue with no record says so once, in the body; a count of
+        // "Nothing waiting" over "No approvals pending" said it twice.
         counted={
           isLoading || history.isLoading
             ? null
@@ -133,26 +136,24 @@ function ScopedApprovalsTab({ period, onFocusRun, periodControl }: ApprovalsTabP
               ? undefined
               : t("approvalsCounted", { waiting: total + stepQueue.total, decided: history.total })
         }
-        controls={
-          <div className="flex flex-wrap items-center gap-2">
-            {periodControl}
-            <ExportMenu
-              permission={Perm.approvalsDecide}
-              endpoint="/approvals/export"
-              kind="approvals"
-              // Every status the table shows, queue and record alike - absent, the
-              // route exports the pending queue alone. Pairs, because the
-              // parameter repeats.
-              params={[
-                ["status", "pending"],
-                ["status", "approved"],
-                ["status", "rejected"],
-                ["status", "expired"],
-              ]}
-              rangeParams={{ from: "created_from", to: "created_to" }}
-              range={range}
-            />
-          </div>
+        controls={periodControl}
+        action={
+          <ExportMenu
+            permission={Perm.approvalsDecide}
+            endpoint="/approvals/export"
+            kind="approvals"
+            // Every status the table shows, queue and record alike - absent, the
+            // route exports the pending queue alone. Pairs, because the
+            // parameter repeats.
+            params={[
+              ["status", "pending"],
+              ["status", "approved"],
+              ["status", "rejected"],
+              ["status", "expired"],
+            ]}
+            rangeParams={{ from: "created_from", to: "created_to" }}
+            range={range}
+          />
         }
         contentClassName="p-0"
       >

@@ -658,8 +658,14 @@ describe("signing out", () => {
     });
 
     expect(apiClient.post).toHaveBeenCalledTimes(2);
-    expect(apiClient.post).toHaveBeenNthCalledWith(1, "/auth/logout");
-    expect(apiClient.post).toHaveBeenNthCalledWith(2, "/auth/logout");
+    // Sign-out carries a deadline signal (upstream #3730): a stalled lock
+    // must not leave Sign out doing nothing at all.
+    expect(apiClient.post).toHaveBeenNthCalledWith(1, "/auth/logout", undefined, {
+      signal: expect.any(AbortSignal),
+    });
+    expect(apiClient.post).toHaveBeenNthCalledWith(2, "/auth/logout", undefined, {
+      signal: expect.any(AbortSignal),
+    });
     expect(clearTimer).toHaveBeenCalledTimes(1);
     expect(result.current.isAuthenticated).toBe(false);
     expect(useAuthStore.getState().user).toBeNull();

@@ -55,10 +55,11 @@ describe("ResourceUnavailable", () => {
 });
 
 describe("PageNotFound", () => {
-  it("leads back to Overview, by the sidebar's name for it, or back a step", () => {
+  it("leads back to Home, by the sidebar's name for it, or back a step", () => {
     render(<PageNotFound />);
     expect(screen.getByText("Page not found")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/dashboard");
+    // The fork's sidebar names the dashboard "Home"; upstream calls it "Overview".
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
     fireEvent.click(screen.getByRole("button", { name: "Go back" }));
     expect(back).toHaveBeenCalledOnce();
   });

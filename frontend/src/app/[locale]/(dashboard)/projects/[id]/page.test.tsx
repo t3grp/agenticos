@@ -198,7 +198,10 @@ describe("a project that is gone or private", () => {
   it("offers the way back to the project list instead of a bare error", async () => {
     projectError = new ApiError(404, "Project not found");
     await mount(<ProjectPage params={Promise.resolve({ id: "p-gone" })} />);
-    expect(await screen.findByRole("link", { name: "All projects" })).toHaveAttribute(
+    // The fork's nav label for the project list is "Projects", not upstream's
+    // renamed "All projects" (see resource-unavailable.test.tsx: nav.dashboard
+    // is likewise "Home" here, not upstream's "Overview").
+    expect(await screen.findByRole("link", { name: "Projects" })).toHaveAttribute(
       "href",
       expect.stringMatching(/\/projects$/),
     );
