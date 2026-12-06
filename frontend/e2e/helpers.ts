@@ -465,7 +465,18 @@ export async function openAgent(page: Page, name: string): Promise<void> {
  * simply is not mounted, which reads like the control was removed.
  */
 export async function openBuilderTab(page: Page, name: string): Promise<void> {
-  await page.getByRole("tab", { name, exact: true }).click();
+  const tab = page.getByRole("tab", { name, exact: true });
+  // On a phone the Builder hides its tab list (#3779) and opens on Build, so
+  // there is no tab to click; a caller asking for another tab there has no
+  // control to reach it with. Waiting first, so a tab list still mounting on
+  // a desktop is not mistaken for a phone's hidden one.
+  try {
+    await tab.waitFor({ state: "visible", timeout: 5000 });
+  } catch {
+    if (name !== "Build") throw new Error(`Builder tab ${name} has no control on a phone`);
+    return;
+  }
+  await tab.click();
 }
 
 /** The Builder's own word for "what is on screen is not what the server holds". */

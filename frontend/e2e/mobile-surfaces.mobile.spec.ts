@@ -197,7 +197,6 @@ for (const platform of ["ios", "android"] as const) {
         path: test.info().outputPath("appearance-phone-preview.png"),
         animations: "disabled",
       });
-      await page.goto("/settings/notifications");
       await page.setViewportSize({ width: 320, height: 844 });
       const section = page.getByRole("button", { name: "Section: Profile" });
       await expectTouchTarget(section);

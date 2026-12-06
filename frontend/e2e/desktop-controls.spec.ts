@@ -394,7 +394,6 @@ test.describe("desktop pointer controls", () => {
         expect(geometry.rightGap).toBe(geometry.rail);
       };
       const resize = panel.getByRole("separator", { name: "Resize workspace" });
-      const maximize = panel.getByRole("button", { name: "Expand workspace", exact: true });
       await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(55, 1);
       const initialFiles = (await dockGeometry()).files;
       await expectDocked(initialFiles);
@@ -407,10 +406,9 @@ test.describe("desktop pointer controls", () => {
       await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(59, 0.5);
       const resizedFiles = (await dockGeometry()).files;
       await expectDocked(resizedFiles);
-      await clickCenter(page, maximize);
-      await expect.poll(async () => (await panel.boundingBox())?.width).toBe(1680);
-      await clickCenter(page, panel.getByRole("button", { name: "Dock workspace" }));
-      await expectDocked(resizedFiles);
+      // Upstream #3730 removed the panel's fullscreen: there is no Expand
+      // control to offer, and none to dock back from.
+      await expect(panel.getByRole("button", { name: "Expand workspace" })).toHaveCount(0);
 
       await resize.press("Home");
       await expect.poll(async () => (await dockGeometry()).percentage).toBeCloseTo(35, 1);

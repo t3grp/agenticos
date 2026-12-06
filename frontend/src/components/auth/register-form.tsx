@@ -138,17 +138,6 @@ export function RegisterForm() {
       {invitation && <InvitationBanner invitation={invitation} action="signUp" />}
       <div className="space-y-2">
         <AuthHeading>{t.rich("createHeading", { em: (chunks) => <em>{chunks}</em> })}</AuthHeading>
-        <p className="text-foreground/65 text-sm">
-          {t("hasAccount")}{" "}
-          <Link
-            href={
-              returnTo ? `${ROUTES.LOGIN}?returnTo=${encodeURIComponent(returnTo)}` : ROUTES.LOGIN
-            }
-            className="text-foreground hover:text-foreground/80 font-medium underline-offset-4 hover:underline"
-          >
-            {t("login")}
-          </Link>
-        </p>
       </div>
 
       {!invitation && <SignupPolicyNotice invited={invited} />}

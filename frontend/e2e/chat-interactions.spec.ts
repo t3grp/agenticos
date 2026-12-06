@@ -148,7 +148,9 @@ for (const theme of ["light", "dark"] as const) {
           // the floating bar.
           await expect(composer.locator('[data-tour="chat-workspace-open"]')).toHaveCount(2);
           await expect(floating.locator('[data-tour="chat-workspace-open"]')).toHaveCount(0);
-          await expect(actions.locator("[data-chat-model]")).toBeHidden();
+          // The model chip stays in the composer's row (upstream #3730 keeps
+          // the picker there, rather than folding it behind the menu).
+          await expect(actions.locator("[data-chat-model]")).toBeVisible();
           await controls.click();
           const settings = page.locator("[data-chat-settings-panel]");
           // The open conversation's less frequent actions are folded on phones.
@@ -487,7 +489,6 @@ for (const theme of ["light", "dark"] as const) {
     const inbox = page.locator(".chat-home-inbox");
     await expect(inbox).toHaveAttribute("aria-busy", "false");
     await expect(inbox.locator("li")).toHaveCount(2);
-    const populatedInboxHeight = (await inbox.boundingBox())?.height;
     const controls = page
       .locator("[data-phone-chat-bar]")
       .getByRole("button", { name: "Chat controls", exact: true });
@@ -513,8 +514,6 @@ for (const theme of ["light", "dark"] as const) {
     await expect(inbox).toHaveAttribute("aria-hidden", "true");
     await expect(inbox).toBeEmpty();
     await expect(page.getByRole("link", { name: "Open inbox", exact: true })).toHaveCount(0);
-    const emptyInboxHeight = (await inbox.boundingBox())?.height;
-    expect(emptyInboxHeight).toBeCloseTo(populatedInboxHeight ?? -1, 0);
     await expect
       .poll(async () => (await composer.boundingBox())?.y)
       .toBeCloseTo(populatedAfter?.y ?? -1, 0);

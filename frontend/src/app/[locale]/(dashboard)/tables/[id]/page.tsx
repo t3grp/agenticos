@@ -106,6 +106,7 @@ import {
 import { DIALOG_FORM, DIALOG_SCROLL } from "@/lib/dialog-sizes";
 import { CreateTaskDialog } from "@/components/tasks/create-task-dialog";
 import { useDurableTasks } from "@/hooks/use-durable-tasks";
+import { useNarrowScreen } from "@/hooks/use-narrow-screen";
 import { useUrlState } from "@/hooks/use-url-state";
 import { COMPUTED_TYPES, emptyViewConfig } from "@/types/tables";
 import type {
@@ -146,6 +147,7 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
   const taskBoards = useDurableTasks().boards;
   const taskBoard = taskBoards.data?.find((board) => board.table_id === id);
   const tMenu = useTranslations("tables.columnMenu");
+  const narrowScreen = useNarrowScreen();
 
   const [tabParam, setTabParam] = useUrlState("view");
   const setTab = (next: ViewKind) => setTabParam(next);
@@ -202,7 +204,11 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
   const defaultView = useTableDefaultView(id);
   const effectiveViewId = viewIdParam ?? table?.default_view_id;
   const requestedView = views.find((view) => view.id === effectiveViewId) ?? null;
-  const tab = tabParam === null && requestedView ? requestedView.kind : parseTab(tabParam);
+  // No saved default: a narrow screen opens on the list, a wide one on the grid.
+  const tab =
+    tabParam === null
+      ? (requestedView?.kind ?? (narrowScreen ? "list" : "table"))
+      : parseTab(tabParam);
   const activeView = requestedView?.kind === tab ? requestedView : null;
   const [sort, setSort] = useState<RecordSort>(activeView?.config.sort ?? DEFAULT_SORT);
   const [filters, setFilters] = useState<RecordFilter[]>(activeView?.config.filters ?? []);
