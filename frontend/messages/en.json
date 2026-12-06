@@ -89,7 +89,17 @@
     "promoteUserNamed": "Give {email} deployment administration?",
     "promoteGrantsEveryTenant": "They gain every /admin page and every permission in every organization on this deployment, including ones they are not a member of.",
     "sessions": "Sessions",
-    "sessionsCouldNotBeRead": "The sessions could not be read."
+    "sessionsCouldNotBeRead": "The sessions could not be read.",
+    "unconfirmed": "Unconfirmed",
+    "emailAddressStatus": "Email address",
+    "emailNotConfirmed": "Not confirmed yet",
+    "emailConfirmedAt": "Confirmed {date}",
+    "markEmailConfirmed": "Mark address confirmed",
+    "markEmailUnconfirmed": "Mark address unconfirmed",
+    "markEmailUnconfirmedNamed": "Mark {email} unconfirmed?",
+    "markEmailUnconfirmedHint": "The next sign-in link this person opens then counts as the first confirmation of the address. That confirmation pauses the routines, triggers, watches and MCP connections that run as the account until the person reviews them.",
+    "emailMarkedConfirmed": "Address marked confirmed",
+    "emailMarkedUnconfirmed": "Address marked unconfirmed"
   },
   "environmentConnection": {
     "needsSandbox": "Choose a service connection and the desktop runtime in this agent’s Sandbox settings.",
@@ -537,6 +547,23 @@
     "runFailed": "Failed",
     "runGuardrailBlocked": "Blocked by guardrail",
     "runLoopStopped": "Stopped: looping",
+    "runPartial": "Partial",
+    "partialReason": {
+      "request_limit": "It reached its request limit and wrapped up with what it had.",
+      "tool_calls_limit": "It reached its tool-call budget and wrapped up with what it had.",
+      "goal_unmet": "Its goal was not reached.",
+      "unverified": "A required check did not run."
+    },
+    "toolBudgets": {
+      "empty": "No tool has its own limit.",
+      "tool": "Tool",
+      "choose": "Choose a tool",
+      "calls": "Most calls",
+      "callsFor": "Most calls for {tool}",
+      "add": "Add limit",
+      "remove": "Remove limit for {tool}",
+      "invalid": "Enter a whole number of at least 1. The previous limit still applies."
+    },
     "runRunning": "Running",
     "runningThemOneAt": "Running them one at a time makes a conversation easier to follow, and easier to approve.",
     "runs": "Runs",
@@ -1316,7 +1343,8 @@
       "success": "Signed in",
       "successHint": "Redirecting to your workspace…",
       "verifying": "Signing you in…",
-      "verifyingHint": "Hold tight while we verify your magic link."
+      "verifyingHint": "Hold tight while we verify your magic link.",
+      "passwordCleared": "Your email address is confirmed. A password set on this account before it no longer works, and other sessions and keys were ended: set a new password by resetting it."
     },
     "n8Chars": "8+ chars",
     "n8Chars2": "8+ chars",
@@ -1389,7 +1417,10 @@
       "confirmHeading": "Cancel the email address change?",
       "confirmHint": "Your account keeps this address. The link works once.",
       "confirm": "Cancel the change"
-    }
+    },
+    "confirmEmailHeading": "Confirm your <em>address.</em>",
+    "confirmEmailSent": "We sent a sign-in link to <strong>{email}</strong>. Open it to confirm your address and sign in.",
+    "confirmEmailToContinue": "Your email address is not confirmed yet. Sign in with your password and we will send a sign-in link to it. Opening the link confirms your address."
   },
   "billing": {
     "description": "Manage your subscription for {org}.",
@@ -2230,6 +2261,8 @@
       "drawVisual": "Drew a visual",
       "revisingVisual": "Revising a visual",
       "reviseVisual": "Revised a visual",
+      "listingVisuals": "Listing visuals",
+      "listVisuals": "List visuals",
       "readingVisual": "Reading a visual",
       "readVisual": "Read a visual",
       "previewingVisual": "Previewing a visual",
@@ -3953,6 +3986,7 @@
           "awaiting_approval": "Awaiting approval",
           "budget_exceeded": "Budget exceeded",
           "completed": "Completed",
+          "partial": "Partial answer",
           "failed": "Failed",
           "other": "Running or cancelled"
         },
@@ -3989,6 +4023,7 @@
           "title": "No failures"
         },
         "failed": "failed",
+        "partial": "partial answer",
         "open": "Open runs",
         "title": "Recent failures",
         "unknownAgent": "Unknown agent",
@@ -4184,6 +4219,7 @@
         "fired": "fired",
         "succeeded": "ok",
         "ratedDown": "rated down",
+        "partial": "partial answer",
         "status": {
           "failed": "failed",
           "budget_exceeded": "over budget",
@@ -4873,7 +4909,8 @@
     "sessionExpired": "Session expired",
     "unexpected": "An unexpected error occurred",
     "uploadFailed": "Upload failed",
-    "releaseCheckUnavailable": "Could not check for a new release. Try again later."
+    "releaseCheckUnavailable": "Could not check for a new release. Try again later.",
+    "emailConfirmationRequired": "Confirm your email address to continue. Open the sign-in link sent to it."
   },
   "files": {
     "couldNotBeFetched": "That file could not be fetched",
@@ -5312,7 +5349,9 @@
     "blockedMissingSettings": "Fill in the missing settings first.",
     "blockedRunTest": "Run the test first; saving unlocks once it passes.",
     "deploymentWideCollection": "Every organization (deployment-wide)",
-    "deploymentWideCollectionHint": "Belongs to the deployment, not to an organization: every organization can search it. It can only use deployment-wide connections and keyless providers, and no Vault keys."
+    "deploymentWideCollectionHint": "Belongs to the deployment, not to an organization: every organization can search it. It can only use deployment-wide connections and keyless providers, and no Vault keys.",
+    "editDetails": "Edit details",
+    "editDetailsBody": "Rename the knowledge base or change its description. Nothing already indexed changes."
   },
   "knowledgeBases": {
     "active": "Active",
@@ -6843,7 +6882,7 @@
       },
       "workflows-runs": {
         "title": "Every workflow's runs",
-        "body": "What ran, across every workflow you can see, newest first. Narrow it to failed runs, to test runs of drafts or to what one trigger started. Open a run to see each step's data, retry it from the step that failed, or bring its data into the editor."
+        "body": "Newest runs across the workflows you can see. Filter by status, version, or trigger. Open or copy a run ID, or follow the originating run in Started by."
       },
       "workflow-stats": {
         "title": "How it has been going",
@@ -6851,7 +6890,7 @@
       },
       "workflow-run-history": {
         "title": "Its runs",
-        "body": "Every run of this workflow, newest first. Narrow it to failed runs or to test runs, and open one to see each step's data or retry it from the step that failed."
+        "body": "Every run of this workflow, newest first. Open or copy a run ID, or follow the originating run in Started by. Open a run to inspect its steps or retry from the step that failed."
       },
       "workflow-logs": {
         "title": "Its log",
@@ -7265,6 +7304,10 @@
         "title": "Choose your organization",
         "body": "The name here is the organization you're working in. Open the menu to switch organizations, manage them or create another. Agents, knowledge and activity follow your selection."
       },
+      "workflow-run-id": {
+        "title": "Identify this run",
+        "body": "Copy the full run ID to look up this run in logs or share it with someone on your team."
+      },
       "workflow-run-questions": {
         "title": "Answer the agent",
         "body": "An agent in this workflow can ask for clarification. Answer here to continue its saved conversation and let the workflow proceed."
@@ -7599,6 +7642,10 @@
       "chat-environments": {
         "title": "Open a live environment",
         "body": "Open Browser or Desktop from the workspace menu, then choose Open environment. You can use it before asking the agent. Closing the panel keeps the session; End environment releases it."
+      },
+      "skill-improvement-mode": {
+        "title": "Step by step or search",
+        "body": "Step by step proposes edits once per attempt. Search variants writes many versions of the skill text, scores them on one agent's training questions and brings the best to Changes."
       }
     },
     "chooseLanguage": "Language",
@@ -7747,6 +7794,7 @@
       },
       "cancel": "Cancel",
       "runColumns": {
+        "id": "Run ID",
         "status": "Status",
         "mode": "Version",
         "trigger": "Started by",
@@ -8071,7 +8119,9 @@
       "stepFailRun": "Fail the run",
       "stepResolved": "Step resolved",
       "runStepFinishedLate": "Finished after the run stopped.",
-      "runRetryOf": "Retries",
+      "runRetryOf": "Retry of <run>{id}</run>",
+      "runCopyId": "Copy full ID for run {id}",
+      "runStartedBy": "Started by {trigger}",
       "runDebug": "Debug in editor",
       "runSeeInLogs": "See in Logs",
       "runDebugPinned": "{count, plural, =0 {Nothing to pin from this run} one {Pinned # step's data from the run} other {Pinned # steps' data from the run}}",
@@ -8116,11 +8166,10 @@
         "30d": "Last 30 days"
       },
       "runCausedBy": {
-        "workflow_call": "Called by",
-        "workflow_failed": "Started by the failure of",
-        "other": "Started by"
+        "workflow_call": "Called by <run>{name}</run>",
+        "workflow_failed": "Started by the failure of <run>{name}</run>",
+        "other": "{trigger} · <run>{name}</run>"
       },
-      "runCausedByHidden": "a run you cannot open",
       "runOpenCalled": "Open run {id}",
       "liveRunStale": "The graph changed since the last test run.",
       "moreActions": "More",
@@ -8572,7 +8621,9 @@
       "passwordSignInTitle": "Sign-in methods",
       "passwordSignInHint": "Local sign-in includes passwords, account registration, password recovery and email sign-in links. Configure an identity provider before turning it off.",
       "passwordSignInEnabled": "Allow local sign-in",
-      "passwordSignInForced": "The operator recovery override currently enables local sign-in."
+      "passwordSignInForced": "The operator recovery override currently enables local sign-in.",
+      "emailConfirmationRequired": "Require confirmed email addresses",
+      "emailConfirmationRequiredHint": "When on, an account whose address is not confirmed cannot sign in or use the API until it opens the sign-in link mailed to it. Application administrators are exempt. Mark the people you know as confirmed in the users list first. When you enable this setting, the deployment sends you a test email."
     },
     "agentDetail": {
       "perMonth": "${amount} per month"
@@ -8652,6 +8703,8 @@
       "loopGuardHint": "A run that keeps making the same calls is told to change approach, and stopped if it goes on - with the reason, before the steps or the budget run out.",
       "loopRepeats": "Identical calls in a row",
       "loopCycles": "Cycle repeats",
+      "loopWithinResponse": "Also catch loops inside one response",
+      "loopWithinResponseHint": "Catches the same call made many times at once, or a repeated passage. The first one is a warning; the next loop stops the run.",
       "mcpServers": "MCP servers",
       "mcpServersDescription": "External tools this agent may call, from <servers>the catalog</servers>. Bind a server to the organization's account, which answers for everybody, or to each person's own account, which they connect themselves. A member's connection is never bound directly - an agent everyone runs cannot depend on whose credential is behind it.",
       "model": "Model",
@@ -9072,7 +9125,8 @@
       "settings": "Settings",
       "uploadOptions": "Upload options",
       "uploadWithDifferentSettings": "Upload with different settings…",
-      "retryDocumentHint": "Retries with the current knowledge-base settings and pending upload changes. Provider costs may apply."
+      "retryDocumentHint": "Retries with the current knowledge-base settings and pending upload changes. Provider costs may apply.",
+      "editDetails": "Edit details"
     },
     "mcp-servers": {
       "catalogCompiledIntoBackend": "The catalog is compiled into the backend, and nobody has added a server of their own. An empty list here means this deployment ships none.",
@@ -9373,6 +9427,8 @@
       "personFilter": "Filter by person",
       "previousRun": "Previous run",
       "problemsOnly": "Problems",
+      "partialOnly": "Partial answers",
+      "wholeOnly": "Completed in full",
       "providerColumn": "Provider",
       "queueCouldNotBeRead": "The approvals queue could not be read",
       "ratedDown": "Rated down",
@@ -13144,6 +13200,7 @@
         "run_failed": "The run did not finish successfully. Review Activity before retrying.",
         "run_budget": "The run stopped on a spending limit. Review its budget and Activity.",
         "run_guardrail": "A guardrail stopped the run. Review Activity and its policy.",
+        "run_partial": "The run finished with a partial answer: {reason, select, request_limit {it reached its step limit} tool_calls_limit {it reached its tool-call limit} goal_unmet {it did not meet its goal} unverified {its work was not verified} other {see Activity for why}}.",
         "trigger_auto_stopped": "Paused automatically after {failures, plural, one {# unsuccessful execution} other {# unsuccessful executions}}. Review Activity and resume when ready.",
         "computer_start_failed": "Three attempts to start on its computer failed before model admission. Review the failure before resuming.",
         "review_sources": "Review this routine's sources in its settings before running it again.",
@@ -13209,7 +13266,8 @@
         "secret_updated": "A vault secret was updated.",
         "secret_deleted": "A vault secret was deleted.",
         "sandbox_connection_created": "A sandbox connection was created.",
-        "sandbox_connection_deleted": "A sandbox connection was deleted."
+        "sandbox_connection_deleted": "A sandbox connection was deleted.",
+        "admin_user_email_confirmation": "An administrator changed whether a user's email address is confirmed."
       },
       "securityEventOther": "A privileged action was recorded: {action}",
       "backgroundTaskPaused": "Background jobs of the kind {kind} are paused{scoped, select, yes { for {organization}} other {}}: {reason}. Resume them on the Background jobs page once the cause is fixed.",
@@ -15833,6 +15891,30 @@
       "example2": "Update the agreed project report without running commands",
       "needs": "Current access to the project and its files. Command execution separately needs Sandbox and an available executor.",
       "never": "Selecting context does not move the chat, mount files into the agent workspace or grant command execution. Access and approvals still apply."
+    },
+    "run_limits": {
+      "name": "Run limits",
+      "does": "Lets the agent give an answer with what it has when it reaches its step limit, tells it how many steps are left, and can cap how often it uses a tool.",
+      "example1": "A research agent that must answer within 20 steps instead of stopping with an error",
+      "example2": "A tool that sends email, limited to 3 calls per run",
+      "needs": "Nothing extra.",
+      "never": "Never raises the step limit or hides an answer; a capped tool call is refused and the agent is told."
+    },
+    "require_verification": {
+      "name": "Require verification",
+      "does": "Sends an agent that edited code in its sandbox back to run the tests before it may end, and records the run as unverified when no check passed.",
+      "example1": "A coding agent that must run the test suite after every fix",
+      "example2": "A maintenance agent whose answer is only trusted once the build passes",
+      "needs": "The Sandbox capability on a connection with shell commands allowed.",
+      "never": "Never runs a command itself and never hides a failing run; edits an external coding harness makes are not seen."
+    },
+    "completion_check": {
+      "name": "Completion check",
+      "does": "Checks an unattended run's answer against your criteria before it may end, and sends the agent back with what is missing.",
+      "example1": "A nightly report agent whose answer must name every customer and quote totals in euros",
+      "example2": "An intake routine that must not finish without a source for each claim",
+      "needs": "For the check, a judge model and its reasoning effort. Used on API, schedule and workflow runs, not in chat.",
+      "never": "Never blocks a run: a judge that cannot answer leaves the answer as it is, marked unverified. A judge at low effort refuses correct answers."
     }
   },
   "capabilityCategories": {
@@ -16253,6 +16335,10 @@
         "title": "Size limit",
         "description": "Size at or above which a return is reduced. Characters by default; estimated tokens when 'over tokens' is set, where it defaults to 15,000"
       },
+      "pack_threshold": {
+        "title": "Pack above",
+        "description": "For 'pack': characters above which a result from an earlier turn is sent as an excerpt and a handle the model can read it back with, once the provider's cache has expired. Below the size limit"
+      },
       "over_tokens": {
         "title": "Measure in tokens",
         "description": "Measure the threshold in estimated tokens rather than characters"
@@ -16630,6 +16716,48 @@
       "platform_tools": {
         "title": "Forward platform tools",
         "description": "Allow this native runtime to call the tools already admitted to this AgenticOS run. Platform permissions, budgets, approvals and result screening still apply. Requires the initiating member's private approved computer."
+      }
+    },
+    "run_limits": {
+      "report_remaining": {
+        "title": "Tell the model what is left",
+        "description": "On every request, tell the model how many steps it has left, so it plans its work and answers before the limit"
+      },
+      "total_tool_calls": {
+        "title": "Most tool calls in total",
+        "description": "The most tool calls one run may make. A call past it is refused. Unset for no limit"
+      },
+      "per_tool": {
+        "title": "Most calls per tool",
+        "description": "The most calls one run may make to a tool, by the tool's id - for a costly tool or one that acts on the world. A call past it is refused"
+      }
+    },
+    "require_verification": {
+      "max_attempts": {
+        "title": "Times to send it back",
+        "description": "How many times one run is sent back to test its edits before it may end"
+      }
+    },
+    "completion_check": {
+      "criteria": {
+        "title": "Completion criteria",
+        "description": "What every finished answer must have, such as a total with its currency or a source for each claim. The judge also reads the request itself. Required to publish when the check is on"
+      },
+      "refine_rounds": {
+        "title": "Review rounds",
+        "description": "How many times the agent reviews and revises its answer before it ends. 0 for none"
+      },
+      "goal": {
+        "title": "Check against the criteria",
+        "description": "Have a judge model check the answer against the criteria, and send the agent back with what remains until it passes or the retries run out"
+      },
+      "model_profile_id": {
+        "title": "Judge model",
+        "description": "The model that judges the answer. Required to publish when the check is on. Its calls are metered like the agent's own"
+      },
+      "effort": {
+        "title": "Judge effort",
+        "description": "How hard the judge reasons. Required to publish when the check is on: a judge at low effort refuses correct answers"
       }
     }
   },
@@ -20906,7 +21034,23 @@
       "reads": "{runs, plural, =1 {It reads 1 answer that loaded this line and was rated down or failed.} other {It reads # answers that loaded this line and were rated down or failed.}} {agents, plural, =1 {The line serves 1 agent.} other {The line serves # agents.}}",
       "usageUnknown": "{count, plural, =1 {1 answer is from before skill loads were recorded and is not read.} other {# answers are from before skill loads were recorded and are not read.}}",
       "checkNamedLater": "Before the changes are checked, each agent they run on is named, and the ones they cannot run on, with the reason.",
-      "noEvidence": "No answer that loaded this line was rated down or failed yet, so there is nothing to learn from. Rate down an answer in chat where an agent used this skill, then start again."
+      "noEvidence": "No answer that loaded this line was rated down or failed yet, so there is nothing to learn from. Rate down an answer in chat where an agent used this skill, then start again.",
+      "search": {
+        "hint": "The helper writes many versions of the skill text and scores each on one agent's training questions. The best one comes to Changes and is then checked on every agent of the line.",
+        "agent": "Agent that answers",
+        "agentHint": "Its published version answers each variant's training questions, the way the check runs it. By default, the agent that used the skill most.",
+        "noAgents": "You can't see any agent this line serves, so no search can answer.",
+        "option": "{name} · {uses, plural, =1 {1 use} other {# uses}} · {questions, plural, =1 {1 training question} other {# training questions}}",
+        "unavailable": "{name} — {reason}",
+        "reason": {
+          "too_few_questions": "Fewer than ten training questions in the dataset its check uses.",
+          "no_run_access": "You can't run this agent.",
+          "no_dataset": "No dataset tests this agent.",
+          "no_dataset_access": "You can't run the dataset its check uses."
+        },
+        "needsBudget": "Set a search budget to see which agents of this line can answer.",
+        "pricing": "Finding the agents that can answer…"
+      }
     },
     "understand": {
       "title": "Understand",
@@ -21079,7 +21223,16 @@
       "hint": "A skill is shared. Check each agent below: applying a change does not mean it helped every agent.",
       "agents": "Impact on agents",
       "skillText": "Skill checked in this session"
-    }
+    },
+    "search": {
+      "scores": "Current skill text: {seed} of required checks passed · best variant: {best}.",
+      "notVerdict": "These scores come from one agent's training questions only. The verdict comes from the check on every agent of the line.",
+      "agent": "Scored with version {version} of {agent}, as published.",
+      "agentPending": "Answered by {agent}, as published.",
+      "agentHidden": "Scored with an agent you can't see."
+    },
+    "searchWorking": "Searching for a better skill text. You can close this page — we'll let you know when the best variant is ready to review.",
+    "textHidden": "A search wrote this text from questions of an agent and a dataset you can't run, so it isn't shown here, and you can't check or apply it."
   },
   "resourceAppearance": {
     "title": "Icon",
@@ -25625,5 +25778,74 @@
     "revoked": "{count, plural, =0 {Nothing to revoke} =1 {Revoked 1 credential} other {Revoked # credentials}}",
     "failedRevoke": "Couldn't revoke them. Try again.",
     "failedLoad": "Couldn't load what acts as you."
+  },
+  "accountActivity": {
+    "title": "Recent security activity",
+    "description": "Sign-ins, password changes and what was revoked on your account. If something here was not you, revoke everything above and change your password.",
+    "membersTitle": "Members' account activity",
+    "membersDescription": "Sign-ins, password changes and revocations on the accounts of this organization's members. Only Owners see this.",
+    "none": "Nothing yet.",
+    "failedLoad": "Could not load the activity.",
+    "byAdministrator": "by an administrator",
+    "action": {
+      "session": {
+        "signed_in": "Signed in",
+        "revoked": "Signed out a session",
+        "revoked_all": "Signed out everywhere",
+        "refresh_token_reused": "A session ended because an old sign-in token was reused",
+        "pairing_code_issued": "Showed a pairing code",
+        "device_paired": "Paired a device"
+      },
+      "user": {
+        "password_changed": "Changed the password",
+        "password_reset": "Reset the password",
+        "email_change_requested": "Asked to change the email address",
+        "email_change_cancelled": "Cancelled an email address change",
+        "email_changed": "Changed the email address",
+        "email_verified": "Confirmed the email address",
+        "credentials_revoked": "Revoked the keys, applications and chat accounts acting as them"
+      },
+      "channel": {
+        "account_linked": "Linked a chat account",
+        "account_unlinked": "Unlinked a chat account"
+      },
+      "mcp_connection": {
+        "updated": "Changed a personal MCP connection",
+        "created": "Added a personal MCP connection",
+        "deleted": "Removed a personal MCP connection"
+      }
+    },
+    "method": {
+      "password": "with a password",
+      "sign_in_link": "with a sign-in link",
+      "provider": "with a sign-in provider",
+      "directory": "with the directory",
+      "password_reset": "by resetting the password",
+      "operator": "by the deployment operator"
+    }
+  },
+  "preConfirmation": {
+    "title": "Set up before you confirmed this address",
+    "intro": "These were set up before your address was confirmed. Things that run on their own were paused. Turn back on what you recognise and delete what you do not.",
+    "done": "Done",
+    "nothingLeft": "Nothing left to review.",
+    "kind": {
+      "routine": "Routine",
+      "workflow_trigger": "Workflow trigger",
+      "table_trigger": "Table trigger",
+      "watch": "Watch",
+      "mcp_connection": "MCP connection",
+      "agent": "Agent",
+      "organization": "Organization"
+    },
+    "paused": "Paused",
+    "resume": "Turn back on",
+    "delete": "Delete",
+    "deleteNamed": "Delete {name}?",
+    "deleteHint": "This cannot be undone.",
+    "cancel": "Cancel",
+    "reviewSources": "Review this routine's sources before it can run again. <link>Open the routine</link>",
+    "resumed": "Turned back on",
+    "deleted": "Deleted"
   }
 }

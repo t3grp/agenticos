@@ -99,6 +99,7 @@ class TestCreating:
             patch(f"{PATH}.api_key_repo.prefix_taken", new=AsyncMock(return_value=False)),
             patch(f"{PATH}.api_key_repo.create", new=self._created_row),
             patch(f"{PATH}.record_audit", new=AsyncMock()),
+            patch(f"{PATH}.queue_security_notice", new=AsyncMock()),
             patch(f"{PATH}.user_repo.get_by_id", new=AsyncMock(return_value=issuer)),
         ):
             before = datetime.now(UTC)
@@ -117,6 +118,7 @@ class TestCreating:
             patch(f"{PATH}.api_key_repo.prefix_taken", new=AsyncMock(return_value=False)),
             patch(f"{PATH}.api_key_repo.create", new=self._created_row),
             patch(f"{PATH}.record_audit", new=AsyncMock()),
+            patch(f"{PATH}.queue_security_notice", new=AsyncMock()),
             patch(f"{PATH}.user_repo.get_by_id", new=AsyncMock(return_value=issuer)),
         ):
             created = await ApiKeyService(MagicMock()).create(

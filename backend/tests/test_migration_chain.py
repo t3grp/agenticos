@@ -269,7 +269,11 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0408_whatsapp_cleanup_operations"]
+    assert chain.get_heads() == ["0412_merge_whatsapp_v11080"]
+    assert chain.get_revision("0412_merge_whatsapp_v11080").down_revision == (
+        "0408_whatsapp_cleanup_operations",
+        "0411_merge_t3_v11080",
+    )
     for revision, parent in (
         ("0405_whatsapp_verified_erasure", "0404_whatsapp_personal_cleanup"),
         ("0406_whatsapp_bridge_requests", "0405_whatsapp_verified_erasure"),

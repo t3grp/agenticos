@@ -248,6 +248,9 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                             probe["accepted"] == 1 and probe["identity"].operation == "boot-probe"
                         )
                         assert probe["outcome"] == "refused"
+                        identity, stage, error = probe["expected_error"]
+                        assert identity == probe["identity"] and stage == "connect"
+                        assert isinstance(error, ConnectionRefusedError)
                         await asyncio.sleep(0.05)
         except TimeoutError as error:
             raise AssertionError(
@@ -623,6 +626,10 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         assert route_first_send.redirects == 1 and drop["accepted"] == 1
         assert drop["identity"].operation == "first-send-drop"
         assert drop["outcome"] == "response-omitted"
+        if "downstream_reset" in drop:
+            identity, stage, error = drop["downstream_reset"]
+            assert identity == drop["identity"] and stage == "wait_closed"
+            assert isinstance(error, ConnectionResetError)
         assert await asyncio.wait_for(process.stdout.readline(), 10) == b"socket-write\n"
         with pytest.raises(bridge_client.WhatsAppPersonalBridgeError, match="send_unconfirmed"):
             await adapter.send_message(token, message)

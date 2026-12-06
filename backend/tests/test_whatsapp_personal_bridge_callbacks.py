@@ -277,7 +277,12 @@ def delivery(monkeypatch: pytest.MonkeyPatch, account: WhatsAppPersonalAccount):
     monkeypatch.setattr(bridge.bridge_repo, "get_admitted", AsyncMock(return_value=account))
     monkeypatch.setattr(bridge.channel_bot_repo, "get_for_inbound", AsyncMock(return_value=bot))
     monkeypatch.setattr(bridge, "_open", lambda *_: '["222@s.whatsapp.net"]')
-    identity = SimpleNamespace(user_id=account.owner_user_id, is_active=True)
+    identity = SimpleNamespace(
+        user_id=account.owner_user_id,
+        is_active=True,
+        platform="whatsapp_personal",
+        vouched_username=None,
+    )
     identity_get = AsyncMock(return_value=identity)
     monkeypatch.setattr(bridge.identity_repo, "get_by_platform_user", identity_get)
     monkeypatch.setattr(bridge.member_repo, "get_active", AsyncMock(return_value=object()))

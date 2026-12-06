@@ -149,6 +149,7 @@ def accept_boot_refusal(state, stage, error):
     ):
         raise error
     state["outcome"] = "refused"
+    state["expected_error"] = (identity, stage, error)
 
 
 async def close_one_shot_writer(state, writer):
@@ -163,7 +164,7 @@ async def close_one_shot_writer(state, writer):
         writer, completed_downstream=writer if eligible else None
     )
     if suppressed:
-        state["downstream_reset"] = True
+        state["downstream_reset"] = (identity, "wait_closed", suppressed)
 
 
 class RouteFirstSend:
@@ -264,11 +265,10 @@ class ProxyTasks:
 
     async def close(self):
         tasks = tuple(self.tasks)
-        owned_cancellations = set()
+        owned_cancellations = {}
         for task in tasks:
-            if not task.done() and not task.cancelling():
-                owned_cancellations.add(task)
-                task.cancel()
+            if not task.done() and task.cancel():
+                owned_cancellations[task] = owned_cancellations.get(task, 0) + 1
         done, pending = await asyncio.wait(tasks, timeout=5) if tasks else (set(), set())
         self.tasks.difference_update(done)
         failures = []
@@ -276,7 +276,7 @@ class ProxyTasks:
             try:
                 task.result()
             except asyncio.CancelledError as error:
-                if task not in owned_cancellations:
+                if task.cancelling() > owned_cancellations.get(task, 0):
                     failures.append(error)
             except BaseException as error:
                 failures.append(error)
@@ -319,7 +319,7 @@ async def close_writers_preserving_error(
             and failures[0][1] == "wait_closed"
             and isinstance(failures[0][2], ConnectionResetError)
         ):
-            return True
+            return failures[0][2]
         for writer, _stage, error in failures:
             role = next(
                 (name for candidate, name in diagnostic_roles if candidate is writer), "unlabelled"

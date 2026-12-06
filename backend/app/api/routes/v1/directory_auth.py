@@ -75,6 +75,7 @@ async def ldap_login(
         ip_address=request.client.host if request.client else None,
         user_agent=request.headers.get("User-Agent"),
         signed_in=True,
+        method="directory",
     )
     access_token = create_access_token(
         subject=str(user.id), sid=str(session.id), auth_time=int(session.created_at.timestamp())

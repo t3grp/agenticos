@@ -2267,7 +2267,7 @@ def test_published_thread_chain_preserves_saved_profiles_and_matches_models(prev
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0404_whatsapp_personal_cleanup"
+                "0412_merge_whatsapp_v11080"
             ]
             row = connection.execute(
                 text(
@@ -2380,7 +2380,7 @@ class TestRoomThreadMigration:
             "0365_merge_t3_v1930",
             "0358_room_thread_context",
         )
-        assert script.get_heads() == ["0404_whatsapp_personal_cleanup"]
+        assert script.get_heads() == ["0412_merge_whatsapp_v11080"]
 
     def test_existing_quotes_survive_roundtrip_and_models_match_head(self) -> None:
         reset = _alembic("downgrade", "base")
@@ -2408,7 +2408,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0404_whatsapp_personal_cleanup"]
+                ).all() == ["0412_merge_whatsapp_v11080"]
                 rows = connection.execute(
                     text(
                         "SELECT id,reply_to_message_id,thread_root_message_id FROM messages "
@@ -2510,7 +2510,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0404_whatsapp_personal_cleanup"]
+                ).all() == ["0412_merge_whatsapp_v11080"]
             check = _alembic("check")
             assert check.returncode == 0, check.stderr
         finally:
@@ -2713,7 +2713,7 @@ class TestRoomThreadMigration:
         assert resumed.returncode == 0, resumed.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0404_whatsapp_personal_cleanup"
+                "0412_merge_whatsapp_v11080"
             ]
             assert connection.execute(
                 text("SELECT content, thread_root_message_id FROM messages WHERE id = :id"),
@@ -3667,7 +3667,7 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
         assert "personal_context_cache" in inspector.get_table_names()
         with engine.begin() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0404_whatsapp_personal_cleanup"
+                "0412_merge_whatsapp_v11080"
             ]
             assert (
                 connection.scalar(
@@ -5195,7 +5195,7 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         assert result.returncode == 0, result.stderr
         config = Config("alembic.ini")
         heads = ScriptDirectory.from_config(config).get_heads()
-        assert heads == ["0404_whatsapp_personal_cleanup"]
+        assert heads == ["0412_merge_whatsapp_v11080"]
         with engine.connect() as db:
             assert (
                 db.execute(text("SELECT version_num FROM alembic_version")).scalars().all() == heads
@@ -5360,3 +5360,71 @@ def test_mfa_budget_downgrade_rechecks_a_writer_that_commits_while_it_waits() ->
         with engine.begin() as cleanup:
             cleanup.execute(text("DELETE FROM users WHERE id=:id"), {"id": actor})
         engine.dispose()
+
+
+def test_oidc_vouch_marks_only_identities_unlinked_before_it_as_declined() -> None:
+    """0401_oidc_vouch.py: an unlink made before the upgrade must still hold (#3736).
+
+    Every update of an identity sets `user_id`, so one with no account and an
+    `updated_at` was linked once and unlinked since; one never linked has no
+    `updated_at`, and a linked one keeps being vouched as before.
+    """
+    result = _alembic("upgrade", "head")
+    assert result.returncode == 0, result.stderr
+    result = _alembic("downgrade", "0408_skill_improvement_search")
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    try:
+        with engine.begin() as connection:
+            user_id = uuid4()
+            connection.execute(
+                _HISTORICAL_USER_INSERT, {"id": user_id, "email": "vouch-upgrade@example.com"}
+            )
+            seed = text(
+                "INSERT INTO channel_identities "
+                "(id, platform, platform_user_id, server_url, user_id, is_active, updated_at) "
+                "VALUES (gen_random_uuid(), 'matrix', :sender, 'https://m.example.org', :user, "
+                "true, CASE WHEN :touched THEN now() END)"
+            )
+            connection.execute(
+                seed, {"sender": "@never:example.org", "user": None, "touched": False}
+            )
+            connection.execute(
+                seed, {"sender": "@unlinked:example.org", "user": None, "touched": True}
+            )
+            connection.execute(
+                seed, {"sender": "@linked:example.org", "user": user_id, "touched": True}
+            )
+        result = _alembic("upgrade", "0401_oidc_vouch")
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as connection:
+            declined = {
+                sender: (declined, everywhere)
+                for sender, declined, everywhere in connection.execute(
+                    text(
+                        "SELECT platform_user_id, vouch_declined, vouch_declined_everywhere "
+                        "FROM channel_identities WHERE platform_user_id IN "
+                        "('@never:example.org', '@unlinked:example.org', '@linked:example.org')"
+                    )
+                ).all()
+            }
+        # Not everywhere: no homeserver was mapped when these unlinks were made.
+        assert declined == {
+            "@never:example.org": (False, False),
+            "@unlinked:example.org": (True, False),
+            "@linked:example.org": (False, False),
+        }
+    finally:
+        # Homeserver-bound rows left behind would refuse every later test's
+        # downgrade past 0345_matrix_channel.py.
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "DELETE FROM channel_identities WHERE platform_user_id IN "
+                    "('@never:example.org', '@unlinked:example.org', '@linked:example.org')"
+                )
+            )
+            connection.execute(text("DELETE FROM users WHERE email = 'vouch-upgrade@example.com'"))
+        engine.dispose()
+    result = _alembic("upgrade", "head")
+    assert result.returncode == 0, result.stderr

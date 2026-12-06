@@ -13,6 +13,7 @@ from app.db.models.project_tracking import ProjectTracking
 from app.db.models.routine_delivery import RoutineDelivery
 from app.db.models.personal_context import PersonalContextCache
 from app.db.models.user import User
+from app.db.models.oidc_username import OidcUsername
 from app.db.models.session import Session, SessionRefreshHistory
 from app.db.models.conversation import Conversation, Message, ToolCall
 from app.db.models.accepted_queued_message import AcceptedQueuedMessage
@@ -390,6 +391,7 @@ __all__ = [
     "WhatsAppBridgeRequest",
     "WhatsAppBridgeOwner",
     "WhatsAppCleanupOperation",
+    "OidcUsername",
     "Organization",
     "OrganizationMember",
     "Invitation",

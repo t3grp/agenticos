@@ -463,6 +463,7 @@ CUSTOM_LISTINGS: dict[str, bool] = {
     "inception": True,
     "cline": True,
     "martllm": True,
+    "requesty": True,
     "chutes": True,
     "synthetic": True,
     "cliproxyapi": True,

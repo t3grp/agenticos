@@ -1,5 +1,5 @@
 ---
-source_sha: "ab045cc83023"
+source_sha: "6a754bdcb2ec"
 ---
 
 # La API HTTP { #the-http-api }
@@ -274,6 +274,16 @@ contraseña aquí, así que vuelve a iniciar sesión. Una renovación no cuenta 
 iniciar sesión. Un dispositivo emparejado desde otra sesión y una suplantación se
 rechazan hasta que confirmen. Una clave API no puede confirmar, así que también se
 rechaza, salvo al invitar a personas.
+
+### Una dirección sin confirmar { #an-unconfirmed-address }
+
+Donde el despliegue [exige direcciones de correo
+confirmadas](deployment.md#confirmed-email-addresses), una cuenta cuya dirección no
+está confirmada se rechaza con `403` y `EMAIL_CONFIRMATION_REQUIRED`: al iniciar
+sesión, en una renovación, con un token de acceso y con una clave API que haya
+emitido. Abrir el enlace de inicio de sesión enviado a la dirección la confirma;
+las mismas peticiones tienen éxito entonces. A los app admins nunca se
+les rechaza de esta forma.
 
 ### Trabajo que se ejecuta después de la petición { #work-that-runs-after-the-request }
 

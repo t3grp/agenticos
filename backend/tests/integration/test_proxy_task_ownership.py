@@ -72,7 +72,9 @@ async def test_clean_drop_and_unrelated_close_errors():
     with pytest.raises(OSError):
         await close_one_shot_writer(drop, Writer(OSError("unrelated")))
     await close_one_shot_writer(drop, Writer(ConnectionResetError("expected")))
-    assert drop["downstream_reset"]
+    identity, stage, error = drop["downstream_reset"]
+    assert identity == drop["identity"] and stage == "wait_closed"
+    assert isinstance(error, ConnectionResetError) and str(error) == "expected"
     with pytest.raises(ConnectionResetError):
         await close_one_shot_writer(drop, Writer(ConnectionResetError("extra")))
 
@@ -476,6 +478,30 @@ async def test_existing_external_cancellation_is_surfaced():
     with pytest.raises(BaseExceptionGroup) as failure:
         await owner.close()
     assert isinstance(failure.value.exceptions[0], asyncio.CancelledError)
+    assert not owner.tasks
+
+
+async def test_external_cancellation_after_close_cancel_is_surfaced():
+    owner = ProxyTasks()
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def forward(_reader, _writer):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            await asyncio.Event().wait()
+
+    owner.start(None, Writer(), forward)
+    await started.wait()
+    task = next(iter(owner.tasks))
+    closing = asyncio.create_task(owner.close())
+    await cancelled.wait()
+    task.cancel()
+    with pytest.raises(BaseExceptionGroup) as failure:
+        await closing
+    assert any(isinstance(error, asyncio.CancelledError) for error in failure.value.exceptions)
     assert not owner.tasks
 
 
