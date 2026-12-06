@@ -94,6 +94,67 @@ async def test_only_first_send_is_redirected():
     assert route.redirects == 1
 
 
+async def test_cancel_before_send_leaves_drop_for_first_send():
+    calls = []
+
+    async def original(*args):
+        calls.append(args)
+
+    route = RouteFirstSend(original, "drop")
+    ready = asyncio.Event()
+
+    async def request():
+        ready.set()
+        await asyncio.Event().wait()
+        await route(None, None, "strict", 1, 2, 3, "send", {})
+
+    task = asyncio.create_task(request())
+    await ready.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert route.redirects == 0 and not calls
+    await route(None, None, "strict", 1, 2, 3, "send", {})
+    assert calls[0][2] == "drop" and route.redirects == 1
+
+
+async def test_cancel_during_send_does_not_redirect_unrelated_operations():
+    calls = []
+    entered = asyncio.Event()
+
+    async def original(*args):
+        calls.append(args)
+        if args[6] == "send" and args[2] == "drop":
+            entered.set()
+            await asyncio.Event().wait()
+
+    route = RouteFirstSend(original, "drop")
+    task = asyncio.create_task(route(None, None, "strict", 1, 2, 3, "send", {}))
+    await entered.wait()
+    await route(None, None, "strict", 1, 2, 3, "stop", {})
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await route(None, None, "strict", 1, 2, 3, "send", {})
+    assert [(call[6], call[2]) for call in calls] == [
+        ("send", "drop"), ("stop", "strict"), ("send", "strict")
+    ]
+    assert route.redirects == 1
+
+
+async def test_late_reset_stays_bound_to_original_connection():
+    first = state("first-send-drop", "response-omitted")
+    unrelated = state("owner-ready")
+    expected = ConnectionResetError("original drop")
+    unexpected = ConnectionResetError("unrelated reset")
+    with pytest.raises(ConnectionResetError) as failure:
+        await close_one_shot_writer(unrelated, Writer(unexpected))
+    assert failure.value is unexpected
+    await close_one_shot_writer(first, Writer(expected))
+    assert first["downstream_reset"] == (first["identity"], "wait_closed", expected)
+    assert "downstream_reset" not in unrelated
+
+
 async def test_one_shot_rejects_extra_accept(monkeypatch):
     from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
 
