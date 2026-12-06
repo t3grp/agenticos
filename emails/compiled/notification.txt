@@ -12,3 +12,7 @@ View update:
 Open the update for its full context.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

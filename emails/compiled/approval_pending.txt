@@ -2,13 +2,20 @@ Subject: [[agent_name]] is awaiting approval
 
 [[agent_name]] is awaiting approval
 
-An authorized approver needs to review the tool use requested for this run.
+[[#wants_to]][[agent_name]] wants to [[wants_to]] and is paused until somebody decides.[[/wants_to]][[^wants_to]][[agent_name]] parked a tool call and cannot go on until somebody decides.[[/wants_to]]
 
 Agent: [[agent_name]]
-[[asked_by]]
-Requested tools:
-[[tools]]
+[[asked_by]][[#calls]]
+- [[action]] ([[tool]])[[#account]]
+  Account: [[account]][[/account]]
+[[/calls]][[#calls_more]]
+- [[calls_more]][[/calls_more]][[^calls]]
+Waiting on: [[tools]][[/calls]]
 
 This is a status update. There is no approval action to take from this email.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

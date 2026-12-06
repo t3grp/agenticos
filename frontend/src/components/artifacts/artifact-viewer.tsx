@@ -108,6 +108,7 @@ export function ArtifactViewer({
     withdrawPublicData,
     setAutoConsent,
     changeOwner,
+    rename,
   } = useArtifact(artifactId);
   const favourites = useToggleArtifactFavourite();
   // Whoever may decide requests is told what waits on them, in the strip and under it.
@@ -301,6 +302,7 @@ export function ArtifactViewer({
           onToggle: () =>
             favourites.mutate({ id: artifact.id, favourite: artifact.is_favourite !== true }),
         }}
+        onRename={(title) => rename.mutateAsync(title)}
       >
         <ArtifactThemeToggle theme={theme} onChange={setTheme} />
         {live && bridge !== null && (
@@ -315,7 +317,7 @@ export function ArtifactViewer({
         <Button
           size="sm"
           variant="outline"
-          className="max-sm:size-11 max-sm:p-0"
+          className="max-sm:size-9 max-sm:p-0"
           aria-pressed={artifact.following}
           disabled={follow.isPending}
           onClick={() => follow.mutate(!artifact.following)}

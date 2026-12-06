@@ -3,12 +3,13 @@
 import type { ChatGPTSignInKind } from "@/types/secrets";
 
 import { useCallback, useMemo } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { getErrorMessage } from "@/lib/api-error";
 import { apiClient } from "@/lib/api-client";
+import { persistedQuery } from "@/lib/persisted-query";
 import { invalidateSpeechSettings } from "@/lib/dictation-api";
 import { qk } from "@/lib/query-keys";
 import { isBrowserSecretKind } from "@/types/secrets";
@@ -50,17 +51,39 @@ function secretAudience() {
     organization: useOrgStore.getState().activeOrgId,
   };
 }
+/** How old a kept purpose list may be: it changes on redeploy, read again hourly. */
+const KEPT_PURPOSES_AGE = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * What a secret can be for, kept in the browser: the model picker's provider
+ * column is drawn from it, and should be there when the picker opens.
+ */
+export function secretPurposesQuery() {
+  return queryOptions({
+    queryKey: qk.secrets.purposes(),
+    ...persistedQuery(
+      qk.secrets.purposes(),
+      () => apiClient.get<SecretPurposeList>("/secrets/purposes"),
+      KEPT_PURPOSES_AGE,
+    ),
+    staleTime: 60 * 60 * 1000,
+  });
+}
+
+/** The organization's secrets, as `useSecrets` reads them, for a prefetch. */
+export function secretListQuery() {
+  return queryOptions({
+    queryKey: qk.secrets.list(),
+    queryFn: () => apiClient.get<SecretList>("/secrets"),
+  });
+}
 export function useSecrets() {
   const tErrors = useTranslations("errors");
   const t = useTranslations("vault");
   const tb = useTranslations("browserCredentials");
   const queryClient = useQueryClient();
 
-  const secrets = useQuery({
-    queryKey: qk.secrets.list(),
-    queryFn: () => apiClient.get<SecretList>("/secrets"),
-  });
+  const secrets = useQuery(secretListQuery());
 
   const kinds = useQuery({
     queryKey: qk.secrets.kinds(),

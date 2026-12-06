@@ -118,6 +118,7 @@ function ScopedApprovalsTab({ period, onFocusRun, periodControl }: ApprovalsTabP
   // back rather than leaving them on a page that says nothing is waiting while
   // the badge says otherwise (the render-time adjustment pattern).
   const pageCount = Math.max(1, Math.ceil(total / APPROVALS_PAGE));
+  const quiet = total === 0 && !stepQueue.error && stepQueue.total === 0 && decided.length === 0;
   if (page >= pageCount) setPage(pageCount - 1);
 
   return (
@@ -128,7 +129,9 @@ function ScopedApprovalsTab({ period, onFocusRun, periodControl }: ApprovalsTabP
         counted={
           isLoading || history.isLoading
             ? null
-            : t("approvalsCounted", { waiting: total + stepQueue.total, decided: history.total })
+            : quiet
+              ? undefined
+              : t("approvalsCounted", { waiting: total + stepQueue.total, decided: history.total })
         }
         controls={
           <div className="flex flex-wrap items-center gap-2">

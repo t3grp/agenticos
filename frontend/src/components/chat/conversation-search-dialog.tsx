@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import { Search } from "lucide-react";
 import { ChatIcon as MessageSquare } from "@/components/icons/product-icons";
 import { useLocale, useTranslations } from "next-intl";
@@ -26,12 +26,14 @@ export function ConversationSearchDialog({
   onOpenChange,
   onSelect,
   onSelectResult,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Kept for callers that only know how to open a conversation. */
   onSelect: (id: string) => void;
   onSelectResult?: (target: ConversationMessageSearchTarget) => void;
+  onCloseAutoFocus?: ComponentProps<typeof DialogContent>["onCloseAutoFocus"];
 }) {
   const t = useTranslations("chat.sidebar");
   const tTime = useTranslations("time");
@@ -70,7 +72,9 @@ export function ConversationSearchDialog({
           if (preserveFocusAfterMessageSelection.current) {
             preserveFocusAfterMessageSelection.current = false;
             event.preventDefault();
+            return;
           }
+          onCloseAutoFocus?.(event);
         }}
       >
         <DialogTitle className="sr-only">{t("searchLabel")}</DialogTitle>

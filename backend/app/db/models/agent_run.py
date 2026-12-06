@@ -136,6 +136,7 @@ class RunSurface(enum.StrEnum):
 
     DISCORD = "discord"
     MATRIX = "matrix"
+    GOOGLE_CHAT = "google_chat"
     # A run nobody typed into: the agent-triggers heartbeat fired it on a
     # schedule. The one member here assigned by a machine rather than a surface a
     # person reached the agent through (agenticos#44).
@@ -163,6 +164,7 @@ CHANNEL_SURFACES = frozenset(
         RunSurface.TEAMS,
         RunSurface.DISCORD,
         RunSurface.MATRIX,
+        RunSurface.GOOGLE_CHAT,
         RunSurface.SMS,
         RunSurface.EMAIL,
         RunSurface.IMESSAGE,

@@ -13,3 +13,7 @@ Update payment method:
 If you already updated your details, check your billing account for the latest status.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

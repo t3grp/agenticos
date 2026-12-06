@@ -622,8 +622,18 @@ PROVIDERS: dict[str, ProviderSpec] = {
         _api_key("huggingface", "Hugging Face", base_url_param="base_url"),
         # Self-hosted. These are why `keyless` exists: a model server on the
         # deployment's own network usually has nothing to authenticate against.
-        _api_key("ollama", "Ollama", base_url_param="base_url", keyless=True),
-        _api_key("litellm", "LiteLLM proxy", base_url_param="api_base", keyless=True),
+        # Neither has a public API, so the endpoint is the one thing they need,
+        # and a form asking for a key first sent people looking for a field.
+        _api_key(
+            "ollama", "Ollama", base_url_param="base_url", keyless=True, requires_base_url=True
+        ),
+        _api_key(
+            "litellm",
+            "LiteLLM proxy",
+            base_url_param="api_base",
+            keyless=True,
+            requires_base_url=True,
+        ),
         # The organization's own endpoint, spoken to in one of the two API shapes
         # in the wild: OpenAI's Chat Completions and Anthropic's Messages. A
         # server somebody runs, reached at an address they type and a key they
@@ -695,6 +705,20 @@ PROVIDERS: dict[str, ProviderSpec] = {
         ),
     )
 }
+
+
+def signs_in(provider: str) -> bool:
+    """Whether a profile on this provider runs on one person's own subscription.
+
+    A ChatGPT sign-in, or the subscription accounts each runner signs in to
+    themselves through the personal gateway. A provider the platform does not
+    know is not one.
+    """
+    spec = PROVIDERS.get(provider)
+    return spec is not None and (
+        spec.personal_gateway
+        or spec.secret_kind in {SecretKind.OPENAI_CODEX, SecretKind.OPENAI_CHATGPT}
+    )
 
 
 def get_provider(provider: str) -> ProviderSpec:
@@ -1141,6 +1165,8 @@ def _build_model(credential: ResolvedCredential, model: str, session: str | None
         )
     if spec.prefix == "openrouter":
         return _openrouter_model(spec, credential, model)
+    if spec.id == "anthropic_compatible":
+        return _anthropic_compatible_model(spec, credential, model, session)
     return infer_model(
         f"{spec.prefix}:{model}",
         provider_factory=lambda _: _build_provider(spec, credential, session),
@@ -1211,6 +1237,31 @@ def _openrouter_model(spec: ProviderSpec, credential: ResolvedCredential, model:
         model,
         provider=_build_provider(spec, credential),
         profile=OpenRouterModelProfile(openrouter_supports_cache_ttl=False),
+    )
+
+
+def _anthropic_compatible_model(
+    spec: ProviderSpec, credential: ResolvedCredential, model: str, session: str | None
+) -> Model:
+    """An Anthropic model for a custom endpoint, its conversation cached block by block.
+
+    Pydantic AI caches the conversation with Anthropic's automatic breakpoint, the
+    request's top-level `cache_control`, which counts as one of the four Anthropic
+    allows. A gateway that places breakpoints of its own does not see it: 9router
+    removes every breakpoint on the system prompt, the tools and the messages, sets
+    its own four, and forwards the top-level one untouched - five, which Anthropic
+    refuses ("A maximum of 4 blocks with cache_control may be provided. Found 5.")
+    as soon as a run calls a tool. Marking the last message instead puts every
+    breakpoint where such a gateway replaces it, and an endpoint that forwards the
+    request as sent caches the same conversation.
+    """
+    from pydantic_ai.models.anthropic import AnthropicModel
+    from pydantic_ai.profiles.anthropic import AnthropicModelProfile
+
+    return AnthropicModel(
+        model,
+        provider=_build_provider(spec, credential, session),
+        profile=AnthropicModelProfile(supports_auto_cache=False),
     )
 
 

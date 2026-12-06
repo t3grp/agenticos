@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import Field, computed_field
 
 from app.agents.model_resolver import ModelApi, ModelRegion, is_decision_api, lacks_key
+from app.agents.model_resolver import signs_in as provider_signs_in
 from app.core.claude_subscription import CLAUDE_SUBSCRIPTION_PROVIDER
 from app.core.image_workflow_catalog import ImageWorkflowSupport
 from app.core.secret_kinds import SecretKind
@@ -287,6 +288,18 @@ class ModelProfileRead(BaseSchema, TimestampSchema):
             not is_decision_api(self.provider, self.api)
             and listed_model_outputs(self.provider, self.model, base_url=self.base_url).chat
         )
+
+    @computed_field  # type: ignore[prop-decorator]  # pydantic's documented form
+    @property
+    def signs_in(self) -> bool:
+        """Whether runs on this profile spend one person's own subscription (#2535).
+
+        A ChatGPT sign-in or a personal-gateway subscription account. The
+        platform never picks such a profile for an agent on somebody's behalf,
+        nor one that falls back to it within the first three fallbacks; an
+        author may still choose it deliberately.
+        """
+        return provider_signs_in(self.provider)
 
     @computed_field
     @property

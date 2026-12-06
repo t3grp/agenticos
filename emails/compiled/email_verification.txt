@@ -12,3 +12,7 @@ Verify email address:
 If you did not create this account, you can ignore this email.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

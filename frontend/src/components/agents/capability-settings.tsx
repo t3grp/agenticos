@@ -4,7 +4,7 @@ import { NativeDisclosure } from "@/components/ui/native-disclosure";
 
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, ShieldAlert, SlidersHorizontal, Wrench } from "lucide-react";
+import { ShieldAlert, SlidersHorizontal, Wrench } from "lucide-react";
 
 import { CODING_AGENT_ID, capabilityConfigErrors } from "@/lib/agent-spec";
 import { getErrorMessage } from "@/lib/api-error";
@@ -551,7 +551,6 @@ function SchemaPreview({ schema }: { schema: JsonSchema }) {
   return (
     <NativeDisclosure className="group">
       <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1.5 text-xs">
-        <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" />
         {t("configurationSchema")}
       </summary>
       <pre className="text-muted-foreground bg-muted/50 mt-1.5 max-h-64 overflow-auto rounded-md p-3 text-xs">
@@ -731,6 +730,7 @@ function SecretField({
 }: SecretFieldProps) {
   const tErrors = useTranslations("errors");
   const t = useTranslations("agents");
+  const tVault = useTranslations("vault");
   const { secrets, isLoading, listError } = useSecrets();
   const fieldId = `${binding.id}-secret`;
   const errorId = `${fieldId}-error`;
@@ -795,7 +795,7 @@ function SecretField({
         >
           <SelectValue placeholder={placeholderFor(state, requirement, t)} />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent empty={tVault("noKeysYet")}>
           {optional && <SelectItem value={NO_SECRET}>{t("noSecret")}</SelectItem>}
           {usable.map((secret) => (
             <SelectItem key={secret.id} value={secret.id} textValue={secret.name}>
@@ -1247,7 +1247,6 @@ function ToolContract({ contract }: { contract: CapabilityToolContract }) {
       {names.length > 0 && (
         <NativeDisclosure className="group">
           <summary className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1.5 text-xs">
-            <ChevronRight className="h-3 w-3 transition-transform group-open:rotate-90" />
             {t("argumentsCount", { count: names.length })}
           </summary>
           <ul className="mt-1.5 space-y-1">

@@ -26,6 +26,7 @@ from app.agents.model_resolver import (
     get_provider,
     is_decision_api,
     lacks_key,
+    signs_in,
 )
 from app.clients.subscription_gateway import configured_gateway
 from app.core.audit import record_audit
@@ -48,6 +49,7 @@ from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, Perm
 from app.core.secret_kinds import (
     NOT_STORED_FOR_ADDRESS,
+    NOT_STORED_FOR_ADDRESS_REASON,
     AwsCredentialsSecret,
     AzureOpenAISecret,
     GcpServiceAccountSecret,
@@ -205,11 +207,7 @@ def is_sign_in(profile: ModelProfile) -> bool:
     """Whether the profile runs on a person's own subscription or sign-in."""
     if profile.provider == CLAUDE_SUBSCRIPTION_PROVIDER:
         return True
-    provider = PROVIDERS.get(profile.provider)
-    return provider is not None and (
-        provider.personal_gateway
-        or provider.secret_kind in {SecretKind.OPENAI_CODEX, SecretKind.OPENAI_CHATGPT}
-    )
+    return signs_in(profile.provider)
 
 
 def choosable_for_others(profile: ModelProfile, profiles: Mapping[UUID, ModelProfile]) -> bool:
@@ -662,7 +660,9 @@ class ModelProfileService:
                 "secret_id", "Choose a personal Anthropic or OpenAI API-key connection"
             )
         if sent_to is not None and not may_send(secret.endpoints, sent_to):
-            raise refused_field("base_url", NOT_STORED_FOR_ADDRESS)
+            raise refused_field(
+                "base_url", NOT_STORED_FOR_ADDRESS, reason=NOT_STORED_FOR_ADDRESS_REASON
+            )
         return secret
 
     async def _get_profile(self, ctx: AuthContext, profile_id: UUID) -> ModelProfile:

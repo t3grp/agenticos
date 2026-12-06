@@ -10,7 +10,8 @@ from sqlalchemy.orm import load_only
 from app.db.models.conversation import Conversation
 from app.db.models.conversation_share import ConversationShare
 from app.db.models.organization import OrganizationMember
-from app.repositories.conversation import LISTED_COLUMNS, favourited_by
+from app.repositories.conversation import LISTED_COLUMNS, favourited_by, with_work_status
+from app.schemas.conversation import WorkStatusFilter
 
 
 async def get_by_id(db: AsyncSession, share_id: UUID) -> ConversationShare | None:
@@ -109,6 +110,7 @@ async def get_conversations_shared_with_user(
     limit: int = 50,
     include_archived: bool = True,
     excluded_conversation_ids: Collection[UUID] = frozenset(),
+    work_status: WorkStatusFilter | None = None,
 ) -> list[Conversation]:
     """Get conversations shared with a specific user, within their own tenants.
 
@@ -124,6 +126,7 @@ async def get_conversations_shared_with_user(
             *_shared_with_member(user_id, include_archived=include_archived),
             *_in_organization(organization_id),
             Conversation.id.not_in(excluded_conversation_ids),
+            *with_work_status(work_status),
         )
         .order_by(
             favourited_by(user_id).desc(),
@@ -158,6 +161,7 @@ async def count_conversations_shared_with_user(
     organization_id: UUID | None = None,
     include_archived: bool = True,
     excluded_conversation_ids: Collection[UUID] = frozenset(),
+    work_status: WorkStatusFilter | None = None,
 ) -> int:
     """Count conversations shared with a specific user, within their own tenants."""
     result = await db.scalar(
@@ -168,6 +172,7 @@ async def count_conversations_shared_with_user(
             *_shared_with_member(user_id, include_archived=include_archived),
             *_in_organization(organization_id),
             Conversation.id.not_in(excluded_conversation_ids),
+            *with_work_status(work_status),
         )
     )
     return result or 0
