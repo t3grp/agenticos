@@ -76,7 +76,9 @@ vi.mock("@/components/agents/conversation-agents", () => ({
         <span
           key={harness}
           role="img"
-          aria-label={harness === "codex" ? "Codex" : harness === "claude_code" ? "Claude Code" : harness}
+          aria-label={
+            harness === "codex" ? "Codex" : harness === "claude_code" ? "Claude Code" : harness
+          }
         />
       ))}
       {showName ? agents.map((agent) => agent.name).join(", ") : null}

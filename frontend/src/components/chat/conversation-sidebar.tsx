@@ -1264,9 +1264,7 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
   // column. Opening it is remembered until they fold it again.
   const userId = useAuthStore((state) => state.user?.id);
   const reader = userId ?? "";
-  const expanded = useChatListPreferencesStore(
-    (state) => state.expandedByUser[reader] ?? false,
-  );
+  const expanded = useChatListPreferencesStore((state) => state.expandedByUser[reader] ?? false);
   const setExpanded = useChatListPreferencesStore((state) => state.setExpanded);
   const isCollapsed = !expanded || (panelOpen && tight && !sourcesOverride);
   // The shell folds the list when the workspace leaves no room for it: the
@@ -1741,7 +1739,6 @@ function CollapsedSidebar({
   onExpand: () => void;
   className?: string;
 }) {
-  const t = useTranslations("chat");
   const ts = useTranslations("chat.sidebar");
   const isArchivedView = view === "archived";
   const chatBands = useBands(
