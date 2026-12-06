@@ -3,6 +3,7 @@
 import asyncio
 import os
 import socket
+import sys
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 from uuid import uuid4
@@ -35,6 +36,17 @@ from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
 from tests.integration.workflow_run_support import seed_member
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
+
+
+def _record_cleanup_error(failures, label, error):
+    error.add_note(f"synthetic cleanup step: {label}")
+    failures.append(error)
+
+
+def _raise_cleanup_errors(failures, original):
+    if failures:
+        errors = [original, *failures] if original is not None else failures
+        raise BaseExceptionGroup("synthetic cleanup failed", errors) from None
 
 
 async def _child_diagnostics(process) -> str:
@@ -406,6 +418,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
             await kill_group(restarted)
             node_pids.remove(restarted_pid)
     finally:
+        original = sys.exception()
         harness.phase = "cleanup"
         failures = []
 
@@ -413,7 +426,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
             try:
                 await asyncio.wait_for(action, 15)
             except Exception as exc:
-                failures.append(f"{label}: {type(exc).__name__}: {exc}")
+                _record_cleanup_error(failures, label, exc)
 
         for pid in node_pids:
             await cleanup(f"node {pid}", signal(pid, "KILL"))
@@ -425,8 +438,7 @@ async def test_paused_owned_start_unlink_closure_death_restart(
             await cleanup("start task", asyncio.gather(task, return_exceptions=True))
 
         await cleanup("synthetic mTLS harness", harness.close())
-        if failures:
-            pytest.fail("Synthetic cleanup failed: " + "; ".join(failures))
+        _raise_cleanup_errors(failures, original)
 
 
 @pytest.mark.skipif(
@@ -674,6 +686,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(process.stdout.readline(), 0.3)
     finally:
+        original = sys.exception()
         harness.phase = "cleanup"
         resume.set()
         failures = []
@@ -682,7 +695,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
             try:
                 await asyncio.wait_for(action, 15)
             except Exception as exc:
-                failures.append(f"{label}: {type(exc).__name__}: {exc}")
+                _record_cleanup_error(failures, label, exc)
 
         async def kill_group():
             killer = await asyncio.create_subprocess_exec(
@@ -702,8 +715,7 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         if process.returncode is None:
             await cleanup("process group", kill_group())
         await cleanup("synthetic mTLS harness", harness.close())
-        if failures:
-            pytest.fail("Synthetic cleanup failed: " + "; ".join(failures))
+        _raise_cleanup_errors(failures, original)
 
 
 @pytest.mark.parametrize("branch", ["command", "rate_limit", "turn", "turn_failure", "workflow"])
@@ -1213,6 +1225,7 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
             assert accepted.status_code == 200
             assert await asyncio.wait_for(restarted.stdout.readline(), 10) == b"socket-created\n"
     finally:
+        original = sys.exception()
         harness.phase = "cleanup"
         release.set()
         failures = []
@@ -1223,19 +1236,18 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
             try:
                 await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 10)
             except Exception as exc:
-                failures.append(f"requests: {type(exc).__name__}")
+                _record_cleanup_error(failures, "requests", exc)
         for process in processes:
             if process.returncode is None:
                 try:
                     await asyncio.wait_for(kill_group(process), 15)
                 except Exception as exc:
-                    failures.append(f"process: {type(exc).__name__}")
+                    _record_cleanup_error(failures, "process", exc)
         try:
             await asyncio.wait_for(harness.close(), 15)
         except Exception as exc:
-            failures.append(f"synthetic mTLS harness: {type(exc).__name__}")
-        if failures:
-            pytest.fail("Synthetic cleanup failed: " + "; ".join(failures))
+            _record_cleanup_error(failures, "synthetic mTLS harness", exc)
+        _raise_cleanup_errors(failures, original)
 
 
 @pytest.mark.parametrize("reason", ["org", "member", "owner", "consent", "generation", "bot"])

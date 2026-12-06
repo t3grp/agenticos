@@ -214,3 +214,61 @@ async def test_early_failure_preserves_harness_cleanup_error():
             await _teardown(FailingHarness(), None, set(), None, [], set(), sys.exception())
     assert _contains_identity(failure.value, primary)
     assert _contains_identity(failure.value, cleanup)
+
+
+def test_combined_cleanup_reports_nested_members_and_primary_tracebacks():
+    import traceback
+
+    from tests.integration.test_whatsapp_personal_combined_fence import (
+        _raise_cleanup_errors,
+        _record_cleanup_error,
+    )
+
+    try:
+        raise ValueError("synthetic primary failure")
+    except ValueError as error:
+        primary = error
+    try:
+        raise OSError("synthetic nested TLS failure")
+    except OSError as error:
+        nested = error
+    group = ExceptionGroup("synthetic inner cleanup", [nested])
+    failures = []
+    _record_cleanup_error(failures, "synthetic mTLS harness", group)
+    with pytest.raises(BaseExceptionGroup) as raised:
+        _raise_cleanup_errors(failures, primary)
+    assert raised.value.exceptions == (primary, group)
+    assert group.exceptions == (nested,)
+    output = "".join(traceback.format_exception(raised.value))
+    assert "synthetic primary failure" in output
+    assert "synthetic nested TLS failure" in output
+    assert "synthetic cleanup step: synthetic mTLS harness" in output
+    assert "raise ValueError" in output and "raise OSError" in output
+
+
+def test_combined_cleanup_sites_preserve_exception_objects():
+    import ast
+    from pathlib import Path
+
+    path = Path(__file__).with_name("test_whatsapp_personal_combined_fence.py")
+    tree = ast.parse(path.read_text())
+    names = {
+        "test_paused_owned_start_unlink_closure_death_restart",
+        "test_real_admission_http_lost_response_writes_fake_socket_once",
+        "test_recovery_admission_unlink_restart_and_fresh_generation",
+    }
+    functions = [
+        node for node in tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name in names
+    ]
+    assert {node.name for node in functions} == names
+    for function in functions:
+        cleanups = [
+            node.finalbody
+            for node in ast.walk(function)
+            if isinstance(node, ast.Try) and node.finalbody
+        ]
+        owning = [body for body in cleanups if "_raise_cleanup_errors(" in ast.unparse(body)]
+        assert len(owning) == 1
+        source = ast.unparse(owning[0])
+        assert "_record_cleanup_error(" in source and "pytest.fail(" not in source
+        assert "type(exc).__name__" not in source
