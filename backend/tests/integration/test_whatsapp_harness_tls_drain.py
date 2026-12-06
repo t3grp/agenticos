@@ -2,6 +2,7 @@
 
 import asyncio
 import ssl
+import sys
 
 import httpx
 import pytest
@@ -89,6 +90,7 @@ async def test_real_mtls_close_waits_for_upstream_response(monkeypatch, unrelate
                 await asyncio.wait_for(closing, 15)
             assert not harness.connections.tasks
     finally:
+        original = sys.exception()
         release.set()
         for task in (paused_request, unrelated_request, closing):
             if task is not None and not task.done():
@@ -97,8 +99,18 @@ async def test_real_mtls_close_waits_for_upstream_response(monkeypatch, unrelate
             *(task for task in (paused_request, unrelated_request, closing) if task is not None),
             return_exceptions=True,
         )
-        server.close()
-        await server.wait_closed()
+        failures = []
+        try:
+            server.close()
+            await server.wait_closed()
+        except BaseException as cleanup_error:
+            failures.append(cleanup_error)
         if upstream_tasks:
-            results = await asyncio.gather(*upstream_tasks, return_exceptions=True)
-            assert all(not isinstance(result, BaseException) for result in results)
+            try:
+                results = await asyncio.gather(*upstream_tasks, return_exceptions=True)
+                failures.extend(result for result in results if isinstance(result, BaseException))
+            except BaseException as cleanup_error:
+                failures.append(cleanup_error)
+        if failures:
+            errors = [original, *failures] if original is not None else failures
+            raise BaseExceptionGroup("synthetic upstream cleanup failed", errors) from None
