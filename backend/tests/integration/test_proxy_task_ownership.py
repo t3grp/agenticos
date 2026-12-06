@@ -574,6 +574,8 @@ async def test_harness_drains_accepted_request_before_cancel(tmp_path, late_erro
     from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
 
     started, drain_started, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    listener_closed = asyncio.Event()
+    listener_waited = asyncio.Event()
     cancelled = False
     error = ssl.SSLError("synthetic late upstream failure")
 
@@ -594,10 +596,20 @@ async def test_harness_drains_accepted_request_before_cancel(tmp_path, late_erro
             raise error
 
     owner = ObservedProxyTasks()
+
+    class Listener:
+        def close(self):
+            listener_closed.set()
+
+        async def wait_closed(self):
+            assert listener_closed.is_set()
+            assert not owner.tasks
+            listener_waited.set()
+
     directory = tmp_path / "synthetic-harness"
     directory.mkdir()
     harness = SimpleNamespace(
-        backend_proxy=None,
+        backend_proxy=Listener(),
         proxy=None,
         one_shots=[],
         connections=owner,
@@ -610,6 +622,7 @@ async def test_harness_drains_accepted_request_before_cancel(tmp_path, late_erro
     closing = asyncio.create_task(SignedMtlsHarness.close(harness))
     try:
         await asyncio.wait_for(drain_started.wait(), 2)
+        assert listener_closed.is_set() and not listener_waited.is_set()
         assert not closing.done() and not cancelled
         release.set()
         if late_error:
@@ -620,7 +633,7 @@ async def test_harness_drains_accepted_request_before_cancel(tmp_path, late_erro
             assert error in nested.exceptions
         else:
             await asyncio.wait_for(closing, 2)
-        assert not cancelled and not owner.tasks
+        assert not cancelled and not owner.tasks and listener_waited.is_set()
     finally:
         release.set()
         if not closing.done():

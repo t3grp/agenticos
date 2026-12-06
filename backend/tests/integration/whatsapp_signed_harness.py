@@ -440,14 +440,11 @@ class SignedMtlsHarness:
                     server.close()
                 except BaseException as error:
                     failures.append(error)
-            for server in servers:
-                try:
-                    await asyncio.wait_for(server.wait_closed(), 2)
-                except BaseException as error:
-                    failures.append(error)
             # Let accepted requests finish while the synthetic backend is alive.
             # A bounded drain reports failures and leaves timed-out tasks owned;
             # close below still cancels any remainder and preserves its errors.
+            # wait_closed may itself wait for those connections, so it follows
+            # draining and cancellation, not merely the listener's close call.
             try:
                 await self.connections.drain()
             except BaseException as error:
@@ -456,6 +453,11 @@ class SignedMtlsHarness:
                 await self.connections.close()
             except BaseException as error:
                 failures.append(error)
+            for server in servers:
+                try:
+                    await asyncio.wait_for(server.wait_closed(), 2)
+                except BaseException as error:
+                    failures.append(error)
             if self.server is not None:
                 self.server.should_exit = True
             if self.task is not None:
