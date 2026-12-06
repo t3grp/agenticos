@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import ssl
 from types import SimpleNamespace
 
 import pytest
@@ -566,6 +567,179 @@ async def test_external_cancellation_after_close_cancel_is_surfaced():
         await closing
     assert any(isinstance(error, asyncio.CancelledError) for error in failure.value.exceptions)
     assert not owner.tasks
+
+
+@pytest.mark.parametrize("late_error", [False, True])
+async def test_harness_drains_accepted_request_before_cancel(tmp_path, late_error):
+    from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
+
+    started, drain_started, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    cancelled = False
+    error = ssl.SSLError("synthetic late upstream failure")
+
+    class ObservedProxyTasks(ProxyTasks):
+        async def drain(self):
+            drain_started.set()
+            await super().drain()
+
+    async def forward(_reader, _writer):
+        nonlocal cancelled
+        started.set()
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        if late_error:
+            raise error
+
+    owner = ObservedProxyTasks()
+    directory = tmp_path / "synthetic-harness"
+    directory.mkdir()
+    harness = SimpleNamespace(
+        backend_proxy=None,
+        proxy=None,
+        one_shots=[],
+        connections=owner,
+        server=None,
+        task=None,
+        directory=directory,
+    )
+    owner.start(None, Writer(), forward)
+    await started.wait()
+    closing = asyncio.create_task(SignedMtlsHarness.close(harness))
+    try:
+        await asyncio.wait_for(drain_started.wait(), 2)
+        assert not closing.done() and not cancelled
+        release.set()
+        if late_error:
+            with pytest.raises(BaseExceptionGroup) as failure:
+                await asyncio.wait_for(closing, 2)
+            nested = failure.value.exceptions[0]
+            assert isinstance(nested, BaseExceptionGroup)
+            assert error in nested.exceptions
+        else:
+            await asyncio.wait_for(closing, 2)
+        assert not cancelled and not owner.tasks
+    finally:
+        release.set()
+        if not closing.done():
+            closing.cancel()
+        await asyncio.gather(closing, return_exceptions=True)
+
+
+async def test_harness_drain_timeout_is_reported_and_remaining_task_cancelled(tmp_path):
+    from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
+
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    class TimedOutProxyTasks(ProxyTasks):
+        async def drain(self):
+            raise TimeoutError("synthetic drain timeout")
+
+    async def forward(_reader, _writer):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    owner = TimedOutProxyTasks()
+    directory = tmp_path / "synthetic-harness"
+    directory.mkdir()
+    harness = SimpleNamespace(
+        backend_proxy=None,
+        proxy=None,
+        one_shots=[],
+        connections=owner,
+        server=None,
+        task=None,
+        directory=directory,
+    )
+    owner.start(None, Writer(), forward)
+    await started.wait()
+    with pytest.raises(BaseExceptionGroup) as failure:
+        await SignedMtlsHarness.close(harness)
+    assert any(isinstance(item, TimeoutError) for item in failure.value.exceptions)
+    assert cancelled.is_set() and not owner.tasks
+
+
+async def test_harness_actual_drain_timeout_stays_within_outer_bound(tmp_path):
+    from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
+
+    owner = ProxyTasks()
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def forward(_reader, _writer):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    directory = tmp_path / "synthetic-harness"
+    directory.mkdir()
+    harness = SimpleNamespace(
+        backend_proxy=None,
+        proxy=None,
+        one_shots=[],
+        connections=owner,
+        server=None,
+        task=None,
+        directory=directory,
+    )
+    owner.start(None, Writer(), forward)
+    await started.wait()
+    start = asyncio.get_running_loop().time()
+    with pytest.raises(BaseExceptionGroup) as failure:
+        await asyncio.wait_for(SignedMtlsHarness.close(harness), 15)
+    elapsed = asyncio.get_running_loop().time() - start
+    assert 4.5 <= elapsed < 15
+    nested = failure.value.exceptions[0]
+    assert isinstance(nested, BaseExceptionGroup)
+    assert any(isinstance(item, TimeoutError) for item in nested.exceptions)
+    assert cancelled.is_set() and not owner.tasks
+
+
+async def test_harness_external_cancellation_during_drain_is_reported(tmp_path):
+    from tests.integration.whatsapp_signed_harness import SignedMtlsHarness
+
+    entered, started, cancelled = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    class ObservedProxyTasks(ProxyTasks):
+        async def drain(self):
+            entered.set()
+            await super().drain()
+
+    async def forward(_reader, _writer):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    owner = ObservedProxyTasks()
+    directory = tmp_path / "synthetic-harness"
+    directory.mkdir()
+    harness = SimpleNamespace(
+        backend_proxy=None,
+        proxy=None,
+        one_shots=[],
+        connections=owner,
+        server=None,
+        task=None,
+        directory=directory,
+    )
+    owner.start(None, Writer(), forward)
+    await started.wait()
+    closing = asyncio.create_task(SignedMtlsHarness.close(harness))
+    await asyncio.wait_for(entered.wait(), 2)
+    closing.cancel()
+    with pytest.raises(BaseExceptionGroup) as failure:
+        await asyncio.wait_for(closing, 2)
+    assert any(isinstance(item, asyncio.CancelledError) for item in failure.value.exceptions)
+    assert cancelled.is_set() and not owner.tasks
 
 
 async def test_caller_cancellation_preserves_pending_task_ownership():

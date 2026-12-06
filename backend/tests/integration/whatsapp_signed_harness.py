@@ -445,6 +445,13 @@ class SignedMtlsHarness:
                     await asyncio.wait_for(server.wait_closed(), 2)
                 except BaseException as error:
                     failures.append(error)
+            # Let accepted requests finish while the synthetic backend is alive.
+            # A bounded drain reports failures and leaves timed-out tasks owned;
+            # close below still cancels any remainder and preserves its errors.
+            try:
+                await self.connections.drain()
+            except BaseException as error:
+                failures.append(error)
             try:
                 await self.connections.close()
             except BaseException as error:
