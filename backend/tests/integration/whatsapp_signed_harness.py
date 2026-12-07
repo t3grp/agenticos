@@ -41,6 +41,29 @@ from tests.integration.proxy_task_ownership import (
 logger = logging.getLogger(__name__)
 
 
+def _note_backend_delivery_error(error, head, request_phase, error_phase, sequence):
+    """Record only allowlisted operation and phase labels, never request contents."""
+    operations = {
+        b"owner-epoch",
+        b"register-owner",
+        b"authorize-control",
+        b"auth-state",
+        b"status",
+        b"message",
+        b"recovery-admission",
+    }
+    phases = {"setup", "launch", "owner-ready", "intentional-child-kill", "cleanup"}
+    parts = head.split(b"\r\n", 1)[0].split(b" ")
+    tail = parts[1].split(b"?", 1)[0].rsplit(b"/", 1)[-1] if len(parts) >= 2 else b""
+    operation = tail.decode("ascii") if tail in operations else "other"
+    started = request_phase if request_phase in phases else "other"
+    failed = error_phase if error_phase in phases else "other"
+    error.add_note(
+        f"synthetic backend sequence={sequence} operation={operation} request_phase={started} "
+        f"error_phase={failed} backend_response_read=True downstream_drain_complete=False"
+    )
+
+
 @dataclass(frozen=True)
 class OneShotIdentity:
     operation: str
@@ -87,6 +110,7 @@ class SignedMtlsHarness:
         self.one_shots = []
         self.connections = ProxyTasks()
         self.phase = "setup"
+        self.backend_operations = 0
         self.children = []
 
     def proxy_failure(self, stage, error):
@@ -262,6 +286,9 @@ class SignedMtlsHarness:
         async def forward(reader, writer):
             upstream_writer = None
             response_complete = False
+            self.backend_operations += 1
+            sequence = self.backend_operations
+            request_phase = self.phase
             try:
                 head, body = await read_http_message(reader)
                 upstream_reader, upstream_writer = await asyncio.open_connection(
@@ -282,7 +309,11 @@ class SignedMtlsHarness:
                     if line and not line.lower().startswith(b"connection:")
                 ]
                 writer.write(b"\r\n".join(lines) + b"\r\nConnection: close\r\n\r\n" + response_body)
-                await writer.drain()
+                try:
+                    await writer.drain()
+                except BaseException as error:
+                    _note_backend_delivery_error(error, head, request_phase, self.phase, sequence)
+                    raise
                 response_complete = response_has_explicit_boundary(response_head)
             finally:
                 await close_writers_preserving_error(

@@ -224,12 +224,15 @@ def test_combined_cleanup_reports_nested_members_and_primary_tracebacks():
         _record_cleanup_error,
     )
 
+    def raise_example(error):
+        raise error
+
     try:
-        raise ValueError("synthetic primary failure")
+        raise_example(ValueError("synthetic primary failure"))
     except ValueError as error:
         primary = error
     try:
-        raise OSError("synthetic nested TLS failure")
+        raise_example(OSError("synthetic nested TLS failure"))
     except OSError as error:
         nested = error
     group = ExceptionGroup("synthetic inner cleanup", [nested])
@@ -243,7 +246,24 @@ def test_combined_cleanup_reports_nested_members_and_primary_tracebacks():
     assert "synthetic primary failure" in output
     assert "synthetic nested TLS failure" in output
     assert "synthetic cleanup step: synthetic mTLS harness" in output
-    assert "raise ValueError" in output and "raise OSError" in output
+    assert output.count("raise error") == 2
+
+
+def test_backend_delivery_note_is_scoped_and_excludes_request_data():
+    from tests.integration.whatsapp_signed_harness import _note_backend_delivery_error
+
+    error = ConnectionResetError("synthetic reset")
+    head = b"POST /private/sensitive-id/recovery-admission?secret=value HTTP/1.1\r\nX: private\r\n"
+    _note_backend_delivery_error(error, head, "owner-ready", "intentional-child-kill", 7)
+    [note] = error.__notes__
+    assert "sequence=7 operation=recovery-admission" in note
+    assert "request_phase=owner-ready error_phase=intentional-child-kill" in note
+    assert "backend_response_read=True downstream_drain_complete=False" in note
+    assert all(value not in note for value in ("sensitive-id", "secret", "private"))
+    other = ConnectionResetError("synthetic reset")
+    _note_backend_delivery_error(other, b"GET /secret/path HTTP/1.1\r\n", "private", "private", 8)
+    assert "operation=other request_phase=other error_phase=other" in other.__notes__[0]
+    assert "secret" not in other.__notes__[0] and "private" not in other.__notes__[0]
 
 
 def test_combined_cleanup_sites_preserve_exception_objects():
