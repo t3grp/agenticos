@@ -1100,6 +1100,7 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
 
     async def kill_group(process):
         harness.phase = "intentional-child-kill"
+        harness.events.add("child-kill-requested")
         killer = await asyncio.create_subprocess_exec(
             "sudo", "-n", "kill", "-KILL", "--", f"-{process.pid}"
         )
@@ -1110,11 +1111,16 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
             await asyncio.wait_for(killer.wait(), 5)
             raise
         await asyncio.wait_for(process.wait(), 10)
+        harness.events.add("child-kill-completed")
 
     try:
         first, first_pid = await launch()
         harness.phase = "owner-ready"
         async with AsyncExitStack() as clients:
+            async def client_scope_exit():
+                harness.events.add("client-scope-exit")
+
+            clients.push_async_callback(client_scope_exit)
             client = await clients.enter_async_context(harness.client(timeout=20))
             boot = (await client.get(f"{origin}/internal/v1/boot")).json()["boot_id"]
             path = f"{origin}/internal/v1/accounts/{account_id}"
@@ -1197,6 +1203,7 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
             assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-created\n"
             assert await asyncio.wait_for(first.stdout.readline(), 10) == b"socket-closed\n"
             await client.aclose()
+            harness.events.add("client-close")
             await harness.connections.drain()
             await kill_group(first)
             restarted, _ = await launch()
@@ -1247,6 +1254,10 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
             await asyncio.wait_for(harness.close(), 15)
         except Exception as exc:
             _record_cleanup_error(failures, "synthetic mTLS harness", exc)
+        if original is not None:
+            harness.events.note(original)
+        for error in failures:
+            harness.events.note(error)
         _raise_cleanup_errors(failures, original)
 
 

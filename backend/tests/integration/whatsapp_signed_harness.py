@@ -8,6 +8,8 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -39,6 +41,35 @@ from tests.integration.proxy_task_ownership import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class SyntheticEvents:
+    """Bounded, content-free ordering evidence; rendered only on failure."""
+
+    _allowed = frozenset(
+        {
+            "request-start",
+            "response-read",
+            "drain-error",
+            "client-close",
+            "client-scope-exit",
+            "child-kill-requested",
+            "child-kill-completed",
+        }
+    )
+
+    def __init__(self):
+        self.events = deque(maxlen=128)
+        self.order = 0
+
+    def add(self, event, sequence=0):
+        if event not in self._allowed or not isinstance(sequence, int) or sequence < 0:
+            raise ValueError("unsupported synthetic event")
+        self.order += 1
+        self.events.append((self.order, time.monotonic_ns(), event, sequence))
+
+    def note(self, error):
+        error.add_note(f"synthetic ordered events (bounded, oldest first): {list(self.events)!r}")
 
 
 def _note_backend_delivery_error(error, head, request_phase, error_phase, sequence):
@@ -111,6 +142,7 @@ class SignedMtlsHarness:
         self.connections = ProxyTasks()
         self.phase = "setup"
         self.backend_operations = 0
+        self.events = SyntheticEvents()
         self.children = []
 
     def proxy_failure(self, stage, error):
@@ -289,6 +321,7 @@ class SignedMtlsHarness:
             self.backend_operations += 1
             sequence = self.backend_operations
             request_phase = self.phase
+            self.events.add("request-start", sequence)
             try:
                 head, body = await read_http_message(reader)
                 upstream_reader, upstream_writer = await asyncio.open_connection(
@@ -302,6 +335,7 @@ class SignedMtlsHarness:
                 response_head, response_body = await read_http_message(
                     upstream_reader, response=True
                 )
+                self.events.add("response-read", sequence)
                 await after_response(head, response_head)
                 lines = [
                     line
@@ -312,6 +346,7 @@ class SignedMtlsHarness:
                 try:
                     await writer.drain()
                 except BaseException as error:
+                    self.events.add("drain-error", sequence)
                     _note_backend_delivery_error(error, head, request_phase, self.phase, sequence)
                     raise
                 response_complete = response_has_explicit_boundary(response_head)
@@ -504,4 +539,8 @@ class SignedMtlsHarness:
                 failures.append(error)
         if failures:
             errors = [original, *failures] if original is not None else failures
-            raise BaseExceptionGroup("synthetic harness cleanup failed", errors) from None
+            group = BaseExceptionGroup("synthetic harness cleanup failed", errors)
+            events = getattr(self, "events", None)
+            if events is not None:
+                events.note(group)
+            raise group from None

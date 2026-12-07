@@ -292,3 +292,57 @@ def test_combined_cleanup_sites_preserve_exception_objects():
         source = ast.unparse(owning[0])
         assert "_record_cleanup_error(" in source and "pytest.fail(" not in source
         assert "type(exc).__name__" not in source
+
+
+@pytest.mark.parametrize("cause", ["body-cancel", "child-kill"])
+async def test_ordered_events_distinguish_synthetic_cancel_and_kill_barriers(cause):
+    from tests.integration.whatsapp_signed_harness import SyntheticEvents
+
+    events = SyntheticEvents()
+    response_ready, release = asyncio.Event(), asyncio.Event()
+    original = ConnectionResetError("synthetic downstream reset")
+
+    async def proxy():
+        events.add("request-start", 1)
+        events.add("response-read", 1)
+        response_ready.set()
+        await release.wait()
+        events.add("drain-error", 1)
+        raise original
+
+    task = asyncio.create_task(proxy())
+    try:
+        await asyncio.wait_for(response_ready.wait(), 2)
+        if cause == "body-cancel":
+            events.add("client-close")
+        else:
+            events.add("child-kill-requested")
+            events.add("child-kill-completed")
+        release.set()
+        with pytest.raises(ConnectionResetError) as failure:
+            await asyncio.wait_for(task, 2)
+        assert failure.value is original
+        events.note(failure.value)
+        names = [entry[2] for entry in events.events]
+        expected = "client-close" if cause == "body-cancel" else "child-kill-completed"
+        assert names.index("response-read") < names.index(expected) < names.index("drain-error")
+        assert [row[0] for row in events.events] == list(range(1, len(events.events) + 1))
+        assert all(a[1] <= b[1] for a, b in zip(events.events, list(events.events)[1:]))
+        assert expected in failure.value.__notes__[0]
+    finally:
+        release.set()
+        if not task.done():
+            task.cancel()
+        done, _ = await asyncio.wait({task}, timeout=2)
+        assert done, "synthetic control did not settle"
+
+
+def test_ordered_events_are_bounded_and_reject_unapproved_content():
+    from tests.integration.whatsapp_signed_harness import SyntheticEvents
+
+    events = SyntheticEvents()
+    for _ in range(130):
+        events.add("request-start", 1)
+    assert len(events.events) == 128 and events.events[0][0] == 3
+    with pytest.raises(ValueError):
+        events.add("private request path")
