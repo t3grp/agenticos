@@ -197,6 +197,16 @@ for (const platform of ["ios", "android"] as const) {
         path: test.info().outputPath("appearance-phone-preview.png"),
         animations: "disabled",
       });
+      // t3 holds appearance edits unsaved, so the dirty form engages the
+      // unsaved-changes guard and the section menu cannot navigate until the
+      // change is applied. Upstream applies every choice immediately. The
+      // theme is a saved user preference, so a second run of this test finds
+      // Dark already applied and has nothing to apply.
+      const apply = page.getByRole("button", { name: "Apply", exact: true });
+      if (await apply.isEnabled()) {
+        await apply.tap();
+        await expect(apply).toBeDisabled();
+      }
       await page.setViewportSize({ width: 320, height: 844 });
       const section = page.getByRole("button", { name: "Section: Profile" });
       await expectTouchTarget(section);
@@ -290,7 +300,8 @@ for (const platform of ["ios", "android"] as const) {
       );
       await page.setViewportSize({ width: 320, height: 844 });
       await page.goto("/inbox");
-      const queue = page.getByRole("region", { name: "Approval requests" });
+      // t3 titles this queue "Needs you"; upstream calls it "Approval requests".
+      const queue = page.getByRole("region", { name: "Needs you" });
       const summary = queue.getByText(message, { exact: true });
       await expect(summary).toBeVisible();
       expect(await summary.evaluate((node) => getComputedStyle(node).webkitLineClamp)).toBe("2");

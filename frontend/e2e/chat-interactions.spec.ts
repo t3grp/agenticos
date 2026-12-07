@@ -530,6 +530,9 @@ for (const theme of ["light", "dark"] as const) {
     // comparison above.
     await controls.click();
     const settingsAfter = page.locator("[data-chat-settings-panel]");
+    // Upstream 1.110.0 (#3779) puts the model picker behind the Settings
+    // disclosure in the phone sheet; it is one tap in, not on the sheet.
+    await settingsAfter.getByText("Settings", { exact: true }).click();
     await expect(settingsAfter.getByRole("button", { name: "Model", exact: true })).toBeVisible();
     await settingsAfter.getByRole("button", { name: "Close", exact: true }).click();
     await expect(settingsAfter).toHaveCount(0);
