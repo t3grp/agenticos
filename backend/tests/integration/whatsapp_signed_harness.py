@@ -50,11 +50,15 @@ class SyntheticEvents:
         {
             "request-start",
             "response-read",
+            "response-headers-sent",
             "drain-error",
             "client-close",
             "client-scope-exit",
             "child-kill-requested",
             "child-kill-completed",
+            "node-cancel-entered",
+            "node-cancel-invoked",
+            "node-cancel-completed",
         }
     )
 
