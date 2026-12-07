@@ -3316,12 +3316,17 @@ function ChatUIContent({
               </div>
             </div>
           </div>
-          {showWorkspaceHome && !emptyState && (
-            <div
-              ref={setHomeHintsSlot}
-              className="chat-home-hints mx-auto min-h-40 w-full max-w-4xl min-w-0 shrink-0 px-4 pb-4 sm:px-6"
-            />
-          )}
+          {showWorkspaceHome &&
+            !emptyState &&
+            // On a phone the starters live in the dock slot above the composer
+            // (#3779), not here: this later slot would steal the shared ref and
+            // the focus rule that hides the dock slot would hide an empty box.
+            !(showDailyBriefing && phoneLayout) && (
+              <div
+                ref={setHomeHintsSlot}
+                className="chat-home-hints mx-auto min-h-40 w-full max-w-4xl min-w-0 shrink-0 px-4 pb-4 sm:px-6"
+              />
+            )}
         </div>
         <FilePreviewDialog />
         {/* The browser shares the chat's width; a narrow chat opens it full screen. */}

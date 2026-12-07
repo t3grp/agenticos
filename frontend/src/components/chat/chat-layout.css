@@ -677,7 +677,9 @@
   .chat-home-timeline > [data-chat-scroller] {
     flex: 1 0 auto;
   }
-  .chat-layout .chat-home-timeline:has(.composer-editor:focus) [data-chat-home-secondary] {
+  .chat-layout
+    .chat-home-timeline:has(.composer-editor:focus)
+    [data-chat-home-secondary].chat-home-starters {
     display: none;
   }
   .chat-layout .chat-home-timeline .chat-input-editor {
