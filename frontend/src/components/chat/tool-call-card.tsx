@@ -1,13 +1,17 @@
 "use client";
 
 import { toolLookupName } from "@/lib/tool-identity";
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { toolIcon } from "@/lib/step-icons";
 import type { ToolCall } from "@/types";
 import { toolStep } from "@/lib/tool-steps";
 import { toolEntry } from "@/lib/tool-catalog";
 import { formatElapsed } from "@/lib/elapsed";
 import { RawToolView } from "./tool-results/generic";
+import { RunPythonResult } from "./tool-results/run-python";
+import { CopyButton } from "./copy-button";
+import { NativeDisclosure } from "@/components/ui/native-disclosure";
+import { shownResult } from "@/lib/untrusted-text";
 import { AgentStep } from "./agent-step";
 import {
   SecretRequestResult,
@@ -42,7 +46,7 @@ interface ToolCallCardProps {
   agents?: readonly DelegateRef[];
 }
 
-/** Diagnostic details stay raw; charts, media and question cards belong in the transcript. */
+/** Tool diagnostics are expandable; the transcript owns the produced cards. */
 export const ToolCallCard = memo(function ToolCallCard({
   toolCall,
   mcpServers,
@@ -150,6 +154,24 @@ export const ToolCallCard = memo(function ToolCallCard({
           fulfilled={secretRequestFulfilled(toolCall)}
           declined={secretRequestDeclined(toolCall)}
         />
+      ) : expanded && renderer === "run-python" ? (
+        <>
+          <RunPythonResult toolCall={toolCall} resultText={resultText} />
+          {Object.keys(toolCall.args).some((key) => key !== "code") && (
+            <ToolDiagnostics label={t("technicalDetails")}>
+              <RawToolView toolCall={toolCall} resultText="" />
+            </ToolDiagnostics>
+          )}
+        </>
+      ) : expanded && step.kind === "mcp" && !isError && resultText ? (
+        <>
+          <McpReadout resultText={resultText} />
+          {Object.keys(toolCall.args).length > 0 && (
+            <ToolDiagnostics label={t("technicalDetails")}>
+              <RawToolView toolCall={toolCall} resultText="" />
+            </ToolDiagnostics>
+          )}
+        </>
       ) : (
         <>
           <p className="text-muted-foreground mb-2 truncate font-mono text-xs">{toolCall.name}</p>
@@ -159,6 +181,50 @@ export const ToolCallCard = memo(function ToolCallCard({
     </AgentStep>
   );
 });
+
+function McpReadout({ resultText }: { resultText: string }) {
+  const t = useTranslations("chat.tools");
+  const text = shownResult(resultText);
+  const json = structuredMcpResult(text);
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-muted-foreground text-xs font-medium">{t("result")}</p>
+        <CopyButton text={json ?? text} />
+      </div>
+      <div
+        className="bg-background/60 border-foreground/10 max-h-80 overflow-auto rounded-lg border p-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-offset-2"
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users need to scroll long tool results
+        tabIndex={0}
+        role="region"
+        aria-label={t("result")}
+      >
+        {json === null ? text : <code className="font-mono text-xs">{json}</code>}
+      </div>
+    </div>
+  );
+}
+
+function structuredMcpResult(text: string): string | null {
+  if (!/^[\s]*[\[{]/.test(text)) return null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed !== null && typeof parsed === "object" ? JSON.stringify(parsed, null, 2) : null;
+  } catch {
+    return null;
+  }
+}
+
+function ToolDiagnostics({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <NativeDisclosure className="mt-2">
+      <summary className="text-muted-foreground hover:text-foreground cursor-pointer rounded-sm py-1 text-xs focus-visible:outline-2 focus-visible:outline-offset-2">
+        {label}
+      </summary>
+      {children}
+    </NativeDisclosure>
+  );
+}
 
 /**
  * The first line of a failed call's result, without the protocol's own preamble.

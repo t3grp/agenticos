@@ -19,6 +19,27 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.111.0] - 2026-12-06
+
+### Added
+
+- In a personal Teams chat, a thumbs-down opens a comment form. The comment is kept with that person's rating. In shared Teams conversations, the rating card stays available to every participant and appears after the answer's attachments.
+
+### Changed
+
+- Chat tool details give Python output and MCP results a readable view and keep MCP arguments available on demand. Embedded MCP pages use readable action names, draft cards simplify field labels, and app previews leave more room for their titles on phones. Wide Markdown tables can be scrolled with the keyboard.
+- The default AgenticOS agent distinguishes drafts, pending approvals and finished actions, and checks routine schedules, destinations and notification expectations before reporting that a routine is ready.
+- Chat shows routines for the selected agent. The routine form previews the schedule and keeps conversation and execution options together.
+
+### Fixed
+
+- **"All accessible published agents" no longer refuses the delegate it picked for a deployment administrator chatting in the console.** The chat socket runs a person with the role their membership holds and does not carry the deployment-admin flag, while the check made before each delegation read it back from the user and took the difference for a change of authority: a deployment administrator who is also the organization's Owner, such as the account `bootstrap` creates, saw "Delegation refused: this person can no longer run that published agent." Only an admin flag the run held and has since lost refuses now, and the delegate is never lent more than the run itself holds.
+- An unreadable chart result leaves the rest of the chat reply visible. Activity can page through pending workflow approvals and retry failed queue or history reads. A personal Approvals link opens the person's requests or decision history, falling back to Runs when both are empty.
+
+### Upgrading
+
+- New Human approval requests from steps with no explicit approvers or groups go to the active member who started the workflow or to its active owner for an unattended run. The organization approval queue is the fallback when neither is available. Configure approvers or groups explicitly for steps that must always notify a particular team. Existing requests keep their recorded audience.
+
 ## [1.110.0] - 2026-12-06
 
 ### Added
@@ -24034,6 +24055,7 @@ installed hook did nothing.
   helps.
 
 [Unreleased]: https://github.com/t3grp/agenticos/compare/v1.105.0-t3.1...HEAD
+[1.111.0]: https://github.com/vstorm-co/agenticos/compare/v1.110.0...v1.111.0
 [1.110.0]: https://github.com/vstorm-co/agenticos/compare/v1.109.1...v1.110.0
 [1.109.1]: https://github.com/vstorm-co/agenticos/compare/v1.109.0...v1.109.1
 [1.109.0]: https://github.com/vstorm-co/agenticos/compare/v1.108.0...v1.109.0
