@@ -40,8 +40,12 @@ function revealWithinShell(field: HTMLElement, viewport: VisualViewport): void {
     // An oversized editor still owns caret scrolling. Do not drag its enclosing
     // page back and forth trying to fit a rectangle that cannot fit.
     if (bounds.height > bottom - top) return;
-    if (bounds.top < top) parent.scrollTop += bounds.top - top;
-    else if (bounds.bottom > bottom) parent.scrollTop += bounds.bottom - bottom;
+    // Scroll offsets snap to whole pixels, so a fractional correction lands
+    // short: a composer 0.1875px over the viewport bottom stays there. Round
+    // the scroll away from the edge it must clear, so the field ends fully
+    // inside the visible rectangle rather than a sliver outside it.
+    if (bounds.top < top) parent.scrollTop += Math.floor(bounds.top - top);
+    else if (bounds.bottom > bottom) parent.scrollTop += Math.ceil(bounds.bottom - bottom);
     return;
   }
 }
