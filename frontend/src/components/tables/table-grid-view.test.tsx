@@ -296,6 +296,35 @@ describe("TableGridView", () => {
     expect(onOpenRecord).toHaveBeenCalledWith(records[0]);
   });
 
+  it("opens the record from the gutter when nothing is selectable", async () => {
+    // With no selection the gutter holds only the open button, not the row
+    // number's checkbox: the button is the way into a record a reader may
+    // not edit. The gutter only appears when the grid is interactive, and
+    // a record with write access makes it so even with canEdit false - while
+    // nothing deletable keeps the selection column away.
+    const onOpenRecord = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <TableGridView
+        tableId="t1"
+        viewId="all"
+        allRecordsLoaded
+        canEdit={false}
+        columns={columns}
+        records={[{ ...records[0], access: "write" } as RecordRead]}
+        isLoading={false}
+        sort={{ by: "created_at", direction: "asc" }}
+        onSort={vi.fn()}
+        onOpenRecord={onOpenRecord}
+      />,
+      { wrapper },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Open record" }));
+
+    expect(onOpenRecord).toHaveBeenCalledWith({ ...records[0], access: "write" });
+  });
+
   it("a text column is sortable and reports the flipped direction", async () => {
     const onSort = vi.fn();
     const user = userEvent.setup();
