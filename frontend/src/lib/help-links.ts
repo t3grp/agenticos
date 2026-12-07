@@ -13,7 +13,7 @@
  * a commit past a release still names the release it is based on.
  */
 
-export const DOCS_URL = "https://vstorm-co.github.io/agenticos/";
+export const DOCS_URL = "https://os.t3.group/help/";
 
 export const LEARN_URL = `${DOCS_URL}learn/`;
 

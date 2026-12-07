@@ -4,12 +4,12 @@
 # is deliberate: a second copy of "how a capability works" written for outsiders
 # is a copy that disagrees with the one contributors read. The nav below decides
 # what an outside reader meets first; nothing is duplicated for them.
-site_name: AgenticOS
+site_name: T3OS Help
 site_description: Open-source, self-hosted AI agent platform for your company's AI teammates.
-site_url: https://vstorm-co.github.io/agenticos/
-repo_url: https://github.com/vstorm-co/agenticos
-repo_name: vstorm-co/agenticos
-edit_uri: edit/main/docs/
+site_url: https://os.t3.group/help/
+repo_url: https://github.com/t3grp/agenticos
+repo_name: t3grp/agenticos
+edit_uri: edit/t3/docs/
 
 docs_dir: docs
 
@@ -33,13 +33,8 @@ exclude_docs: |
 theme:
   name: material
   language: en
-  # The AgenticOS mark, written by `frontend/scripts/gen-logo.ts` and never drawn
-  # twice - the same bargain `frontend/src/lib/brand-glyphs.generated.ts` takes
-  # with every other mark this product draws. The console's built-in glyph is the
-  # same drawing as a data URI, so the site header, the browser tab, the app's
-  # sidebar, the page heroes and the README show one face.
-  logo: assets/logo.svg
-  favicon: assets/logo.svg
+  logo: assets/t3-help.svg
+  favicon: assets/t3-help.svg
   palette:
     # A theme per system preference, with a manual override - the same bargain
     # the app itself makes.
@@ -131,6 +126,7 @@ markdown_extensions:
 # its docstring for why that is a hook rather than a snippet include.
 hooks:
   - scripts/mkdocs_hooks.py
+  - scripts/t3_help_hooks.py
 
 # `mkdocs serve` watches `docs/` and this file. The release-notes page is built
 # from a file outside both.
@@ -163,7 +159,7 @@ plugins:
           site_description: Open-source, self-hosted AI agent platform for your company's AI teammates.
         - locale: pl
           name: Polski
-          build: true
+          build: false
           site_description: Otwarta platforma agentów AI na własnej infrastrukturze — dla współpracowników AI w Twojej firmie. # codespell:ignore platforma
           nav_translations:
             Features: Funkcje
@@ -183,7 +179,7 @@ plugins:
             Release Notes: Informacje o wydaniach
         - locale: de
           name: Deutsch
-          build: true
+          build: false
           site_description: Open-Source-Plattform für die KI-Teammates Ihres Unternehmens, auf eigener Infrastruktur.
           nav_translations:
             Features: Funktionen
@@ -203,7 +199,7 @@ plugins:
             Release Notes: Versionshinweise
         - locale: es
           name: Español
-          build: true
+          build: false
           site_description: Plataforma de agentes de IA de código abierto y autoalojada para los compañeros de IA de tu empresa.
           nav_translations:
             Features: Funciones
@@ -251,7 +247,7 @@ plugins:
             filters: ["!^_"]
 
 nav:
-  - AgenticOS: index.md
+  - T3OS: index.md
   - Features: features.md
   - Use cases:
       - use-cases.md
@@ -430,7 +426,9 @@ nav:
 extra:
   social:
     - icon: material/web
-      name: AgenticOS website
-      link: https://vstorm-co.github.io/vstormos-landing/
+      name: T3OS
+      link: https://os.t3.group
     - icon: fontawesome/brands/github
-      link: https://github.com/vstorm-co/agenticos
+      link: https://github.com/t3grp/agenticos
+
+copyright: T3OS documentation, adapted from AgenticOS. Copyright 2026 Vstorm. Apache-2.0; see LICENSE and NOTICE.

@@ -118,7 +118,7 @@ rename.
 ## Capabilities
 
 The name the Builder shows, and the id an agent's spec binds. Each is described
-in [Capabilities](https://vstorm-co.github.io/agenticos/reference/capabilities/).
+in [Capabilities](https://os.t3.group/help/reference/capabilities/).
 
 | In the console | In the spec |
 |---|---|
