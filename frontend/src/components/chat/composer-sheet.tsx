@@ -256,24 +256,3 @@ const SOURCES: readonly { source: AttachSource; icon: typeof Camera }[] = [
   { source: "photos", icon: ImageIcon },
   { source: "files", icon: FileUp },
 ];
-/**
- * One row of the phone's sheet for a control that is not an action of its own:
- * what it is on the left, the control itself on the right.
- */
-export function SheetRow({
-  icon: Icon,
-  label,
-  children,
-}: {
-  icon: typeof Camera;
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div data-composer-menu-row className="flex min-h-14 items-center gap-3 px-4">
-      <Icon className="text-muted-foreground size-5 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 truncate text-base">{label}</span>
-      <span className="flex max-w-[60%] min-w-0 items-center">{children}</span>
-    </div>
-  );
-}
