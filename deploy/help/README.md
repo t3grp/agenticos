@@ -45,7 +45,7 @@ into an image. The approved builder must use this commit's source.
 
 Only `/help` and `/help/…` bypass locale and console nonce middleware. The help
 CSP permits Material/demo inline initialization, local search workers, Google
-fonts and Mermaid's named unpkg CDN. Console authentication and nonce policy,
+fonts, Mermaid's named unpkg CDN and public GitHub repository metadata. Console authentication and nonce policy,
 API handling, other routes and global slash behavior remain unchanged.
 The static header covers dotted assets that do not enter middleware. This
 public boundary requires independent review and real runtime/browser proof;

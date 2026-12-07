@@ -10,7 +10,7 @@ export const helpContentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
-  "connect-src 'self' https://unpkg.com",
+  "connect-src 'self' https://unpkg.com https://api.github.com",
   "worker-src 'self' blob:",
   "frame-src 'self'",
   "object-src 'none'",

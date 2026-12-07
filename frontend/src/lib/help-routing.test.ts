@@ -15,6 +15,7 @@ describe("the public help namespace", () => {
 
   it("allows local search, Material initialization and its named CDN dependencies", () => {
     expect(helpContentSecurityPolicy).toContain("worker-src 'self' blob:");
+    expect(helpContentSecurityPolicy).toContain("https://api.github.com");
     expect(helpContentSecurityPolicy).toContain(
       "script-src 'self' 'unsafe-inline' https://unpkg.com",
     );
