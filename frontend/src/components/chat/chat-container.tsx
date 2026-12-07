@@ -2482,7 +2482,12 @@ function ChatUIContent({
         <div
           className={cn(
             "@container/chat relative flex h-full min-h-0 min-w-0 flex-1 flex-col",
-            showWorkspaceHome && "chat-home-column justify-center-safe overflow-y-auto",
+            // No vertical centering here: #3160 removed it so the composer
+            // stays put, and the 1.110.0 merge reintroduced it. Centering the
+            // column moves the composer with the inbox height - two rows in,
+            // the box sits lower than with none - and the phone home test
+            // holds the composer to one place across a reload.
+            showWorkspaceHome && "chat-home-column overflow-y-auto",
             showDailyBriefing && "chat-home-timeline",
             threadRootId !== null && "max-lg:invisible",
           )}

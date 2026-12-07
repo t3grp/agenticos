@@ -698,13 +698,13 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
           </div>
           <div
             data-table-view-toolbar
-            className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2 sm:flex sm:flex-wrap [&>button]:min-h-11 sm:[&>button]:min-h-9"
+            className="flex w-full flex-wrap items-center gap-2 [&>button]:min-h-11 sm:[&>button]:min-h-9"
           >
             <SearchInput
               value={searchDraft}
               onChange={setSearchDraft}
               placeholder={t("search")}
-              className="min-w-0 sm:w-56 sm:flex-none"
+              className="min-w-0 max-sm:basis-full sm:w-56 sm:flex-none max-sm:[&>input]:h-11"
             />
             <RecordFiltersPopover
               columns={liveColumns.filter(filterable)}
