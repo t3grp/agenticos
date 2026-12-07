@@ -4,6 +4,13 @@ The existing MkDocs site builds all published English articles, their assets,
 search index and generated API reference. Article paths and fragments stay the
 same beneath `https://os.t3.group/help/`. Source translations remain in Git but
 are not published. Internal design, plan and audit exclusions stay in place.
+The two Trail Supply source templates stay in Git; the rendered standalone
+demos are published instead, so template image tokens never reach the site.
+
+`make docs-build` and the help image build audit every static HTML href/src,
+including HTML/SVG fragment targets. The per-reference report from the make
+target is `build/help-links.json`; unresolved paths/fragments fail the build.
+Explicit application-home links and external/provenance links remain external.
 
 Build the image in Google Cloud with the repository root as context and
 `deploy/help/Dockerfile` as the Dockerfile. This image serves static files on

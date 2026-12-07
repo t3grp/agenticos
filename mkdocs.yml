@@ -29,6 +29,8 @@ exclude_docs: |
   ROADMAP.md
   about/design.md
   assets/screens/README.md
+  assets/screens/demos/trail-supply-store/store.html
+  assets/screens/demos/trail-supply-store/kit.html
 
 theme:
   name: material

@@ -7,7 +7,8 @@ COPY mkdocs.yml CHANGELOG.md llms.txt LICENSE NOTICE ./
 COPY docs ./docs
 COPY scripts ./scripts
 COPY backend/app ./backend/app
-RUN mkdocs build --strict --site-dir /site
+RUN mkdocs build --strict --site-dir /site \
+    && python scripts/check_help_links.py /site --report /tmp/help-links.json
 
 FROM nginxinc/nginx-unprivileged:stable-alpine
 COPY deploy/help/nginx.conf /etc/nginx/conf.d/default.conf

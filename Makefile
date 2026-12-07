@@ -970,6 +970,7 @@ docs:
 # would otherwise ship.
 docs-build:
 	uv run --directory backend --group docs mkdocs build -f ../mkdocs.yml --strict
+	uv run --directory backend --group docs python ../scripts/check_help_links.py ../site --report ../build/help-links.json
 
 # The translation guard carries its own copy of the `toc` extension's slug rule,
 # because it runs under the system interpreter with no virtualenv. A copy that
