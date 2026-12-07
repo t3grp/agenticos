@@ -80,7 +80,7 @@ jobs:
           if [ "$MATRIX_IMAGE" = backend ]; then
             set -- --build-arg EXTRAS="--extra browser" -f backend/Dockerfile .
           else
-            set -- frontend
+            set -- -f frontend/Dockerfile .
           fi
           docker build \
             --label "org.opencontainers.image.source=$SOURCE" \

@@ -34,6 +34,7 @@ class Reference(TypedDict):
 
 class Report(TypedDict):
     site_url: str
+    aliases: int
     html_documents: int
     references: int
     counts: dict[str, int]
@@ -67,8 +68,32 @@ class Document(HTMLParser):
     handle_startendtag = handle_starttag
 
 
-def audit(site: Path, site_url: str) -> Report:
+def read_aliases(site: Path) -> dict[str, str]:
+    """Validate the same finite redirect map consumed by the frontend build."""
+    raw = json.loads((site / "t3-help-aliases.json").read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or raw.get("") != "index.html":
+        raise ValueError("Invalid help alias manifest")
+    aliases: dict[str, str] = {}
+    for source, target in raw.items():
+        if not isinstance(source, str) or not isinstance(target, str):
+            raise ValueError("Help aliases must map strings to strings")
+        for value in (source, target):
+            if value and (
+                not all(c.isascii() and (c.isalnum() or c in "_./-") for c in value)
+                or any(part in {"", ".", ".."} for part in value.split("/"))
+            ):
+                raise ValueError(f"Unsafe help alias path: {value}")
+        if source == target or not target.endswith(".html") or not (site / target).is_file():
+            raise ValueError(f"Invalid help alias target: {target}")
+        if source and (site / source).is_file():
+            raise ValueError(f"Help alias shadows a published file: {source}")
+        aliases[source] = target
+    return aliases
+
+
+def audit(site: Path, site_url: str, *, flat_aliases: bool = False) -> Report:
     site = site.resolve()
+    aliases = read_aliases(site) if flat_aliases else {}
     site_url = site_url.rstrip("/") + "/"
     origin = urlsplit(site_url)
     prefix = unquote(origin.path).rstrip("/")
@@ -128,7 +153,7 @@ def audit(site: Path, site_url: str) -> Report:
                     record["status"] = "app_home" if explicit_app_home else "outside_help"
                 else:
                     relative = path.removeprefix(prefix).lstrip("/")
-                    target = site / relative
+                    target = site / aliases.get(relative, relative)
                     if target.is_dir():
                         target /= "index.html"
                     record["target_file"] = target.relative_to(site).as_posix()
@@ -156,6 +181,7 @@ def audit(site: Path, site_url: str) -> Report:
     ]
     return {
         "site_url": site_url,
+        "aliases": len(aliases),
         "html_documents": len(documents),
         "references": len(records),
         "counts": dict(sorted(Counter(str(r["status"]) for r in records).items())),
@@ -169,8 +195,9 @@ def main() -> int:
     parser.add_argument("site", type=Path)
     parser.add_argument("--site-url", default="https://os.t3.group/help/")
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--flat-aliases", action="store_true")
     args = parser.parse_args()
-    report = audit(args.site, args.site_url)
+    report = audit(args.site, args.site_url, flat_aliases=args.flat_aliases)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({key: value for key, value in report.items() if key != "records"}, indent=2))

@@ -1,6 +1,7 @@
 """The help distribution preserves its paths and original legal notices."""
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -39,3 +40,44 @@ def test_distribution_contains_the_original_license_and_notice(tmp_path: Path) -
     for file in files:
         file.copy_file()
         assert Path(file.abs_dest_path).read_bytes() == (ROOT / file.src_uri).read_bytes()
+
+
+def test_aliases_cover_flat_pages_and_directory_indexes_without_publishing_new_pages(
+    tmp_path: Path,
+) -> None:
+    for name in ("index.html", "404.html", "channels.html", "about/index.html", "raw.html"):
+        page = tmp_path / name
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("<html></html>")
+    (tmp_path / "raw").write_text("Existing extensionless asset")
+    aliases = hooks.build_aliases(tmp_path)
+    assert aliases[""] == "index.html"
+    assert aliases["channels"] == "channels.html"
+    assert aliases["channels/index.html"] == "channels.html"
+    assert aliases["channels/index"] == "channels.html"
+    assert aliases["about"] == "about/index.html"
+    assert aliases["about/index"] == "about/index.html"
+    assert "raw" not in aliases
+    assert "404" not in aliases
+    assert "unpublished" not in aliases
+    assert not any((tmp_path / alias).is_file() for alias in aliases if alias)
+
+
+def test_built_alias_manifest_matches_the_finished_files(tmp_path: Path) -> None:
+    (tmp_path / "index.html").write_text("<html></html>")
+    config = mkdocs_config.MkDocsConfig()
+    config.site_dir = str(tmp_path)
+    hooks.on_post_build(config=config)
+    manifest = json.loads((tmp_path / "t3-help-aliases.json").read_text())
+    assert manifest == {"": "index.html", "index": "index.html"}
+
+
+def test_missing_home_page_and_colliding_aliases_fail_the_build(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="home page"):
+        hooks.build_aliases(tmp_path)
+    (tmp_path / "index.html").write_text("<html></html>")
+    (tmp_path / "guide.html").write_text("<html></html>")
+    (tmp_path / "guide").mkdir()
+    (tmp_path / "guide/index.html").write_text("<html></html>")
+    with pytest.raises(ValueError, match="Conflicting"):
+        hooks.build_aliases(tmp_path)

@@ -1,3 +1,15 @@
+# The existing frontend image owns /help; build both from repository sources.
+FROM python:3.15-slim AS help
+WORKDIR /src
+COPY deploy/help/requirements.txt /tmp/help-requirements.txt
+RUN pip install --no-cache-dir -r /tmp/help-requirements.txt
+COPY mkdocs.yml CHANGELOG.md llms.txt LICENSE NOTICE ./
+COPY docs ./docs
+COPY scripts ./scripts
+COPY backend/app ./backend/app
+RUN mkdocs build --strict --site-dir /site \
+    && python scripts/check_help_links.py /site --flat-aliases --report /tmp/help-links.json
+
 FROM oven/bun:1 AS base
 
 # Install dependencies only when needed
@@ -6,8 +18,8 @@ WORKDIR /app
 
 # Copy package files (bun.lock is the current text lockfile; bun.lockb is the
 # legacy binary one — match both so --frozen-lockfile has a lockfile to use).
-COPY package.json bun.lock* ./
-COPY patches ./patches
+COPY frontend/package.json frontend/bun.lock* ./
+COPY frontend/patches ./patches
 
 # Install dependencies
 RUN bun install --frozen-lockfile
@@ -17,7 +29,8 @@ FROM base AS builder
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+COPY frontend/ .
+COPY --from=help /site ./public/help
 
 # No build arguments: the public URLs and limits the browser needs are runtime
 # environment, read on every request, so one image serves every deployment

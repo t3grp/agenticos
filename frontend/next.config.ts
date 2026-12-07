@@ -8,7 +8,9 @@ import createNextIntlPlugin from "next-intl/plugin";
 // somebody's browser and nothing else (#1039, #1416). Only the static ones are
 // set here: `headers()` runs at build, and the Content-Security-Policy names
 // the deployment's public origins, which exist at runtime, so
-// `src/middleware.ts` stamps that one.
+// `src/middleware.ts` stamps that one. Public help has its own static policy.
+import { readHelpRedirects } from "./help-redirects";
+import { helpContentSecurityPolicy } from "./src/lib/help-routing";
 import { staticSecurityHeaders } from "./src/lib/security-headers";
 // The same relative-import bargain, and for a sharper reason: written out, the
 // list went stale the moment a third locale shipped and German bookmarks 404'd.
@@ -96,7 +98,7 @@ export const nextConfig: NextConfig = {
     // `/pl/settings/providers` are URLs someone can hold, so both are matched.
     // These run before the next-intl middleware, which then normalises the
     // locale on the destination.
-    return MOVED_ROUTES.flatMap(({ from, to }) => [
+    const moved = MOVED_ROUTES.flatMap(({ from, to }) => [
       { source: from, destination: to, permanent: false },
       {
         source: `/:locale(${locales.join("|")})${from}`,
@@ -104,6 +106,7 @@ export const nextConfig: NextConfig = {
         permanent: false,
       },
     ]);
+    return [...(await readHelpRedirects()), ...moved];
   },
 
   // Security headers
@@ -112,6 +115,10 @@ export const nextConfig: NextConfig = {
       {
         source: "/(.*)",
         headers: [...staticSecurityHeaders],
+      },
+      {
+        source: "/help/:path*",
+        headers: [{ key: "Content-Security-Policy", value: helpContentSecurityPolicy }],
       },
       // Webmail renders email HTML on another origin, and browsers require
       // CORS on font responses even when the email itself is publicly viewable.

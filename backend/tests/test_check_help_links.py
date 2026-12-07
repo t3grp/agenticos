@@ -1,6 +1,7 @@
 """The help auditor follows browser URL resolution and refuses incomplete output."""
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -106,3 +107,52 @@ def test_duplicate_attributes_do_not_hide_a_broken_reference(tmp_path: Path) -> 
     assert result["references"] == 2
     assert result["broken_references"] == 1
     assert result["counts"] == {"missing_file": 1, "valid_fragment": 1}
+
+
+def test_flat_aliases_resolve_legacy_paths_queries_and_fragments(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        "index.html",
+        '<a href="guide/?q=1#heading">Guide</a>'
+        '<a href="guide/index.html#heading">Old file</a>'
+        '<a href="guide.html#heading">Canonical</a>',
+    )
+    write(tmp_path, "guide.html", '<h1 id="heading">Guide</h1>')
+    write(
+        tmp_path,
+        "t3-help-aliases.json",
+        json.dumps({"": "index.html", "guide": "guide.html", "guide/index.html": "guide.html"}),
+    )
+    result = checker.audit(tmp_path, "https://os.t3.group/help/", flat_aliases=True)
+    assert result["broken_references"] == 0
+    assert result["aliases"] == 3
+    assert result["counts"] == {"valid_fragment": 3}
+    assert {record["target_file"] for record in result["records"]} == {"guide.html"}
+
+
+def test_flat_alias_mode_never_guesses_an_unpublished_target(tmp_path: Path) -> None:
+    write(tmp_path, "index.html", '<a href="unpublished/">Missing</a>')
+    write(tmp_path, "t3-help-aliases.json", json.dumps({"": "index.html"}))
+    result = checker.audit(tmp_path, "https://os.t3.group/help/", flat_aliases=True)
+    assert result["broken_references"] == 1
+    assert result["records"][0]["status"] == "missing_file"
+
+
+@pytest.mark.parametrize(
+    "aliases",
+    [
+        [],
+        {},
+        {"": "missing.html"},
+        {"": "index.html", "guide": "../private.html"},
+        {"": "index.html", "guide": "missing.html"},
+        {"": "index.html", "index.html": "index.html"},
+        {"": "index.html", "LICENSE": "index.html"},
+    ],
+)
+def test_alias_manifest_refuses_incomplete_or_unsafe_paths(tmp_path: Path, aliases: object) -> None:
+    write(tmp_path, "index.html", "<html></html>")
+    write(tmp_path, "LICENSE", "Original license")
+    write(tmp_path, "t3-help-aliases.json", json.dumps(aliases))
+    with pytest.raises(ValueError):
+        checker.audit(tmp_path, "https://os.t3.group/help/", flat_aliases=True)

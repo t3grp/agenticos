@@ -1,45 +1,68 @@
-# T3OS help
+# T3OS help in the frontend image
 
-The existing MkDocs site builds all published English articles, their assets,
-search index and generated API reference. Article paths and fragments stay the
-same beneath `https://os.t3.group/help/`. Source translations remain in Git but
-are not published. Internal design, plan and audit exclusions stay in place.
-The two Trail Supply source templates stay in Git; the rendered standalone
-demos are published instead, so template image tokens never reach the site.
+The existing frontend image serves all 154 published English articles, their
+assets, search index and generated API reference at `https://os.t3.group/help/`.
+This describes the source design; hosting is not live until the owning lead
+builds, deploys and verifies it. Translations and excluded internal design,
+plan and audit material remain in Git without being published.
 
-`make docs-build` and the help image build audit every static HTML href/src,
-including HTML/SVG fragment targets. The per-reference report from the make
-target is `build/help-links.json`; unresolved paths/fragments fail the build.
-Explicit application-home links and external/provenance links remain external.
+Canonical articles use flat `.html` paths, such as `/help/channels.html`.
+Directory indexes retain their `index.html` file. MkDocs writes a finite alias
+manifest from the actual published HTML files; Next uses it for temporary
+redirects from old directory/extensionless URLs and `article/index.html`.
+The root `/help` redirects to `/help/index.html`. Existing trailing-slash
+normalization runs first; query strings and browser fragments survive the
+redirects. Redirecting to the canonical file also gives relative assets the
+correct base. Unknown paths receive the fixed help error document with status
+404, outside the console layout. No request path selects a filesystem read.
 
-Build the image in Google Cloud with the repository root as context and
-`deploy/help/Dockerfile` as the Dockerfile. This image serves static files on
-port 8080; it needs no credentials, database or application environment.
+`make docs-build` builds the flat site and audits every static HTML href/src,
+including HTML/SVG fragments and the exact alias manifest. The per-reference
+report is `build/help-links.json`; unresolved paths/fragments fail the build.
+Explicit application-home and external/provenance links remain classified.
+The two Trail Supply source templates remain in Git; their rendered demos ship.
+
+Build from repository-root context with `frontend/Dockerfile`. The Python stage
+builds and audits help, then the existing Bun stage builds the frontend with
+that output at `public/help/`. `frontend/Dockerfile.dockerignore` limits the
+context to reviewed inputs and excludes credentials, dependencies, caches and
+prebuilt help. No separate help image, registry, port, proxy route or DNS change
+is needed. The image continues to serve the frontend on port 3000.
 `deploy/help/requirements.txt` pins the direct docs dependencies to the versions
-in `backend/uv.lock`. No release workflow is dispatched by this change.
+in `backend/uv.lock`. Release execution belongs to the approved Google Cloud
+lane; the legacy images workflow's context is updated for compatibility only.
 
-Before releasing the product's new help links, the owning lead must arrange an
-existing-host route for `Host(os.t3.group)` and `PathPrefix(/help)` to this image,
-with higher priority than the app route. Forward the prefix unchanged. Do not
-strip `/help` or use the application's login/locale middleware. No DNS change
-is needed. `/healthz` is an internal container probe, not a public route request.
-The parent decides the image registry/tag and build/deploy mechanism; neither
-an image nor a route has been deployed by this patch.
+For a frontend development or verification run, build help first:
 
-Verify `/help` redirects to `/help/`, a direct article and fragment work, local
-screenshots load, search finds a known article, LICENSE and NOTICE download,
-and an unknown article returns 404. Check desktop and mobile widths. Verify the
-app's Help, Learn, channel/API references and desktop help links. Existing native
-clients need a rebuilt desktop release to receive the new help URL; previously
-installed catalogue skills/templates may need their normal update path.
+```bash
+uv run --directory backend --group docs mkdocs build -f ../mkdocs.yml --strict --site-dir ../frontend/public/help
+uv run --directory backend --group docs python ../scripts/check_help_links.py ../frontend/public/help --flat-aliases --report ../build/help-links.json
+```
 
-Keep the previous image and route for rollback. Publish and verify the help
-route before releasing the app links; roll back the links if hosting fails.
+A missing or invalid alias manifest fails frontend startup/build rather than
+silently dropping compatibility links. Do not copy a previous static archive
+into an image. The approved builder must use this commit's source.
 
-The original Apache-2.0 LICENSE and NOTICE ship in the static site. Imported
-article text and screenshots still describe their AgenticOS foundations; the
-T3OS heading and support page identify this fork and its upstream attribution.
-Third-party asset attribution files remain alongside their assets. External
-provider documentation and upstream source/provenance links remain external.
-Material loads fonts and Mermaid from third-party CDNs by default; owning the
-article domain does not make every third-party resource available offline.
+Only `/help` and `/help/…` bypass locale and console nonce middleware. The help
+CSP permits Material/demo inline initialization, local search workers, Google
+fonts and Mermaid's named unpkg CDN. Console authentication and nonce policy,
+API handling, other routes and global slash behavior remain unchanged.
+The static header covers dotted assets that do not enter middleware. This
+public boundary requires independent review and real runtime/browser proof;
+source tests alone do not prove framework route ordering or CSP behavior.
+
+Before release, verify anonymous and stale-locale-cookie requests to root,
+flat articles, old aliases, search, assets, LICENSE/NOTICE, nested directory
+indexes and unknown paths (including missing dotted assets). Check queries,
+fragments, true 404/HEAD behavior, search and Mermaid without CSP errors, and
+before/after desktop/mobile screenshots. Prove `/helpful`, `/help-api`, console
+login/auth guards and API refusal behavior retain their existing policy.
+Native desktop clients need a rebuilt release to receive the new help URL;
+installed catalogue skills/templates use their normal update path.
+
+The original Apache-2.0 LICENSE/NOTICE ship with help. Imported articles and
+screenshots retain their AgenticOS foundations; the support page identifies
+T3OS and upstream attribution. Third-party asset attribution stays alongside
+assets. External provider documentation and provenance stay external; named
+CDN resources still require network access. Keep the previous frontend image
+for rollback and verify help before releasing the updated product links.

@@ -12,6 +12,7 @@ repo_name: t3grp/agenticos
 edit_uri: edit/t3/docs/
 
 docs_dir: docs
+use_directory_urls: false
 
 # Working material - design demos for pull-request review, change plans, audit
 # reports - is engineering notes rather than site pages. Unlisted they would
