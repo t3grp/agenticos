@@ -5,7 +5,7 @@ import { NativeDisclosure } from "@/components/ui/native-disclosure";
 import { toolLookupName } from "@/lib/tool-identity";
 
 import { memo, useMemo } from "react";
-import { Bot, Lightbulb, UserRound } from "lucide-react";
+import { Bot, ChartNoAxesColumn, Lightbulb, UserRound } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { useLinger, useSmoothText } from "@/hooks/use-smooth-text";
@@ -328,6 +328,7 @@ export function TurnParts({
       calls={mcpAppCalls(runs)}
       messageId={messageId}
       saved={messageSaved && !isStreaming}
+      mcpServers={mcpServers}
     />,
   );
   if (
@@ -640,8 +641,14 @@ function TurnCharts({ calls }: { calls: ToolCall[] }) {
 }
 
 const TurnChart = memo(function TurnChart({ call }: { call: ToolCall }) {
+  const t = useTranslations("chat.tools");
   const spec = useMemo(() => parseChartResult(call.result), [call.result]);
-  return spec === null ? null : (
+  return spec === null ? (
+    <p className="text-muted-foreground border-border my-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+      <ChartNoAxesColumn className="size-4 shrink-0" aria-hidden />
+      {t("chartPreviewUnavailable")}
+    </p>
+  ) : (
     <div className="my-4">
       <ChartMessage spec={spec} />
     </div>

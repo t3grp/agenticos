@@ -37,6 +37,16 @@ vi.mock("@/hooks/use-agents", () => ({
 vi.mock("@/hooks/use-permissions", () => ({
   usePermissions: () => ({ can: () => true }),
 }));
+// The picker's routine count reads routines through the direct
+// `@/hooks/use-triggers` and `@/hooks/use-watches` imports, not the `@/hooks`
+// barrel this file already mocks, so the direct paths need the same stand-in:
+// without them the real hooks call `useQueryClient` with no provider here.
+vi.mock("@/hooks/use-triggers", () => ({
+  useTriggers: () => ({ triggers: [], error: null }),
+}));
+vi.mock("@/hooks/use-watches", () => ({
+  useWatches: () => ({ watches: [], error: null }),
+}));
 vi.mock("@/hooks", () => ({
   useAgents: () => ({
     agents: state.agents,
