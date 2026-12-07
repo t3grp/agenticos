@@ -1,4 +1,4 @@
-.PHONY: ci-test-db-configure ci-media-inspector ci-browser-runtime-check test-backend-jobs-check test-backend-reports-check test-backend-merge test-backend-partition-check backend-file-times test-deployment test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack docker-test-db docker-test-db-down docker-minio install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom test-backend-shard subscription-gateway-token
+.PHONY: ci-test-db-configure ci-media-inspector ci-browser-runtime-check test-backend-jobs-check test-backend-reports-check test-backend-merge test-backend-partition-check backend-file-times test-deployment test-frontend-jobs-check test-frontend-reports-check test-frontend-merge build-frontend-pack build-frontend-unpack frontend-help docker-test-db docker-test-db-down docker-minio install format lint desktop-dev desktop-build desktop-check mobile-android mobile-ios mobile-check lint-backend lint-frontend check audit licenses licenses-check build-frontend test run clean help sandbox-token sandbox-workspace sandbox-runtimes deps-upgrade deps-upgrade-all db-init dev dev-down dev-logs dev-rebuild dev-frontend docker-clean dev-server dev-server-down dev-server-logs dev-server-frontend stage stage-down prod prod-down prod-frontend upgrade upgrade-dry-run upgrade-new-features upgrade-finalize docs docs-build docs-slug-check presentation audit-frontend sbom test-backend-shard subscription-gateway-token
 
 # === Environments ===========================================================
 # Three. The images are published to GHCR by `.github/workflows/images.yml`
@@ -300,6 +300,7 @@ install:
 		echo "   Run 'git init && make install' to set up pre-commit hooks"; \
 	fi
 	cd frontend && bun install --frozen-lockfile
+	$(MAKE) frontend-help
 	cd desktop && bun install --frozen-lockfile
 	cd mobile && bun install --frozen-lockfile
 	@echo ""
@@ -691,8 +692,18 @@ test-frontend-cov:
 test-frontend-jobs-check:
 	@test "$(LINT)" = success && test "$(BUILD)" = success && test "$(TESTS)" = success
 
+frontend-help:
+	cd frontend && bun run help:build
+
 build-frontend-pack:
-	tar --exclude='.next/cache' -czf "$(RUNNER_TEMP)/frontend-build.tar.gz" -C frontend .next
+	@test -s frontend/.next/BUILD_ID
+	cd frontend && bun run help:check
+	tar --exclude='.next/cache' -czf "$(RUNNER_TEMP)/frontend-build.tar.gz" -C frontend .next public/help
+
+build-frontend-unpack:
+	tar -xzf "$(FRONTEND_BUILD_ARCHIVE)" -C frontend
+	@test -s frontend/.next/BUILD_ID
+	cd frontend && bun run help:check
 
 test-frontend-reports-check:
 	@for shard in 1 2 3 4; do test -s "frontend/.vitest-reports/blob-$$shard-4.json" || exit 1; done

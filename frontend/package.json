@@ -4,11 +4,11 @@
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "analyze": "next experimental-analyze",
-    "start": "next start",
-    "start:standalone": "cp -r public .next/standalone/public 2>/dev/null; cp -r .next/static .next/standalone/.next/static 2>/dev/null; node .next/standalone/server.js",
+    "dev": "bun run help:build && next dev",
+    "build": "bun run help:build && bun run build:prepared",
+    "analyze": "bun run help:build && next experimental-analyze",
+    "start": "bun run help:check && next start",
+    "start:standalone": "bun run scripts/prepare-standalone.ts && node .next/standalone/server.js",
     "lint": "eslint . --max-warnings 0",
     "lint:deps": "knip --no-progress --include dependencies,devDependencies,unlisted",
     "lint:fix": "eslint . --fix",
@@ -31,7 +31,10 @@
     "gen:mcp-logos": "bun run scripts/gen-mcp-logos.ts",
     "gen:connector-logos": "bun run scripts/gen-connector-logos.ts",
     "gen:logo": "bun run scripts/gen-logo.ts",
-    "check:i18n": "bun run scripts/check-i18n.ts"
+    "check:i18n": "bun run scripts/check-i18n.ts",
+    "help:build": "uv run --no-project --python 3.15 --with-requirements ../deploy/help/requirements.txt python ../scripts/build_frontend_help.py && bun run help:check",
+    "help:check": "bun run scripts/check-help-artifact.ts",
+    "build:prepared": "bun run help:check && next build"
   },
   "dependencies": {
     "@blobatar/react": "^2.7.0",

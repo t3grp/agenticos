@@ -32,16 +32,32 @@ is needed. The image continues to serve the frontend on port 3000.
 in `backend/uv.lock`. Release execution belongs to the approved Google Cloud
 lane; the legacy images workflow's context is updated for compatibility only.
 
-For a frontend development or verification run, build help first:
+Native setup requires the repository's existing uv and Bun toolchains. `make
+install` runs `make frontend-help`; `bun run dev`, `bun run build` and `bun run
+analyze` also rebuild and audit help themselves on every invocation, so a clean
+checkout needs no manual generated-file preparation. The shared producer is
+`scripts/build_frontend_help.py`: strict clean MkDocs build followed by the
+complete flat-alias audit, with the same interpreter. Native scripts use an
+isolated uv Python 3.15 environment with the pinned help requirements, without
+installing the backend runtime or reading backend environment files. The image
+Python stage invokes that same producer with `/site` as its output.
 
-```bash
-uv run --directory backend --group docs mkdocs build -f ../mkdocs.yml --strict --site-dir ../frontend/public/help
-uv run --directory backend --group docs python ../scripts/check_help_links.py ../frontend/public/help --flat-aliases --report ../build/help-links.json
-```
+The image then uses `bun run build:prepared`: verify the built manifest,
+canonical files, 404, LICENSE/NOTICE and search index before Next builds.
+This prepared-input entry point is only for a producer that already ran the
+fresh build/audit; ordinary native builds must use `bun run build`.
+Missing/invalid help remains an error; no configuration fallback is added.
+No previous static archive is accepted as an image build input.
 
-A missing or invalid alias manifest fails frontend startup/build rather than
-silently dropping compatibility links. Do not copy a previous static archive
-into an image. The approved builder must use this commit's source.
+The existing verification build job installs uv and runs the normal fresh
+build entry point. `make build-frontend-pack` includes `.next` **and** generated
+`public/help`, excluding `.next/cache`. A clean consumer uses `make
+build-frontend-unpack FRONTEND_BUILD_ARCHIVE=<archive>`, which verifies the
+transferred help before continuing. Production/standalone starts verify those
+files without rebuilding them or requiring Python/uv. The standalone preparation
+script replaces only its generated public/static copies, so removed help pages
+cannot survive a restart and missing copies fail before the server starts.
+Workflow triggers, dispatch permissions and release execution are unchanged.
 
 Only `/help` and `/help/…` bypass locale and console nonce middleware. The help
 CSP permits Material/demo inline initialization, local search workers, Google

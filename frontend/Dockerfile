@@ -7,8 +7,7 @@ COPY mkdocs.yml CHANGELOG.md llms.txt LICENSE NOTICE ./
 COPY docs ./docs
 COPY scripts ./scripts
 COPY backend/app ./backend/app
-RUN mkdocs build --strict --site-dir /site \
-    && python scripts/check_help_links.py /site --flat-aliases --report /tmp/help-links.json
+RUN python scripts/build_frontend_help.py --site-dir /site --report /tmp/help-links.json
 
 FROM oven/bun:1 AS base
 
@@ -38,7 +37,7 @@ COPY --from=help /site ./public/help
 
 # Build the application
 ENV NEXT_TELEMETRY_DISABLED=1
-RUN bun run build
+RUN bun run build:prepared
 
 # Every package's own licence file, kept under the package's path, a NOTICE and
 # the licence text for a package that publishes none, and this image's NOTICE and

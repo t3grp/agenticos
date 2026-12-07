@@ -694,6 +694,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install uv for the fresh help prerequisite
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "latest"
+          enable-cache: true
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -952,7 +958,7 @@ jobs:
           name: frontend-build
           path: ${{ runner.temp }}/frontend-build
       - name: Unpack the production build
-        run: tar -xzf "$RUNNER_TEMP/frontend-build/frontend-build.tar.gz" -C frontend
+        run: make build-frontend-unpack FRONTEND_BUILD_ARCHIVE="$RUNNER_TEMP/frontend-build/frontend-build.tar.gz"
 
       # Chromium is ~170 MB downloaded on every run otherwise. Keyed on the
       # lockfile, because that is what pins the Playwright version the browser
