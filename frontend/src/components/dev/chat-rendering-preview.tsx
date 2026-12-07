@@ -83,7 +83,6 @@ export function ChatRenderingPreview() {
               <ApprovalsTab
                 period={{ preset: "7d", from: "2026-10-19", to: "2026-10-25" }}
                 onFocusRun={() => undefined}
-                includeToolApprovals={false}
               />
             </>
           )}
