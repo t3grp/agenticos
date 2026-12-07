@@ -2410,6 +2410,10 @@ UNAUTHENTICATED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # httpOnly-cookie handle so it never rides the sign-in round trip. It
         # returns nothing but the handle and refuses a forged token uniformly.
         ("POST", f"{V1}/invitations/stage"),
+        # What that staged handle stands for: the organization, the role and
+        # whether the invited address has an account, so the console can open
+        # sign-up instead of sign-in. Read with the handle alone, peeked not spent.
+        ("GET", f"{V1}/invitations/staged"),
         # Bearer-token surfaces where the token is in the URL, not a header.
         # A share link is a capability: whoever holds the token is the audience,
         # which is the whole point of being able to send it to somebody.
@@ -2519,6 +2523,10 @@ UNAUTHENTICATED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # against the issuer's published keys, this bot's app id as audience and
         # the activity's own service before anything in the body is used.
         ("POST", f"{V1}/teams/{{bot_id}}/messages"),
+        # Google Chat: every event carries a Google-signed ID token, verified
+        # against Google's published keys with this bot's own endpoint as audience
+        # and Chat's service account as subject before anything in the body is read.
+        ("POST", f"{V1}/google-chat/{{bot_id}}/events"),
         # An event trigger's inbound webhook. Same arrangement as Slack: GitHub
         # and the email relay sign the body with the trigger's own secret, and the
         # service verifies that HMAC against the trigger named in the path. A

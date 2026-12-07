@@ -1676,7 +1676,7 @@ describe("starting a new chat", () => {
     expect(useAgentSelectionStore.getState().selectedAgentId).toBe("a-default");
   });
 
-  it("leaves the selection alone when nobody starred an agent", async () => {
+  it("empties the choice when nobody starred an agent, so the picker gives it to AgenticOS", async () => {
     const result = await hook();
     useAgentSelectionStore.setState({ selectedAgentId: "a-other", defaultAgentId: null });
 
@@ -1684,7 +1684,7 @@ describe("starting a new chat", () => {
       await result.current.startNewChat();
     });
 
-    expect(useAgentSelectionStore.getState().selectedAgentId).toBe("a-other");
+    expect(useAgentSelectionStore.getState().selectedAgentId).toBeNull();
   });
 });
 
@@ -2543,6 +2543,42 @@ describe("conversation message search", () => {
     expect(result.current.data?.items.map((item) => item.id)).toEqual(["c-1", "c-2"]);
     expect(result.current.data?.items[0]?.snippet).toBe("Visit **Warsaw**");
     expect(apiClient.get).toHaveBeenCalledWith("/conversations/search?query=Warsaw&limit=40");
+  });
+
+  it("takes the faces for a message hit from the sidebar rows already in the cache", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(qk.conversations.list(), {
+      items: [
+        conversation("c-1", {
+          agents: [{ id: "a-1", slug: "a-1", name: "Agent One", has_avatar: false }],
+        }),
+      ],
+      total: 1,
+    });
+    const shared = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
+      path.startsWith("/conversations/search?")
+        ? {
+            items: [
+              {
+                conversation_id: "c-1",
+                title: "Notes",
+                updated_at: "2026-07-01T00:00:00Z",
+                hits: 2,
+                snippet: "Visit **Warsaw**",
+              },
+            ],
+          }
+        : { items: [conversation("c-2")], total: 1 },
+    );
+    const { result } = renderHook(() => useConversationSearch("Warsaw"), { wrapper: shared });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.items.map((item) => item.id)).toEqual(["c-1", "c-2"]);
+    expect(result.current.data?.items[0]?.agents).toEqual([
+      { id: "a-1", slug: "a-1", name: "Agent One", has_avatar: false },
+    ]);
   });
 
   it("makes no request for whitespace and surfaces a failed message search", async () => {

@@ -4,7 +4,7 @@ import { toolLookupName } from "@/lib/tool-identity";
 
 import { createContext, useContext, useEffect, useRef } from "react";
 
-import { Maximize2, Minimize2, Monitor } from "lucide-react";
+import { Maximize2, Monitor, PanelRightClose } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { useShell } from "@/hooks/use-shell";
@@ -127,7 +127,7 @@ function RecordedBrowse({ call }: { call: ToolCall }) {
  * shrinks with the conversation, the page laid out at its size.
  *
  * The live socket is this window's while it shows the browse, and is let go while
- * the same browse is open full screen - one view of a tab holds one socket.
+ * the same browse is open in the side panel - one view of a tab holds one socket.
  */
 function InlineBrowser({
   browse: streamed,
@@ -180,7 +180,7 @@ function InlineBrowser({
           title={t("browserClose")}
           className="text-muted-foreground hover:text-foreground flex h-full w-full flex-col items-center justify-center gap-2 text-sm"
         >
-          <Minimize2 className="size-5" aria-hidden />
+          <PanelRightClose className="size-5" aria-hidden />
           {t("browserShownInPanel", { host: hostOf(browse.url) ?? t("browserHeading") })}
         </button>
       ) : (
@@ -196,6 +196,11 @@ function InlineBrowser({
           }
           maximizeLabel={t("browserOpenPanel")}
           onMaximize={() => open(streamed.callId, surface)}
+          // The panel menu's "Open beside the chat" opens the same browse on
+          // the same surface: without it a computer preview lands in the
+          // Browser pane (#3730 renamed the menu hook and the merge dropped
+          // the surface argument).
+          onOpenPanel={() => open(streamed.callId, surface)}
           newTabHref={streamed.runId ? `/browse/${streamed.runId}/${streamed.callId}` : undefined}
           onComment={onComment}
         />

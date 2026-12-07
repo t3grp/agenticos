@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConsolePresentationContext } from "@/components/settings/console-experience-provider";
 import { scrollWithin } from "@/lib/scroll-within";
+import { Perm } from "@/types/permissions";
 import { NAV_GROUPS, SidebarNav, isActive } from "./app-sidebar";
 
 vi.mock("@/lib/scroll-within", () => ({ scrollWithin: vi.fn() }));
@@ -65,6 +66,7 @@ beforeEach(() => {
   waiting.mockReturnValue([]);
   navigation.hiddenItems = [];
   navigation.isLoaded = true;
+  connectionHealth.mockReturnValue({ total: 0 });
   pins.ids = [];
   pins.ready = true;
   questions.mockReturnValue(0);
@@ -590,4 +592,35 @@ it("reports a failed navigation policy and lets the reader retry", () => {
   expect(screen.queryByRole("link", { name: "chat" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "retry" }));
   expect(retry).toHaveBeenCalledOnce();
+});
+
+describe("the More row", () => {
+  // Upstream #3730 tests its SidebarMore menu of hidden pages; the fork
+  // never adopted it — the sidebar uses NavMore, a modal popover listing
+  // every visible non-fixed page with pin toggles, and the trigger stays
+  // even when the list is empty. The same intent, through that panel: the
+  // pages the reader may open, in the sidebar's order, and nothing the
+  // reader may not. (Rail name and close-on-navigate are covered by "the
+  // More panel" and the rail tests above.)
+  it("lists exactly the visible pages the reader may open, in the sidebar's order", () => {
+    // Skills is listed too, but this reader cannot view skills: the full
+    // sidebar would not have shown it, so More must not either.
+    can.mockImplementation((permission) => permission !== Perm.skillsView);
+    render(<SidebarNav />);
+
+    expect(screen.queryByRole("link", { name: "agents" })).not.toBeInTheDocument();
+    openMore();
+
+    const links = within(panel())
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(links).toContain("agents");
+    expect(links).toContain("eventSources");
+    expect(links).not.toContain("skills");
+    expect(links.indexOf("agents")).toBeLessThan(links.indexOf("eventSources"));
+    expect(within(panel()).getByRole("link", { name: "agents" })).toHaveAttribute(
+      "href",
+      "/agents",
+    );
+  });
 });

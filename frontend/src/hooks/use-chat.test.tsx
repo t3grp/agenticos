@@ -39,7 +39,9 @@ vi.mock("@/lib/api-client", async (importOriginal) => ({
   ApiError: (await importOriginal<typeof import("@/lib/api-client")>()).ApiError,
   apiClient: { post, get, delete: del },
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}));
 // The outbox's copy on the device is `device-cache`'s to test; here, what the
 // hook hands it and what it does with what comes back.
 const { keepOutbox, keptOutbox } = vi.hoisted(() => ({
@@ -10478,6 +10480,16 @@ describe("useChat - coming back to a turn still being written", () => {
 
     receive("presence", { conversation_id: "c-other", people: [anna] });
     expect(result.current.present).toEqual([]);
+  });
+
+  it("warns that the people a sent message mentioned cannot open the chat and were not told", () => {
+    renderHook(() => useChat({ conversationId: "c-1" }), { wrapper });
+
+    receive("mentions_unreached", { conversation_id: "c-1", names: ["Anna", "Ola"] });
+
+    expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
+      "Anna, Ola can't open this chat and weren't told.",
+    );
   });
 
   it("says who else is typing here, until a while after their last keystroke", () => {

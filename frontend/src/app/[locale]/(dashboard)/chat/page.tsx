@@ -6,12 +6,14 @@ import { useTranslations } from "next-intl";
 
 import { ChatContainer, ConversationSidebar } from "@/components/chat";
 import { ChatLayout } from "@/components/chat/chat-layout";
-import { PhoneChatBar } from "@/components/chat/phone-chat-bar";
+import { PhoneChatBar, PhoneChatBarProvider } from "@/components/chat/phone-chat-bar";
 import { useMcpOAuthOutcome } from "@/hooks";
 import { useChatPrompt } from "@/hooks/use-chat-prompt";
 import { useSuggestions } from "@/hooks/use-suggestions";
 import { suggestionChatPrompt } from "@/lib/suggestion-chat-prompt";
 import { useChatWith } from "@/hooks/use-chat-with";
+import { useLinkedMessage } from "@/hooks/use-linked-message";
+import { useModelPickerPrefetch } from "@/hooks/use-model-picker-prefetch";
 import { SAFE_AREA_CLEARANCE } from "@/lib/page-clearance";
 import { StartExample } from "@/components/onboarding/start-example";
 import { startGoal } from "@/lib/onboarding-api";
@@ -79,50 +81,56 @@ export default function ChatPage() {
   // A `?prompt=` address — the workflows list's "Describe a workflow" — seeds
   // the composer as a draft, never sent on the reader's behalf.
   const promptDraft = useChatPrompt();
+  // A mention's notice opens the chat at the message that named the reader.
+  useLinkedMessage(params.get("message"));
+  // The model picker opens on what it would otherwise wait for.
+  useModelPickerPrefetch();
   // The ?id= query param is read by useConversations.fetchConversations on mount;
   // it sets currentConversationId AND loads messages atomically. Pre-setting the
   // id here would short-circuit that loader and leave the chat empty on refresh.
   return (
-    <div className={cn("flex min-h-0 min-w-0 flex-1 overflow-hidden", SAFE_AREA_CLEARANCE)}>
-      <ConversationSidebar onSelectSearchResult={openMessage} />
-      {/* Room at the top of the transcript for
+    <PhoneChatBarProvider>
+      <div className={cn("flex min-h-0 min-w-0 flex-1 overflow-hidden", SAFE_AREA_CLEARANCE)}>
+        <ConversationSidebar onSelectSearchResult={openMessage} />
+        {/* Room at the top of the transcript for
           the buttons floating over it on a phone. */}
-      <div className="relative min-h-0 min-w-0 flex-1 max-lg:[&_[data-chat-model-header]~[data-chat-scroller]_[data-transcript]]:pt-4 max-lg:[&_[data-chat-scroller]]:scroll-pt-20 max-lg:[&_[data-transcript]]:pt-20">
-        <PhoneChatBar />
-        <ChatLayout>
-          <ChatContainer
-            composerDraft={composerDraft ?? promptDraft}
-            requestedQuestionRunId={
-              questionConversationId === requestedConversationId ? questionRunId : null
-            }
-            requestedConversationId={requestedConversationId}
-            requestedThreadRootId={requestedThreadRootId}
-            requestedMessageId={requestedMessageId}
-            messageJumpRevision={messageJumpRevision}
-            onOpenParent={openMessage}
-            onOpenMessage={openMessage}
-            onOpenThread={(root) => {
-              const opener = document.activeElement;
-              // A notice inside a thread disappears when its root changes. Keep
-              // the main-room opener so closing the final panel can restore focus.
-              if (
-                opener instanceof HTMLElement &&
-                opener.closest('[data-tour="chat-room-thread-panel"]') === null
-              )
-                trigger.current = opener;
-              changeThread(root);
-            }}
-            onCloseThread={() => {
-              changeThread(null);
-            }}
-            emptyState={
-              example
-                ? (onPick) => <StartExample key={example} goal={example} onRun={onPick} />
-                : undefined
-            }
-          />
-        </ChatLayout>
+        <div className="relative min-h-0 min-w-0 flex-1 max-lg:[&_[data-chat-model-header]~[data-chat-scroller]_[data-transcript]]:pt-4 max-lg:[&_[data-chat-scroller]]:scroll-pt-20 max-lg:[&_[data-transcript]]:pt-20">
+          <PhoneChatBar />
+          <ChatLayout>
+            <ChatContainer
+              composerDraft={composerDraft ?? promptDraft}
+              requestedQuestionRunId={
+                questionConversationId === requestedConversationId ? questionRunId : null
+              }
+              requestedConversationId={requestedConversationId}
+              requestedThreadRootId={requestedThreadRootId}
+              requestedMessageId={requestedMessageId}
+              messageJumpRevision={messageJumpRevision}
+              onOpenParent={openMessage}
+              onOpenMessage={openMessage}
+              onOpenThread={(root) => {
+                const opener = document.activeElement;
+                // A notice inside a thread disappears when its root changes. Keep
+                // the main-room opener so closing the final panel can restore focus.
+                if (
+                  opener instanceof HTMLElement &&
+                  opener.closest('[data-tour="chat-room-thread-panel"]') === null
+                )
+                  trigger.current = opener;
+                changeThread(root);
+              }}
+              onCloseThread={() => {
+                changeThread(null);
+              }}
+              emptyState={
+                example
+                  ? (onPick) => <StartExample key={example} goal={example} onRun={onPick} />
+                  : undefined
+              }
+            />
+          </ChatLayout>
+        </div>
       </div>
-    </div>
+    </PhoneChatBarProvider>
   );
 }

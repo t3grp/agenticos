@@ -1,6 +1,9 @@
 ---
-source_sha: "d19feb65124c"
+source_sha: "c6c6f2da587d"
 ---
+
+---
+source_sha: "d19feb65124c"---
 
 # Konfiguration { #configuration }
 
@@ -54,7 +57,7 @@ Die Konfiguration lehnt einen nicht gesetzten `VAULT_MASTER_KEY` außerhalb von 
 
 | Variable | Standard | Beschreibung |
 | --- | --- | --- |
-| `PROJECT_NAME` | `agenticos` | Anzeigename des Projekts |
+| `PROJECT_NAME` | `AgenticOS` | Anzeigename des Projekts |
 | `API_V1_STR` | `/api/v1` | Präfix der API-Version |
 | `DEBUG` | `false` | Debug-Modus einschalten (ausführliche Fehler, Auto-Reload) |
 | `ENVIRONMENT` | `local` | Eines von: `development`, `local`, `staging`, `production` |

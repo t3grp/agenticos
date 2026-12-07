@@ -32,7 +32,7 @@ import { BrowserWindow } from "./browser-window";
 
 const NO_SURFACES: ReadonlyMap<string, BrowseSurface> = new Map();
 
-/** One selected browse beside the chat, or full screen when space is limited. */
+/** One selected browse beside the chat, or over it when space is limited. */
 export function BrowserPanel({
   browses,
   onProtected,
@@ -114,7 +114,6 @@ function OpenBrowser({
   const shell = useShell();
   const t = useTranslations("browse");
   const chat = useTranslations("chat");
-  const credentials = useTranslations("browserCredentials");
   const workspaceT = useTranslations("chat.workspace");
   const running = isRunning(streamed);
   const visible =
@@ -147,126 +146,95 @@ function OpenBrowser({
     return () => window.removeEventListener("keydown", onKey);
   }, [close, holding, visible]);
 
+  const content = (() => {
+    if (browse.nativeId && isDesktopShell(shell) && shell.window === "main")
+      return (
+        <NativeBrowser
+          id={browse.nativeId}
+          onClose={close}
+          onCloseTab={() => {
+            forget();
+            close();
+          }}
+          showPanelClose={!workspace?.shared}
+        />
+      );
+    if (browse.nativeId)
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-4 p-6">
+          <p>{t("nativeDesktopOnly")}</p>
+          <button type="button" onClick={close}>
+            {chat("browserClose")}
+          </button>
+        </div>
+      );
+    return (
+      <BrowserWindow
+        key={streamed.callId}
+        waitForFit
+        browse={browse}
+        control={
+          mine && live.status === "live"
+            ? { canControl: live.canControl, canRemember: live.canRemember, send: live.send }
+            : null
+        }
+        onClose={workspace?.shared ? undefined : close}
+        newTabHref={streamed.runId ? `/browse/${streamed.runId}/${streamed.callId}` : undefined}
+        onComment={onComment}
+      />
+    );
+  })();
+
   return (
     <ChatWorkspaceFrame>
-      {({ fullscreen, toggleFullscreen }) => {
-        const content = (() => {
-          if (
-            !browse.outputProtected &&
-            browse.nativeId &&
-            isDesktopShell(shell) &&
-            shell.window === "main"
-          )
-            return (
-              <NativeBrowser
-                id={browse.nativeId}
-                onClose={close}
-                onCloseTab={() => {
-                  forget();
-                  close();
-                }}
-                fullscreen={fullscreen}
-                onToggleFullscreen={workspace?.shared ? undefined : toggleFullscreen}
-                showPanelClose={!workspace?.shared}
-              />
-            );
-          if (!browse.outputProtected && browse.nativeId)
-            return (
-              <div className="flex h-full flex-col items-center justify-center gap-4 p-6">
-                <p>{t("nativeDesktopOnly")}</p>
-                <button type="button" onClick={close}>
-                  {chat("browserClose")}
-                </button>
-              </div>
-            );
-          return (
-            <BrowserWindow
-              key={streamed.callId}
-              waitForFit
-              browse={browse}
-              onProtected={live.protect}
-              surface={surface}
-              control={
-                mine && live.status === "live"
-                  ? { canControl: live.canControl, canRemember: live.canRemember, send: live.send }
-                  : null
-              }
-              maximized={fullscreen}
-              onMaximize={workspace?.shared ? undefined : toggleFullscreen}
-              maximizeLabel={chat(fullscreen ? "browserDock" : "browserMaximize")}
-              onClose={
-                browse.outputProtected && tabs.length > 0
-                  ? undefined
-                  : workspace?.shared
-                    ? undefined
-                    : close
-              }
-              newTabHref={
-                streamed.runId ? `/browse/${streamed.runId}/${streamed.callId}` : undefined
-              }
-              onComment={onComment}
-            />
-          );
-        })();
-        return (
-          <>
-            {!running && (
-              <div className="border-border text-muted-foreground flex items-center gap-3 border-b px-3 py-2 text-xs">
-                <span title={workspaceT("lastViewHint")} className="flex-1">
-                  {workspaceT("lastView")}
-                </span>
-                {surface === "computer" && onStart && (
-                  <button
-                    type="button"
-                    onClick={() => onStart("computer")}
-                    className="hover:text-foreground font-medium"
-                  >
-                    {workspaceT("startComputer")}
-                  </button>
-                )}
-              </div>
-            )}
-            {tabs.length > 0 && (
-              <BrowserTabs
-                tabs={tabs}
-                selected={streamed.callId}
-                onSelect={(tab) => open(tab.callId)}
-              >
-                {browse.outcome && browse.resumable && onResume && (
-                  <button
-                    type="button"
-                    onClick={onResume}
-                    className="hover:bg-muted flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-xs"
-                  >
-                    <Play className="size-3" aria-hidden />
-                    {chat("browserResume")}
-                  </button>
-                )}
-                {!workspace?.shared && (
-                  <button
-                    type="button"
-                    aria-label={
-                      browse.outputProtected ? credentials("closeView") : chat("browserClose")
-                    }
-                    title={browse.outputProtected ? credentials("closeView") : chat("browserClose")}
-                    onClick={close}
-                    className="text-muted-foreground hover:bg-muted hover:text-foreground flex size-7 shrink-0 items-center justify-center rounded-md"
-                  >
-                    <X className="size-3.5" aria-hidden />
-                  </button>
-                )}
-              </BrowserTabs>
-            )}
-            <div
-              key={browse.nativeId ? "native" : streamed.callId}
-              className={cn("min-h-0 flex-1", !browse.nativeId && "tab-panel")}
-              data-state="active"
+      {!running && (
+        <div className="border-border text-muted-foreground flex items-center gap-3 border-b px-3 py-2 text-xs">
+          <span title={workspaceT("lastViewHint")} className="flex-1">
+            {workspaceT("lastView")}
+          </span>
+          {surface === "computer" && onStart && (
+            <button
+              type="button"
+              onClick={() => onStart("computer")}
+              className="hover:text-foreground font-medium"
             >
-              {content}
-            </div>
-          </>
-        );
-      }}
+              {workspaceT("startComputer")}
+            </button>
+          )}
+        </div>
+      )}
+      {tabs.length > 0 && (
+        <BrowserTabs tabs={tabs} selected={streamed.callId} onSelect={(tab) => open(tab.callId)}>
+          {browse.outcome && browse.resumable && onResume && (
+            <button
+              type="button"
+              onClick={onResume}
+              className="hover:bg-muted flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-2 text-xs"
+            >
+              <Play className="size-3" aria-hidden />
+              {chat("browserResume")}
+            </button>
+          )}
+          {!workspace?.shared && (
+            <button
+              type="button"
+              aria-label={chat("browserClose")}
+              title={chat("browserClose")}
+              onClick={close}
+              className="text-muted-foreground hover:bg-muted hover:text-foreground flex size-7 shrink-0 items-center justify-center rounded-md"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          )}
+        </BrowserTabs>
+      )}
+      <div
+        key={browse.nativeId ? "native" : streamed.callId}
+        className={cn("min-h-0 flex-1", !browse.nativeId && "tab-panel")}
+        data-state="active"
+      >
+        {content}
+      </div>
     </ChatWorkspaceFrame>
   );
 }

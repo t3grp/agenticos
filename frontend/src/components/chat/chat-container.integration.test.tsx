@@ -18,7 +18,8 @@ import { announceChange } from "@/lib/live-updates";
 import type { ChangeEvent } from "@/types/change-events";
 import { messageOf } from "./composer-editor";
 import { ChatContainer } from "./chat-container";
-import { MainChatContext } from "./main-chat-context";
+import { ConversationSidebar } from "./conversation-sidebar";
+import { ArchitectChatContext, MainChatContext } from "./main-chat-context";
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
 import { apiClient } from "@/lib/api-client";
 import { useConversations } from "@/hooks/use-conversations";
@@ -226,9 +227,11 @@ function mount(
   requestedMessageId?: string,
   onOpenMessage?: (target: ConversationMessageSearchTarget) => void,
   mainChat = false,
+  sidebar?: ReactNode,
 ) {
   return render(
     <QueryClientProvider client={client}>
+      {sidebar}
       <MainChatContext.Provider value={mainChat}>
         <ChatContainer
           requestedConversationId={requestedConversationId}
@@ -238,6 +241,14 @@ function mount(
       </MainChatContext.Provider>
     </QueryClientProvider>,
   );
+}
+
+function openChatMenu(container: HTMLElement) {
+  const floating = container.querySelector<HTMLElement>("[data-chat-floating-controls]");
+  if (!floating) throw new Error("Expected the chat’s floating controls");
+  const trigger = within(floating).getByRole("button", { name: "Chat controls" });
+  fireEvent.click(trigger);
+  return within(screen.getByRole("dialog"));
 }
 
 /** A delegated turn, from the delegate starting to the parent finishing. */
@@ -379,7 +390,7 @@ it.each(composerLayouts)(
   async ({ mainChat }) => {
     const user = userEvent.setup();
     mount(undefined, undefined, undefined, undefined, mainChat);
-    const editor = await screen.findByRole("textbox", { name: "Type a message..." });
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
     await user.type(editor, "First prompt");
     const send = screen.getByRole("button", { name: "Send message" });
     act(() => send.focus());
@@ -396,7 +407,7 @@ it.each(composerLayouts)(
   async ({ mainChat }) => {
     const user = userEvent.setup();
     mount(undefined, undefined, undefined, undefined, mainChat);
-    const editor = await screen.findByRole("textbox", { name: "Type a message..." });
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
     await user.type(editor, "First prompt{Enter}");
     expect(editor).toHaveFocus();
     receive("model_request_start", {});
@@ -421,6 +432,25 @@ it.each(composerLayouts)(
   },
 );
 
+it("gives the Architect's composer the chat's shield and ⋯ rather than named controls", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={client}>
+      <ArchitectChatContext.Provider value={true}>
+        <ChatContainer agentFixed />
+      </ArchitectChatContext.Provider>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("textbox", { name: /^Message / });
+
+  expect(container.querySelector("[data-chat-approval] button")).not.toBeNull();
+  expect(screen.queryByText("Agent rules")).toBeNull();
+  // The chat's ⋯, not the embedded panels' sliders.
+  expect(container.querySelector("[data-chat-actions] [data-chat-settings]")).not.toBeNull();
+  // Its workspace button is mounted, out of sight, for the ⋯ to open.
+  expect(container.querySelector("[data-chat-files]")).toHaveClass("hidden");
+});
+
 describe("the chat container - answering a durable question", () => {
   it("keeps the normal draft composer below one inline question and queues follow-ups", async () => {
     useChatStore.getState().addMessage({
@@ -430,7 +460,7 @@ describe("the chat container - answering a durable question", () => {
       timestamp: new Date(),
     });
     mount(undefined, undefined, undefined, undefined, true);
-    const editor = await screen.findByRole("textbox", { name: "Type a message..." });
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
     await userEvent.type(editor, "My unsent draft");
     receive("model_request_start", {});
     receive("thinking_delta", { content: "Choosing a format" });
@@ -513,7 +543,7 @@ describe("the chat container - answering a durable question", () => {
 
     it("sends the header's selected profile without editing the agent or discarding the draft", async () => {
       mount();
-      const composer = await screen.findByRole("textbox", { name: "Type a message..." });
+      const composer = await screen.findByRole("textbox", { name: /^Message / });
       await userEvent.type(composer, "Use the selected model");
       await userEvent.click(
         await screen.findByRole("button", { name: "Choose chat model: Default GPT" }),
@@ -543,7 +573,7 @@ describe("the chat container - answering a durable question", () => {
       );
       await userEvent.click(screen.getByRole("button", { name: /Use agent's model/ }));
       await userEvent.type(
-        screen.getByRole("textbox", { name: "Type a message..." }),
+        screen.getByRole("textbox", { name: /^Message / }),
         "Use the agent default",
       );
       await userEvent.click(screen.getByRole("button", { name: "Send message" }));
@@ -762,11 +792,7 @@ describe("the chat container - answering a durable question", () => {
       );
       useConversationStore.getState().setCurrentConversationId("c-room");
       mount(undefined, client);
-      const directComposer = await screen.findByRole(
-        "textbox",
-        { name: "Type a message..." },
-        SETTLE,
-      );
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
       await userEvent.type(directComposer, "Keep this draft in its converted room");
 
       isRoom = true;
@@ -824,11 +850,7 @@ describe("the chat container - answering a durable question", () => {
         project_id: "p-room",
       } as never);
       mount();
-      const directComposer = await screen.findByRole(
-        "textbox",
-        { name: "Type a message..." },
-        SETTLE,
-      );
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
       await userEvent.type(directComposer, "Keep this question in the new room");
 
       act(() => useConversationStore.getState().setPendingProjectId("p-room"));
@@ -880,11 +902,7 @@ describe("the chat container - answering a durable question", () => {
       });
       vi.mocked(apiClient.post).mockReturnValueOnce(creation as never);
       mount();
-      const directComposer = await screen.findByRole(
-        "textbox",
-        { name: "Type a message..." },
-        SETTLE,
-      );
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
       await userEvent.type(directComposer, "Draft from the selection that left");
       act(() => useConversationStore.getState().setPendingProjectId("p-room"));
       await userEvent.click(await screen.findByRole("button", { name: "New team room" }, SETTLE));
@@ -950,11 +968,7 @@ describe("the chat container - answering a durable question", () => {
       );
       useConversationStore.getState().setCurrentConversationId("c-private");
       mount();
-      const directComposer = await screen.findByRole(
-        "textbox",
-        { name: "Type a message..." },
-        SETTLE,
-      );
+      const directComposer = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
       await userEvent.type(directComposer, "Private draft for A");
 
       act(() => useConversationStore.getState().setCurrentConversationId("c-room-b"));
@@ -970,7 +984,7 @@ describe("the chat container - answering a durable question", () => {
       "resets a new-chat draft when its %s owner changes",
       async (boundary) => {
         mount();
-        const before = await screen.findByRole("textbox", { name: "Type a message..." }, SETTLE);
+        const before = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
         await userEvent.type(before, "Only the original identity can see this");
 
         act(() => {
@@ -984,7 +998,7 @@ describe("the chat container - answering a durable question", () => {
           }
         });
 
-        const after = await screen.findByRole("textbox", { name: "Type a message..." }, SETTLE);
+        const after = await screen.findByRole("textbox", { name: /^Message / }, SETTLE);
         expect(after).not.toBe(before);
         expect(messageOf(after)).toBe("");
       },
@@ -1441,7 +1455,7 @@ describe("the chat container - answering a durable question", () => {
 
   it("keeps the question disabled offline and resumes on the connected socket", async () => {
     mount();
-    const editor = await screen.findByRole("textbox", { name: "Type a message..." });
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
     await userEvent.type(editor, "Keep this draft while I answer");
     receive("model_request_start", {});
     receive("tool_call", { tool_name: "ask_user_question", tool_call_id: "ask-1", args: {} });
@@ -1496,7 +1510,7 @@ describe("the chat container - answering a durable question", () => {
     expect(screen.queryByText("How formal?")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("Your answer was received.")).toBeInTheDocument());
     expect(await screen.findByText("Your answer was received.")).toBeInTheDocument();
-    expect(await screen.findByRole("textbox", { name: "Type a message..." })).toBe(editor);
+    expect(await screen.findByRole("textbox", { name: /^Message / })).toBe(editor);
     expect(messageOf(editor)).toBe("Keep this draft while I answer");
     expect(screen.queryByRole("button", { name: "Stop generating" })).toBeNull();
   });
@@ -1504,7 +1518,7 @@ describe("the chat container - answering a durable question", () => {
   it("cancels a durable question over HTTP even while the chat socket is offline", async () => {
     vi.mocked(apiClient.post).mockResolvedValue("Not performed: the run was stopped.");
     mount();
-    const editor = await screen.findByRole("textbox", { name: "Type a message..." });
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
     await userEvent.type(editor, "Draft after cancellation");
     receive("model_request_start", {});
     receive("tool_call", { tool_name: "ask_user_question", tool_call_id: "ask-cancel", args: {} });
@@ -2080,6 +2094,8 @@ describe("the chat container - a voice call (#54)", () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   });
 
+  afterEach(() => vi.unstubAllGlobals());
+
   it("offers no call before an agent is chosen", async () => {
     mount();
     await screen.findByRole("button", { name: "Voice input" });
@@ -2097,6 +2113,43 @@ describe("the chat container - a voice call (#54)", () => {
       conversationId: "c-a",
       transport: "webrtc",
     });
+  });
+
+  it("aborts browser dictation before dialing and ignores any late transcription", async () => {
+    readiness.current = { ...readiness.current, engine: "browser", requested: false };
+    const abort = vi.fn();
+    let emitResult: (() => void) | undefined;
+    class FakeRecognition {
+      onresult: ((event: SpeechRecognitionEvent) => void) | null = null;
+      abort = abort;
+      start() {
+        const alternative = { transcript: "late transcription", confidence: 1 };
+        const result = Object.assign([alternative], { isFinal: true, item: () => alternative });
+        emitResult = () =>
+          this.onresult?.(
+            Object.assign(new Event("result"), {
+              resultIndex: 0,
+              results: Object.assign([result], { item: () => result }),
+            }),
+          );
+      }
+    }
+
+    vi.stubGlobal("SpeechRecognition", FakeRecognition);
+    useAgentSelectionStore.setState({ selectedAgentId: "a-1" });
+    mount(undefined, undefined, undefined, undefined, true);
+    const call = await offeredCall();
+    fireEvent.click(await screen.findByRole("button", { name: "Voice input" }));
+    expect(await screen.findByRole("group", { name: "Dictation" })).toBeInTheDocument();
+    fireEvent.click(call);
+
+    expect(abort).toHaveBeenCalledOnce();
+    expect(voiceCall.start).toHaveBeenCalledOnce();
+    expect(abort).toHaveBeenCalledBefore(voiceCall.start);
+    await act(async () => emitResult?.());
+    expect(screen.getByRole("textbox", { name: /^Message / })).not.toHaveTextContent(
+      "late transcription",
+    );
   });
 
   it("starts the call a phone shortcut asked for once the agent can take one", async () => {
@@ -3318,7 +3371,7 @@ describe("routine answers arriving in the open source conversation", () => {
 
 it("keeps the draft focused when tapping dock buttons while leaving keyboard focus available", async () => {
   mount();
-  const editor = await screen.findByRole("textbox", { name: "Type a message..." });
+  const editor = await screen.findByRole("textbox", { name: /^Message / });
   await userEvent.type(editor, "An unsent phone draft");
   const send = screen.getByRole("button", { name: "Send message" });
   expect(editor).toHaveFocus();
@@ -3604,13 +3657,16 @@ describe("the chat container - a conversation shared with the reader", () => {
 
   it("keeps the message box for somebody it was shared with to edit", async () => {
     openShared({ share_permission: "edit", is_archived: false });
-    mount();
+    const { container } = mount(undefined, undefined, undefined, undefined, true);
 
     await waitFor(
       () => expect(screen.getByRole("textbox")).not.toHaveAttribute("aria-disabled", "true"),
       SETTLE,
     );
     expect(screen.queryByText("Shared with you as read-only")).toBeNull();
+    const menu = openChatMenu(container);
+    expect(menu.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(menu.queryByRole("button", { name: "Status" })).toBeNull();
   });
 
   it("says an archived shared thread is archived, even to somebody who may edit it", async () => {
@@ -3660,10 +3716,31 @@ describe("the chat container - a conversation shared with the reader", () => {
 
   it("keeps a shared routine history read-only and lets its creator continue through a fork", async () => {
     openShared({ user_id: null, origin: "routine", can_fork_routine_log: true });
-    vi.mocked(apiClient.post).mockResolvedValue({
+    const fork = {
       id: "routine-fork",
       user_id: SIGNED_IN.id,
       title: "Routine follow-up",
+    };
+    vi.mocked(apiClient.post).mockResolvedValue(fork);
+    const read = get.getMockImplementation()!;
+    get.mockImplementation((url: string) => {
+      if (url === `/conversations/${fork.id}/metadata`) return Promise.resolve(fork);
+      if (url === `/conversations/${fork.id}/messages?latest=true&limit=101&top_level_only=true`) {
+        return Promise.resolve({
+          items: [
+            {
+              id: "m-copy",
+              conversation_id: fork.id,
+              role: "assistant",
+              content: "Routine history copied into the follow-up.",
+              created_at: "2026-11-06T10:00:00Z",
+            },
+          ],
+          total: 1,
+          cost: null,
+        });
+      }
+      return read(url);
     });
     mount();
     const continueButton = await screen.findByRole(
@@ -3678,20 +3755,58 @@ describe("the chat container - a conversation shared with the reader", () => {
         message_id: "m-1",
       }),
     );
+    // The fork refreshes the list before opening. Seeing the copied answer
+    // proves that navigation finished before this test leaves the shared store.
+    expect(await screen.findByText("Routine history copied into the follow-up.")).toBeVisible();
+    expect(new URL(window.location.href).searchParams.get("id")).toBe(fork.id);
   });
 
-  it("offers fork controls and lineage for an owned chat beyond the sidebar page", async () => {
-    openShared({
+  it("offers actions and lineage for an owned chat beyond the sidebar page", async () => {
+    const id = "c-owned-outside-sidebar";
+    const metadata = {
+      id,
+      title: "Their plan",
       user_id: SIGNED_IN.id,
       share_permission: null,
       is_archived: false,
       forked_from: { conversation_id: "c-source", message_id: "m-source", title: "Earlier plan" },
+    };
+    const pendingMetadata = Promise.withResolvers<typeof metadata>();
+    const read = get.getMockImplementation()!;
+    get.mockImplementation((url: string) => {
+      if (url === `/conversations/${id}/metadata`) return pendingMetadata.promise;
+      if (url === `/conversations/${id}/messages?latest=true&limit=101&top_level_only=true`) {
+        return Promise.resolve({
+          items: [
+            {
+              id: "m-older-answer",
+              conversation_id: id,
+              role: "assistant",
+              content: "Here is the plan for the older chat.",
+              created_at: "2026-11-06T10:00:00Z",
+            },
+          ],
+          total: 1,
+          cost: null,
+        });
+      }
+      return read(url);
     });
-    mount();
+    window.history.replaceState(null, "", `/chat?id=${id}`);
+    const { container } = mount(id, undefined, undefined, undefined, true, <ConversationSidebar />);
 
+    expect(await screen.findByText("Here is the plan for the older chat.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
+    await act(async () => pendingMetadata.resolve(metadata));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Fork into a new conversation" })).toBeVisible();
       expect(screen.getByRole("button", { name: "Earlier plan" })).toBeVisible();
+    }, SETTLE);
+    const menu = openChatMenu(container);
+    await waitFor(() => {
+      expect(menu.getByRole("heading", { name: "Their plan" })).toBeVisible();
+      expect(menu.getByRole("button", { name: "Share" })).toBeVisible();
+      expect(menu.getByRole("button", { name: "Status" })).toBeVisible();
     }, SETTLE);
   });
 });
@@ -3733,7 +3848,7 @@ describe("the floating assistant's context submission boundary", () => {
         <ChatContainer agentFixed pageContext={() => current} />
       </QueryClientProvider>,
     );
-    const editor = await screen.findByRole("textbox", { name: "Type a message..." });
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
     await userEvent.type(editor, "Explain this page");
     await userEvent.click(screen.getByRole("button", { name: "Send message" }));
 
@@ -3980,6 +4095,28 @@ it("starts with an empty composer after leaving a first-created chat for New cha
   client.clear();
 });
 
+it("offers the owner actions on a new chat before its first list refresh", async () => {
+  const previous = get.getMockImplementation()!;
+  get.mockImplementation((url: string) =>
+    url === "/conversations/c-created/metadata"
+      ? Promise.resolve({
+          id: "c-created",
+          title: "Newly titled chat",
+          user_id: SIGNED_IN.id,
+          is_archived: false,
+        })
+      : previous(url),
+  );
+  const { container } = mount(undefined, undefined, undefined, undefined, true);
+  await screen.findByRole("textbox");
+  receive("conversation_created", { conversation_id: "c-created" });
+  const menu = openChatMenu(container);
+  await waitFor(() => {
+    expect(menu.getByRole("heading", { name: "Newly titled chat" })).toBeVisible();
+    expect(menu.getByRole("button", { name: "Share" })).toBeVisible();
+  }, SETTLE);
+});
+
 // The live environment is a private main-chat control, not a Builder/test tool.
 it.each([
   { main: true, canRun: true, shown: true },
@@ -4037,7 +4174,7 @@ it("opens only the rendered chat settings entry point from the slash command", a
     vi.spyOn(visible, "getClientRects").mockReturnValue(
       Object.assign([rect], { item: (index: number) => (index === 0 ? rect : null) }),
     );
-    const editor = screen.getByRole("textbox", { name: "Type a message..." });
+    const editor = screen.getByRole("textbox", { name: /^Message / });
     await userEvent.type(editor, "/settings");
     await userEvent.keyboard("{Enter}");
     expect(visible).toHaveAttribute("data-state", "open");

@@ -121,6 +121,12 @@ describe("wordedSummary", () => {
     expect(
       say({ wording: "conversation_shared", shared_by: "Ann", conversation_title: "Q3" }),
     ).toBe("Ann shared “Q3” with you.");
+    expect(say({ wording: "mentioned", mentioned_by: "Ann" })).toBe(
+      "Ann mentioned you in a conversation.",
+    );
+    expect(say({ wording: "mentioned", mentioned_by: "Ann", conversation_title: "Q3" })).toBe(
+      "Ann mentioned you in “Q3”.",
+    );
   });
 
   it("words a room mention and a thread reply", () => {
@@ -292,6 +298,13 @@ describe("wordedSummary", () => {
     expect(say({ wording: "configuration_changed" })).toBe(
       "The deployment's settings were updated.",
     );
+    expect(
+      say({
+        wording: "configuration_changed",
+        actor_name: "Ada Admin",
+        fields: "maintenance mode",
+      }),
+    ).toBe("Ada Admin changed the deployment's settings: maintenance mode.");
     expect(say({ wording: "usage_report", org_name: "Acme" })).toBe("Usage report for Acme");
     expect(say({ wording: "agent_usage_report", agent_name: "Clerk" })).toBe(
       "Usage report for Clerk",
@@ -333,6 +346,7 @@ describe("every sentence", () => {
     },
     { wording: "room_mention", sender: "Alex", title: "Design" },
     { wording: "room_thread_reply", sender: "Alex", title: "Design" },
+    { wording: "mentioned", mentioned_by: "Ann", conversation_title: "Q3" },
     { wording: "shared_change_applied", kind: "context", name: "FAQ", agent_name: "Clerk" },
     { wording: "background_task_paused", kind: "k", organization_name: "Acme", reason: "r" },
     {

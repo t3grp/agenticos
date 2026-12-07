@@ -51,7 +51,6 @@ function jumpTo(messageId: string, from: HTMLElement): void {
     { duration: 1400, easing: "ease-out" },
   );
 }
-
 /**
  * A compact quote, embedded in a user reply or standing above an agent answer.
  *

@@ -104,7 +104,6 @@ const BUILDER_STEPS = [
   "agent-test",
   "agent-share",
   "agent-publish",
-  "agent-editor-fullscreen",
 ];
 
 // Every collection-detail stop, in the order the "?" walks them. The launch
@@ -152,11 +151,9 @@ describe("pageKey", () => {
     expect(pageKey("/workflows/wf-1")).toBe("workflow-detail");
     expect(pageKey("/workflows/runs")).toBe("/workflows/runs");
     expect(stepsForPage("/workflows/wf-1", () => true).map((step) => step.id)).toEqual([
-      "workflow-canvas-fullscreen",
       "workflow-step-view",
       "workflow-python-actions",
       "workflow-python-bind-function",
-      "workflow-python-full-view",
       "workflow-input-contract",
     ]);
   });
@@ -173,17 +170,6 @@ describe("pageKey", () => {
       permission: Perm.workflowsEdit,
       optional: true,
     });
-    expect(
-      stepsForPage("/workflows/wf", (permission) => permission === Perm.workflowsView),
-    ).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: "workflow-python-full-view",
-          target: "workflow-python-full-view",
-          optional: true,
-        }),
-      ]),
-    );
   });
   it("collapses every concrete builder route onto the one builder identity", () => {
     expect(pageKey("/agents/abc-123")).toBe(AGENT_BUILDER);
@@ -471,7 +457,6 @@ describe("stepsForPage", () => {
       "agent-history",
       "agent-share",
       "agent-publish",
-      "agent-editor-fullscreen",
     ]);
   });
 
@@ -525,7 +510,6 @@ describe("stepsForPage", () => {
       "settings-connected-apps",
     ]);
     expect(stepsForPage("/documents/some-id", () => true).map((s) => s.id)).toEqual([
-      "workspace-file-fullscreen",
       "workspaces-detail",
       "workspace-graph",
     ]);

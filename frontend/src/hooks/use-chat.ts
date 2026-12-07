@@ -23,6 +23,7 @@ import { useDesktopLiveTurn } from "./use-desktop-live-turn";
 import { useDesktopRunControl } from "./use-desktop-run-control";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { qk } from "@/lib/query-keys";
+import { refreshPersonalStart } from "@/lib/sidebar-promotions-api";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useWebSocket } from "./use-websocket";
@@ -963,7 +964,6 @@ export function useChat(options: UseChatOptions = {}) {
     },
     [updateToolCallPart, chatApi],
   );
-
   const handleWebSocketMessage = useCallback(
     (event: MessageEvent) => {
       const wsEvent: WSEvent = JSON.parse(event.data);
@@ -1396,6 +1396,13 @@ export function useChat(options: UseChatOptions = {}) {
           setCurrentMessageId(null);
           setIsProcessing(false);
           onTurnInterrupted?.();
+          break;
+        }
+
+        case "mentions_unreached": {
+          // The message went out; these people cannot open the chat and were not told.
+          const { names } = wsEvent.data as { names: string[] };
+          toast.warning(t("mentions.unreached", { names: names.join(", "), count: names.length }));
           break;
         }
 
@@ -2483,6 +2490,7 @@ export function useChat(options: UseChatOptions = {}) {
             if (finished && completedMessage && !parked)
               useWorkingStore.getState().finish(finished, completedMessage.runId);
             setIsProcessing(false);
+            refreshPersonalStart(queryClient);
           }
           // A connection prompt belongs to the live turn. Durable approval and
           // question cards outlive this socket's turn and resume their own runs.
@@ -3215,7 +3223,11 @@ export function useChat(options: UseChatOptions = {}) {
       if (!conversationId && projectId) payload.project_id = projectId;
       // Resolved again on the server as the person, against what the agent reaches.
       if (mentions?.length) {
-        payload.mentions = mentions.map((mention) => ({ kind: mention.kind, id: mention.id }));
+        payload.mentions = mentions.map((mention) => ({
+          kind: mention.kind,
+          id: mention.id,
+          ...(mention.share ? { share: mention.share } : {}),
+        }));
       }
       // A model profile from the vault - the agent runs on it for this turn
       // instead of the model its spec names, and the run records which.

@@ -1,6 +1,9 @@
 ---
-source_sha: "ceb235e6b87b"
+source_sha: "e1d6e7260223"
 ---
+
+---
+source_sha: "ceb235e6b87b"---
 
 # El catálogo de capabilities { #the-capability-catalog }
 
@@ -80,6 +83,10 @@ que la acción haya fallado. Comprueba su estado antes de volver a intentarla.
 | `permission_denied` | `stop`: explica el rechazo. |
 | `transient_failure` | `retry` si se conoce el resultado y es seguro hacer otro intento; si no, `inspect_execution_status`. |
 | `execution_unknown` | `inspect_execution_status`: determina primero el resultado de la acción existente. |
+
+Si las reglas del espacio de trabajo rechazan una ruta antes de la ejecución,
+la herramienta devuelve `permission_denied` con `execution: not_started`.
+La operación se detiene y el agente puede explicar el motivo del rechazo.
 
 La búsqueda no permite invocar directamente todos los nombres de herramientas que
 devuelve. Un error de registro indica que la herramienta no está disponible en el
@@ -3000,6 +3007,11 @@ de un trigger de eventos de un agente) no inicia ninguno.
 Sin herramientas. Pone la fecha y la hora actuales en las instrucciones del agent,
 para que deje de suponerlas; el fallo que arregla es un agent razonando con
 seguridad sobre «este trimestre» a partir de su fecha de corte de entrenamiento.
+
+La hora se lee una vez, al empezar un run, y no cambia en ninguna petición de ese
+run, así que las instrucciones quedan idénticas byte a byte y la caché de prompts
+del proveedor se mantiene durante un run largo. El siguiente mensaje de la
+conversación es un run nuevo y vuelve a leer la hora.
 
 | Configuración | Valor por defecto |  |
 | --- | --- | --- |

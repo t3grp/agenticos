@@ -2,7 +2,7 @@
 
 import { TABLE_SYSTEM_COLUMNS } from "@/lib/table-system-columns";
 
-import { use, useState } from "react";
+import { use, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { useAuthStore } from "@/stores/auth-store";
@@ -13,6 +13,7 @@ import {
   List,
   Lock,
   MoreHorizontal,
+  Pencil,
   Plus,
   Save,
   Settings2,
@@ -26,6 +27,7 @@ import { TableIcon as Table2 } from "@/components/icons/product-icons";
 
 import { cn } from "@/lib/utils";
 import { ResourceIcon, ResourceIconPicker } from "@/components/ui/resource-icon";
+import { InlineRename } from "@/components/ui/inline-rename";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { getErrorMessage, schemaDependents } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
@@ -46,6 +48,7 @@ import { ViewSettingsPopover } from "@/components/tables/view-settings-popover";
 import { TableDisplayContext } from "@/components/tables/table-display-context";
 import { DEFAULT_TABLE_DISPLAY, orderedTableColumns } from "@/lib/table-display";
 import type { TableDisplay } from "@/types/tables";
+import { MAX_TABLE_LABEL } from "@/types/tables";
 import { useFormulaProblem } from "@/components/tables/formula-problem";
 import { RecordDetailSheet } from "@/components/tables/record-detail-sheet";
 import { filterable, isComplete } from "@/components/tables/record-filters";
@@ -103,6 +106,7 @@ import {
 import { DIALOG_FORM, DIALOG_SCROLL } from "@/lib/dialog-sizes";
 import { CreateTaskDialog } from "@/components/tasks/create-task-dialog";
 import { useDurableTasks } from "@/hooks/use-durable-tasks";
+import { useNarrowScreen } from "@/hooks/use-narrow-screen";
 import { useUrlState } from "@/hooks/use-url-state";
 import { COMPUTED_TYPES, emptyViewConfig } from "@/types/tables";
 import type {
@@ -143,6 +147,7 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
   const taskBoards = useDurableTasks().boards;
   const taskBoard = taskBoards.data?.find((board) => board.table_id === id);
   const tMenu = useTranslations("tables.columnMenu");
+  const narrowScreen = useNarrowScreen();
 
   const [tabParam, setTabParam] = useUrlState("view");
   const setTab = (next: ViewKind) => setTabParam(next);
@@ -159,6 +164,7 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
     error,
     changeSchema,
     update: updateMetadata,
+    rename: renameTable,
     archive,
     unarchive,
     invalidate: refreshTable,
@@ -175,6 +181,8 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
 
   const [schemaOpen, setSchemaOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [renamingTable, setRenamingTable] = useState(false);
+  const titleField = useRef<HTMLInputElement>(null);
   const [triggersOpen, setTriggersOpen] = useState(false);
   const [archivingTable, setArchivingTable] = useState(false);
   // What the Add record form opens with - null while it is closed. Each opening
@@ -196,7 +204,11 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
   const defaultView = useTableDefaultView(id);
   const effectiveViewId = viewIdParam ?? table?.default_view_id;
   const requestedView = views.find((view) => view.id === effectiveViewId) ?? null;
-  const tab = tabParam === null && requestedView ? requestedView.kind : parseTab(tabParam);
+  // No saved default: a narrow screen opens on the list, a wide one on the grid.
+  const tab =
+    tabParam === null
+      ? (requestedView?.kind ?? (narrowScreen ? "list" : "table"))
+      : parseTab(tabParam);
   const activeView = requestedView?.kind === tab ? requestedView : null;
   const [sort, setSort] = useState<RecordSort>(activeView?.config.sort ?? DEFAULT_SORT);
   const [filters, setFilters] = useState<RecordFilter[]>(activeView?.config.filters ?? []);
@@ -431,7 +443,21 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         className="mb-4"
-        title={table.name}
+        title={
+          canManage ? (
+            <InlineRename
+              value={table.name}
+              maxLength={MAX_TABLE_LABEL}
+              onRename={(name) => renameTable.mutateAsync(name)}
+              editing={renamingTable}
+              onEditingChange={setRenamingTable}
+              fieldRef={titleField}
+            />
+          ) : (
+            table.name
+          )
+        }
+        compactTitle={table.name}
         icon={
           canManage ? (
             <ResourceIconPicker
@@ -496,10 +522,25 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent
+                align="end"
+                // "Rename" opens the title as a field: focus goes there, not
+                // back to this menu's button, which would close it at once.
+                onCloseAutoFocus={(event) => {
+                  if (!titleField.current) return;
+                  event.preventDefault();
+                  titleField.current.focus();
+                }}
+              >
                 {!taskBoard && (
                   <DropdownMenuItem onClick={() => setShareOpen(true)}>
                     <Share2 className="h-4 w-4" /> {t("share")}
+                  </DropdownMenuItem>
+                )}
+
+                {canManage && (
+                  <DropdownMenuItem onSelect={() => setRenamingTable(true)}>
+                    <Pencil className="h-4 w-4" /> {tc("rename")}
                   </DropdownMenuItem>
                 )}
 
@@ -657,13 +698,13 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
           </div>
           <div
             data-table-view-toolbar
-            className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2 sm:flex sm:flex-wrap [&>button]:min-h-11 sm:[&>button]:min-h-9"
+            className="flex w-full flex-wrap items-center gap-2 [&>button]:min-h-11 sm:[&>button]:min-h-9"
           >
             <SearchInput
               value={searchDraft}
               onChange={setSearchDraft}
               placeholder={t("search")}
-              className="min-w-0 sm:w-56 sm:flex-none"
+              className="min-w-0 max-sm:basis-full sm:w-56 sm:flex-none max-sm:[&>input]:h-11"
             />
             <RecordFiltersPopover
               columns={liveColumns.filter(filterable)}
@@ -818,12 +859,14 @@ export default function TableDetailPage({ params }: { params: Promise<{ id: stri
                   <TableGridView
                     recordColumns={liveColumns}
                     tableId={id}
+                    viewId={effectiveViewId ?? ALL_RECORDS_VIEW_ID}
                     canEdit={canEdit}
                     onAddRecord={canEdit ? addRecord : undefined}
                     columnActions={canEdit ? columnActions : undefined}
                     onAddColumn={canManage ? () => setAddingColumn(true) : undefined}
                     columns={columns}
                     records={grid.records}
+                    allRecordsLoaded={grid.complete}
                     isLoading={grid.isLoading}
                     onEndReached={grid.loadMore}
                     sort={sort}

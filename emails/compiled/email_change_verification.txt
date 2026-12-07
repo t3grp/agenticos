@@ -12,3 +12,7 @@ Confirm email address:
 If you did not request this change, do not use this link.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

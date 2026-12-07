@@ -240,6 +240,12 @@ export function wordedSummary(
       return t("roomMention", { sender: v("sender"), title: v("title") });
     case "room_thread_reply":
       return t("roomThreadReply", { sender: v("sender"), title: v("title") });
+    case "mentioned":
+      return t("kind.mentioned", {
+        by: v("mentioned_by"),
+        titled: named(v("conversation_title")),
+        title: v("conversation_title"),
+      });
     case "mcp_server_down":
       return t("kind.mcpServerDown", { server: v("server_name") });
     case "mcp_server_recovered":
@@ -284,7 +290,12 @@ export function wordedSummary(
         reason: v("reason"),
       });
     case "configuration_changed":
-      return t("kind.configurationChanged");
+      return t("kind.configurationChanged", {
+        by: named(v("actor_name")),
+        actor: v("actor_name"),
+        listed: named(v("fields")),
+        fields: v("fields"),
+      });
     case "usage_report":
       return t("kind.usageReport", { name: v("org_name") });
     case "agent_usage_report":
