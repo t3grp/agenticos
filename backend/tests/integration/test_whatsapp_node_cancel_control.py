@@ -9,10 +9,117 @@ from pathlib import Path
 import pytest
 
 from tests.integration.proxy_task_ownership import read_http_message
-from tests.integration.test_whatsapp_harness_tls_drain import _finish_tasks
 from tests.integration.whatsapp_signed_harness import SignedMtlsHarness, SyntheticEvents
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
+
+
+async def close_bound_writer(state, writer, armed_identity, records):
+    """Record only an armed connection's original wait_closed reset."""
+    original = sys.exception()
+    failures = []
+    try:
+        writer.close()
+    except BaseException as error:
+        failures.append(("close", error))
+    try:
+        async with asyncio.timeout(2):
+            await writer.wait_closed()
+    except BaseException as error:
+        failures.append(("wait_closed", error))
+    identity = state.get("identity")
+    if (
+        original is None and len(failures) == 1 and failures[0][0] == "wait_closed"
+        and type(failures[0][1]) is ConnectionResetError
+        and armed_identity is not None and identity == armed_identity
+        and identity.operation in {"node-cancel", "node-kill"} and not records
+    ):
+        records.append((identity, "wait_closed", failures[0][1]))
+        return
+    if failures:
+        errors = ([original] if original is not None else []) + [error for _, error in failures]
+        if len(errors) == 1:
+            raise errors[0]
+        raise BaseExceptionGroup("forward and close failed", errors) from None
+
+
+async def test_close_bound_writer_records_exact_owned_reset():
+    from tests.integration.whatsapp_signed_harness import OneShotIdentity
+
+    identity = OneShotIdentity("node-kill", "owned")
+    reset = ConnectionResetError("synthetic close reset")
+
+    class Writer:
+        def close(self):
+            pass
+
+        async def wait_closed(self):
+            raise reset
+
+    records = []
+    await close_bound_writer({"identity": identity}, Writer(), identity, records)
+    assert records == [(identity, "wait_closed", reset)]
+    assert reset.__traceback__ is not None
+    with pytest.raises(ConnectionResetError) as raised:
+        await close_bound_writer({"identity": identity}, Writer(), identity, records)
+    assert raised.value is reset
+    assert len(records) == 1
+
+
+async def test_close_bound_writer_preserves_close_and_wait_failures():
+    from tests.integration.whatsapp_signed_harness import OneShotIdentity
+
+    identity = OneShotIdentity("node-cancel", "owned")
+    close_error = RuntimeError("synthetic close failure")
+    wait_error = ConnectionResetError("synthetic wait failure")
+
+    class Writer:
+        def close(self):
+            raise close_error
+
+        async def wait_closed(self):
+            raise wait_error
+
+    records = []
+    with pytest.raises(BaseExceptionGroup) as raised:
+        await close_bound_writer({"identity": identity}, Writer(), identity, records)
+    assert raised.value.exceptions == (close_error, wait_error)
+    assert close_error.__traceback__ is not None
+    assert wait_error.__traceback__ is not None
+    assert not records
+
+
+@pytest.mark.parametrize("kind", ["other_connection", "other_operation", "forward_and_close"])
+async def test_close_bound_writer_rejects_unrelated_or_combined_errors(kind):
+    from tests.integration.whatsapp_signed_harness import OneShotIdentity
+
+    armed = OneShotIdentity("node-cancel", "owned")
+    current = (OneShotIdentity("node-cancel", "other") if kind == "other_connection"
+               else OneShotIdentity("node-read", "owned") if kind == "other_operation" else armed)
+    reset = ConnectionResetError("synthetic close reset")
+
+    class Writer:
+        def close(self):
+            pass
+
+        async def wait_closed(self):
+            raise reset
+
+    records = []
+    if kind == "forward_and_close":
+        forward = RuntimeError("synthetic forwarding failure")
+        with pytest.raises(BaseExceptionGroup) as raised:
+            try:
+                raise forward
+            finally:
+                await close_bound_writer({"identity": current}, Writer(), armed, records)
+        assert raised.value.exceptions == (forward, reset)
+    else:
+        with pytest.raises(ConnectionResetError) as raised:
+            await close_bound_writer({"identity": current}, Writer(), armed, records)
+        assert raised.value is reset
+    assert not records
+    assert reset.__traceback__ is not None
 
 
 @pytest.mark.skipif(
@@ -27,13 +134,11 @@ async def test_real_node_backend_client_mtls_controls(monkeypatch, mode, record_
     harness = SignedMtlsHarness(monkeypatch, None, "synthetic-only")
     events = SyntheticEvents()
     headers_sent, release = asyncio.Event(), asyncio.Event()
-    server_tasks = set()
     process = None
-    server = None
-    observed = set()
     server_errors = []
+    armed_identity = None
 
-    async def serve(reader, writer):
+    async def serve(reader, writer, state):
         events.add("request-start", 1)
         try:
             await read_http_message(reader)
@@ -48,18 +153,12 @@ async def test_real_node_backend_client_mtls_controls(monkeypatch, mode, record_
             await release.wait()
             writer.write(payload)
             await writer.drain()
-        except (ConnectionResetError, BrokenPipeError) as error:
+        except (ConnectionResetError, BrokenPipeError):
             events.add("drain-error", 1)
-            server_errors.append(error)
-        finally:
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except (ConnectionResetError, BrokenPipeError) as error:
-                server_errors.append(error)
+            raise
 
-    def accept(reader, writer):
-        server_tasks.add(asyncio.create_task(serve(reader, writer)))
+    async def close_writer(state, writer):
+        await close_bound_writer(state, writer, armed_identity, server_errors)
 
     async def line():
         assert process is not None and process.stdout is not None
@@ -67,9 +166,10 @@ async def test_real_node_backend_client_mtls_controls(monkeypatch, mode, record_
 
     try:
         harness._certificates()
-        server = await asyncio.start_server(accept, "127.0.0.1", 0, ssl=harness.server_context())
-        port = server.sockets[0].getsockname()[1]
-        env = {"PATH": "/usr/bin:/bin", "WHATSAPP_TEST_ORIGIN": f"https://127.0.0.1:{port}"}
+        origin, state = await harness.start_one_shot(
+            f"node-{mode}", serve, close_writer=close_writer
+        )
+        env = {"PATH": "/usr/bin:/bin", "WHATSAPP_TEST_ORIGIN": origin}
         env.update(dict(item.split("=", 1) for item in harness.node_environment()))
         process = await asyncio.create_subprocess_exec(
             node, "--import", "./quiet.ts", "synthetic_mtls_cancel_probe.ts", mode,
@@ -84,6 +184,8 @@ async def test_real_node_backend_client_mtls_controls(monkeypatch, mode, record_
             if mode in {"cancel", "kill"}:
                 assert await line() == b"cancel-entered\n"
                 events.add("node-cancel-entered", 1)
+                armed_identity = state["identity"]
+                assert armed_identity is not None and armed_identity.operation == f"node-{mode}"
                 if mode == "kill":
                     events.add("child-kill-requested")
                     process.kill()
@@ -105,26 +207,19 @@ async def test_real_node_backend_client_mtls_controls(monkeypatch, mode, record_
                 assert await line() == b"read-completed\n"
                 assert await asyncio.wait_for(process.wait(), 5) == 0
             release.set()
-        failures = await _finish_tasks(server_tasks, grace=5)
-        observed.update(server_tasks)
-        if failures:
-            raise BaseExceptionGroup("synthetic mTLS server failed", failures)
-        assert all(
-            isinstance(error, (ConnectionResetError, BrokenPipeError)) for error in server_errors
-        )
+        await harness.connections.drain()
+        assert state["accepted"] == 1
         if server_errors:
-            record_property(
-                "synthetic_server_errors",
-                "\n".join("".join(traceback.format_exception(error)) for error in server_errors),
-            )
-        if mode == "read":
-            assert not server_errors
+            assert len(server_errors) == 1 and mode in {"cancel", "kill"}
+            identity, stage, error = server_errors[0]
+            assert identity == armed_identity and stage == "wait_closed"
+            assert error.__traceback__ is not None
+            record_property("synthetic_server_error", "".join(traceback.format_exception(error)))
         if mode in {"cancel", "kill"}:
             names = [entry[2] for entry in events.events]
             expected = "node-cancel-completed" if mode == "cancel" else "child-kill-completed"
             assert names.index("response-headers-sent") < names.index("node-cancel-entered")
             assert names.index("node-cancel-entered") < names.index(expected)
-            assert all(error.__traceback__ is not None for error in server_errors)
     finally:
         original = sys.exception()
         release.set()
@@ -135,17 +230,10 @@ async def test_real_node_backend_client_mtls_controls(monkeypatch, mode, record_
                 await asyncio.wait_for(process.wait(), 5)
             except BaseException as error:
                 failures.append(error)
-        if server is not None:
-            server.close()
-            waiter = asyncio.create_task(server.wait_closed())
-            failures.extend(await _finish_tasks({waiter}, grace=2))
-        failures.extend(await _finish_tasks(server_tasks - observed, grace=2))
         try:
             await harness.close()
         except BaseException as error:
             failures.append(error)
-        if original is not None:
-            failures.extend(server_errors)
         if failures:
             errors = [original, *failures] if original is not None else failures
             group = BaseExceptionGroup("synthetic Node control cleanup failed", errors)

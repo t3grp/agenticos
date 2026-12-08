@@ -378,7 +378,7 @@ class SignedMtlsHarness:
             await self.close()
             raise
 
-    async def start_one_shot(self, operation, handler):
+    async def start_one_shot(self, operation, handler, *, close_writer=close_one_shot_writer):
         """Bind exactly one accepted TLS connection to an immutable operation."""
         from uuid import uuid4
 
@@ -389,7 +389,7 @@ class SignedMtlsHarness:
             try:
                 await handler(reader, writer, state)
             finally:
-                await close_one_shot_writer(state, writer)
+                await close_writer(state, writer)
 
         def accepted(reader, writer):
             state["accepted"] += 1
