@@ -2525,7 +2525,6 @@
       "steersWaiting": "Sent into the task - it reads it at its next step"
     },
     "restricted": "Restricted",
-    "restrictedHint": "Only the people above can open it.",
     "anyoneWithLink": "Anyone with the link can view",
     "days": {
       "today": "Today",
@@ -9414,6 +9413,7 @@
       "integrationsDescription": "Connect built-in services and MCP servers for your agents.",
       "builtIn": "Built-in",
       "mcpServers": "MCP servers",
+      "noServersConnect": "No servers to connect",
       "searchIntegrations": "Search integrations…",
       "integrationType": "Integration type",
       "allIntegrations": "All integrations",
@@ -12660,8 +12660,7 @@
       "hint": "Inbox reporting is included. Required agent and platform approvals always apply.",
       "automatic": "Run eligible tools automatically",
       "manual": "Ask before actions",
-      "custom": "Choose permissions for each tool",
-      "existing": "Keep current permissions"
+      "custom": "Choose permissions for each tool"
     },
     "chatModeLabel": "Conversations",
     "chatMode": {

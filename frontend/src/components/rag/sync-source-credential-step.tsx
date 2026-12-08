@@ -3,7 +3,6 @@
 import { CheckCircle2, ExternalLink, KeyRound, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
 
 import { Button, Label } from "@/components/ui";
 import {

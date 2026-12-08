@@ -291,29 +291,29 @@ export function VaultTable({
                     >
                       <Users className="size-4" />
                     </RowAction>
-                {row.secret.kind === "dropbox_app" &&
-                  row.secret.can_rotate !== false &&
-                  onAuthorizeAgain && (
-                    <RowAction
-                      label={t("dropboxAuthorizeAgainNamed", { name: row.name })}
-                      onClick={() => onAuthorizeAgain(row.secret)}
-                    >
-                      <LogIn className="size-4" />
-                    </RowAction>
-                  )}
-                {row.secret.can_rotate !== false && (
-                  <RowAction
-                    label={t(
-                      isChatGPTSignInKind(row.secret.kind)
-                        ? "chatgptReconnectNamed"
-                        : "rotateNamed",
-                      { name: row.name },
+                    {row.secret.kind === "dropbox_app" &&
+                      row.secret.can_rotate !== false &&
+                      onAuthorizeAgain && (
+                        <RowAction
+                          label={t("dropboxAuthorizeAgainNamed", { name: row.name })}
+                          onClick={() => onAuthorizeAgain(row.secret)}
+                        >
+                          <LogIn className="size-4" />
+                        </RowAction>
+                      )}
+                    {row.secret.can_rotate !== false && (
+                      <RowAction
+                        label={t(
+                          isChatGPTSignInKind(row.secret.kind)
+                            ? "chatgptReconnectNamed"
+                            : "rotateNamed",
+                          { name: row.name },
+                        )}
+                        onClick={() => onRotate(row.secret)}
+                      >
+                        <RotateCw className="size-4" />
+                      </RowAction>
                     )}
-                    onClick={() => onRotate(row.secret)}
-                  >
-                    <RotateCw className="size-4" />
-                  </RowAction>
-                )}
                   </>
                 )}
                 <RowAction

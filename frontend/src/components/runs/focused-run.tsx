@@ -475,7 +475,6 @@ export function FocusedRun({
             {t(UNDELIVERED_KEY[run.undelivered_reason] ?? "undeliveredOther")}
           </p>
         )}
-        )}
 
         {/* The input above includes the cache's share, priced apart from the rest:
             this is what reconciles a run with the provider's console (#2170). */}

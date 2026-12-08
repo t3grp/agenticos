@@ -698,6 +698,9 @@ describe("the explicit assistant context bridge", () => {
       run.agenticos.setAssistantContext({ summary: "Local only" });
       expect(run.parent.postMessage).not.toHaveBeenCalled();
     }
+  });
+});
+
 describe("the App task bridge", () => {
   const sent = (parent: Parent) =>
     parent.postMessage.mock.calls.map((call) => call[0] as Record<string, unknown>);

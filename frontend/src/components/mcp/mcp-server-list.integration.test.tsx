@@ -39,7 +39,6 @@ vi.mock("./built-in-integrations", () => ({
   BuiltInIntegrationCards: ({ catalog }: { catalog: { entries: string[] } }) =>
     catalog.entries.map((name) => <div key={name} role="group" aria-label={name} />),
 }));
-}));
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({

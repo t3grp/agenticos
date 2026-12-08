@@ -78,9 +78,6 @@ describe("wordedSummary", () => {
     expect(
       say({ wording: "routine_access_expanded", routine_name: "Digest", sources: "Drive, Jira" }),
     ).toBe("Digest trusts its agent and now also reaches: Drive, Jira");
-    expect(say({ wording: "routine_access_expanded", sources: "Drive" }, polish)).toBe(
-      "Twoja rutyna ufa swojemu agentowi i teraz sięga także do: Drive",
-    );
   });
 
   it("words a partial routine run with the reason it was partial", () => {

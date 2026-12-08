@@ -303,6 +303,8 @@ for (const platform of ["ios", "android"] as const) {
       await page.goto("/inbox");
       // t3 titles this queue "Needs you"; upstream calls it "Approval requests".
       const queue = page.getByRole("region", { name: "Needs you" });
+      const details = queue.getByRole("button", { name: "Details", exact: true });
+      await expect(details).toHaveAttribute("aria-expanded", "false");
       const summary = queue.getByText(message, { exact: true });
       await expect(summary).toBeVisible();
       expect(await summary.evaluate((node) => getComputedStyle(node).webkitLineClamp)).toBe("2");

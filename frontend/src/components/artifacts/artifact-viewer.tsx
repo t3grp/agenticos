@@ -306,6 +306,12 @@ export function ArtifactViewer({
         onChangeOwner={() => setChangingOwner(true)}
         waitingRequests={waiting.length}
         onRequests={() => setSharing(true)}
+        favourite={{
+          on: artifact.is_favourite === true,
+          busy: favourites.isPending,
+          onToggle: () =>
+            favourites.mutate({ id: artifact.id, favourite: artifact.is_favourite !== true }),
+        }}
         onRename={(title) => rename.mutateAsync(title)}
       >
         <ArtifactThemeToggle theme={theme} onChange={setTheme} />

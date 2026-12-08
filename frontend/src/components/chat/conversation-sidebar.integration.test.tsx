@@ -1140,6 +1140,7 @@ describe("who a row is with", () => {
     await screen.findAllByText("Quarterly numbers");
     const faces = within(list()).getAllByTestId("row-agents");
     expect(faces.map((face) => face.getAttribute("data-names"))).toEqual(["Analyst"]);
+  });
 
   it("keeps the brand mark when a chat without participants is opened and an agent is picked", async () => {
     mount();
@@ -1410,7 +1411,6 @@ describe("sidebar layout previews", () => {
     expect(list()).toHaveAttribute("data-conversation-sidebar", "workspace");
   });
 });
-
 
 it("keeps the small-screen chat sheet available after collapsing the desktop sidebar", async () => {
   mount();

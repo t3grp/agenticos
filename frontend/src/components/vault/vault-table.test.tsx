@@ -370,6 +370,7 @@ it("offers a creator Delete alone, without rotate or share", async () => {
   expect(screen.queryByRole("button", { name: /access.*Created key/i })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Delete Created key" }));
   expect(onDelete).toHaveBeenCalledWith(mine);
+});
 describe("authorizing a Dropbox credential again", () => {
   function renderWith(secrets: Secret[], onAuthorizeAgain?: (secret: Secret) => void) {
     return render(

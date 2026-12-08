@@ -42,7 +42,6 @@ import { useConversationAgentLabel } from "@/hooks/use-conversation-agent-label"
 import { ConversationAgents } from "@/components/agents/conversation-agents";
 import { cn, setUrlParam, timeAgo } from "@/lib/utils";
 import {
-  useAgentSelectionStore,
   useAuthStore,
   useChatBandsStore,
   useChatListModeStore,

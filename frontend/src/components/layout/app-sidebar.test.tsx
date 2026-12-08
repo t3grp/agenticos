@@ -30,6 +30,12 @@ vi.mock("@/hooks/use-permissions", () => ({
     isLoaded: navigation.isLoaded,
   }),
 }));
+const recentProjects = vi.fn<() => { id: string; name: string; has_unread_chats?: boolean }[]>(
+  () => [],
+);
+vi.mock("@/hooks/use-projects", () => ({
+  useProjects: () => ({ projects: recentProjects() }),
+}));
 vi.mock("@/hooks/use-nav-pins", () => ({
   useNavPins: () => ({ pinnedIds: pins.ids, ready: pins.ready, toggle: pins.toggle }),
 }));

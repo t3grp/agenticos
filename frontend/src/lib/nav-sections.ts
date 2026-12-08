@@ -2,10 +2,13 @@ import { BackgroundIcon } from "@/components/icons/product-icons";
 import {
   FlaskConical,
   Activity,
+  Boxes,
   Bug,
   Building2,
+  KeyRound,
   LayoutDashboard,
   MessagesSquare,
+  Network,
   Plug,
   Settings,
   ShieldCheck,

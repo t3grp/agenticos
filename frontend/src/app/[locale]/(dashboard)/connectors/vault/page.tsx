@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { usePathname } from "next/navigation";
-import { Building2, ChevronDown, Lock, Plug, Plus } from "lucide-react";
+import { ChevronDown, Lock, Plug, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -43,8 +42,6 @@ import {
 import { getErrorMessage } from "@/lib/api-error";
 import { Perm } from "@/types/permissions";
 import type { Secret, StorableSecretKind } from "@/types/secrets";
-import { useAuthStore } from "@/stores/auth-store";
-import { useOrgStore } from "@/stores/org-store";
 import type { ConnectedAccount } from "@/types/mirage";
 import { cn } from "@/lib/utils";
 import { DIALOG_FORM, DIALOG_SCROLL } from "@/lib/dialog-sizes";

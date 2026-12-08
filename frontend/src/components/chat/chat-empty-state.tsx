@@ -173,6 +173,7 @@ function Welcome({
         aside={<AgentCapabilitiesPanel agent={agent} onPick={onPick} />}
         limitMobileSuggestions
         quiet
+        notice={notice}
         showGreeting={showGreeting}
         showLead={!isStarter || showDiscoveryHints}
         showSuggestions={showSuggestions}
@@ -217,46 +218,5 @@ function Welcome({
         onPick={onPick}
       />
     </div>
-      notice={notice}
-      loading={loading}
-      suggestionsSlot={suggestionsSlot}
-      mark={
-        agent ? (
-          <AgentAvatar
-            agentId={agent.id}
-            slug={agent.slug}
-            hasAvatar={agent.has_avatar}
-            colorSlot={agent.avatar_color}
-            size="lg"
-            alive
-          />
-        ) : loading ? (
-          <Skeleton className="size-14 rounded-full" data-testid="welcome-agent-loading" />
-        ) : (
-          <WelcomeIcon icon={Sparkles} />
-        )
-      }
-      title={
-        hour === null
-          ? ""
-          : firstName
-            ? t(greetingKey(hour), { name: firstName })
-            : t("greetingAnonymous")
-      }
-      lead={
-        isStarter ? (
-          th("lead")
-        ) : agent ? (
-          <>
-            <span className="text-foreground font-medium">{agent.name}</span>
-            {description ? ` · ${description}` : ""}
-          </>
-        ) : (
-          t("lead")
-        )
-      }
-      suggestions={suggestions}
-      onPick={onPick}
-    />
   );
 }

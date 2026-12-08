@@ -284,6 +284,8 @@ describe("stepping to a neighbour", () => {
     serve({ run: run({ fallback_used: true, serving_model: null }) });
     renderRun();
     expect(screen.getByText("Served by claude-sonnet-4-5 (fallback)")).toBeInTheDocument();
+  });
+
   it("says why an answer was not delivered (#2076)", () => {
     serve({ run: run({ undelivered_reason: "window_no_template" }) });
     renderRun();

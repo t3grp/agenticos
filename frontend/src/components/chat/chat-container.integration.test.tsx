@@ -3887,7 +3887,7 @@ describe("starting a new chat", () => {
         : base(url),
     );
     useAgentSelectionStore.setState({ selectedAgentId: "first-agent" });
-    mount(undefined, true);
+    mount(undefined, undefined, undefined, undefined, true);
     const openers = await screen.findAllByRole("button", {
       name: /^(Draft a summary|Find open questions)$/,
     });
@@ -3942,7 +3942,7 @@ describe("starting a new chat", () => {
         : base(url),
     );
     useAgentSelectionStore.setState({ selectedAgentId: "quiet-agent" });
-    mount(undefined, true);
+    mount(undefined, undefined, undefined, undefined, true);
     await screen.findByText("Quiet agent", { selector: ".chat-empty-state p span" });
     expect(screen.queryByRole("button", { name: "Hidden suggested prompt" })).toBeNull();
     expect(document.querySelector("[data-chat-welcome-hints]")).toBeNull();
