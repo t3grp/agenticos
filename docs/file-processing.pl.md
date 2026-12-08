@@ -1,9 +1,6 @@
 ---
-source_sha: "ac85ee1bb708"
+source_sha: "179f9522bb95"
 ---
-
----
-source_sha: "5df46adb7378"---
 
 # Przetwarzanie plików { #file-processing }
 
@@ -601,13 +598,6 @@ Per kolekcja, na `/rag`, z możliwością nadpisania per upload — nie przez zm
 | LlamaParse | Złożone układy i skanowane PDF-y; chmura, rozliczana za stronę |
 | Docling | Układ, tabele i strony zachowane wiernie, z OCR, na Docling Serve, który prowadzisz sam; czyta też Word, Excel, PowerPoint, HTML i obrazy |
 
-Oba lokalne parsery respektują ustawienia kolekcji `max_pages` i
-`parse_timeout_seconds`. PyMuPDF zachowuje ponadto najwyżej 5 000 000
-wyodrębnionych znaków, 1000 tabel, 1000 odwołań do obrazów, 64 MiB danych
-wyodrębnionych obrazów i 10 000 000 znaków przygotowanych chunków. Przekroczenie
-limitu odrzuca dokument przed zachowaniem dalszego wyjścia; limity pamięci i
-czasu procesu potomnego ingestii w tle pozostają twardą granicą pracy natywnej.
-
 ### Opcje LiteParse { #liteparse-options }
 
 | Ustawienie | Domyślnie | Uwagi |
@@ -616,7 +606,7 @@ czasu procesu potomnego ingestii w tle pozostają twardą granicą pracy natywne
 | `auto_ocr` | `true` | Uruchamia tanie sprawdzenie warstwy tekstowej LiteParse dla każdego dokumentu i OCR-uje tylko to, co tego potrzebuje. OCR dominuje w koszcie parsowania. |
 | `ocr_language` | `eng` | Kody Tesseracta — trzy litery, łączone przez `+` dla kilku (`eng+pol`). Język bez zainstalowanej paczki nie przeczyta nic; dodaj `tesseract-ocr-<lang>` do Dockerfile'a. |
 | `liteparse_dpi` | `150` | Wyżej czyta blade skany, ale wolniej. |
-| `max_pages` | `1000` | Oba lokalne parsery zatrzymują się przed odczytem dalszych stron; `parse_timeout_seconds` ogranicza ich czas pracy. |
+| `max_pages` | `1000` | Ustawienie, które ogranicza koszt jednego dokumentu; `parse_timeout_seconds` ogranicza tylko czas oczekiwania. |
 
 ### Opcje Docling { #docling-options }
 
@@ -1709,7 +1699,11 @@ To, gdzie zapada decyzja, różni się między nimi, bo pobranie bajtów zdalneg
 coś kosztuje. `update_only` nie potrzebuje bajtów, żeby pominąć plik, którego
 nigdy nie widział, więc ta odpowiedź pada przed pobraniem; hash ich potrzebuje,
 więc niezmieniony plik rozpoznawany jest po pobraniu, a przed embedowaniem, czyli
-przed tą drogą połową. Zapisany dokument bez `content_hash` jest wciągany
+przed tą drogą połową.
+
+Konektor, który podaje rewizję zmieniającą się razem z
+treścią, tak jak hash treści Dropboxa, pozwala kolejnej synchronizacji pominąć
+niezmieniony plik jeszcze przed pobraniem. Zapisany dokument bez `content_hash` jest wciągany
 ponownie, a nie uznawany za aktualny: pominięcie pliku, który mógł się zmienić,
 jest odpowiedzią, której nic potem nie koryguje. Plik, który został zastąpiony,
 liczony jest jako **aktualizacja**, a nie ingestia, odczytywana z
@@ -1891,7 +1885,7 @@ oczywistej wygranej:
 Stąd reguła dla tego, kto tworzy source, i rzecz, którą musi powiedzieć krok
 kreatora: **zawęź poświadczenie, a nie tylko konfigurację.** Konto serwisowe
 udostępnione do jednego folderu, aplikacja Entra z zatwierdzeniem na jedną witrynę
-zamiast na tenanta, token Confluence ograniczony do jednej przestrzeni — to jest
+zamiast na tenanta, aplikacja Dropbox z dostępem App folder, token Confluence ograniczony do jednej przestrzeni — to jest
 ta połowa zasięgu, której edycja source'a nie poszerzy. Wycelowanie szerokiego
 poświadczenia w kolekcję `personal` zawęża grono czytających, ale nie to, co
 wciągnięto; wąskie poświadczenie na kolekcji `org` to kształt, do którego warto
@@ -2012,7 +2006,9 @@ dokumentacja repozytorium gita
 i GCS, których warunek jest spełniony: `S3Connector` jest podklasą
 `ObjectStoreConnector`, więc każdy z nich to klient i `CONNECTOR_TYPE`, a nie
 druga kopia pętli listowania
-([#988](https://github.com/vstorm-co/agenticos/issues/988)).
+([#988](https://github.com/vstorm-co/agenticos/issues/988)). Dropbox, spoza tej
+listy, trafił do produktu jako konektor `dropbox` — zobacz [konfigurację
+Dropboxa](howto/configure-sync-sources.md#dropbox-setup).
 
 Notion, Slack i archiwa poczty rozstrzygnięto na razie **przeciw**, każde z powodem zapisanym
 tam — dwa ostatnie dlatego, że rozmowa źle się wyszukuje, a integracje kanałów

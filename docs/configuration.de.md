@@ -1,9 +1,6 @@
 ---
-source_sha: "c6c6f2da587d"
+source_sha: "62ac614daca3"
 ---
-
----
-source_sha: "d19feb65124c"---
 
 # Konfiguration { #configuration }
 
@@ -65,6 +62,7 @@ Die Konfiguration lehnt einen nicht gesetzten `VAULT_MASTER_KEY` außerhalb von 
 | `MODELS_CACHE_DIR` | `./models_cache` | Verzeichnis für zwischengespeicherte ML-Modelle |
 | `MEDIA_DIR` | `./media` | Verzeichnis für hochgeladene Dateien |
 | `MAX_UPLOAD_SIZE_MB` | `50` | Obergrenze für Dokumente der Knowledge Base und die Zahl, aus der sich die Obergrenze für die gesamte Anfrage weiter unten ableitet. Ein Dokument dieser Größe wird in Chunks zerlegt und embedded, nicht am Stück gehalten |
+| `APP_TASK_SCRATCH_DAYS` | `0` | Tage, die eine [App-Aufgabe](artifacts.md#app-tasks) unberührt bleiben darf, bevor ihre eigenen Kopien der Eingabedateien entfernt werden. `0` behält sie, bis die Aufgabe gelöscht wird. Antworten, Verlauf und gelieferte Dateien bleiben; die Dateien eines Projekts werden nie angefasst |
 | `CHAT_MAX_UPLOAD_SIZE_MB` | `10` | Was im Chat angehängt werden darf. Eine eigene Einstellung statt der obigen, weil ein Anhang an einen Agent ohne Workspace vollständig in den Prompt eingesetzt wird — die beiden Oberflächen scheitern bei derselben Größe also unterschiedlich. War fest verdrahtete 10 MiB, die kein Betreiber anheben konnte ([#498](https://github.com/vstorm-co/agenticos/issues/498)); der Frontend-Container liest dasselbe `CHAT_MAX_UPLOAD_SIZE_MB` zur Laufzeit, geben Sie also beiden Containern einen Wert, sonst lehnt der Composer eine Datei ab, die der Server annehmen würde |
 | `EMBED_MAX_UPLOAD_SIZE_MB` | `5` | Was eine **fremde Person** auf eine Hosted Page hochladen darf. Eine Obergrenze über `CHAT_MAX_UPLOAD_SIZE_MB`, nie ein Weg daran vorbei |
 | `ML_MAX_UPLOAD_SIZE_MB` | `25` | Was ein Aufruf der [ML-Dienste](ml-services.md) einreichen darf — ein Dokument zum Parsen, einen Scan zum Erkennen, eine Aufnahme zum Transkribieren. Eine eigene Einstellung, weil die Bytes innerhalb einer Anfrage geparst oder an eine Engine geschickt statt abgelegt werden, die Grenze also davon handelt, was ein einzelner synchroner Aufruf belegen darf. Sie liegt bei den 25 MB des Transkriptionsclients, der kleinsten Engine-Grenze hinter dieser Oberfläche |
@@ -72,14 +70,13 @@ Die Konfiguration lehnt einen nicht gesetzten `VAULT_MASTER_KEY` außerhalb von 
 | `BROWSER_CDP_ALLOWED_HOSTS` | `[]` (empty) | Hostnamen, an denen ein browsender Agent ein Chromium steuern darf. Eine `cdp_url` kommt aus dem Spec eines Agents, den jeder mit `edit`-Recht darauf schreibt - die Adresse ist also mandantenkontrolliert und die Anfrage gehört diesem Deployment. Der Grund, warum hier eine Allowlist steht und nicht der SSRF-Schutz, durch den jede andere mandantengelieferte URL geht: Der lässt nur _öffentliche_ Adressen zu, lehnt damit den isolierten Browser-Dienst im eigenen Netz des Deployments ab, den [die Capability](reference/capabilities.md#browser-automation) zu betreiben verlangt, und akzeptiert einen ins Internet gestellten CDP-Debugger, was schlechter ist. Der Abgleich ist exakt und ohne Rücksicht auf Groß- und Kleinschreibung, ohne Globs. Leer lehnt Browser-Automatisierung vollständig ab |
 | `SMS_LINK_MAX_AGE_DAYS` | `90` | Wie lange eine Telefonnummer mit einem Konto verknüpft bleibt, bevor die Person sie erneut verknüpfen muss. Eine Nummer kann neu vergeben oder übernommen werden, deshalb läuft eine SMS-Verknüpfung ab; `0` behält Verknüpfungen für immer. |
 | `MIRAGE_ALLOWED_HOSTS` | `[]` (empty) | Hostnamen, mit denen sich ein Ordner des [virtuellen Terminals](reference/capabilities.md#mirage) verbinden darf, wenn sein Autor die Adresse eintippt: ein SSH-Server, der Host in einem Postgres- oder MongoDB-DSN, ein IMAP-Server. Die Adresse kommt aus dem Spec eines Agents oder einem Secret, das er nennt, und die Verbindung baut dieses Deployment auf. Der Abgleich ist exakt und ohne Rücksicht auf Groß- und Kleinschreibung. Die Veröffentlichung prüft einen eingetippten Host, und jeder Run prüft die Hosts in Secrets. Leer lässt keine eingetippte Adresse zu. Dienste mit fester API, etwa Drive, GitHub und Notion, brauchen keinen Eintrag |
+| `ODOO_ALLOWED_HOSTS` | `[]` | Genaue HTTPS-Odoo-Hosts, die Datenbank-API-Schlüssel empfangen dürfen; leer sperrt alle Hosts. Bei Verbindung und jeder Anfrage geprüft. |
 | `COMPUTER_DAEMON_ALLOWED_HOSTS` | `[]` (empty) | Hostnamen, an denen ein Agent mit [Computer-Bedienung](reference/capabilities.md#computer-use) einen `computerd`-Desktop steuern darf. `daemon_url` steht im Spec des Agents, und ein Run sendet das Token des Daemons an die dort genannte Adresse, daher ist das dieselbe Allowlist wie `BROWSER_CDP_ALLOWED_HOSTS`: exakt und ohne Beachtung der Groß- und Kleinschreibung, ohne Globs. Geprüft beim Veröffentlichen und erneut, wann immer ein Run den Daemon öffnet, sodass das Entfernen eines Hosts auch bereits veröffentlichte Agents stoppt. Das Token ist keine Einstellung: Es gehört der Organisation und liegt in ihrem Vault, sodass jede Organisation einen erlaubten Host nennen kann und nur die hineinkommt, die das Token dieses Desktops hat. Leer verweigert das Daemon-Backend; ein Desktop in der Sandbox des Agents braucht keinen Eintrag |
 | `BROWSER_SIGN_IN_CDP_URL` | `""` (empty) | Der Browser, mit dem sich eine Person unter **Einstellungen → Anmeldungen** bei einer Website anmeldet, wo kein Agent einen nennt - der compose-Dienst `browser` ist `http://browser:9222`. Sein Host muss in `BROWSER_CDP_ALLOWED_HOSTS` stehen. Die Website muss eine öffentliche Adresse haben, und nur die Person, die ihn geöffnet hat, darf zusehen. Leer blendet die Option aus |
-| `BROWSER_TEACHING_ENABLED` | `false` | Erlaubt die Aufzeichnung **Aufgabe vormachen** im Browser, den `BROWSER_SIGN_IN_CDP_URL` nennt, nur für die Organisationen in `BROWSER_TEACHING_ORGANIZATION_IDS`. Die Aufzeichnung speichert strukturelle Schritte, während die Person des Laufs den Tab hält; sie speichert keine eingegebenen Werte, keinen Seitentext, keinen URL-Pfad und keine Query, keine Cookies und keine Screenshots. Sitzungen werden nach 24 Stunden gelöscht, auch wenn dies aus ist |
-| `BROWSER_TEACHING_ORGANIZATION_IDS` | `[]` | Die Organisations-IDs, für die `BROWSER_TEACHING_ENABLED` gilt, als JSON-Liste. Leer lässt keine zu |
 | `VISUAL_RENDER_CDP_URL` | `""` (leer) | Der Browser, mit dem ein [Visual](reference/capabilities.md#visuals) zu einem Bild gezeichnet wird, wo kein Rahmen es ausführen kann - eine Antwort in Slack, Telegram oder Mattermost und das Dashboard-Vorschaubild einer Seite. Der compose-Dienst `browser` ist `http://browser:9222`; sein Host muss in `BROWSER_CDP_ALLOWED_HOSTS` stehen. Die Zeichnung erreicht von dort nichts: Jede ihrer Anfragen beantwortet das Deployment oder lehnt sie ab. Leer schickt einer Chat-App die Antwort ohne Bild |
 | `BROWSER_EGRESS_PROXY` | `""` (empty); compose setzt `http://browser-egress:3128` | Der Proxy, über den der Browser der Installation jede Website erreicht. Der compose-Dienst `browser-egress` ist `http://browser-egress:3128` (`docker compose --profile browser up -d browser-egress`): Er löst jeden Host selbst auf, lehnt private, Loopback-, Link-Local- und Metadaten-Adressen ab und verbindet sich mit der geprüften Adresse, sodass weder eine Weiterleitung noch DNS-Rebinding eine Seite ins Netz bringt. Genutzt von jedem Durchlauf ohne Proxy der Organisation und nicht auf einem gehosteten Browser. Ein internes Werkzeug, das ein Agent besuchen soll, braucht eine Ausnahme in `docker/browser-egress/squid.conf`. Leer schickt den Browser direkt hinaus: Setze `BROWSER_EGRESS_PROXY=` in der Root-`.env` nur für einen Browser außerhalb von compose, der den Proxy nicht erreicht. Ohne Proxy wird jede Website bei ihrer ersten Anfrage in einem Tab geprüft, danach löst der Browser ihren Namen selbst auf; ein Name, der später im selben Tab auf eine private Adresse zeigt, wird also nicht erkannt |
 | `OUTBOUND_PRIVATE_ALLOWLIST` | `[]` (empty) | Hosts und Netze im eigenen Netzwerk, die eine Anfrage erreichen darf, obwohl sie auf eine private Adresse auflösen, etwa ein Wiki, ein Git-Server oder ein MCP-Server: `["wiki", ".corp.example", "10.1.2.0/24"]`. Ein Eintrag ist ein exakter Host (`wiki`, Groß- und Kleinschreibung egal), ein Suffix mit führendem Punkt (`.corp.example` trifft `mcp.corp.example` und `a.b.corp.example`, nicht `corp.example` selbst), eine IP-Adresse (`10.0.0.5`, `fd00::1`) oder ein CIDR-Bereich (`10.1.2.0/24`). Ein abschließender Punkt wird entfernt, `wiki.` ist also `wiki`. Gelesen wird sie von den Workflow-Schritten `http.request`, `http.download` und `http.upload`, den Konnektoren `git`, `web` und `s3`, dem A2A-Client und MCP-Connections. Eine Anfragekette bekommt die Liste nur, wenn ihre erste URL, die ein Mensch eingegeben oder gebunden hat, sie braucht: Eine Kette, die bei einem öffentlichen Host beginnt, bekommt sie nie, sodass die Weiterleitung, die OAuth-Metadaten, die A2A-Karte oder der Crawl einer öffentlichen Seite keinen gelisteten Host erreichen. Jedes Konto jeder Organisation erreicht jeden Port eines zugelassenen Hosts, listen Sie also nur Dienste, die ihre eigenen Zugangsdaten prüfen: Eine URL, die aus einem öffentlichen Trigger (Webhook, Formular, E-Mail) oder aus den Tool-Argumenten eines Agenten gebunden wird, kann jeden gelisteten Host nennen. Loopback-, Link-Local-, Multicast- und Cloud-Metadaten-Adressen werden unabhängig von der Liste abgelehnt: Ein gelisteter Name, der auf eine solche Adresse antwortet, wird überall abgelehnt, wo der Name aufgelöst wird (Workflow-HTTP-Schritte, git, web, S3, A2A, der MCP-OAuth-Ablauf und die eigene URL einer MCP-Connection; ein gelisteter Name, der noch nicht aufgelöst wird, kann trotzdem gespeichert werden), ebenso ein Name mit einer ungelisteten privaten Antwort, wobei die Adresse genannt wird. Der Start lehnt einen Eintrag ab, der fehlerhaft ist, diese Adressen erreicht (`localhost`, `.internal`, `169.254.169.254`, `127.0.0.0/8`, oder dieselben Adressen über das bekannte NAT64-Präfix oder 6to4 geschrieben, etwa `64:ff9b::/96` und `2002::/16`; das eigene NAT64-Präfix eines anderen Netzes lässt sich nicht erkennen, trage es also nicht ein, wenn es auf diese Adressen übersetzt) oder den Datenbank-Host, den Redis-Host oder den Host der API selbst per Namen oder Adresse benennt (ein Suffix, das den Namen der API abdeckt, ist erlaubt; einen Bereich, der die aufgelöste Adresse eines Speichers abdeckt, findet `doctor`). `agenticos cmd doctor` meldet sie als `private network`: eine Warnung bei einem Bereich, der größer ist als /16 (IPv4) oder /48 (IPv6), einen Fehler, wenn ein Bereich die Datenbank oder Redis abdeckt. Das [HIPAA-Blatt](security.md#the-sheet) führt sie als `private-network`. Leer lehnt jede private Adresse ab. Siehe [Dienste im eigenen Netzwerk](deploy.md#services-on-your-own-network) und [eine Connection](mcp.md#a-connection) |
-| `MCP_ALLOWED_HOSTS` | `[]` (empty) | Hosts, die allein die URL einer MCP-Connection nennen darf, obwohl sie auf eine private Adresse auflösen, zum Beispiel ein Compose-Dienst: `["postgres-mcp"]`. Die Einstellung stammt aus der Zeit vor `OUTBOUND_PRIVATE_ALLOWLIST`, das auch MCP abdeckt, und ist kein Alias dafür: Ein Host, der nur hier steht, ist für Workflow-HTTP-Schritte, Konnektoren und A2A nicht erreichbar. Nutzen Sie sie, wenn nur MCP den Host erreichen soll. Sie wird vom selben Parser gelesen und nimmt daher dieselben Formen an (ein Suffix wie `.corp.example`, eine IP-Adresse, einen CIDR-Bereich), ein abschließender Punkt wird entfernt (`name.` ist `name`), und ein gelisteter Name, der auf eine Loopback-, Link-Local- oder Cloud-Metadaten-Adresse antwortet, wird überall abgelehnt, wo er aufgelöst wird, auch bei der eigenen URL einer MCP-Connection; ein gelisteter Name, der noch nicht aufgelöst wird, kann trotzdem gespeichert werden. Ein gelisteter Host darf auf eine private Adresse auflösen, eine Loopback-, Link-Local- oder Metadaten-Antwort wird aber weiterhin abgelehnt: Die URL braucht weiterhin `http` oder `https`. Bei einem gelisteten Server kann man sich per OAuth anmelden: Seine Discovery, Registrierung und Token-Anfragen dürfen die gelisteten Hosts erreichen, gepinnt, und die Anmeldung bei einem öffentlichen Server erreicht keinen davon. Jedes Konto des Deployments erreicht jeden Port eines gelisteten Hosts, listen Sie also nur einen Server, der ein Token prüft. Ein Eintrag, der Cloud-Metadaten, Link-Local- oder Loopback-Adressen wie `169.254.169.254` oder `localhost`, die Datenbank, Redis oder die API selbst per Namen oder Adresse benennt, wird beim Start abgelehnt. Leer lehnt jede interne Adresse ab. Siehe [eine Connection](mcp.md#a-connection) Entfernte MCP-HTTP/SSE-Anfragen und Neuverbindungen wählen die geprüfte Adresse; das Speichern eines nicht auflösbaren gelisteten Namens erlaubt keine ungeprüfte Verbindung. |
+| `MCP_ALLOWED_HOSTS` | `[]` (empty) | Hosts, die allein die URL einer MCP-Connection nennen darf, obwohl sie auf eine private Adresse auflösen, zum Beispiel ein Compose-Dienst: `["postgres-mcp"]`. Die Einstellung stammt aus der Zeit vor `OUTBOUND_PRIVATE_ALLOWLIST`, das auch MCP abdeckt, und ist kein Alias dafür: Ein Host, der nur hier steht, ist für Workflow-HTTP-Schritte, Konnektoren und A2A nicht erreichbar. Nutzen Sie sie, wenn nur MCP den Host erreichen soll. Sie wird vom selben Parser gelesen und nimmt daher dieselben Formen an (ein Suffix wie `.corp.example`, eine IP-Adresse, einen CIDR-Bereich), ein abschließender Punkt wird entfernt (`name.` ist `name`), und ein gelisteter Name, der auf eine Loopback-, Link-Local- oder Cloud-Metadaten-Adresse antwortet, wird überall abgelehnt, wo er aufgelöst wird, auch bei der eigenen URL einer MCP-Connection; ein gelisteter Name, der noch nicht aufgelöst wird, kann trotzdem gespeichert werden. Ein gelisteter Host darf auf eine private Adresse auflösen, eine Loopback-, Link-Local- oder Metadaten-Antwort wird aber weiterhin abgelehnt: Die URL braucht weiterhin `http` oder `https`. Bei einem gelisteten Server kann man sich per OAuth anmelden: Seine Discovery, Registrierung und Token-Anfragen dürfen die gelisteten Hosts erreichen, gepinnt, und die Anmeldung bei einem öffentlichen Server erreicht keinen davon. Jedes Konto des Deployments erreicht jeden Port eines gelisteten Hosts, listen Sie also nur einen Server, der ein Token prüft. Ein Eintrag, der Cloud-Metadaten, Link-Local- oder Loopback-Adressen wie `169.254.169.254` oder `localhost`, die Datenbank, Redis oder die API selbst per Namen oder Adresse benennt, wird beim Start abgelehnt. Leer lehnt jede interne Adresse ab. Siehe [eine Connection](mcp.md#a-connection) |
 | `FILE_IO_MAX_WORKERS` | `8` | Größe des eigenen Thread-Pools, der blockierende Dateiarbeit ausführt — das Parsen eines Uploads und das Lesen oder Schreiben seiner Bytes. Bewusst außerhalb des gemeinsamen Default-Executors von `asyncio`, der auch `bcrypt` und DNS für gepinnte Hosts ausführt, damit eine Welle von Uploads Anmeldung und ausgehende Anfragen nicht dahinter warten lässt ([#1108](https://github.com/vstorm-co/agenticos/issues/1108)). Heben Sie ihn auf einem Host an, der viele Uploads gleichzeitig parst. Muss eine positive ganze Zahl sein — eine `0` oder ein negativer Wert wird beim Start abgelehnt |
 | `CHAT_CONVERT_TIMEOUT_SECONDS` | `60` | Wie lange eine einzelne DOC-zu-Text-Konvertierung durch LibreOffice laufen darf, bevor sie gekillt wird. Weit unter den 600s der Wissensdatenbank, weil dies ein interaktiver Upload ist |
 | `CHAT_CONVERT_MAX_CONCURRENCY` | `2` | Wie viele LibreOffice-Konvertierungen gleichzeitig laufen dürfen. Der Subprozess umgeht `FILE_IO_MAX_WORKERS`, daher wird er hier getrennt begrenzt |
@@ -125,21 +122,16 @@ kann, schon.
 Eine Anfrage mit einer `Content-Length` über dem größten Wert aus
 `MAX_UPLOAD_SIZE_MB`, `CHAT_MAX_UPLOAD_SIZE_MB`, `EMBED_MAX_UPLOAD_SIZE_MB` und
 `ML_MAX_UPLOAD_SIZE_MB` plus 5 MiB für den Multipart-Rahmen erhält **413**, bevor
-ihr Body gelesen wird. Unabhängig davon zählt die Anwendung jeden ankommenden
-Request-Body-Chunk und gibt **413** zurück, bevor ein Chunk oberhalb dieser Grenze
-einen Body- oder Multipart-Parser erreicht. Chunked- und HTTP/2-Anfragen sowie
-Anfragen mit fehlender, ungültiger oder zu niedrig angegebener `Content-Length`
-haben daher dieselbe Grenze. Sie folgt den Upload-Einstellungen automatisch.
+ihr Body gelesen wird. Diese Grenze folgt den Upload-Einstellungen automatisch.
 
-Setzen Sie als zusätzliche Absicherung eine Body-Grenze im Reverse Proxy. Bei
-Nginx ist das auch nötig, um Uploads über dem Standard von 1 MiB zu erlauben: Die
-Vorlage setzt
+`Content-Length` stammt vom Client; Chunked-Anfragen geben keine Länge an und
+unterliegen den Grenzen der jeweiligen Route, die tatsächliche Bytes messen.
+Setzen Sie zusätzlich eine Body-Grenze im Reverse Proxy. Bei Nginx ist das auch
+nötig, um Uploads über dem Standard von 1 MiB zu erlauben: Die Vorlage setzt
 `client_max_body_size 55m;` auf dem API-Host und für Multipart-Upload-Locations
 der Konsole. Konsolenseiten, Authentifizierung und gewöhnliches JSON behalten
-die Grenze von 1 MiB. Erhöhen Sie die Proxy-Grenze zusammen mit dem größten
-Upload-Limit. Siehe [Nginx-Deployment](deploy.md#option-b-nginx). Die
-Compose-Dateien starten uvicorn ohne separate Server-Grenze; die Middleware der
-Anwendung erzwingt weiterhin ihre Streaming-Grenze.
+die Grenze von 1 MiB. Erhöhen Sie beide Upload-Grenzen mit dem größten Upload-Limit. Siehe [Nginx-Deployment](deploy.md#option-b-nginx).
+Die Compose-Dateien starten uvicorn ohne eigene Body-Grenze.
 
 Portable ZIP-Uploads haben auf beiden Hosts eine eigene Grenze von 512 MiB. Die Konsole streamt `/api/portability/{id}/upload` zur API, ohne das Archiv in Next.js zu puffern. Transfersteuerung erlaubt 4 MiB; Textimporte erlauben 25 MiB für die JSON-Zeichenkettenhülle, während das dekodierte Dokument auf 4 MiB begrenzt bleibt. Behalten Sie diese gezielten Locations beim Ersetzen der Proxy-Konfiguration bei.
 
@@ -197,6 +189,8 @@ Richtlinie, ihre API-Durchsetzung und die Wiederherstellungsoption
 | `GOOGLE_CLIENT_SECRET` | (empty) | Google-OAuth2-Client-Secret |
 | `GOOGLE_REDIRECT_URI` | `http://localhost:8000/api/v1/oauth/google/callback` | Callback-URL für OAuth2 |
 | `FRONTEND_URL` | `http://localhost:3000` | Frontend-URL für die OAuth2-Weiterleitungen |
+| `OAUTH_BRIDGE_URL` | leer | Optionaler vertrauenswürdiger HTTPS-OAuth-Broker für native Konten; siehe [Mit AgenticOS fortfahren](integrations.md#continue-with-agenticos). Leer verwendet eigene Anbieter-Zugangsdaten. |
+| `OAUTH_BRIDGE_ACCESS_KEY` | leer | Nur serverseitiger Instanzschlüssel nach Prüfung; Zugang unter dev@vstorm.co beantragen. Ohne Schlüssel ist die gemeinsame Option ausgeblendet. |
 | `DESKTOP_DEEP_LINK_SCHEME` | `agenticos` | Das Schema, das die Desktop-Hülle für eine an den Systembrowser übergebene Anmeldung registriert ([Desktop](desktop.md#signing-in)). Der Callback baut daraus eine Weiterleitung, also eine Einstellung und nichts, was ein Aufrufer wählen kann |
 
 So kommen Sie an das Paar: [Google Cloud console](https://console.cloud.google.com/) →
@@ -216,6 +210,24 @@ im `Referer` der nächsten Anfrage derselben Origin, und das Refresh Token gilt
 eine Woche. Das Frontend tauscht den Code Server zu Server unter
 `POST /api/v1/oauth/exchange` gegen das Token-Paar, und diese Route löst ihn
 genau einmal ein.
+
+### Anmeldung mit GitHub { #github-sign-in }
+
+Fügen Sie nach der Backend-Konfiguration `github` zu `OAUTH_PROVIDERS` im
+Frontend hinzu. Verwenden Sie eine eigene GitHub OAuth App für die Anmeldung
+an der Konsole. Der Zugriff von Agenten auf Repositorys wird separat
+konfiguriert.
+
+| Backend-Einstellung | Zweck |
+| --- | --- |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Zugangsdaten einer GitHub OAuth App |
+| `GITHUB_REDIRECT_URI` | Standard: `http://localhost:8000/api/v1/oauth/github/callback` |
+
+Registrieren Sie die genaue Callback-URL in der GitHub OAuth App. Die Anmeldung
+fordert `user:email` an und liest die verifizierte primäre Adresse aus
+`/user/emails`, auch wenn sie privat ist. Sie verwendet PKCE und die
+bestehenden Einladungs-, Registrierungs- und Sitzungsregeln. Das Backend
+verwirft das Anbietertoken nach der Anmeldung.
 
 ### Single Sign-on (generisches OIDC) { #single-sign-on-generic-oidc }
 
@@ -365,8 +377,6 @@ mit `KERBEROS_DISPLAY_NAME` (Standard `Kerberos`).
 | `POSTGRES_PORT` | `5432` | PostgreSQL-Port |
 | `POSTGRES_USER` | `postgres` | PostgreSQL-Benutzer |
 | `POSTGRES_PASSWORD` | (empty) | PostgreSQL-Passwort |
-| `POSTGRES_MIGRATION_URL` | (unset) | Separater PostgreSQL-Eigentümerzugang für Alembic sowie Vorprüfung und Aktivierung von Tables RLS. Anbieter-URLs werden an den installierten Treiber angepasst. Normale Anwendungssitzungen verwenden weiterhin die Laufzeiteinstellungen. |
-| `POSTGRES_MAINTENANCE_URL` | (unset) | Separater PostgreSQL-Wartungszugang für autorisierte globale Kontoexporte und Kontolöschungen nach der Aktivierung von Tables RLS. Er muss dieselbe Datenbank erreichen und Mitglied der festen Wartungsgruppe sein. Für diese Aktionen bei aktiver Durchsetzung erforderlich; siehe [Umstellungsverfahren](https://github.com/t3grp/agenticos/blob/t3/docs/plans/table-tenant-cutover.md). |
 | `POSTGRES_DB` | `agenticos` | Name der Datenbank |
 | `POSTGRES_SSLMODE` | (empty) | Die Verbindung verschlüsseln: `require`, `verify-ca` oder `verify-full`. Leer heißt Klartext. Siehe [Verschlüsselte Verbindungen](#encrypted-connections-tls) |
 | `DB_POOL_SIZE` | `5` | Größe des Connection Pools |
@@ -509,7 +519,6 @@ angewiesen ist, hört still auf, ohne dass einer davon es ankündigt:
 | `SMTP_TLS_MODE` | `auto` | Wie die verschlüsselte Verbindung geöffnet wird. `auto` lässt den Port entscheiden; `implicit` öffnet TLS ab dem ersten Byte und `starttls` handelt das Upgrade aus, unabhängig vom Port. Wird bei `SMTP_TLS=false` ignoriert |
 | `EMAIL_FROM` | `noreply@agenticos.com` | Die `From`-Adresse jeder Nachricht |
 | `EMAIL_FROM_NAME` | `agenticos` | Der Anzeigename, der neben dieser Adresse steht |
-| `FAILURE_LEARNING_DIGEST_RECIPIENT` | (leer) | Die eine Adresse, an die die tägliche Zusammenfassung des Fehlerverzeichnisses geht. Leer bedeutet, dass kein Empfänger gewählt wurde und der Zusammenfassungsjob überhaupt nichts tut — er legt keine Entwurfseinträge an und schickt keine Mail. Eine Adresse für das ganze Deployment, also sieht sie die Zusammenfassung jeder Organisation und muss eine Operatoradresse sein |
 
 !!! note "Wie die Verbindung verschlüsselt wird"
 
@@ -595,7 +604,6 @@ trägt jede Service-Definition ihre eigene.
 | --- | --- | --- |
 | `APPROVAL_EXPIRY_HOURS` | `72` | Wie lange ein geparkter Tool-Aufruf wartet, bevor der stündliche Durchlauf ihn per Timeout ablehnt |
 | `QUESTION_EXPIRY_HOURS` | `24` | Wie lange ein Run auf die Antwort auf eine Frage des Agents wartet, bevor derselbe Durchlauf ihn beendet |
-| `QUESTION_NUDGE_HOURS` | `12` | Wie lange nach dem Warten auf eine Antwort der Durchlauf einmal im Chat daran erinnert, dass noch eine Antwort benötigt wird |
 
 Drei Tage, weil es ein Wochenende überspannen muss: Die Freigabe, die am
 Freitagnachmittag eintrifft, ist die, über die niemand entscheidet, und sie am
@@ -785,29 +793,6 @@ sie trotzdem auseinanderhalten.
 | `LOGFIRE_ORGANIZATION` | (none) | Slug der Organisation, um einen Link **in** einen gespeicherten Trace zu bauen. Das Token ist eine _schreibende_ Zugangsinformation und trägt keinen der beiden Slugs |
 | `LOGFIRE_PROJECT` | (none) | Slug des Projekts, neben dem der Organisation. Ist eines von beiden nicht gesetzt, wird die `logfire_trace_id` eines Runs weiterhin aufgezeichnet und kein Link angeboten |
 | `LOGFIRE_BASE_URL` | `https://logfire-us.pydantic.dev` | Zu welchem Logfire-Deployment diese Slugs gehören. `logfire-eu` ist ein anderer Host, und ein für den falschen gebauter Link antwortet mit 404 |
-
-## Composio-App-Verbindungen { #composio-app-connections }
-
-Das Verzeichnis **Verbindungen → Apps (Connections → Apps)** nutzt Composio,
-um persönliche App-Konten zu verbinden. Konfigurieren Sie für API und Worker
-dieselben Projekteinstellungen. Bewahren Sie beide Schlüssel auf dem Server auf;
-das Frontend erhält nur Katalogmetadaten und Autorisierungs-URLs.
-
-| Variable | Standard | Beschreibung |
-|----------|---------|-------------|
-| `COMPOSIO_API_KEY` | (none) | Laufzeitschlüssel des Projekts für Tool-Router-Sitzungen und die Verwaltung verbundener Konten. Ein leerer Schlüssel deaktiviert verwaltete App-Verbindungen. |
-| `COMPOSIO_CATALOG_API_KEY` | (none) | Separater Projektschlüssel ausschließlich mit den Berechtigungen **Toolkits: Read** und **Tools: Read**. Aktiviert das durchsuchbare, paginierte App-Verzeichnis und explizite Tool-Snapshots für neue Apps. Ohne ihn zeigt das Verzeichnis nur die ursprünglichen, geprüften Integrationen. |
-| `COMPOSIO_AUTH_CONFIGS` | `{}` | JSON-Zuordnung von Toolkit-Slugs zu Projekt-Auth-Config-IDs. Die ursprünglichen sieben Integrationen benötigen einen expliziten Eintrag; weitere Apps verwenden einen konfigurierten Eintrag oder die Composio-verwaltete Authentifizierung, sofern verfügbar. Apps, die eine eigene Auth-Konfiguration benötigen, zeigen **Einrichtung erforderlich (Setup required)**. |
-| `COMPOSIO_USER_NAMESPACE` | `t3os` | Stabiler Präfix für die Composio-Identität pro Benutzer. Verwenden Sie denselben Wert für API und Worker und ändern Sie ihn für bestehende Konten nicht. Verwenden Sie für ein separates Deployment einen eigenen Namespace. |
-
-Die ursprünglichen Integrationen behalten ihre geprüften Leseaktionen. Andere
-unterstützte Apps speichern beim Verbinden des Kontos eine begrenzte Liste
-direkter Tool-Namen und verlangen für jede Aktion eine Freigabe. Eine erneute
-Verbindung erhält diese Liste; eine neue Verbindung erfasst die aktuell
-verfügbaren Tools. Bestehende MCP-Server bleiben im Tab **MCP-Server (MCP servers)**.
-Siehe [App-Verbindungen](mcp.md#connect-an-app-through-composio) und die
-[Composio-Einrichtungsanleitung](https://github.com/t3grp/agenticos/blob/t3/integrations/composio/README.md)
-zu Rückrufprüfung, Anbietereinwilligung und Deployment-Checks.
 
 ## Websuche { #web-search }
 

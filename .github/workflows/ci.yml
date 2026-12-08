@@ -283,7 +283,9 @@ jobs:
           POSTGRES_DB: test_db
         ports:
           - 5432:5432
+        # Parallel migration histories and their WAL can exceed 1 GiB.
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=2g
           --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s

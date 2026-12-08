@@ -1,9 +1,6 @@
 ---
-source_sha: "ac85ee1bb708"
+source_sha: "179f9522bb95"
 ---
-
----
-source_sha: "5df46adb7378"---
 
 # Procesamiento de archivos { #file-processing }
 
@@ -615,14 +612,6 @@ de entorno. Se guarda en `knowledge_bases.ingestion_config`.
 | LlamaParse | Diseños complejos y PDF escaneados; en la nube, facturado por página |
 | Docling | Diseño, tablas y páginas conservados con fidelidad, con OCR, en un Docling Serve que ejecutas tú; lee también Word, Excel, PowerPoint, HTML e imágenes |
 
-Los dos parsers locales respetan los valores `max_pages` y
-`parse_timeout_seconds` de la colección. PyMuPDF también conserva como máximo
-5 000 000 de caracteres extraídos, 1000 tablas, 1000 referencias de imágenes,
-64 MiB de imágenes extraídas y 10 000 000 de caracteres de fragmentos
-preparados. Al superar un límite se rechaza el documento antes de conservar más
-salida; los límites de memoria y duración del proceso hijo de la ingestión en
-segundo plano siguen conteniendo de forma estricta el trabajo nativo.
-
 ### Opciones de LiteParse { #liteparse-options }
 
 | Ajuste | Por defecto | Notas |
@@ -631,7 +620,7 @@ segundo plano siguen conteniendo de forma estricta el trabajo nativo.
 | `auto_ocr` | `true` | Ejecuta la comprobación barata de capa de texto de LiteParse por documento y aplica OCR solo a lo que lo necesita. El OCR domina el coste de un parseo. |
 | `ocr_language` | `eng` | Códigos de Tesseract — tres letras, unidos con `+` para varios (`eng+pol`). Un idioma sin su paquete instalado no lee nada; añade `tesseract-ocr-<lang>` al Dockerfile. |
 | `liteparse_dpi` | `150` | Más alto lee escaneos tenues, más lento. |
-| `max_pages` | `1000` | Ambos parsers locales se detienen antes de leer más páginas; `parse_timeout_seconds` limita su trabajo transcurrido. |
+| `max_pages` | `1000` | El ajuste que acota el coste de un documento; `parse_timeout_seconds` solo acota la espera. |
 
 ### Opciones de Docling { #docling-options }
 
@@ -1747,7 +1736,11 @@ Dónde se decide difiere entre ambos, porque los bytes de un archivo remoto
 cuestan traerlos. `update_only` no necesita bytes para omitir un archivo que
 nunca ha visto, así que esa respuesta se da antes de la descarga; un hash sí, así
 que un archivo sin cambios se reconoce después de una descarga y antes del
-embedding, que es la mitad cara. Un documento guardado que no lleva
+embedding, que es la mitad cara. Un conector que indica una revisión que sigue al
+contenido, como el hash de contenido de Dropbox, permite que una ejecución
+posterior omita un archivo sin cambios también antes de la descarga.
+
+Un documento guardado que no lleva
 `content_hash` se reingiere en vez de darse por actual: omitir un archivo que
 puede haber cambiado es la respuesta que nada corrige después. Un archivo
 sustituido se cuenta como **actualización** y no como ingesta, leído de
@@ -1932,7 +1925,8 @@ victoria obvia:
 Así que la regla para quien crea una fuente, y lo que un paso del asistente tiene
 que decir: **acota la credencial, no solo la configuración.** Una cuenta de
 servicio compartida en una sola carpeta, una app de Entra consentida para un sitio
-y no para un tenant, un token de Confluence limitado a un espacio — esa es la mitad
+y no para un tenant, una app de Dropbox con acceso App folder, un token de
+Confluence limitado a un espacio — esa es la mitad
 del alcance que una edición de la fuente no puede ampliar. Apuntar una credencial
 amplia a una colección `personal` estrecha los lectores pero no lo que se ingirió;
 una credencial estrecha en una colección `org` es la forma a la que hay que
@@ -2056,7 +2050,9 @@ repositorio de git
 GCS, cuya condición está cumplida: `S3Connector` es una subclase de
 `ObjectStoreConnector`, así que cada uno de esos es un cliente y un
 `CONNECTOR_TYPE` en vez de una segunda copia del bucle de listado
-([#988](https://github.com/vstorm-co/agenticos/issues/988)).
+([#988](https://github.com/vstorm-co/agenticos/issues/988)). Dropbox, fuera de
+esa lista, se publicó como el conector `dropbox` - véase la [configuración de
+Dropbox](howto/configure-sync-sources.md#dropbox-setup).
 
 Notion, Slack y los archivos de correo se han decidido **en contra** por ahora, cada uno por un motivo
 registrado ahí — los dos últimos porque una conversación se recupera mal y las

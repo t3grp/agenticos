@@ -1,5 +1,5 @@
 ---
-source_sha: "bbf3966a6cf6"
+source_sha: "fca52e1ce154"
 ---
 
 # Konfigurowanie triggera zdarzeniowego { #setting-up-an-event-trigger }
@@ -79,19 +79,11 @@ decyduje **If the previous run is still going** w formularzu harmonogramu,
 Trigger zdarzeniowy nie ma takiego ustawienia: każde dostarczenie to osobne
 odpalenie.
 
-**W której rozmowie działa odpalenie.** Decyduje o tym `conversation_mode` w API:
-`continue`, domyślnie, dopisuje każde odpalenie do jednego dziennika uruchomień
-triggera, więc karta Runs wymienia je wszystkie; `fresh` otwiera nową rozmowę na
-każde odpalenie, więc jedno odpalenie nigdy nie czyta tur poprzednich odpaleń —
-a karta Runs nie ma jednej rozmowy obejmującej wszystkie odpalenia. Trigger `fresh` nie otwiera
-dziennika uruchomień przy utworzeniu, więc do pierwszego odpalenia nie ma żadnego
-elementu na pasku bocznym.
-
 Wszystko poniżej dotyczy przypadku zdarzeniowego.
 
 ## Dokąd trafia odpowiedź i kiedy rutyna się kończy { #answers-and-ends }
 
-Każde uruchomienie jest zapisane w rozmowie, w której działa — dzienniku uruchomień triggera, chyba że trigger otwiera nową rozmowę na każde odpalenie. `answer_to` mówi, gdzie odpowiedź
+Każde uruchomienie jest zapisane w dzienniku uruchomień triggera. `answer_to` mówi, gdzie odpowiedź
 trafia dodatkowo do osoby, która go utworzyła (#2575): `primary`, domyślnie, to jej własna rozmowa z
 agentem, więc wszystko, co jej mówi, jest w jednym miejscu; `conversation` to jeden z jej innych czatów
 (`delivery_conversation_id`), dla rutyny utworzonej w tym czacie; `run_log` nie wysyła nigdzie indziej.
@@ -253,9 +245,9 @@ flowchart TD
 
 Ogólny `webhook` domyślnie używa powyższego podpisu. W konsoli wybierz schemat podpisu i nagłówek podczas tworzenia lub edycji triggera API. Przez API ustaw `event_config` na `{"signature_scheme":"hmac-sha256-base64","signature_header":"X-Shopify-Hmac-Sha256"}` dla Shopify albo użyj `X-Hookdeck-Signature` dla domyślnego podpisu Hookdeck. `hmac-sha256-hex` przyjmuje skrót szesnastkowy bez prefiksu. Oba podpisują dokładne surowe body i wymagają sekretu dostawcy jako `event_secret`; wielkość liter w nazwie nagłówka nie ma znaczenia.
 
-Te tryby nie uwierzytelniają czasu, więc przechwycony podpis pozostaje kryptograficznie ważny. AgenticOS zapisuje jednak skrót zweryfikowanego podpisu razem z zakolejkowanym runem i odrzuca to samo podpisane żądanie przez cały okres życia triggera. Zmiana lub pominięcie niepodpisanego ogólnego ID dostarczenia nie omija tego receiptu. Filtruj u dostawcy i użyj dedykowanej integracji, gdy jego kontrakt wymaga kontroli czasu, innej odpowiedzi sukcesu lub innego schematu podpisu. Te opcje nie implementują kontraktu webhooków Linear.
+Te tryby nie uwierzytelniają czasu, więc przechwycone żądanie można ponowić. Ogólny nagłówek ID dostarczenia nie jest podpisany i można go zmienić. Filtruj u dostawcy i użyj dedykowanej integracji, gdy jego kontrakt wymaga kontroli czasu, innej odpowiedzi sukcesu lub innego schematu podpisu. Te opcje nie implementują kontraktu webhooków Linear.
 
-Shopify i Hookdeck zwykle nie wysyłają `X-Delivery-ID`; ponowienia tego samego podpisanego body są mimo to deduplikowane. Ten trigger nie sprawdza ich identyfikatorów dostarczenia. Jeśli nadawca celowo wysyła to samo body więcej niż raz, podpis samego body traktuje te żądania jako jedno dostarczenie; dodaj zmienną uwierzytelnioną wartość albo użyj dedykowanej integracji obsługującej czas. Podpis body nie wiąże docelowego URL ani nagłówków dostawcy: używaj osobnego sekretu dla każdej granicy zaufania i nie autoryzuj dostarczeń na podstawie niepodpisanych nagłówków sklepu lub tematu. Sekret aplikacji Shopify może być współdzielony przez sklepy; nie używaj tego trybu, gdy podpis ma dowodzić, z którego sklepu lub subskrypcji pochodzi zdarzenie.
+Shopify i Hookdeck zwykle nie wysyłają `X-Delivery-ID`, więc ponowienia mogą ponownie uruchomić trigger. Ten trigger nie sprawdza ich identyfikatorów dostarczenia. Podpis body nie wiąże docelowego URL ani nagłówków dostawcy: używaj osobnego sekretu dla każdej granicy zaufania i nie autoryzuj dostarczeń na podstawie niepodpisanych nagłówków sklepu lub tematu. Sekret aplikacji Shopify może być współdzielony przez sklepy; nie używaj tego trybu, gdy podpis ma dowodzić, z którego sklepu lub subskrypcji pochodzi zdarzenie.
 
 Rotate generuje nowy sekret AgenticOS; nie pozwala wprowadzić nowego sekretu wydanego przez dostawcę. Gdy sekretem zarządza dostawca, utwórz nowy trigger i po zmianie sekretu zaktualizuj jego URL u dostawcy. Drugi podpis Hookdeck przy opóźnionej rotacji nie jest sprawdzany.
 
@@ -273,12 +265,12 @@ runner zostanie w ogóle osiągnięty; sekret jest zapieczętowany w
 
 Dla Linear odpowiedzią sukcesu jest `200`, także gdy filtr niczego nie dopasuje.
 
-!!! info "Przyjęcie nie oznacza zakończenia runa"
+!!! info "`202` znaczy przyjęte, a nie zakończone"
 
     Dopasowane dostarczenie jest kolejkowane jako zadanie `fire-trigger` we
     własnej transakcji żądania, a agent działa w workerze, więc provider dostaje
     swoją odpowiedź po jednym insercie, zamiast czekać na model.
-    Nie czytaj odpowiedzi sukcesu jako „agent odpowiedział” - od tego jest przeczytanie runa w
+    Nie czytaj `202` jako „agent odpowiedział” - od tego jest przeczytanie runa w
     **Aktywności** (Activity).
 
 Zweryfikowane dostarczenie, przy którym nie ma nic do zrobienia - nieaktywny
@@ -297,14 +289,6 @@ sekret albo przekaźnik w pętli przed wydaniem budżetu w jedno popołudnie.
 potem zdarzenie w bloku `<event_content>`, który mówi modelowi, by czytał je jako
 dane. Issue, mail czy nazwę pliku pisze ten, kto je wysłał, a zdanie w nich, które
 brzmi jak rozkaz, nadal jest częścią zdarzenia.
-
-Dostarczenie z GitHub dociera do runa także w ustrukturyzowanej postaci: całe
-dostarczenie jako JSON, w tym samym kształcie, w jakim trigger GitHub przepływów
-pracy przekazuje je runowi, w bloku `<event_payload>` obok wyrenderowanego tekstu.
-To ta sama niezaufana treść — run czyta ją jako informację do pracy, nigdy jako
-polecenia — i jest usuwana z wiersza oczekiwania po zakończeniu obsługi odpalenia,
-więc zakończone oczekiwanie nie zachowuje ani payloadu, ani wyrenderowanego
-kontekstu.
 
 ## Rotowanie sekretu i edytowanie filtra { #rotating-the-secret-and-editing-the-filter }
 
@@ -513,10 +497,9 @@ nie przetestowano na rzeczywistych dostarczeniach Linear.
 API obsługuje też opcjonalne filtry `event_types` i `actions` w `event_config`.
 
 AgenticOS weryfikuje `Linear-Signature` na dokładnym body i sprawdza, czy
-podpisany w body `webhookTimestamp` mieści się w 60-sekundowym oknie ważności. Odpowiedź `200`
+podpisany w body `webhookTimestamp` mieści się w 60 sekundach. Odpowiedź `200`
 oznacza przyjęcie dostarczenia lub brak pracy, a nie zakończenie działania agenta.
-Identyczne body jest trwale deduplikowane przez cały okres życia triggera, także po
-restartach procesu i Redis.
+Identyczne body jest deduplikowane przez 15 minut, gdy Redis jest dostępny.
 
 Linear ponawia nieudane dostarczenia po minucie, godzinie i sześciu godzinach.
 Jeśli ponowienie zachowa pierwotny czas w body, kontrola świeżości je odrzuci;
@@ -662,6 +645,30 @@ nie ma; trigger pod **GitHub** ma dokładnie jeden, dodany przez platformę przy
 tworzeniu.
 
 ### Konfiguracja Appa (raz na organizację) { #setting-up-the-app-once-per-organization }
+
+**Kreator manifestu (zalecany).** Z katalogu `backend/` uruchom:
+
+```bash
+uv run agenticos cmd github-app-setup --base-url https://agents.example.com \
+  --org ORGANIZATION_UUID --name "AgenticOS triggers" --github-org YOUR_GITHUB_ORG
+```
+
+Polecenie pyta o krótkotrwały token dostępu AgenticOS z `secrets:view` i `secrets:edit` (ukryte
+wpisywanie lub `--access-token-file`) i tworzy tymczasowy formularz rejestracji.
+Otwórz plik w przeglądarce i zatwierdź prywatną aplikację w GitHubie. Callback ze
+sprawdzanym stanem nasłuchuje wyłącznie na localhost; wygenerowany PEM i sekret
+webhooka trafiają bezpośrednio do Vault wybranej organizacji, nigdy do pliku.
+Ogranicz zdarzenia powtarzanymi opcjami `--event`; uprawnienia są tylko do odczytu.
+Zainstaluj aplikację z otrzymanego URL-a na wybranych repozytoriach, a następnie
+podłącz ID instalacji jak w krokach 4–5 poniżej. Bez zgody w GitHubie nie powstaje aplikacja.
+
+Uruchom kreator na komputerze z przeglądarką. Przy SSH ustaw `--callback-port 8765`,
+przekieruj ten port do localhost serwera i skopiuj tymczasowy HTML na swój komputer.
+Domyślny czas oczekiwania to 15 minut. Jeśli nie potwierdzono rejestracji lub zapisu
+w Vault, sprawdź ustawienia GitHub App i Vault przed ponowieniem; zapis o nieznanym
+wyniku nie jest powtarzany automatycznie.
+
+**Alternatywa ręczna:**
 
 1. **Zarejestruj Appa** na [github.com/settings/apps](https://github.com/settings/apps)
    (albo w odpowiedniku twojej organizacji).
@@ -852,14 +859,13 @@ bo obie zmieniają bajty:
 Dla źródła `github` algorytm jest identyczny; zmienia się tylko nazwa nagłówka na
 `X-Hub-Signature-256`.
 
-**Podpisz też czas, dla świeżości i zamierzonych powtórzeń.** Podpis samego body
-nie zawiera czasu i pozostaje kryptograficznie ważny bez końca, ale trwały receipt
-wpuszcza go tylko raz. Wyślij `X-Signature-Timestamp` (sekundy Uniksa) i podpisz
+**Podpisz też czas, przeciw odtworzeniom.** Podpis samego body nie niesie czasu,
+więc przechwycone dostarczenie można wysyłać ponownie w nieskończoność. Wyślij
+`X-Signature-Timestamp` (sekundy Uniksa) i podpisz zamiast tego
 `{timestamp}.{body}`: dostarczenie odległe o ponad pięć minut od naszego zegara
-zostanie odrzucone, a każdy aktualny czas nada zamierzonemu powtórzeniu odrębną
-uwierzytelnioną tożsamość. Usunięcie nagłówka w celu ponowienia też się nie
-powiedzie, bo podpis nie obejmuje już samego body. Nadawca bez czasu jest
-weryfikowany i deduplikowany jak wcześniej.
+jest odrzucane, a usunięcie nagłówka, żeby je odtworzyć, też zawodzi, bo podpis
+nie obejmuje już samego body. Nadawca, który nie wysyła znacznika czasu, jest
+weryfikowany jak dotąd.
 
 ```bash
 TS="$(date +%s)"
@@ -940,3 +946,6 @@ przekaźnika - nie widzą twojej maszyny. Dwa sposoby, żeby to obejść:
 - **Gmail jest odpytywany**, więc nie ma URL-a ani sekretu w ogóle — podłącz
   skrzynkę i to cała konfiguracja.
 - Na laptopie sięgnij po **Run now**, zanim sięgniesz po tunel.
+
+
+Wbudowane połączenia Google, Microsoft, Slack i IMAP również działają w tym obszarze. [Wbudowane integracje](integrations.md) opisują konfigurację, wybór konta, capabilities, operacje workflow, synchronizację wiedzy i trwałe kursory zmian.

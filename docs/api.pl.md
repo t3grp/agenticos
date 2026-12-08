@@ -1,9 +1,6 @@
 ---
-source_sha: "42fcf3d558da"
+source_sha: "3540a91e5c3c"
 ---
-
----
-source_sha: "6a754bdcb2ec"---
 
 # API HTTP { #the-http-api }
 
@@ -52,15 +49,9 @@ Klucz jest pokazywany **raz**, w odpowiedzi, która go tworzy. Przechowywany jes
 wyłącznie jego SHA-256 i nigdy nie trafia do linii logu, wpisu audytu ani treści
 błędu. Listy pokazują jego prefiks (`aos_1a2b3c4d`) — i tak samo wpis audytu
 nazywa klucz, który zadziałał: każdy wpis zapisany w trakcie żądania
-uwierzytelnionego kluczem niesie w szczegółach `via_api_key`.
-
-Klucz domyślnie wygasa po 90 dniach; można wybrać wcześniejszą datę, ale nie
-późniejszą niż za
-90 dni. Podczas rotacji starszego klucza późniejsza data wygaśnięcia nowego
-klucza zostaje ograniczona do 90 dni. Unieważnienie
-(`DELETE /api/v1/api-keys/{id}`) działa od następnego żądania.
-Jego rotacja (`POST /api/v1/api-keys/{id}/rotate`) wymienia jego sekret od razu:
-stary klucz przestaje działać, a odpowiedź zawiera nowy, raz.
+uwierzytelnionego kluczem niesie w szczegółach `via_api_key`. Klucz może mieć datę
+wygaśnięcia, a jego unieważnienie (`DELETE /api/v1/api-keys/{id}`) działa od
+następnego żądania.
 
 W konsoli klucze są przed instrukcją połączenia, a aktywne pojawiają się pierwsze.
 Szukaj po nazwie, prefiksie lub autorze; na telefonie karty pokazują wygaśnięcie
@@ -87,13 +78,13 @@ Zatwierdzanie osobistych routines i watchy wymaga jawnego scope’u `personal:co
 **Pracę, która działa jako ty, ustawiasz też kluczem, który sam wydałeś.** Klucz,
 który utworzyłeś, albo token klienta MCP, który autoryzowałeś, może tworzyć i
 zmieniać twoje [routines](triggers.md) działające jako ty (`runs_as_creator`) i
-twoje [watche](console.md), przeglądać źródła routine oraz publikować agenta bez
+twoje [watche](console.md), przeglądać dostęp routine oraz publikować agenta bez
 cofania zgody routines, które działają jako ty. Przebieg takiej routine nadal
-podlega wybranej polityce źródeł, aktualnym uprawnieniom i budżetowi. Nie może tego zrobić credential
+podlega jej przeglądowi dostępu, aktualnym uprawnieniom i budżetowi. Nie może tego zrobić credential
 uruchomionego agenta poza twoim prywatnym czatem ani administrator, który się pod
 ciebie podszywa.
 
-Dla rutyn `source_mode=follow_agent` automatyzuje początkową konfigurację w granicach uprawnień twórcy; nie zatwierdza późniejszych rozszerzeń źródeł lub zmian zachowania. Właściciel może jawnie zatwierdzić bieżącą konfigurację przez endpoint źródeł chroniony tokenem przeglądu. Metadane rozdzielają wymagane braki `required_unavailable_sources` od opcjonalnych braków MCP w `unavailable_sources`. Starsza polityka podążania bez dowodu zachowania wymaga przeglądu; istniejące polityki ograniczone zachowują swoje zasady.
+Utworzenie rutyny przegląda jej dostęp w granicach uprawnień twórcy; nie zatwierdza późniejszego przyrostu źródeł. `GET /agents/{agent_id}/triggers/{trigger_id}/access` zwraca [przegląd dostępu](governance.md#routine-access) rutyny: jej źródła, ustawienie każdego narzędzia i `review_token`. `PUT` na tę samą ścieżkę z tym tokenem zapisuje nowy przegląd i jest odrzucany kodem 409, jeśli od tego czasu zmieniły się źródła, narzędzia lub rutyna. Klucz wydany przez Ciebie z `personal:consent` może ustawiać `ask`, `off` i `allow` dla odczytów. `allow` dla narzędzia, które coś zmienia, `delegates: allow` i `mode: trust_agent` wymagają sesji konsoli, więc rutyna utworzona kluczem zaczyna z takimi narzędziami ustawionymi na pytanie. Przegląd oddziela `required_unavailable_sources` od opcjonalnych braków MCP w `unavailable_sources`.
 
 Rozmowy też są publiczne: `GET /api/v1/conversations` wypisuje czaty wydawcy
 klucza (`runs:view`), a `POST /api/v1/conversations` z `title` i
@@ -167,37 +158,6 @@ ustawione jest `AGENT_ID`, a na koniec unieważnia klucz.
 ```bash
 BASE=http://localhost:8000 EMAIL=you@example.com PASSWORD=... bash docs/examples/public-api.sh
 ```
-
-
-### Uwierzytelnianie dwuskładnikowe { #two-factor-authentication }
-
-Drugi krok przy logowaniu, z aplikacji uwierzytelniającej (TOTP, sześć cyfr
-co 30 sekund). Rejestracja odbywa się w konsoli, w **Ustawienia → Konto**:
-sekret jest pokazywany raz, dla aplikacji, a włączenie go zwraca dziesięć
-jednorazowych kodów odzyskiwania, również pokazywanych raz - drogę powrotną,
-gdy aplikacja uwierzytelniająca zostanie utracona. Wyłączenie go lub wymiana
-kodów odzyskiwania wymaga kodu z konta, więc sesja pozostawiona otwarta na
-wspólnym ekranie nie może pozbawić ochrony kolejnego logowania.
-
-Logowanie hasłem, przez katalog lub linkiem magic-link dla konta, które je
-ma włączone, zatrzymuje się na wyzwaniu zamiast sesji: odpowiedź zawiera
-`mfa_required`, `mfa_token` i `expires_in` (pięć minut), a ciasteczka nie są
-ustawiane. Klient kończy je w `POST /api/v1/auth/mfa/verify` tokenem i kodem,
-a odpowiedzią jest para tokenów - plus miejsce docelowe linku magic-link, gdy
-wyzwanie pochodzi od niego.
-
-Token wyzwania dowodzi kroku hasła i niczego
-więcej: nie może wywoływać API jako sesja, a zmiana hasła od jego wystawienia
-go unieważnia. Kod odzyskiwania również kończy krok i jest przy tym zużywany;
-zużycie jest audytowane, więc właściciel konta widzi, że kod został użyty.
-
-Sekret jest zapieczętowany w sejfie w zakresie własnego konta, a przechowywane
-są tylko skróty kodów odzyskiwania - sam odczyt bazy danych nie daje żadnego
-z nich. Rejestracja dotyczy konta, nie wdrożenia: to, czy wdrożenie jej
-wymaga, jest decyzją operatora dotyczącą polityki, a nie tego mechanizmu.
-Logowanie przez zewnętrzny podmiot uwierzytelniający - dostawcę OAuth lub
-Kerberos - jest tam uwierzytelniane i opiera się na własnej polityce drugiego
-składnika tego dostawcy.
 
 ### Sesje i unieważnianie { #sessions-and-revocation }
 
@@ -415,8 +375,6 @@ przyjdzie jako drugie, dostaje istniejące `400` ze `status` runa. Zob.
 `GET /api/v1/conversations/{id}/transcript` czyta jedną z rozmów wystawcy tura po
 turze, z narzędziami wywołanymi w każdej turze i kosztem, dla klucza z
 `runs:view`.
-Stronicowana trasa `GET /api/v1/conversations/{id}/messages` domyślnie pomija
-odpowiedzi w wątkach pokoju projektu. Ustaw `top_level_only=false`, aby je dołączyć.
 
 !!! info "Wywołujący API nie może obejść nadzoru"
 
@@ -573,6 +531,26 @@ ze ścieżkami względem obiektu wejścia. Kontrakt pochodzi z bieżącej opubli
 wersji albo ze szkicu dla `"mode": "test"`. Obowiązuje tak samo przez WebSocket
 i MCP oraz gdy wywołuje inny workflow.
 
+Pola **file** i **files** wyzwalacza przyjmują pliki wgrane razem ze startem.
+`POST /api/v1/workflow-runs/with-files` to multipart: `start` to powyższe ciało JSON
+jako tekst, a każda część `files` ma część `fields` z nazwą swojego pola, w tej samej
+kolejności.
+
+Pole `file` przyjmuje jeden plik, pole `files` do 20. Każdy plik to
+dokument, arkusz, tekst albo obraz do `MAX_UPLOAD_SIZE_MB`, razem najwyżej
+`WORKFLOW_RUN_MAX_FILE_BYTES` (`413 FILE_QUOTA_EXCEEDED`), i staje się jednym z
+własnych plików runa, usuwanym razem z nimi przez retencję runów. Plik dla pola, które
+nie przyjmuje plików, albo o jeden za dużo daje `422 WORKFLOW_RUN_INPUT_INVALID`;
+referencja wpisana w `input` dla pola plikowego jest odrzucana z `file_not_supplied`.
+
+```bash
+curl -X POST "$BASE/api/v1/workflow-runs/with-files" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Organization-Id: $ORG_ID" \
+  -F "start={\"workflow_id\": \"$WORKFLOW_ID\", \"input\": {\"brief\": \"Quote it\"}}" \
+  -F "fields=contract" -F "files=@contract.pdf"
+```
+
 `deadline_seconds` (do trzydziestu dni) ustawia termin
 sprawdzany za każdym razem, gdy węzeł ma zostać wysłany: pierwszy węzeł gotowy
 po jego upływie kończy run błędem `DEADLINE_EXCEEDED`, a węzeł, który już działa,
@@ -702,8 +680,7 @@ curl -X POST "$WEBHOOK_URL" \
 Odpowiada `202` z `{"run_id": ..., "duplicate": false}`, gdy tylko run zostanie
 przyjęty, nigdy nie czekając na sam run. Id dostarczenia, które już przyjęto,
 odpowiada `"duplicate": true` z id pierwszego runa, tak samo jak to samo podpisane
-żądanie pod innym id, niezależnie od tego, jak późno zostanie powtórzone. Podpis,
-który się nie weryfikuje,
+żądanie pod innym id w ciągu 24 godzin. Podpis, który się nie weryfikuje,
 to `403`, dostarczenie bez id albo z treścią, która nie jest obiektem JSON, to `400`,
 a wstrzymany albo nieznany webhook to `404`.
 

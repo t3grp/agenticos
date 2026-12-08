@@ -205,6 +205,7 @@ from app.db.models.project import Project
 from app.db.models.project_filesystem import ProjectFilesystemBinding, ProjectFilesystemLease
 from app.db.models.suggestion import RoutineFindingRevision, Suggestion
 from app.db.models.watch import Watch
+from app.db.models.whatsapp_customer import WhatsAppCustomer, WhatsAppHeldRun
 from app.db.models.teams_conversation import TeamsConversation
 from app.db.models.oauth import (
     OAuthAuthorizationCode,
@@ -269,6 +270,7 @@ from app.db.models.failure_learning import (
     AgentInstructionProposal,
 )
 from app.db.models.workflow_file import WorkflowFile
+from app.db.models.app_task import AppTask, AppTaskEvent, AppTaskFile
 from app.db.models.workflow_media_operation import WorkflowMediaOperation
 from app.db.models.workflow_log_alert import WorkflowLogAlertFiring, WorkflowLogAlertRule
 from app.db.models.workflow_log_entry import WorkflowLogEntry
@@ -281,6 +283,7 @@ from app.db.models.virtual_table_trigger import (
 )
 from app.db.models.artifact_share_request import ArtifactShareRequest
 from app.db.models.artifact_favourite import ArtifactFavourite
+from app.db.models.channel_binding_request import ChannelBindingRequest
 
 __all__ = [
     "ConversationEnvironment",
@@ -324,6 +327,8 @@ __all__ = [
     "RoutineFindingRevision",
     "Suggestion",
     "Watch",
+    "WhatsAppCustomer",
+    "WhatsAppHeldRun",
     "TeamsConversation",
     "OAuthAuthorizationCode",
     "OAuthAuthorizationRequest",
@@ -335,6 +340,7 @@ __all__ = [
     "ArtifactFavourite",
     "ArtifactMediaType",
     "ArtifactShareRequest",
+    "ChannelBindingRequest",
     "ArtifactVersion",
     "CaseGeneration",
     "CaseKeyDraft",
@@ -570,6 +576,9 @@ __all__ = [
     "AgentInstructionProposal",
     "WorkflowApprovalStatus",
     "WorkflowFile",
+    "AppTask",
+    "AppTaskEvent",
+    "AppTaskFile",
     "WorkflowMediaOperation",
     "WorkflowLogAlertFiring",
     "WorkflowLogAlertRule",

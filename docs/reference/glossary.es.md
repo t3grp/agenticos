@@ -1,5 +1,5 @@
 ---
-source_sha: "a17015f018e9"
+source_sha: "53ffcf631f77"
 ---
 
 # Glosario { #glossary }
@@ -48,7 +48,7 @@ tal como se ven en pantalla.
 | En la consola | Qué es | En la API y el spec |
 |---|---|---|
 | Chat | La conversación web con un agent | `conversation` |
-| Channel | Slack, Telegram, Mattermost, Discord o Matrix, donde las personas hablan con un agent | `channel_bot` |
+| Channel | Slack, Telegram, Mattermost, Teams, Discord, Matrix o WhatsApp, donde las personas hablan con un agent | `channel_bot` |
 | Routine | Un agent que se ejecuta solo, con un horario o un evento | `trigger` |
 | Suite de evals | Un dataset con el que se mide un agent, ejecutado con un horario, al publicar o promocionar, o tras un cambio | `eval_suite` |
 | Run | Una vez que un agent respondió, con su coste y sus pasos | `agent_run` |
@@ -71,6 +71,8 @@ tal como se ven en pantalla.
 | Group | Un departamento o equipo con el que se comparten agents, skills y conocimiento | `group` |
 | Lead | Un miembro del grupo que decide quién más está en él | `is_lead` |
 | Approval | Una llamada a herramienta que espera a que una persona la permita | `approval` |
+| Routine access | Lo que una rutina puede alcanzar y, por herramienta, Run freely, Ask first u Off | `GET`/`PUT /agents/{id}/triggers/{trigger_id}/access` |
+| Trust the agent | Un horario que sigue las fuentes de su agent sin una nueva revisión | `mode: trust_agent`, `routines_may_trust_agent` |
 | Budget | Un límite de gasto que detiene los runs al alcanzarse | `budget` |
 | Guardrails | Comprobaciones que redactan o bloquean lo que pasa por un run | `guardrails` |
 | Vault | Donde se guardan claves y tokens, sellados y nunca más mostrados | `secret` |
@@ -129,11 +131,30 @@ se describe en [Capabilities](capabilities.md).
 |---|---|
 | Apps | `artifacts` |
 | Ask the user | `ask_user` |
-| Solicitar un secreto | `secret_request` |
 | Borradores | `drafts` |
 | Web browser | `browser_use` |
+| Word | `word` |
+| IMAP mail | `imap_mail` |
+| Odoo Contacts | `odoo_contacts` |
+| Odoo CRM | `odoo_crm` |
+| Odoo Sales | `odoo_sales` |
+| Odoo Invoicing | `odoo_accounting` |
+| Odoo Inventory | `odoo_inventory` |
+| Odoo Projects | `odoo_projects` |
+| Slack | `slack` |
+| Teams | `teams` |
+| Excel | `excel` |
+| OneDrive / SharePoint | `microsoft_files` |
+| Outlook Calendar | `outlook_calendar` |
+| Outlook mail | `outlook_mail` |
+| Google Slides | `google_slides` |
+| Google Sheets | `google_sheets` |
+| Google Docs | `google_docs` |
+| Google Drive | `google_drive` |
+| Google Calendar | `google_calendar` |
+| Gmail | `gmail` |
 | Chat channel lookup | `channel_tools` |
-| Aplicaciones de chat conectadas (Connected chat apps) | `channel_actions` |
+| Aplicaciones de chat conectadas | `channel_actions` |
 | Llamadas telefónicas | `phone_calls` |
 | Charts | `charts` |
 | Date and time | `clock` |
@@ -142,12 +163,10 @@ se describe en [Capabilities](capabilities.md).
 | Agente ACP externo | `external_acp` |
 | Long conversations | `compaction` |
 | Computer use | `computer_use` |
-| Consejo | `council` |
 | Context | `context` |
 | Past conversations | `conversation_search` |
 | Follow-ups | `follow_ups` |
 | Guardrails | `guardrails` |
-| Harness | `harness` |
 | Image generation | `image_generation` |
 | Knowledge search | `knowledge` |
 | Media offload | `media` |
@@ -157,15 +176,9 @@ se describe en [Capabilities](capabilities.md).
 | Proyectos | `projects` |
 | Work while tools run | `background_tools` |
 | Temas en segundo plano | `background_tasks` |
-| Mensajes de agentes | `agent_messages` |
 | Watch a command | `monitor` |
-| Babysit PR | `babysit_pr` |
-| Escenario con evidencia | `proof_scenario` |
 | Sandbox | `sandbox` |
 | Skills | `skills` |
-| Sol-loop | `sol_loop` |
-| Ajuste de herramientas con evals | `eval_tool_tuning` |
-| Burst | `burst` |
 | Subagents | `subagents` |
 | Instruction reminders | `system_reminders` |
 | Text to speech | `text_to_speech` |

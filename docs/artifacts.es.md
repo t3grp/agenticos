@@ -1,9 +1,6 @@
 ---
-source_sha: "e00711061de9"
+source_sha: "966fcc86da11"
 ---
-
----
-source_sha: "0e45d831dac3"---
 
 # Aplicaciones { #artifacts }
 
@@ -639,8 +636,7 @@ abre la página y de nuevo cuando se inicia un run.
 Cuando la consola abre una página, lista las acciones que declara la **versión servida** y que
 este lector puede ejecutar ahora: cada una con el nombre real del workflow, la label de la página
 y los campos que pide su trigger. Una que el lector no puede ejecutar se omite. La franja del
-visor muestra **This page can run: ...**, con los nombres de los workflows, cada uno un enlace a los
-runs de ese workflow. Sin ninguna, no se muestra nada.
+visor incluye un menú **Workflows** con enlaces a las ejecuciones de cada flujo.
 
 Una página no recibe acciones, y su llamada `run` se rechaza de inmediato, cuando se muestra:
 
@@ -702,6 +698,7 @@ redacte su propio texto:
 | `not_found`, `unavailable` | La acción ya no existe, ya no se puede iniciar a mano o está archivada, o la página no puede ejecutar acciones aquí en absoluto (un enlace público, un embed, una vista previa, el historial, un lector sin ninguna acción ejecutable) |
 | `failed` | No se pudo iniciar o seguir el run |
 | `page_changed` | La página se reemplazó mientras la pregunta estaba abierta |
+| `no_task` | La entrada nombra un archivo, y no hay abierta ninguna [tarea](#app-tasks) que la persona pueda continuar |
 
 ### Qué es el run { #what-the-run-is }
 
@@ -715,13 +712,96 @@ una línea con **Open run**.
 A la página nunca se le entrega el run entero. Lee una proyección: el estado, el texto de la
 respuesta, la respuesta estructurada sin referencias a archivos, la primera línea de un error
 (como máximo 200 caracteres) y, mientras el run espera a alguien, la ruta hasta él en la consola.
-Solo puede leerlo la persona que inició el run, y solo a través de la página que lo inició.
+Solo puede leerlo la persona que inició el run, y solo a través de la página que lo inició. Un
+run en una [tarea](#app-tasks) lleva además su `task_id`, los archivos que entregó con nombre e
+id, nunca sus bytes ni dónde se guardan, y `delivering` mientras aún se están guardando.
 
 La consola lee el run con un retardo creciente y envía cada cambio a la página. Un run que espera
 a alguien se lee durante diez minutos con la pestaña visible. Pasado ese tiempo la promesa de la
 página se resuelve con el último estado, `paused: true` y sin `finished`, y la página no oye nada
 más; la línea del visor es el camino hasta el run. A una página que se recarga o se cierra no se le
 dice nada.
+
+### Trabajar en una tarea { #app-tasks }
+
+Un run iniciado desde una página termina, y el siguiente no recuerda nada. Cuando el
+trabajo necesita archivos o más de una sesión - un contrato que revisar, un lote de
+facturas -, la persona trabaja en una **tarea de App**: un trabajo a través de una App,
+con sus respuestas, los archivos que recibió, sus runs y lo que entregaron.
+
+La barra sobre una página con acciones nombra la tarea abierta. Su selector muestra las
+tareas con actividad más reciente, cada una con su estado, y encuentra cualquier otra por
+su nombre. **New task**
+pide su nombre y dónde se guardan sus archivos, y no supone nada:
+
+- **En un proyecto.** Sus archivos van a una carpeta de un proyecto que la persona puede
+  usar, por defecto `<App>/<task>`: los originales a `inputs/`, lo que entregan los runs a
+  `results/`, nunca sobre un archivo existente. Quien puede ver el proyecto lee la tarea;
+  quien puede usarlo la continúa, cada uno como sí mismo. El proyecto la muestra en su
+  pestaña [Workflow runs](projects.md#workflow-runs).
+- **Personal.** La tarea guarda sus archivos ella misma, y solo su creador la ve.
+
+**Resultados** muestra los archivos entregados y dónde se guardan.
+
+La tarea está en la dirección (`?task=`), así que una recarga o un enlace desde el proyecto
+abre la misma. Compartir la App o su workflow no concede nada sobre una tarea.
+
+Los runs de una tarea se leen como los runs de un agent. Un run hecho para una tarea, su
+reintento y un workflow que llama los lee quien tiene `runs:view` (por defecto Builder,
+Operator, Admin y Owner) y quien puede ver la tarea: quien puede ver el proyecto, o en una
+tarea personal la persona que inició el run. Un miembro que solo puede ver el workflow no
+lee ninguno de ellos ni las líneas que escribieron sus
+[Quick Logs](workflows.md#the-logs-page). Siguen así después de borrar la tarea.
+
+La página trabaja con la tarea a través de la consola, con el mismo nonce que un run, y
+nunca tiene una ruta, una clave de almacenamiento ni credenciales:
+
+| Llamada (`AO.` en el kit) | Qué hace |
+|---|---|
+| `agenticos.onTask(fn)` | Llama a `fn` con la tarea abierta, o con `null` si no hay ninguna, ahora y en cada cambio: su título, estado, destino, respuestas guardadas, `can_continue`, sus entradas actuales por campo y los archivos que entregaron sus runs, cada uno con nombre e id |
+| `agenticos.saveTask(state, {confirmed})` | Guarda las respuestas de la página (un objeto, como máximo 64 KB) frente a la última versión leída; un guardado más reciente de otra persona es `conflict` y nunca se sobrescribe |
+| `agenticos.chooseFiles(field, {multiple})` | Pide a la persona archivos para un campo `file` o `files` que declaran las acciones de la página, desde su equipo o desde el proyecto de la tarea, y resuelve con los archivos añadidos |
+| `agenticos.removeFile(id)` | Quita de la tarea una entrada actual |
+| `agenticos.openFile(id, {download})` | Abre una entrada o un resultado en el visor de la consola, o lo descarga |
+
+Cada una se rechaza con un código: `no_task`, `read_only` (la persona solo puede leer esta
+tarea), `cancelled`, `busy`, `unknown_file`, `conflict`, `too_large`, `invalid` o `failed`.
+
+Un workflow recibe archivos mediante los campos de entrada **file** y **files** de su
+trigger Manual o API. En `agenticos.run`, el valor de un campo así es el id de una de las
+entradas actuales de la tarea, o un array de 1 a 20 ids distintos; cualquier otra cosa, o
+un archivo sin tarea abierta, se rechaza antes de que exista el run. La consola muestra el
+nombre de cada archivo en el diálogo de confirmación, junto con dónde guarda la tarea sus
+archivos, e inicia el run en la tarea con una sola clave, así que un doble clic inicia un
+solo run.
+
+El run recibe su propia copia de cada archivo, así que la retención de runs nunca
+se lleva los de la tarea; un reintento y un workflow al que llama el run reciben los mismos
+archivos.
+
+Cuando el run termina bien, un trabajo en segundo plano entrega sus archivos de salida como
+el propio principal del run: en la carpeta del proyecto o en la tarea personal. Un
+principal que ya no puede escribir allí no entrega nada, y el historial de la tarea lo dice.
+Lo mismo ocurre con una entrega que el trabajo en segundo plano abandona tras su último
+intento, sea lo que sea lo que la detuvo. La promesa de la página se resuelve cuando termina
+la entrega, con los archivos en el resultado o el motivo por el que no llegaron.
+
+Una entrega que falla se muestra en los resultados de la tarea y en la pestaña de runs del
+proyecto, con el motivo. **Save again** vuelve a guardar los archivos del run como la
+persona que lo pulsa, si puede continuar la tarea; el run no se vuelve a ejecutar, y
+funciona mientras se conserven los archivos del run. Una entrega repetida tras un fallo
+encuentra el archivo que ya escribió, byte a byte, y no escribe una segunda copia.
+
+Los resultados de una tarea personal se abren en el visor de la consola uno junto a otro,
+así que un resultado HTML que carga una hoja de estilos o una imagen por una dirección
+relativa encuentra el archivo que el mismo run entregó con ese nombre.
+
+Las respuestas, el historial, los archivos entregados y las propias copias de las entradas
+de la tarea se conservan hasta que se borra la tarea. Un operador que quiera eliminar las
+copias sin uso define `APP_TASK_SCRATCH_DAYS`: las copias de una tarea que nadie tocó
+durante esos días se eliminan entonces, y volver a añadir un archivo la reanuda. Borrar una
+tarea elimina su historial y sus propias copias, nunca los archivos del proyecto. Borrar el
+proyecto o la App borra sus tareas.
 
 ### Límites y auditoría { #limits-and-audit }
 
@@ -818,9 +898,9 @@ contenido a otro origen:
 | `lib/chart-4.5.1.umd.min.js` | Chart.js 4.5.1, como `window.Chart` |
 | `lib/d3-7.9.0.min.js` | d3 7.9.0, como `window.d3` |
 | `lib/lucide-1.46.0.min.js` | Iconos de Lucide 1.46.0, como `window.lucide` - el mismo conjunto que usa la consola |
-| `lib/agenticos-4.css` | El kit de páginas: el aspecto de la consola para páginas, claro y oscuro, y los componentes `ao-` con los que se construye una página |
-| `lib/agenticos-4.js` | `window.AO`: Chart.js con el estilo de la consola, formato de números en el idioma de la página, iconos, pestañas, `AO.onData`, `AO.records`, y `AO.run` y `AO.onRun` para las [acciones](#actions) |
-| `lib/agenticos-3.css`, `lib/agenticos-3.js`, `lib/agenticos-2.css`, `lib/agenticos-2.js` | Versiones anteriores del kit, conservada para las páginas publicadas con ella |
+| `lib/agenticos-3.css` | El kit de páginas: el aspecto de la consola para páginas, claro y oscuro, y los componentes `ao-` con los que se construye una página |
+| `lib/agenticos-3.js` | `window.AO`: Chart.js con el estilo de la consola, formato de números en el idioma de la página, iconos, pestañas, `AO.onData`, `AO.records`, `AO.run` y `AO.onRun` para las [acciones](#actions), y `AO.onTask`, `AO.saveTask`, `AO.chooseFiles`, `AO.removeFile` y `AO.openFile` para las [tareas](#app-tasks) |
+| `lib/agenticos-2.css`, `lib/agenticos-2.js` | La versión anterior del kit, conservada para las páginas publicadas con ella |
 | `lib/agenticos-1.css` | La primera versión del aspecto, conservada para las páginas publicadas con ella |
 | `lib/three-0.186.0/three.module.js` | three.js 0.186.0 como módulo ES, con `addons/controls/OrbitControls.js` al lado - asigne `three` y `three/addons/` con un import map |
 | `lib/mermaid-12.1.0.min.js` | Mermaid 12.1.0, como `window.mermaid` |
@@ -886,46 +966,9 @@ caso. Las comprobaciones:
   versión del kit que carga la página ni tampoco su propio `<style>`;
 - una tabla sin `<thead>`, o sin la clase `ao-table`;
 - iconos `data-lucide` sin `lib/lucide-1.46.0.min.js`;
-- `AO.onData`, `AO.records`, `AO.run` o `AO.onRun` en una página que no carga `lib/agenticos-3.js`;
+- `AO.onData`, `AO.records`, `AO.run`, `AO.onRun` o una de las llamadas de [tarea](#app-tasks) en una página que no carga `lib/agenticos-3.js`;
 - una página vinculada cuyo script nunca llama a `agenticos.onData` ni lee
   `agenticos.data`, así que no muestra ningún registro.
-
-### Compartir contexto con el asistente { #sharing-context-with-the-assistant }
-
-`agenticos.setAssistantContext` permite que una aplicación estática o una
-aplicación con bindings de datos describa su vista actual al asistente flotante.
-Está disponible en el visor principal `/apps/{artifactId}` de la consola, con la
-sesión iniciada. Llámala cuando cambien la vista, los filtros o los registros
-seleccionados:
-
-```javascript
-agenticos.setAssistantContext({
-  view: "Orders",
-  filters: { status: "waiting", region: "west" },
-  selected_ids: ["order-42"],
-  summary: "Three orders are waiting for review.",
-  selected_text: "Order 42: awaiting approval."
-});
-```
-
-Todos los campos son opcionales. Llama a `agenticos.setAssistantContext(null)`
-para borrar los detalles aportados por la aplicación. Los textos se recortan a
-estos límites y se omiten las entradas sobrantes:
-
-| Campo | Límite |
-|---|---|
-| `view` | 120 caracteres |
-| `filters` | 20 entradas; claves de 80 caracteres; valores de texto de 240 caracteres |
-| `selected_ids` | 20 IDs como cadenas de texto, de 128 caracteres cada uno |
-| `summary` | 6.000 caracteres |
-| `selected_text` | 2.000 caracteres |
-
-La consola aporta el ID, el título y la versión de la aplicación, además de la
-ruta actual. El iframe no puede sustituir esa identidad ni conceder permisos
-adicionales. La API usa el puente existente de la sandbox; no extrae el DOM ni
-captura automáticamente campos de formulario o parámetros de consulta de la URL.
-Quien usa la vista controla lo que comparte en la
-[ventana del asistente](console.md#the-assistant).
 
 ### Ver la página: la vista previa { #seeing-the-page-preview }
 
@@ -1526,4 +1569,4 @@ El skill Apps incluye presentaciones HTML interactivas, estilos de impresión PD
 
 La herramienta MCP de la plataforma `create_app_public_link` requiere acceso de edición y confirmación explícita de publicación. Reutiliza los enlaces existentes y conserva contraseña, caducidad y versión fijada. Los datos en vivo requieren consentimiento separado del propietario. La llamada solo tiene éxito cuando la API confirma la URL pública.
 
-La herramienta MCP de la plataforma `create_app_public_link` requiere acceso de edición y confirmación explícita de que la App puede compartirse públicamente. Reutiliza los enlaces existentes y conserva contraseña, caducidad y versión fijada. Los datos en vivo requieren consentimiento separado del propietario. La llamada solo tiene éxito cuando la API confirma la URL pública.
+El ejemplo de presentación incluido usa cinco composiciones distintas: portada ilustrada, métrica grande, comparación, secuencia y decisión. El informe recalcula los totales seleccionados y el gráfico desde los mismos recuentos. Visual design también incluye un estudio de producto procedural con bordes modelados, acabados, iluminación local, separación de piezas, vistas con nombre y una alternativa sin WebGL. Son ejemplos HTML adaptables, no una exportación a PowerPoint ni de modelos de fabricación. Las organizaciones existentes reciben versiones de skills mediante el flujo normal de actualización y revisión de biblioteca; las copias editadas localmente permanecen protegidas.

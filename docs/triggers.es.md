@@ -1,5 +1,5 @@
 ---
-source_sha: "bbf3966a6cf6"
+source_sha: "fca52e1ce154"
 ---
 
 # Configurar un trigger de evento { #setting-up-an-event-trigger }
@@ -82,20 +82,11 @@ pasa:
 
 Un trigger de evento no tiene este ajuste: cada entrega es su propio disparo.
 
-**En qué conversación corre cada disparo.** `conversation_mode` en la API lo
-decide: `continue`, el valor por defecto, añade cada disparo al único registro de
-ejecuciones del trigger, así que la pestaña Runs los enumera todos; `fresh` abre
-una conversación nueva por disparo, así que un disparo nunca lee los turnos de
-los disparos anteriores — y la pestaña Runs no tiene una conversación que
-enumerar. Un trigger `fresh` no abre ningún registro de ejecuciones al crearse,
-así que no hay ningún elemento en la barra lateral hasta que corre el primer
-disparo.
-
 Todo lo de abajo es para el caso de los eventos.
 
 ## Adónde va la respuesta y cuándo termina una rutina { #answers-and-ends }
 
-Cada ejecución queda registrada en la conversación en la que corre: el registro de ejecuciones del trigger, salvo que el trigger abra una conversación nueva por disparo. `answer_to` dice adónde va
+Cada ejecución queda registrada en el registro de ejecuciones del trigger. `answer_to` dice adónde va
 además la respuesta, para la persona que lo creó (#2575): `primary`, el valor por defecto, es su propia
 conversación con el agente, así que todo lo que le dice está en un solo lugar; `conversation` es uno de
 sus otros chats (`delivery_conversation_id`), para una rutina creada en ese chat; `run_log` no la publica
@@ -258,11 +249,9 @@ flowchart TD
 
 El `webhook` genérico usa por defecto la firma anterior. En la consola, elige el esquema de firma y la cabecera al crear o editar un trigger de API. Mediante la API, configura `event_config` como `{"signature_scheme":"hmac-sha256-base64","signature_header":"X-Shopify-Hmac-Sha256"}` para Shopify, o usa `X-Hookdeck-Signature` para la firma predeterminada de Hookdeck. `hmac-sha256-hex` acepta un resumen hexadecimal sin prefijo. Ambos firman el cuerpo crudo exacto y requieren el secreto del proveedor como `event_secret`; los nombres de cabecera no distinguen mayúsculas.
 
-Estos modos no autentican una marca de tiempo, por lo que una firma capturada conserva su validez criptográfica. Aun así, AgenticOS guarda un resumen de la firma verificada junto con el run encolado y rechaza la misma solicitud firmada durante toda la vida del trigger. Cambiar u omitir el ID de entrega genérico sin firmar no evita ese receipt. Filtra en el proveedor y usa una integración específica si su contrato requiere comprobar la fecha, otra respuesta de éxito u otro esquema de firma. Estas opciones no implementan el contrato de webhooks de Linear.
+Estos modos no autentican una marca de tiempo, por lo que se pueden repetir solicitudes capturadas. La cabecera genérica de ID de entrega no está firmada y puede modificarse. Filtra en el proveedor y usa una integración específica si su contrato requiere comprobar la fecha, otra respuesta de éxito u otro esquema de firma. Estas opciones no implementan el contrato de webhooks de Linear.
 
-Shopify y Hookdeck no suelen enviar `X-Delivery-ID`; aun así, los reintentos del mismo cuerpo firmado se deduplican. Este trigger no comprueba sus ID de entrega. Si un remitente envía deliberadamente el mismo cuerpo más de una vez, una firma solo del cuerpo considera esas solicitudes una única entrega; incluye un valor autenticado que cambie o usa una integración específica que admita marcas de tiempo.
-
-Las firmas del cuerpo no vinculan la URL de destino ni las cabeceras del proveedor: usa un secreto distinto por límite de confianza y no autorices entregas con cabeceras de tienda o tema sin firmar. El secreto de la aplicación Shopify puede compartirse entre tiendas; no uses este modo si la firma debe demostrar la tienda o suscripción de origen.
+Shopify y Hookdeck no suelen enviar `X-Delivery-ID`, así que los reintentos pueden ejecutar el trigger otra vez. Este trigger no comprueba sus ID de entrega. Las firmas del cuerpo no vinculan la URL de destino ni las cabeceras del proveedor: usa un secreto distinto por límite de confianza y no autorices entregas con cabeceras de tienda o tema sin firmar. El secreto de la aplicación Shopify puede compartirse entre tiendas; no uses este modo si la firma debe demostrar la tienda o suscripción de origen.
 
 Rotate genera un secreto nuevo de AgenticOS; no permite instalar uno emitido por el proveedor. Si el proveedor controla el secreto, crea un trigger nuevo y actualiza su URL en el proveedor después del cambio. No se comprueba la segunda firma de Hookdeck durante una rotación diferida.
 
@@ -281,11 +270,11 @@ aparece en una lectura, en un listado ni en la URL.
 
 Para Linear el estado de éxito es `200`, también cuando el filtro no coincide.
 
-!!! info "Aceptar la entrega no significa que el run haya terminado"
+!!! info "El `202` significa aceptado, no terminado"
 
     Una entrega que coincide se encola como un job `fire-trigger` en la propia
     transacción de la petición y el agent se ejecuta en el worker, así que el
-    provider recibe su respuesta tras un insert en vez de esperar a un modelo. No leas una respuesta de éxito como «el agent ya ha respondido» - para
+    provider recibe su respuesta tras un insert en vez de esperar a un modelo. No leas un `202` como «el agent ya ha respondido» - para
     eso lee el run en Activity.
 
 Una entrega verificada que no tiene nada que hacer - un trigger inactivo, o una
@@ -305,14 +294,6 @@ y después el evento dentro de un bloque `<event_content>` que le dice al modelo
 que lo lea como datos. Una issue, un correo o un nombre de archivo lo escribe
 quien lo envió, y una frase dentro que suene a orden sigue siendo parte del
 evento.
-
-Una entrega de GitHub también llega al run como una parte estructurada: la
-entrega completa como JSON, con la misma forma con la que el trigger GitHub de
-workflows se la entrega a un run, dentro de un bloque `<event_payload>` junto al
-texto renderizado. Es el mismo contenido no confiable — el run lo lee como
-información con la que trabajar, nunca como instrucciones — y se elimina de la
-fila de espera cuando termina el procesamiento del disparo, así que una espera
-terminada no conserva ni el payload ni el contexto renderizado.
 
 ## Rotar el secreto y editar el filtro { #rotating-the-secret-and-editing-the-filter }
 
@@ -524,10 +505,9 @@ han probado con entregas reales de Linear.
 La API también admite filtros opcionales `event_types` y `actions` en `event_config`.
 
 AgenticOS verifica `Linear-Signature` sobre el cuerpo exacto y comprueba que el
-`webhookTimestamp` firmado no se aleje más de 60 segundos del momento actual. `200` indica
+`webhookTimestamp` firmado en el cuerpo esté dentro de 60 segundos. `200` indica
 una entrega aceptada o sin trabajo, no que el agent haya terminado. Los cuerpos
-idénticos se deduplican de forma duradera durante toda la vida del trigger, incluso
-tras reinicios del proceso o de Redis.
+idénticos se deduplican durante 15 minutos mientras Redis esté disponible.
 
 Linear reintenta las entregas fallidas al minuto, a la hora y a las seis horas.
 Si un reintento conserva la marca de tiempo original del cuerpo, la comprobación
@@ -675,6 +655,30 @@ porque no existe; uno bajo **GitHub** tiene exactamente uno, añadido por la
 plataforma al crearlo.
 
 ### Configurar la App (una vez por organización) { #setting-up-the-app-once-per-organization }
+
+**Asistente de manifiesto (recomendado).** Desde `backend/`, ejecuta:
+
+```bash
+uv run agenticos cmd github-app-setup --base-url https://agents.example.com \
+  --org ORGANIZATION_UUID --name "AgenticOS triggers" --github-org YOUR_GITHUB_ORG
+```
+
+El comando pide un token temporal de AgenticOS con `secrets:view` y `secrets:edit` (entrada oculta
+o `--access-token-file`) y crea un formulario temporal de registro. Ábrelo en el
+navegador y aprueba la aplicación privada en GitHub. El callback vinculado al
+estado solo escucha en localhost; el PEM y el secreto del webhook van directamente
+al Vault de la organización seleccionada, nunca a un archivo. Limita los eventos
+con opciones `--event` repetidas; todos los permisos son de lectura. Instala la
+aplicación en los repositorios elegidos y conecta su ID de instalación como en
+los pasos 4–5. No se registra ninguna aplicación sin tu aprobación en GitHub.
+
+Ejecuta el asistente en el equipo del navegador. Para SSH usa `--callback-port 8765`,
+reenvía el puerto al localhost del servidor y copia el HTML temporal a tu equipo.
+El plazo predeterminado es de 15 minutos. Si no se confirma el registro o el guardado,
+revisa GitHub App y Vault antes de repetir; una escritura con resultado desconocido
+no se reintenta automáticamente.
+
+**Alternativa manual:**
 
 1. **Registra la App** en [github.com/settings/apps](https://github.com/settings/apps)
    (o el equivalente de tu organización).
@@ -870,14 +874,13 @@ cambian los bytes:
 Para la fuente `github` el algoritmo es idéntico; solo cambia el nombre de la
 cabecera, que pasa a ser `X-Hub-Signature-256`.
 
-**Firma también la hora, para limitar la vigencia y permitir repeticiones intencionadas.**
-Una firma que solo cubre el cuerpo no lleva hora y conserva su validez criptográfica para
-siempre, pero el receipt duradero solo la admite una vez. Envía
-`X-Signature-Timestamp` (segundos Unix) y firma `{timestamp}.{body}`: una entrega a
-más de cinco minutos de nuestro reloj se rechaza, y cada marca de tiempo actual da
-a una repetición intencionada una identidad autenticada distinta. Quitar la cabecera
-para repetirla también falla, porque la firma ya no cubre el cuerpo solo. Un remitente
-sin marca de tiempo se verifica y deduplica como antes.
+**Firma también la hora, contra repeticiones.** Una firma solo del cuerpo no lleva
+hora, así que una entrega capturada se podría reenviar para siempre. Envía
+`X-Signature-Timestamp` (segundos Unix) y firma en su lugar
+`{timestamp}.{body}`: una entrega a más de cinco minutos de nuestro reloj se
+rechaza, y quitar la cabecera para repetirla también falla, porque la firma ya no
+cubre el cuerpo solo. Un remitente que no envía marca de tiempo se verifica como
+antes.
 
 ```bash
 TS="$(date +%s)"
@@ -954,3 +957,6 @@ cualquier relé alojado - no pueden ver tu máquina. Dos maneras de salvarlo:
   remitente.
 - La hora de una programación se lee en su zona horaria, la tuya por defecto.
 - En un portátil, echa mano de **Run now** antes que de un túnel.
+
+
+Las conexiones incorporadas de Google, Microsoft, Slack e IMAP también funcionan aquí. [Integraciones incorporadas](integrations.md) explica configuración, selección de cuenta, capabilities, operaciones workflow, sincronización de conocimiento y cursores persistentes.

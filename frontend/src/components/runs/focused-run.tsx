@@ -52,6 +52,15 @@ import { Perm } from "@/types/permissions";
 import type { AgentRun, EvalCaseLink, RunSkillUse, RunStatus } from "@/types/runs";
 import { RunTable } from "./run-table";
 
+/** What `undelivered_reason` says; a reason this build does not know reads `undeliveredOther`. */
+const UNDELIVERED_KEY: Record<
+  string,
+  "undeliveredWindowNoTemplate" | "undeliveredWindowTemplateFailed" | undefined
+> = {
+  window_no_template: "undeliveredWindowNoTemplate",
+  window_template_failed: "undeliveredWindowTemplateFailed",
+};
+
 /**
  * The statuses after which a run has nothing left to say - the only ones
  * whose `error` is an explanation rather than a stale field.
@@ -460,6 +469,12 @@ export function FocusedRun({
               <span>{run.error}</span>
             </p>
           </section>
+        )}
+        {run.undelivered_reason && (
+          <p role="status" className="text-warning text-xs">
+            {t(UNDELIVERED_KEY[run.undelivered_reason] ?? "undeliveredOther")}
+          </p>
+        )}
         )}
 
         {/* The input above includes the cache's share, priced apart from the rest:

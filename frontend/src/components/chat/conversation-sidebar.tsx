@@ -16,7 +16,7 @@ import {
 } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useAgents, useConversations } from "@/hooks";
+import { useConversations } from "@/hooks";
 import { ConversationSearchDialog } from "@/components/chat/conversation-search-dialog";
 import type { ConversationMessageSearchTarget } from "@/lib/conversation-message-search-api";
 import {
@@ -42,8 +42,8 @@ import { useConversationAgentLabel } from "@/hooks/use-conversation-agent-label"
 import { ConversationAgents } from "@/components/agents/conversation-agents";
 import { cn, setUrlParam, timeAgo } from "@/lib/utils";
 import {
-  useAuthStore,
   useAgentSelectionStore,
+  useAuthStore,
   useChatBandsStore,
   useChatListModeStore,
   useChatSidebarStore,
@@ -256,28 +256,9 @@ function ConversationItem({
 
   const displayTitle = conversation.title || t("newConversation");
   const unread = conversation.unread === true && !isActive;
-  // Who the thread is with. The listing names the agents its runs went to; the
-  // open thread whose first run has not been listed yet is with the agent the
-  // composer addressed, which the console already knows - so no row falls back
-  // to a generic mark.
-  const selectedAgentId = useAgentSelectionStore((state) => state.selectedAgentId);
-  const { agents: catalog } = useAgents({ includeArchived: true });
-  const addressed =
-    isActive && !conversation.agents?.length
-      ? catalog.find((agent) => agent.id === selectedAgentId)
-      : undefined;
-  const agents =
-    conversation.agents?.length || !addressed
-      ? (conversation.agents ?? [])
-      : [
-          {
-            id: addressed.id,
-            slug: addressed.slug,
-            name: addressed.name,
-            has_avatar: addressed.has_avatar ?? false,
-            avatar_color: addressed.avatar_color,
-          },
-        ];
+  // The composer selection addresses the next message and does not identify
+  // agents who already took part in this conversation.
+  const agents = conversation.agents ?? [];
   // The server's word, or this tab's own when it is the one waiting: a short turn
   // can begin and end between two listings, and the thread asked in must not
   // look idle for it.
@@ -326,16 +307,19 @@ function ConversationItem({
 
   const avatar = (
     <span className="relative shrink-0">
-      {agents.length > 0 || conversation.coding_agents?.length ? (
+      {layout === "compact" && !inSheet ? (
+        <MessageSquare className="text-muted-foreground size-4" aria-hidden />
+      ) : agents.length > 0 || conversation.coding_agents?.length ? (
         <ConversationAgents
           agents={agents}
           codingAgents={conversation.coding_agents}
           showName={false}
           size="md"
+          compact={inSheet}
           unframed
         />
       ) : (
-        <span className="block size-9" aria-hidden />
+        <BrandMark size={36} />
       )}
       {unread && (
         <span
@@ -377,7 +361,7 @@ function ConversationItem({
         aria-label={unread ? `${displayTitle} · ${t("sidebar.unread")}` : displayTitle}
         aria-describedby={`${rowId}-metadata`}
         title={displayTitle}
-        aria-current={isActive ? "true" : undefined}
+        aria-current={isActive ? "page" : undefined}
         onClick={onSelect}
         className="focus-visible:ring-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset"
       >

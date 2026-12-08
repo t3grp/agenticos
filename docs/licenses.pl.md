@@ -1,5 +1,5 @@
 ---
-source_sha: "1c3891c8286e"
+source_sha: "66361fa2c773"
 ---
 
 # Licencje i noty stron trzecich { #licences-and-third-party-notices }
@@ -15,15 +15,12 @@ source_sha: "1c3891c8286e"
     i rozstrzygnięte — komponent na AGPL, który ma własną sekcję, i obraz Redisa,
     który został wymieniony.
 
-Rdzeń AgenticOS jest na licencji Apache-2.0 (`LICENSE`, `NOTICE`). Osobny most
-WhatsApp w `integrations/whatsapp-bridge/` to jedyny wyjątek w kodzie projektu:
-jest na licencji GPL-3.0-only i ma własne pliki `LICENSE` oraz `NOTICE`. Nie jest
-częścią opisanych tu obrazów backendu ani frontendu. To, co faktycznie uruchamia
-wdrożenie, to ten kod plus mniej więcej pięćset pakietów stron trzecich, dwa
-obrazy oparte na Debianie, garść fontów i ikon oraz te usługi i modele, które
-wdrożenie podłączy. Ta strona jest przeglądem tego wszystkiego: co jest w zakresie,
-jak powstaje inwentarz, o co prosi każda rodzina licencji i jak jest to
-zaspokojone oraz co zrobić, gdy zmienia się zależność albo model.
+Sam AgenticOS jest na Apache-2.0 (`LICENSE`, `NOTICE`). To, co faktycznie
+uruchamia wdrożenie, to ten kod plus mniej więcej pięćset pakietów stron
+trzecich, dwa obrazy oparte na Debianie, garść fontów i ikon oraz te usługi
+i modele, które wdrożenie podłączy. Ta strona jest przeglądem tego wszystkiego:
+co jest w zakresie, jak powstaje inwentarz, o co prosi każda rodzina licencji
+i jak jest to zaspokojone oraz co zrobić, gdy zmienia się zależność albo model.
 
 ## Co jest w zakresie { #what-is-in-scope }
 
@@ -42,11 +39,11 @@ Narzędzi deweloperskich i dokumentacyjnych (`uv sync --dev`, grupa zależności
 budowania, które działają w etapie buildera i których nie ma w warstwie końcowej,
 takie jak `uv`, są zapisane w `licenses/components.toml` jako niedystrybuowane.
 
-Opcjonalnych extras `kerberos` i `mirage` nie ma w publikowanych obrazach,
-więc notki ich nie obejmują. Publikowany backend zawiera `browser`. Operator, który buduje obraz z `EXTRAS`,
-dystrybuuje również te pakiety, na ich własnych licencjach. Extra `mirage` wnosi
-[Mirage](https://github.com/strukto-ai/mirage) (Apache-2.0) i klienty usług, z
-których korzystają jego backendy.
+Publikowany backend zawiera `browser` i [Mirage](https://github.com/strukto-ai/mirage)
+z extra `email` do IMAP (Apache-2.0). Te zależności produkcyjne są objęte notkami.
+Opcjonalnego extra `kerberos` i dodatkowych klientów usług z pełnego extra
+`mirage` nie ma w publikowanych obrazach. Operator budujący z tymi `EXTRAS`
+dystrybuuje dodatkowe pakiety na ich własnych licencjach.
 
 ## Inwentarz { #the-inventory }
 

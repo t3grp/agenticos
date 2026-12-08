@@ -90,6 +90,7 @@ async def create_run(
     subagent_task_id: str | None = None,
     channel_identity_id: UUID | None = None,
     initiated_by_publisher_fallback: bool = False,
+    runs_as_agent: bool = False,
     modality: str = "text",
     is_test: bool = False,
     test_spec: dict[str, Any] | None = None,
@@ -125,6 +126,7 @@ async def create_run(
         user_id=user_id,
         accepted_queue_id=accepted_queue_id,
         initiated_by_publisher_fallback=initiated_by_publisher_fallback,
+        runs_as_agent=runs_as_agent,
         conversation_id=conversation_id,
         channel_identity_id=channel_identity_id,
         exposure_id=exposure_id,
@@ -325,6 +327,7 @@ async def record_delegated_run(
     cache_busts: int = 0,
     cache_expiries: int = 0,
     cache_missed_tokens: int = 0,
+    runs_as_agent: bool = False,
 ) -> AgentRun:
     """Write a delegated run that is already over, in one insert.
 
@@ -352,6 +355,7 @@ async def record_delegated_run(
         subagent_task_id=subagent_task_id,
         user_id=user_id,
         initiated_by_publisher_fallback=initiated_by_publisher_fallback,
+        runs_as_agent=runs_as_agent,
         channel_identity_id=channel_identity_id,
         conversation_id=conversation_id,
         exposure_id=exposure_id,
@@ -426,6 +430,21 @@ async def active_personal_chat_run(
             AgentRun.parent_run_id.is_(None),
             AgentRun.initiated_by_publisher_fallback.is_(False),
         )
+    )
+
+
+async def mark_undelivered(
+    db: AsyncSession, *, run_id: UUID, organization_id: UUID, reason: str | None
+) -> None:
+    """Say why a run's answer has not reached its chat, or clear the reason with `None`.
+
+    Scoped to the organization, and `updated_at` is set to itself so the column's
+    `onupdate` does not fire: the reason is not a transition of the run.
+    """
+    await db.execute(
+        sql_update(AgentRun)
+        .where(AgentRun.id == run_id, AgentRun.organization_id == organization_id)
+        .values(undelivered_reason=reason, updated_at=AgentRun.updated_at)
     )
 
 
@@ -2835,11 +2854,14 @@ class ChatAsker:
         name: The display name, else `@handle`, else the platform's user id.
         bot_name: The bot the chat reached the agent through, or `None` once
             the binding is gone.
+        handle: The account's handle as the platform gave it: a username, or for a
+            WhatsApp customer the masked number (`•••• 1234`). Never a full number.
     """
 
     platform: str
     name: str
     bot_name: str | None
+    handle: str | None = None
 
 
 async def run_chat_askers(
@@ -3132,6 +3154,7 @@ async def list_approvals(
                     platform=identity.platform,
                     name=chat_account_name(identity),
                     bot_name=bot_name,
+                    handle=identity.platform_username,
                 )
                 if stranger and identity is not None
                 else None

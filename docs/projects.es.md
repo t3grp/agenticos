@@ -2,7 +2,7 @@
 title: Proyectos
 seo_title: Proyectos - archivos e instrucciones compartidos
 description: Un proyecto da al trabajo en curso un contenedor de archivos y unas instrucciones que comparte cada chat iniciado en él, responda el agent que responda.
-source_sha: "a7d36f523439"
+source_sha: "abc23bedee41"
 ---
 
 # Proyectos { #projects }
@@ -253,11 +253,11 @@ nada.
 Un proyecto se abre en **Archivos**. Los archivos también se pueden soltar en
 cualquier parte de la pestaña, y cada uno muestra su progreso mientras sube; un
 proyecto vacío es un solo lugar donde soltar los primeros. **Chats** es una tabla
-de los chats del proyecto, y **Apps** las apps que publicó un run en uno de ellos
-
-- las que el lector puede abrir. Las **Instrucciones** se editan en Markdown, con
-  Fuente y Vista previa, como las de un agent en el Agent Builder, encima del
-  nombre, la descripción y el agent por defecto del proyecto.
+de los chats del proyecto, **Apps** las apps que publicó un run en uno de ellos -
+las que el lector puede abrir - y [**Workflow runs**](#workflow-runs) el trabajo
+hecho a través de una App para este proyecto. Las **Instrucciones** se editan en
+Markdown, con Fuente y Vista previa, como las de un agent en el Agent Builder,
+encima del nombre, la descripción y el agent por defecto del proyecto.
 
 Suelta archivos externos sobre una carpeta para cargarlos allí, o en otro lugar de la pestaña Archivos para añadirlos a la raíz del proyecto. Una pausa sobre una carpeta cerrada la abre. La indicación permanece en el área de archivos, las acciones mantienen su espacio y las carpetas no muestran contadores. Las colas largas muestran las tres primeras entradas y el número pendiente. Los iconos distinguen código, JSON, marcado, documentos, hojas de cálculo y multimedia en proyectos, adjuntos del chat, RAG y archivos de skills.
 
@@ -265,6 +265,28 @@ La consola de escritorio envía los archivos arrastrados a los mismos destinos q
 aplicación web. Al soltarlos sobre un archivo se usa su carpeta; el espacio vacío de
 cualquiera de los dos paneles usa la raíz del proyecto. Blobby y el Dock conservan su
 función de adjuntar al chat.
+
+## Workflow runs { #workflow-runs }
+
+El trabajo hecho a través de una App en una tarea guardada en el proyecto - una
+[tarea de App](artifacts.md#app-tasks) - aparece en **Workflow runs**, con la
+actividad más reciente primero, la App, quién empezó la tarea y su estado. Se puede
+acotar por estado, por workflow y por los días en que la tarea estuvo activa.
+
+Abra una tarea para ver cada uno de sus runs con su workflow, su estado, quién lo
+inició y cuándo, un reintento marcado como tal y la primera línea de un error.
+
+Un run
+cuyos resultados no se pudieron guardar dice por qué, y **Save again** los guarda como
+quien lo pulsa, si puede usar el proyecto. Debajo
+están los archivos que recibió, cuántas respuestas guardó la página y lo que entregaron
+los runs, cada uno abierto como archivo propio del proyecto. **Open in** vuelve a la App
+con la tarea abierta. Su creador, o quien puede editar el proyecto, puede borrarla: se
+van su historial y sus respuestas, y los archivos de la carpeta del proyecto se quedan.
+
+Solo se muestran las tareas guardadas en este proyecto: nunca la tarea personal de un
+miembro, ni el trabajo para otro proyecto que usó la misma App o el mismo workflow.
+Quien puede ver el proyecto lee la pestaña.
 
 ## Vista de grafo { #graph-view }
 
@@ -370,153 +392,21 @@ quien lo empezó. En la pestaña **Chats** cada fila dice de quién es el chat, 
 agents responden en él, cuándo se movió por última vez o quién está trabajando en
 él ahora, y quién lo ha abierto - las últimas caras, con todos
 los nombres al pasar el ratón; quien lo tiene abierto ahora mismo va primero, con
-un punto verde. Un chat fuera de un proyecto empieza como privado. Su propietario
-puede añadir expresamente personas o agents y convertir la conversación existente
-en una sala compartida sin perder su historial.
+un punto verde. Un chat fuera de un proyecto sigue siendo de su
+autor, como en el resto de la consola.
 
 Un chat de un proyecto no se comparte por separado, ni por enlace ni con una
 persona: se lee a través del proyecto, así que comparte el proyecto.
 
-## Salas de equipo { #team-rooms }
-
-En la pestaña **Chats** de un proyecto, elige **New team room** para crear una
-conversación compartida vacía. En la consola principal, los chats del proyecto
-muestran una cabecera con la audiencia del proyecto y los participantes presentes,
-aunque estés solo. **Share** gestiona el acceso al proyecto; un participante con
-permiso de lectura puede seguir la transcripción, pero no publicar mensajes.
-
-Escribe `@` y selecciona a una persona o un agent para mencionarlo. Las personas
-reciben una notificación; cada agent seleccionado recibe su propia respuesta en
-cola al mismo mensaje escrito por una persona. Los nombres visibles similares
-siguen siendo opciones distintas. Escribir un nombre sin elegir una sugerencia no
-selecciona quién responderá. Los mensajes y las respuestas identifican al
-remitente; **Reply** incluye una cita en el mensaje y en el contexto del agent.
-
-Abre la lista de participantes para añadir un agent autorizado antes de
-mencionarlo. El uso compartido del proyecto sigue determinando qué personas pueden
-leer o escribir; la lista de participantes de la sala no puede conceder acceso al
-proyecto. De forma predeterminada, los agents solo responden a menciones. Un
-responsable de la sala puede activar las respuestas automáticas de agents
-seleccionados; entonces, un mensaje sin menciones puede llegar hasta a cuatro de
-ellos. Las menciones solo a personas no los convocan.
-
-La barra lateral del chat también ofrece salas fuera de un proyecto. Crea una sala
-privada o visible para la organización, o únete a una sala pública antes de
-escribir. Añadir a un compañero a un chat existente con un agent lo convierte en
-sala en el mismo lugar. La confirmación explica que el nuevo participante puede
-leer el historial guardado. El trabajo privado que ya esté en curso debe terminar
-o cancelarse antes de esa conversión.
-
-Las solicitudes a agents entran en una cola persistente por sala. Un run que
-espera una aprobación o respuesta mantiene su lugar hasta resolverse. Puedes
-cancelar tu propia solicitud mientras esté en cola. Los permisos actuales del
-solicitante sobre el proyecto y el agent se vuelven a comprobar al iniciar o
-reanudar el trabajo. Una pregunta de seguimiento ve mensajes anteriores y las
-respuestas terminadas a solicitudes previas, sin leer preguntas posteriores.
-
-La cola muestra el estado guardado y se actualiza tras reconectar. Si el resultado
-de una publicación es incierto, reintenta el mensaje pendiente para reutilizar su
-identidad. Una solicitud interrumpida no se reinicia automáticamente; revisa el
-run guardado antes de crear otra solicitud.
-
-Adjunta directamente hasta diez archivos a un mensaje de la sala, con o sin pie.
-Se aplican los límites actuales de tipo y tamaño de subida. Los mismos archivos
-adjuntos llegan a cada agent seleccionado para responder; al reintentar un envío,
-no se vuelven a adjuntar. La pestaña **Files** del proyecto sigue siendo el
-workspace compartido para el material de referencia a largo plazo. Responden
-agents publicados compatibles con la nube; los agents de escritorio y los que usan
-un sandbox personal siguen necesitando el flujo de chat específico de su dispositivo.
-
-Usa el control de reacciones en un mensaje guardado de una persona o un agent para
-añadir o quitar tu emoji. Los recuentos reúnen las reacciones de todos, y tus
-selecciones siguen marcadas. Cada mensaje admite hasta veinte emoji distintos.
-
-### Hilos laterales { #side-threads }
-
-Elige **Reply in thread** en un mensaje guardado de la sala para abrir su hilo.
-El panel mantiene el mensaje original encima de las respuestas; el número de
-respuestas en la sala permite volver a la discusión. La dirección incluye la sala
-y el hilo, por lo que un enlace o una recarga abre la misma discusión. En pantallas
-estrechas, el hilo ocupa el ancho disponible. **Reply** sigue añadiendo una cita
-dentro de la discusión actual.
-
-Un hilo tiene la misma audiencia y los mismos permisos de publicación que su sala.
-Abrirlo no solicita una respuesta a un agent. Selecciona un agent con `@` para
-pedirle una respuesta, o menciona solo a personas para hablar con ellas. La
-respuesta pertenece a ese hilo, incluso si el run se reanuda después de una
-pregunta o aprobación. La sala principal y sus hilos comparten una cola de
-solicitudes a agents; un run en espera mantiene las solicitudes posteriores en cola.
-
-Sin un rango de contexto seleccionado, el agent prioriza el mensaje original y las
-respuestas del hilo. El espacio restante del historial puede incluir mensajes de
-la sala principal anteriores al mensaje original. Se excluyen las respuestas de
-otros hilos y los mensajes posteriores de la sala principal. Siguen aplicándose
-las instrucciones, los archivos compartidos y el conocimiento del proyecto.
-Las citas dentro de un hilo se refieren a su mensaje original o a una de sus respuestas.
-
-Los planes y pasos pendientes pertenecen a cada run. Se conservan al reanudarlo;
-una solicitud distinta al agent dentro del hilo inicia un plan nuevo.
-
-Quien inicia el hilo y las personas que responden lo siguen de forma
-predeterminada. Síguelo o deja de seguirlo explícitamente para controlar las
-notificaciones de respuestas; una mención directa con `@` aún te notifica. Leer la
-sala principal no marca como leídas las respuestas sin leer del hilo. La sala
-muestra el número de respuestas sin leer junto al resumen del hilo; al abrirlo,
-solo se marcan como leídas las respuestas que hayas visto.
-
-Quien inicia el hilo o un responsable de la sala puede cerrarlo o archivarlo. Una
-respuesta vuelve a abrir un hilo cerrado. Un hilo archivado es de solo lectura;
-al desarchivarlo se restaura su estado anterior, abierto o cerrado. Estas acciones
-conservan los mensajes originales y las respuestas.
-
-Cada discusión conserva su borrador y su reintento pendiente al cambiar entre
-hilos durante la sesión actual. Vuelve a la discusión original para reintentar una
-publicación incierta con la misma identidad; seleccionar otro hilo no redirige
-esa publicación pendiente. Cambiar de cuenta u organización borra estos borradores.
-
-Si el chat se separa del proyecto, sus hilos existentes siguen siendo legibles
-para quienes conservan acceso al chat. Las respuestas de los hilos pasan a ser de
-solo lectura, salvo que el propietario convierta explícitamente el chat en una
-sala independiente. Haber sido miembro del proyecto ya no concede acceso por sí solo.
-
-### Contexto de hilo seleccionado { #selected-thread-context }
-
-Usa **Seleccionar contexto (Select context)** para elegir el primer y el último
-mensaje guardado de un hilo nuevo. Antes de crearlo puedes excluir mensajes
-individuales. La selección contiene de 1 a 500 mensajes en el orden de la
-transcripción; el hilo nuevo se abre con su propio título y muestra el contexto
-seleccionado por separado de las respuestas. Crearlo no solicita una respuesta
-del agent.
-
-**Mover al hilo (Move into thread)** saca esos mensajes de la línea de tiempo
-principal y deja un título y un recuento que enlazan con el hilo. **Volver a la sala
-(Return to room)** restaura solo los mensajes movidos; las respuestas siguen en el
-hilo. Se conservan las identidades, los autores, los adjuntos, las reacciones y el
-orden original. Puedes editar directamente una selección movida: el rango anterior
-vuelve y el nuevo se mueve junto.
-
-Elige otra sala de origen para hacer referencia a sus mensajes sin moverlos. El
-origen debe estar en la misma organización y ser legible para todos los lectores
-actuales del destino. Los orígenes privados y de proyecto también requieren una
-pertenencia de agent compatible. Un destino con enlace público para compartir no
-puede importar contexto. El acceso se comprueba de nuevo al leer el contexto y antes
-de que un agent lo use.
-
-Los lectores deben conservar el acceso a cada origen enlazado para abrir la sala de
-destino, sus archivos o sus resultados de búsqueda. Compartir el destino con alguien
-no comparte el origen. Los enlaces públicos y las bifurcaciones que incluyen contexto
-importado no están disponibles. Cuando el contexto se ha usado en una solicitud o
-respuesta, su origen y su marcador de hilo permanecen asociados aunque se borren las
-respuestas; aún puedes editar la selección dentro de ese origen. Las respuestas
-aparecen tras guardar y tras una nueva comprobación de acceso, en lugar de
-transmitirse en directo el texto derivado del origen.
-
-El iniciador del hilo o un gestor de la sala puede cambiar su contexto mientras ambas
-salas estén inactivas. Termina antes el trabajo en cola, en ejecución o en pausa. Los
-hilos archivados son de solo lectura, y una selección que contenga otro hilo no se
-puede mover. El contexto incluido no aumenta los recuentos de respuestas ni de mensajes
-sin leer. Las exclusiones quedan fuera del historial seleccionado del agent, también
-en las citas automáticas.
+**Trabajar juntos en un chat.** Varias personas pueden estar a la vez en un chat
+de un proyecto. Una barra sobre la transcripción muestra quién más lo tiene
+abierto, y su propietario puede invitar a alguien desde ahí. Mientras alguien
+escribe, los demás ven su cara y «Anna está escribiendo» sobre el campo de
+escritura. La pregunta que hace una de ellas, y la respuesta del agent, aparecen para todos en el chat mientras se
+escriben. **Responder** en cualquier mensaje lo cita sobre el campo de escritura, y
+la respuesta lleva la cita - en pantalla y al agent, que lee el mensaje de cada
+persona bajo su nombre y sabe que en el chat puede haber varias personas, así sabe
+quién preguntó qué y a qué se refiere «sí, hazlo».
 
 ## Borrar un proyecto { #deleting-a-project }
 
@@ -541,7 +431,7 @@ borró su cuenta: solo el proyecto llegaba a él, así que se va con el proyecto
 
 En la página del proyecto, elige **Mantener el proyecto al día**. Selecciona un agente publicado que puedas editar, revisa sus recursos y cuentas conectadas, nombra el nuevo agente y la tabla de tareas, elige la frecuencia y confirma expresamente la publicación y el inicio. Se crean una copia privada del agente, una tabla de tareas (privada salvo que elijas la organización), vistas guardadas de todas las tareas, tablero, tareas abiertas y bloqueos, y una rutina fijada a la nueva versión. El agente original no cambia.
 
-La rutina actúa como tú dentro del proyecto y publica informes en su conversación. Lee las tareas, verifica avances con las fuentes aprobadas, actualiza próximos pasos y señala bloqueos y plazos. Enviar mensajes externos sigue requiriendo la autorización habitual. Las fuentes nuevas, un nuevo consentimiento de cuenta o la sustitución del espacio de trabajo requieren otra revisión de fuentes. Perder acceso al proyecto detiene las herramientas siguientes; las notificaciones pendientes vuelven a comprobar el acceso actual del destinatario. Un intento idéntico reutiliza los recursos existentes. Gestiona la frecuencia y las fuentes en Rutinas y abre la tabla desde el proyecto.
+La rutina actúa como tú dentro del proyecto y publica informes en su conversación. Lee las tareas, verifica avances con las fuentes aprobadas, actualiza próximos pasos y señala bloqueos y plazos. Enviar mensajes externos sigue requiriendo la autorización habitual. Las fuentes nuevas, un nuevo consentimiento de cuenta o la sustitución del espacio de trabajo requieren otra revisión de acceso. Perder acceso al proyecto detiene las herramientas siguientes; las notificaciones pendientes vuelven a comprobar el acceso actual del destinatario. Un intento idéntico reutiliza los recursos existentes. Gestiona la frecuencia y la revisión de acceso en Rutinas y abre la tabla desde el proyecto.
 
 Una conversación programada sin propietario dentro de un proyecto puede ser renombrada, archivada o eliminada por quien tenga permiso para editar ese proyecto. Los chats iniciados por otra persona siguen bajo la gestión de esa persona.
 

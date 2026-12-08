@@ -221,6 +221,114 @@ describe("SidebarNav", () => {
     );
   });
 
+  it("folds a set-up-once group to its heading until somebody opens it", () => {
+    can.mockReturnValue(true);
+    currentPath.mockReturnValue("/dashboard");
+    sidebar.openGroups = [];
+
+    renderNav();
+
+    expect(screen.queryByRole("link", { name: "mcpServers" })).not.toBeInTheDocument();
+    // Folded, the group is a "⋯" button rather than a rule.
+    expect(screen.getByRole("button", { name: "connections" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "connections" }).querySelector("svg")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "connections" }));
+    expect(sidebar.toggleGroup).toHaveBeenCalledWith("connections");
+  });
+
+  it("never folds the group holding the page you are on", () => {
+    can.mockReturnValue(true);
+    currentPath.mockReturnValue("/channels");
+    sidebar.openGroups = [];
+
+    renderNav();
+
+    expect(screen.getByRole("link", { name: "channels" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "connections" })).toBeDisabled();
+  });
+
+  it("shows the Integrations catalog for the persisted mcpServers navigation entry", () => {
+    can.mockReturnValue(true);
+    currentPath.mockReturnValue("/mcp-servers");
+
+    render(
+      <ConsolePresentationContext.Provider
+        value={{
+          navigation: ["mcpServers"],
+          dashboardDefault: null,
+          pending: false,
+          desktopInstallPrompt: false,
+          productNotices: false,
+          problem: false,
+        }}
+      >
+        <SidebarNav />
+      </ConsolePresentationContext.Provider>,
+    );
+
+    expect(screen.getByRole("link", { name: "mcpServers" })).toHaveAttribute(
+      "href",
+      "/mcp-servers",
+    );
+  });
+
+  it("leaves organizations and groups to the organization switcher even after an old rail preference", () => {
+    can.mockReturnValue(true);
+    currentPath.mockReturnValue("/orgs/example/members");
+    sidebar.openGroups = ["organization"];
+    renderNav();
+    expect(screen.queryByRole("link", { name: "groups" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "organizations" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "organization" })).not.toBeInTheDocument();
+  });
+
+  it("lists the reader's recent projects above all of them, lighting the one open", () => {
+    can.mockReturnValue(true);
+    currentPath.mockReturnValue("/projects/p-2");
+    recentProjects.mockReturnValue([
+      { id: "p-1", name: "Q3 launch" },
+      { id: "p-2", name: "treasury" },
+    ]);
+
+    renderNav();
+
+    expect(screen.getByRole("link", { name: /Q3 launch/ })).toHaveAttribute(
+      "href",
+      "/projects/p-1",
+    );
+    expect(screen.getByRole("link", { name: /treasury/ })).toHaveAttribute("aria-current", "page");
+    // The list entry lights on its own page only, not under every project.
+    expect(screen.getByRole("link", { name: "allProjects" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByText("T")).toBeInTheDocument();
+    recentProjects.mockReturnValue([]);
+  });
+
+  it("limits recent projects to three and marks unseen answers in the column and rail", () => {
+    can.mockReturnValue(true);
+    recentProjects.mockReturnValue([
+      { id: "p-1", name: "Newest", has_unread_chats: true },
+      { id: "p-2", name: "Second" },
+      { id: "p-3", name: "Third" },
+      { id: "p-4", name: "Older" },
+    ]);
+    const { unmount } = renderNav();
+    expect(screen.getByRole("link", { name: /Newest/ })).toBeInTheDocument();
+    expect(screen.queryByText("Older")).toBeNull();
+    expect(screen.getByRole("img", { name: "unread" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "allProjects" })).toBeInTheDocument();
+    unmount();
+    render(<SidebarNav collapsed />);
+
+    expect(scrollWithin).toHaveBeenCalledWith(
+      screen.getByRole("link", { name: "chat" }),
+      "nearest",
+      "instant",
+    );
+  });
+
   it("shows an unpinned current page below the pins, marked, with a quick pin", () => {
     pins.ids = ["agents"];
     currentPath.mockReturnValue("/skills/abc");
@@ -449,6 +557,7 @@ describe("the navigation definition", () => {
     // would hide somebody's own files behind an operator's authority. Groups too:
     // any member reads them, because a group is what somebody shares with (#2072).
     // The inbox holds only what was brought to the person looking (#2301).
+    // Integrations lets any member connect their own accounts.
     // Everything else must state what it needs, or a Viewer is shown pages that
     // will refuse them.
     const open = new Set([
@@ -459,6 +568,7 @@ describe("the navigation definition", () => {
       "organizations",
       "groups",
       "documents",
+      "mcpServers",
     ]);
     const unguarded = NAV_GROUPS.filter((group) => !group.adminOnly)
       .flatMap((group) => group.items)

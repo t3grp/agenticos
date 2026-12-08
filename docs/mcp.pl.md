@@ -1,5 +1,5 @@
 ---
-source_sha: "590b6c8d0287"
+source_sha: "059827947853"
 ---
 
 # MCP — narzędzia, których nikt tutaj nie musi pisać { #mcp-the-tools-nobody-here-has-to-write }
@@ -11,8 +11,8 @@ Organizacja wskazuje serwer, jego narzędzia pojawiają się w Builderze i po na
 stronie nie zmienia się żaden kod.
 
 Wszystko w [katalogu capability](reference/capabilities.md) to kod, który
-napisaliśmy i utrzymujemy z 100% pokryciem. Połączenia MCP udostępniają narzędzia
-przez adres URL serwera lub zarządzane połączenie aplikacji.
+napisaliśmy i trzymamy na 100% pokrycia. Wszystko tutaj to URL, który ktoś
+wkleił.
 
 !!! info "To nie są alternatywy"
 
@@ -23,55 +23,6 @@ przez adres URL serwera lub zarządzane połączenie aplikacji.
     **MCP** to właściwy kształt dla kilkudziesięciu produktów SaaS, z których
     firma akurat korzysta, gdzie jedyną liczącą się gwarancją jest „narzędzia są
     tymi, które opublikował dostawca”.
-
-## Łączenie aplikacji przez Composio { #connect-an-app-through-composio }
-
-W T3OS **Connections → Apps** umożliwia wyszukiwanie i przeglądanie katalogu
-aplikacji Composio. Wybrany cel wyróżnia propozycje, ale nie ukrywa pozostałych
-aplikacji. Zarządzane uwierzytelnianie jest dostępne tam, gdzie obsługuje je
-dostawca; aplikacje wymagające konfiguracji uwierzytelniania operatora pokazują
-**Setup required**. Zgadzasz się osobno na każde konto, a backend sprawdza, czy
-zwrócone konto należy do Ciebie.
-
-Konta są przypisane do nadawcy każdej wiadomości. Pierwszych siedem integracji
-zachowuje sprawdzone operacje odczytu. Dla innych obsługiwanych aplikacji podczas
-łączenia zapisywana jest jawna lista narzędzi, a każda akcja wymaga Twojej zgody.
-Późniejsza zmiana katalogu nie może po cichu rozszerzyć dostępu tego konta.
-
-**Connections → MCP servers** służy do zarządzania istniejącymi osobistymi,
-organizacyjnymi i niestandardowymi serwerami MCP. Oba typy połączeń korzystają z
-tej samej infrastruktury własności kont, limitów narzędzi i zatwierdzeń. Kanały
-czatu, zdalne agenty, vault i sandboxy znajdziesz w **More**. Istniejące linki
-`?tab=advanced` nadal otwierają MCP servers.
-
-Composio przechowuje poświadczenia dostawców i przekazuje żądania oraz wyniki.
-Połączenie aplikacji nie synchronizuje jej automatycznie z bazą wiedzy. Opcjonalna
-konfiguracja nadal jest dostępna pod `/onboarding` i w menu konta.
-
-Operator konfiguruje klucz projektu runtime, osobny klucz metadanych katalogu,
-niestandardowe konfiguracje uwierzytelniania toolkitów oraz weryfikację tożsamości
-callbacków. Konfigurację, przetwarzanie danych i wymagane testy odbiorcze na żywo
-opisuje [przewodnik konfiguracji Composio w forku](https://github.com/t3grp/agenticos/blob/t3/integrations/composio/README.md).
-
-## Urządzenia i sieci { #tailscale-device-connections }
-
-W **Connections → More → Devices & networks** możesz dodać połączenie Tailscale do bieżącej organizacji T3OS. Wybierz rekord osobisty, widoczny tylko dla Ciebie, albo organizacyjny, widoczny w tej organizacji. Utworzenie rekordu nie rozpoczyna logowania; wybierz **Connect**, aby rozpocząć logowanie dla tego rekordu.
-
-Adres logowania jest dostępny wyłącznie w sesji, która rozpoczęła proces. Nie udostępniaj go ani nie proś innej osoby o dokończenie logowania. Tailscale może wymagać zatwierdzenia nowego urządzenia przez administratora. Próba rejestracji wygasa po 10 minutach; po tym czasie wybierz ponownie **Connect**.
-
-Po rejestracji T3OS pokazuje tailnet połączenia i migawkę jego peerów. Wybierz **Refresh**, aby pobrać nową migawkę; nie jest ona aktualizowana na bieżąco.
-
-**Pause** zatrzymuje runtime połączenia i zachowuje jego tożsamość Tailscale do późniejszego użycia. **Revoke** natychmiast blokuje T3OS możliwość korzystania z połączenia. Gdy runtime się zatrzyma, T3OS usuwa lokalnie przechowywane klucze. Jeśli sprzątanie ma stan **Manual**, usuń nieaktywny węzeł w panelu administracyjnym Tailscale; T3OS nie potwierdza automatycznie usunięcia po stronie serwera.
-
-Rekordy połączeń należą do organizacji T3OS. Ta sama osoba musi osobno zarejestrować połączenie w każdej organizacji T3OS, w której ma z niego korzystać.
-
-- W organizacji można mieć jedną oczekującą rejestrację na osobę i maksymalnie cztery oczekujące rejestracje łącznie.
-- Każdy twórca może mieć w organizacji maksymalnie 10 nieodwołanych rekordów połączeń.
-- Rejestracja wygasa po 10 minutach.
-
-Ta funkcja jest domyślnie wyłączona w każdym wdrożeniu. Gdy jest wyłączona, **Devices & networks** wyjaśnia, że funkcja jest niedostępna, i nie pozwala tworzyć połączeń.
-
-Funkcja obsługuje tylko rejestrację i inwentarz peerów. Nie udostępnia jeszcze agentom ani aplikacjom ruchu urządzeń, terminali, przeglądarek ani plików przez Tailscale.
 
 ## Połączenie { #a-connection }
 
@@ -320,7 +271,7 @@ publiczny link App, rozstrzygnięcie Inboxa, wykonanie lub płatna operacja wyma
 nowej odpowiedzi. Dotyczy to testów, ewaluacji i kroków ulepszania, ingestii/sync,
 testów połączeń, definicji automatyzacji i uruchamiania rutyn, środowisk agentów,
 zmian profilu/modeli/embeddingów, zaproszeń oraz ustawień administracji i proaktywności.
-Tryb zatwierdzania wszystkiego, zapamiętane decyzje i stałe zgody rutyn nie omijają
+Tryb zatwierdzania wszystkiego, zapamiętane decyzje i ustawienie rutyny **Bez pytania** nie omijają
 tego minimum. Własny język i preferencje interfejsu nadal nie wymagają zgody.
 
 W Builderze użyj tarczy narzędzia lub kontroli grupy, aby wymagać zgody na operację
@@ -532,21 +483,19 @@ co zwykły klient dostaje z resolvera, bez pytania DNS po raz drugi. Nazwa
 odpowiadająca jednym adresem publicznym i jednym prywatnym zostaje odrzucona
 **w całości**, a nie zawężona do swojej publicznej połowy.
 
-**URL zgody** jest sprawdzany, a potem przekazywany przeglądarce, która sama
-rozwiązuje nazwę. To połączenie przeglądarki nie jest przypinane przez serwer.
+Zostają dwa brzegi, oba wąskie i oba celowe:
 
-**Własny URL połączenia** jest sprawdzany przy zapisie, a każde żądanie HTTP lub
-SSE jest ponownie sprawdzane i łączy się z dopuszczonym adresem. Połączenie osobiste
-kontroluje członek, nie operator wdrożenia. Ponowne połączenie powtarza kontrolę.
-Przekierowania SDK zachowują origin endpointu (lub dozwolone przejście na HTTPS)
-i metodę żądania. POST narzędzia o niepewnym wyniku nie jest ponawiany.
-
-Hosty prywatne dopuszczają tylko listy operatora `OUTBOUND_PRIVATE_ALLOWLIST`
-i `MCP_ALLOWED_HOSTS`. Sprawdzana jest każda odpowiedź DNS; loopback, link-local
-i adresy metadanych pozostają odrzucane. Nazwę z listy, która jeszcze się nie
-rozwiązuje, można zapisać, ale przed połączeniem musi rozwiązać się bezpiecznie.
-Publiczne połączenie nie uzyskuje prywatnych wyjątków z przekierowania serwera
-ani jego metadanych OAuth.
+- **URL zgody** jest sprawdzany, a potem przekazywany czyjejś przeglądarce, która
+  rozwiązuje go sama. Nie ma tu czego przypinać.
+- **Własny URL połączenia** jest sprawdzany przy zapisie i rozwiązywany ponownie,
+  gdy agent działa — wpisuje go operator, więc przestawienie go wymaga bycia
+  operatorem. Host z listy (`OUTBOUND_PRIVATE_ALLOWLIST` albo
+  `MCP_ALLOWED_HOSTS`) też jest rozwiązywany, a każda odpowiedź sprawdzana:
+  odpowiedź prywatna przechodzi tylko dla hosta, który lista dopuszcza, odpowiedź
+  loopback lub metadanych nigdy, a host wpisany po nazwie, który jeszcze się nie
+  rozwiązuje, nadal można zapisać. Żądania OAuth połączenia, którego własny host
+  jest na liście, mogą sięgać do hostów z listy, przypięte jak każdy inny
+  krok.
 
 Nic, co wybiera _model_, w ogóle nie dociera do tego sprawdzenia — i nie powinno:
 URL wybrany przez agenta należy do `safe_download` z Pydantic AI.
@@ -1347,6 +1296,16 @@ następnej publikacji: podepnij zamiast niego **Microsoft 365 (self-hosted)** al
 
 ### Gmail i Google Workspace { #gmail-and-google-workspace }
 
+### MCP czy gotowe capabilities Google { #choose-mcp-or-built-in-google-capabilities }
+
+Dla operacji Gmail, Kalendarza, Dysku, Dokumentów, Arkuszy i Prezentacji obsługiwanych przez AgenticOS zacznij od [gotowych capabilities](integrations.md). Wywołują zwykłe API Google, bez udziału w Developer Preview hostowanego MCP i bez klienta OAuth dla agenta AI. Administrator konfiguruje Google raz w **Vault → Integracje**; użytkownicy podłączają konta w **Ustawienia czatu → Preferencje → Twoje konta** lub **Integracje** (`/mcp-servers`), gdzie wbudowane usługi są na początku listy. Agent może też używać jawnie wybranych kont organizacji. Można podłączyć kilka kont.
+
+Hostowane serwery Workspace MCP Google są inną opcją, ale mają dodatkowe wymagania: udział w Developer Preview, włączone API produktu i MCP, klient OAuth oznaczony jako klient agenta AI oraz poprawny callback. Przyjęcie do preview i zgody administratorów mogą opóźnić konfigurację; nie obiecuj natychmiastowego dostępu ani stałego czasu oczekiwania. Samodzielnie hostowane i zewnętrzne serwery Workspace MCP mają własną konfigurację i nie są tą samą usługą preview. Zobacz [wymagania konfiguracji MCP Google](https://developers.google.com/workspace/guides/configure-mcp-servers).
+
+Weryfikacja OAuth jest oddzielna od przyjęcia do MCP. Zewnętrzna aplikacja z zakresami sensitive lub restricted może wymagać kontroli Google; istnieją wyjątki dla uprawnionych zastosowań wewnętrznych, osobistych i testowych. Zakresy restricted mogą wymagać także oceny bezpieczeństwa. Dotyczy to również capabilities: nie omijają weryfikacji. Zobacz [weryfikację sensitive scopes](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification) i [restricted scopes](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification). Sprawdź faktyczny status aplikacji, zamiast twierdzić, że każde połączenie musi czekać na kontrolę.
+
+Pomagając podłączyć Google, ustal operację i właściciela kont. Preferuj gotową capability, jeśli ją obsługuje; zaproponuj MCP dla dodatkowych narzędzi, już skonfigurowanego serwera lub preferencji użytkownika. Sprawdź faktyczne powiązania agenta i dostęp do kont przed obietnicą wykonania działania. Przy braku dostępu skieruj administratora do konfiguracji dostawcy albo użytkownika do podłączenia własnego konta. Obecność capability w AgenticOS nie oznacza, że jest włączona i podłączona dla danego agenta.
+
 ### Oficjalne zdalne serwery Google { #official-google-remote-servers }
 
 Katalog zawiera hostowane serwery Workspace od Google: Gmail, Calendar, Drive,
@@ -1464,7 +1423,7 @@ na pocztę zatwierdzonym szkicem](howto/answer-mail-with-approved-draft.md) poka
 jak odpowiada na pocztę z workflow.
 
 Outlook jest też dostępny przez zewnętrzne usługi MCP. Dołączony rejestr zawiera
-wpisy Mintive (dawniej MintMCP) dla poczty i kalendarza:
+wpisy Mintive (formerly MintMCP) dla poczty i kalendarza:
 
 | Wpis w rejestrze | URL serwera |
 | --- | --- |
@@ -1688,9 +1647,8 @@ Serwer MCP wyjaśnia te same rozróżnienia co instrukcje agentów: Desktop moż
 
 - Serwer MCP to **URL, który ktoś wkleił**, a jego narzędzia pojawiają się bez
   deploymentu.
-- W prywatnym runie połączenia **osobiste** są wiązane w czasie uruchomienia z
-  nadawcą dla dowolnego agenta; wspólne pokoje je pomijają. Tylko połączenia
-  **organizacji** może wskazywać opublikowany spec.
+- Połączenia **osobiste** docierają do asystenta jednego członka; tylko
+  połączenia **organizacji** może wskazać opublikowany spec.
 - Każdy adres we flow OAuth jest **sprawdzany i przypinany**, łącznie z tymi,
   które wybrał zdalny serwer.
 - Token nigdy nie podąża za przeniesionym URL-em, wyłączone połączenie nie wydaje
@@ -1755,9 +1713,12 @@ Konto Google połączone przez klienta OAuth organizacji działa wyłącznie w t
 
 Migracja `0293_connected_account_sources.py` wymaga ponownej zgody dla starszych kont osobistych bez potwierdzonego źródła. Jej cofnięcie usuwa zgody kont osobistych, ponieważ starsza wersja nie potrafi egzekwować organizacji źródłowej; zwykłe połączenia MCP pozostają.
 
-Pauzy akceptacji Mirage przypinają tożsamość kont i generacje sekretów. Ich zmiana podczas oczekiwania wymaga nowego uruchomienia i zgody. Przegląd źródeł rutyny wiąże te same generacje, a zapis i komendy terminala wymagają zgody na skutki rutyny nawet przy wyłączonych akceptacjach zapisu dla montowania.
+Pauzy akceptacji Mirage przypinają tożsamość kont i generacje sekretów. Ich zmiana podczas oczekiwania wymaga nowego uruchomienia i zgody. Przegląd dostępu rutyny wiąże te same generacje, a zapis i komendy terminala liczą się dla rutyny jako zmiany: pytają, chyba że jej przegląd pozwala im działać bez pytania, nawet przy wyłączonych akceptacjach zapisu dla montowania.
 
 Usunięcie członka trwale odwołuje jego osobiste zgody wydane przez tę organizację; ponowne zaproszenie wymaga nowej zgody.
+
+
+Wbudowane połączenia Google, Microsoft, Slack i IMAP również działają w tym obszarze. [Wbudowane integracje](integrations.md) opisują konfigurację, wybór konta, capabilities, operacje workflow, synchronizację wiedzy i trwałe kursory zmian.
 
 ## Ograniczone odkrywanie i analiza uruchomień { #bounded-discovery }
 

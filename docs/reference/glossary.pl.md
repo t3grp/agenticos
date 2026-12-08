@@ -1,5 +1,5 @@
 ---
-source_sha: "a17015f018e9"
+source_sha: "53ffcf631f77"
 ---
 
 # Słownik { #glossary }
@@ -46,7 +46,7 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | W konsoli | Co to jest | W API i spec |
 |---|---|---|
 | Czat | Rozmowa z agentem w przeglądarce | `conversation` |
-| Kanał | Slack, Telegram, Mattermost, Discord albo Matrix, gdzie ludzie piszą do agenta | `channel_bot` |
+| Kanał | Slack, Telegram, Mattermost, Teams, Discord, Matrix albo WhatsApp, gdzie ludzie piszą do agenta | `channel_bot` |
 | Rutyna | Agent działający sam, według harmonogramu albo zdarzenia | `trigger` |
 | Suita ewaluacji | Dataset, na którym sprawdzany jest agent, uruchamiany według harmonogramu, po publikacji albo promocji, albo po zmianie | `eval_suite` |
 | Run | Jedna odpowiedź agenta, z jej kosztem i krokami | `agent_run` |
@@ -69,6 +69,8 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 | Grupa | Dział albo zespół, któremu udostępnia się agentów, skille i wiedzę | `group` |
 | Lider | Członek grupy, który decyduje, kto jeszcze do niej należy | `is_lead` |
 | Zatwierdzenie | Wywołanie narzędzia czekające, aż człowiek na nie pozwoli | `approval` |
+| Dostęp rutyny | Do czego rutyna może sięgać i, dla każdego narzędzia, Bez pytania, Najpierw zapytaj lub Wyłączone | `GET`/`PUT /agents/{id}/triggers/{trigger_id}/access` |
+| Zaufaj agentowi | Harmonogram, który podąża za źródłami swojego agenta bez nowego przeglądu | `mode: trust_agent`, `routines_may_trust_agent` |
 | Budget | Limit wydatków, który zatrzymuje runy po osiągnięciu | `budget` |
 | Zabezpieczenia | Kontrole, które redagują albo blokują to, co przepływa przez run | `guardrails` |
 | Vault | Miejsce na klucze i tokeny, zapieczętowane i nigdy więcej niepokazywane | `secret` |
@@ -120,16 +122,35 @@ skrypt napisany pod nie nie przestał działać po zmianie nazwy.
 
 ## Capabilities { #capabilities }
 
-Nazwa widoczna w Builderze i identyfikator, do którego odwołuje się spec agenta. Każda jest opisana
+Nazwa, którą pokazuje Builder, i id, które wiąże spec agenta. Każda jest opisana
 w [Capabilities](capabilities.md).
 
 | W konsoli | W spec |
 |---|---|
 | Aplikacje | `artifacts` |
 | Pytania do użytkownika | `ask_user` |
-| Prośba o sekret | `secret_request` |
 | Wersje robocze | `drafts` |
 | Przeglądarka | `browser_use` |
+| Word | `word` |
+| IMAP mail | `imap_mail` |
+| Odoo Contacts | `odoo_contacts` |
+| Odoo CRM | `odoo_crm` |
+| Odoo Sales | `odoo_sales` |
+| Odoo Invoicing | `odoo_accounting` |
+| Odoo Inventory | `odoo_inventory` |
+| Odoo Projects | `odoo_projects` |
+| Slack | `slack` |
+| Teams | `teams` |
+| Excel | `excel` |
+| OneDrive / SharePoint | `microsoft_files` |
+| Outlook Calendar | `outlook_calendar` |
+| Outlook mail | `outlook_mail` |
+| Google Slides | `google_slides` |
+| Google Sheets | `google_sheets` |
+| Google Docs | `google_docs` |
+| Google Drive | `google_drive` |
+| Google Calendar | `google_calendar` |
+| Gmail | `gmail` |
 | Informacje o kanale czatu | `channel_tools` |
 | Podłączone komunikatory | `channel_actions` |
 | Połączenia telefoniczne | `phone_calls` |
@@ -140,12 +161,10 @@ w [Capabilities](capabilities.md).
 | Zewnętrzny agent ACP | `external_acp` |
 | Długie rozmowy | `compaction` |
 | Obsługa komputera | `computer_use` |
-| Rada | `council` |
 | Kontekst | `context` |
 | Poprzednie rozmowy | `conversation_search` |
 | Następne kroki | `follow_ups` |
 | Zabezpieczenia | `guardrails` |
-| Harness | `harness` |
 | Generowanie obrazów | `image_generation` |
 | Wyszukiwanie wiedzy | `knowledge` |
 | Odciążenie z obrazów | `media` |
@@ -155,15 +174,9 @@ w [Capabilities](capabilities.md).
 | Projekty | `projects` |
 | Praca w trakcie narzędzi | `background_tools` |
 | Tematy w tle | `background_tasks` |
-| Wiadomości agentów | `agent_messages` |
 | Obserwuj polecenie | `monitor` |
-| Babysit PR | `babysit_pr` |
-| Scenariusz dowodowy | `proof_scenario` |
 | Sandbox | `sandbox` |
 | Skille | `skills` |
-| Sol-loop | `sol_loop` |
-| Dostrajanie narzędzi na podstawie ewaluacji | `eval_tool_tuning` |
-| Burst | `burst` |
 | Subagenci | `subagents` |
 | Przypomnienia instrukcji | `system_reminders` |
 | Zamiana tekstu na mowę | `text_to_speech` |
@@ -179,5 +192,3 @@ w [Capabilities](capabilities.md).
 | Wyszukiwanie w internecie | `web_research` |
 | Tabele | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflowy | `workflows` |
-
-Angielska nazwa pozycji **Podłączone komunikatory** w konsoli to **Connected chat apps**.

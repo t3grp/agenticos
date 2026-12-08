@@ -125,9 +125,10 @@ from app.schemas.project import ProjectUpdate
 from app.schemas.project_resource import ProjectEntrypointUpdate
 from app.schemas.push import ApnsKeyUpdate, PushFocusUpdate, PushPreferencesUpdate
 from app.schemas.resource_grant import VisibilityUpdate
-from app.schemas.retention import RetentionUpdate
 from app.schemas.room_participant import RoomParticipantAutoReplyUpdate
 from app.schemas.room_thread import RoomThreadContextUpdate
+from app.schemas.retention import RetentionUpdate
+from app.schemas.routine_access import RoutineAccessUpdate
 from app.schemas.sandbox_connection import SandboxConnectionUpdate
 from app.schemas.scoring import DatasetScoringUpdate, JudgeScorerUpdate
 from app.schemas.secret import SecretUpdate
@@ -199,9 +200,9 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     ConversationUpdate: Conversation,
     # Sets `permission` on one share (`conversation_share.change_permission`).
     ConversationShareUpdate: ConversationShare,
-    DashboardLayoutUpdate: DashboardLayout,
     # Replaces `item_ids`, the one JSONB list column on the caller's own pin row.
     NavPinsUpdate: NavPins,
+    DashboardLayoutUpdate: DashboardLayout,
     DeploymentSettingsUpdate: DeploymentSettings,
     EmbedUpdate: AgentEmbed,
     EnvironmentUpdate: AgentEnvironment,
@@ -241,6 +242,9 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     PushFocusUpdate: None,
     PushPreferencesUpdate: None,
     RetentionUpdate: Organization,
+    # Replaces a routine's whole access review, one JSONB document in
+    # AgentTrigger.approved_sources validated by the access service, not columns.
+    RoutineAccessUpdate: None,
     SandboxConnectionUpdate: SandboxConnection,
     SchemaUpdate: None,
     SecretUpdate: OrganizationSecret,
@@ -381,6 +385,7 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "ProjectEntrypointUpdate",
             "OrganizationDashboardUpdate",
             "RoleConsoleUpdate",
+            "RoutineAccessUpdate",
         }
 
 
@@ -463,7 +468,7 @@ class TestNothingDumpsAnUpdateItself:
         offenders = sorted(
             path.relative_to(root).as_posix()
             for path in searched.rglob("*.py")
-            if path.relative_to(root).as_posix() not in _DUMP_EXEMPT
+            if str(path.relative_to(root)) not in _DUMP_EXEMPT
             and _DUMP.search(path.read_text(encoding="utf-8"))
         )
 

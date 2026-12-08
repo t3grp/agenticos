@@ -254,4 +254,14 @@ export const PREFERENCE_EVENTS: readonly PreferenceEvent[] = [
     icon: GitPullRequest,
     channels: ["in_app", "email", "push"],
   },
+  {
+    eventType: "channel_binding_requested",
+    words: "prefChannelBindingRequested",
+    channels: ["in_app", "email", "push"],
+  },
+  {
+    eventType: "channel_binding_decided",
+    words: "prefChannelBindingDecided",
+    channels: ["in_app", "email", "push"],
+  },
 ];

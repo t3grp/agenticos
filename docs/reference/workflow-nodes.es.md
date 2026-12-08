@@ -1,9 +1,6 @@
 ---
-source_sha: "ef2bff0c583c"
+source_sha: "2072e15f3de9"
 ---
-
----
-source_sha: "1546de1333c1"---
 
 # Nodos de workflow { #workflow-nodes }
 
@@ -54,7 +51,7 @@ superficie en `triggered_by`.
 ::: app.workflows.contracts.io.WorkflowInputPayload
 
 Sus **campos de entrada** convierten la entrada en un contrato. Un campo tiene un
-nombre, un tipo - texto, lista de textos, número, número entero, sí o no, fecha u opción - y si es
+nombre, un tipo - texto, lista de textos, número, número entero, sí o no, fecha, opción, archivo o archivos - y si es
 obligatorio. Sin campos ni esquema, un run acepta cualquier objeto JSON. Con campos, **Start a
 run** pide cada uno por su nombre, un run cuya entrada omite uno, envía uno del tipo
 equivocado o uno no declarado se rechaza antes de empezar con
@@ -72,6 +69,17 @@ El formulario elimina los espacios en blanco de los extremos de cada línea y de
 Una lista obligatoria vacía necesita un elemento; una lista opcional vacía se omite. Los valores de la API
 se conservan exactamente, incluidos los espacios en blanco y las cadenas vacías. El mismo tipo de campo
 está disponible en los triggers Manual, Form y Called by a workflow.
+
+**Archivo** (`file`) y **Archivos** (`files`, hasta 20) reciben archivos que aporta una
+[tarea de App](../artifacts.md#app-tasks), o archivos subidos al iniciar el run:
+**Start a run** y **Test draft** los piden desde el disco, y la API los recibe con
+[`POST /api/v1/workflow-runs/with-files`](../api.md#running-a-workflow). Los pasos
+siguientes leen cada uno como una referencia de archivo - `{kind, file_id, content_type,
+byte_size}` - que abren los pasos de archivos y los pasos de agent. Un archivo subido pasa a
+ser uno de los archivos propios del run, así que lo elimina la retención de runs. Una
+referencia escrita a mano en la entrada se rechaza con `file_not_supplied` antes de que
+exista el run. Un reintento y un workflow al que llama el run reciben los mismos archivos.
+Un trigger Form no puede declararlos.
 
 ::: app.workflows.contracts.fields.InputField
 
@@ -152,32 +160,23 @@ vacío, se conserva la entrada existente como objeto JSON sin tipado.
 
 Los esquemas sin procesar tienen un límite de 256 KiB al publicar. Antes de
 admitir un run, la petición de validación serializada como JSON, con el esquema
-y la entrada, debe caber en 1 MiB. La validación se ejecuta en un proceso aislado.
-El proceso importa el validador e informa de que está listo dentro de un plazo de
-arranque de diez segundos; después, un plazo de dos segundos limita solo la
-evaluación y la comunicación, de modo que un host lento no reduce el tiempo de
-evaluación.
-
-Cada bucle de eventos de la
+y la entrada, debe caber en 1 MiB. La validación se ejecuta en un proceso aislado
+con un plazo de dos segundos, incluido el arranque. Cada bucle de eventos de la
 API o de un worker admite como máximo dos validaciones simultáneas; si ambas
 plazas están ocupadas, la admisión se rechaza inmediatamente con `429`. Los
 contratos existentes de campos simples siguen validándose sin un proceso
 separado.
 
 Linux impone además un límite de espacio de direcciones de 256 MiB y un límite
-de CPU que cubre el arranque y la evaluación juntos. El desarrollo nativo en macOS conserva los límites de CPU y tiempo,
+de CPU. El desarrollo nativo en macOS conserva los límites de CPU y tiempo,
 pero no el de espacio de direcciones porque Darwin no admite `RLIMIT_AS`.
 
 Un tiempo de espera agotado, memoria agotada en el validador o un límite de tamaño del protocolo de validación
 rechaza la admisión con `422 WORKFLOW_RUN_INPUT_INVALID`, indicando `input` en
 `error.details.fields` y `validation_limit` como el `type` del problema en el
-formato existente.
-
-Un validador que no está listo dentro del plazo de arranque devuelve el mismo
-`503` con el motivo `start_timeout`; un proceso que no puede arrancar, o que termina
-o informa mal antes de estar listo, usa el motivo `not_started` o `start_failed`.
-Una terminación anormal posterior (incluida la causada por un límite de recursos
-del sistema operativo) o una salida inválida devuelve `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Ninguno de estos
+formato existente. Un fallo al arrancar el validador, una terminación anormal
+(incluida la causada por un límite de recursos del sistema operativo) o una salida
+inválida devuelve `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Ninguno de estos
 rechazos crea un run. Los diagnósticos se limitan a 50 entradas y 4 KiB de JSON UTF-8. Al alcanzar
 cualquiera de los límites, la última entrada resume el truncamiento. Los diagnósticos nunca citan los
 valores enviados.
@@ -1051,9 +1050,12 @@ Activity o por `GET /api/v1/workflow-approvals`. `approvers` y
 `approver_groups` nombran quién puede decidir: esas personas y los miembros de
 los grupos que tienen `approvals:decide`
 ([grupos de aprobación](../governance.md#approval-groups)). Reciben un aviso en
-la aplicación. Si ambos están vacíos, puede decidir cualquiera con
-`approvals:decide`, y todas esas personas reciben el aviso. La
-solicitud también encabeza el Inbox de quien puede decidirla. Pasado `timeout_hours` la solicitud caduca y el
+la aplicación. Si ambas listas están vacías, la solicitud llega al miembro
+activo que inició el run o al propietario activo del workflow si fue
+automático. Si ninguno está disponible, la reciben los miembros con
+`approvals:decide`. Cada miembro puede decidir las solicitudes que se le
+asignaron en su sesión iniciada. La solicitud encabeza su Inbox.
+Pasado `timeout_hours` la solicitud caduca y el
 paso sale por `rejected` con `decision: "expired"`. Cancelar el run cancela lo que
 pidió, y también cancelar un workflow que llamó a ese run. Cada ejecución del paso pregunta una vez, así que un reintento o una
 iteración de un bucle nunca preguntan dos veces lo mismo.
@@ -1366,75 +1368,6 @@ puede volver a unir las ramas.
 ::: app.workflows.nodes.table_create._handler.TableCreateConfig
 
 ::: app.workflows.nodes.table_create._handler.TableCreatedOutput
-
-## Asset { #asset-input }
-
-`asset.input@1` comprueba una imagen, grabación de audio o vídeo que el run tenga
-permiso para leer. Vincule `file` con un `FileRef` admitido o producido. Se
-rechazan nombres de archivo, URL arbitrarias y archivos no importados de otro
-run. La salida conserva la misma referencia duradera y añade metadatos
-verificados a partir de sus bytes.
-
-::: app.workflows.nodes.asset_input._handler.AssetInputConfig
-
-::: app.workflows.nodes.asset_input._handler.AssetInput
-
-::: app.workflows.nodes.asset_input._handler.AssetOutput
-
-Admite imágenes estáticas PNG, JPEG, WebP y GIF; audio WAV, FLAC, MP3 y Ogg
-reconocido; y MP4 o WebM con una pista de vídeo y audio opcional. Las imágenes
-animadas, formatos no compatibles, archivos ausentes y discrepancias de tipo
-o tamaño producen errores controlados. `required_input_name` exige
-opcionalmente la misma referencia en la entrada del run. Los límites de bytes,
-píxeles y duración se aplican al contenido real.
-
-`WORKFLOW_ASSET_INPUT_ENABLED` es false por defecto. Las instalaciones
-desactivadas conservan definición y salidas guardadas, ocultan el paso en la
-paleta y rechazan nuevas ejecuciones. La inspección de audio y vídeo requiere
-`ffprobe`, incluido en la imagen del backend. Este nodo no llama a proveedores
-ni modelos.
-
-## Generar imagen { #image-generate }
-
-`image.generate@1` recibe un `prompt` y un archivo `reference_image` autorizado
-opcional. El catálogo de workflows debe admitir proveedor, modelo y opciones;
-OpenAI acepta inicialmente solo texto. Seleccione una clave API de organización
-cuyo propósito coincida con el proveedor. `WORKFLOW_IMAGE_GENERATION_ENABLED`
-es false por defecto.
-
-::: app.workflows.nodes._media_config.ImageGenerateConfig
-
-::: app.workflows.nodes._media_config.MediaGenerateInput
-
-::: app.workflows.nodes._media_config.ImageGenerationOutput
-
-Este paso de escritura consume presupuesto y declara `retry_guarantee=none`.
-Su operación duradera reserva coste y bytes antes de una única solicitud al
-proveedor. La salida confirmada es un archivo inspeccionado del run, con un
-comprobante que separa el coste incurrido de la reserva pendiente. Recuperar
-devuelve la salida guardada original; un envío desconocido no se convierte
-silenciosamente en otra solicitud. Consulte
-[reservas y recuperación multimedia](../workflows.md#media-reservations).
-
-## Generar vídeo { #video-generate }
-
-`video.generate@1` usa las mismas entradas de prompt e imagen de referencia
-y reglas de clave. El catálogo proporciona opciones compatibles de resolución,
-relación de aspecto, duración y sonido. El sonido opcional está desactivado
-por defecto. Una duración elegida por el proveedor reserva el máximo del
-modelo. `WORKFLOW_VIDEO_GENERATION_ENABLED` es false por defecto.
-
-::: app.workflows.nodes._media_config.VideoGenerateConfig
-
-::: app.workflows.nodes._media_config.VideoGenerationOutput
-
-Este paso de escritura también consume presupuesto y declara
-`retry_guarantee=none`. Un comprobante conocido permite consultar y recoger ese
-mismo trabajo, con permisos vigentes y la generación original de la clave.
-Nunca autoriza otro envío. Los bytes se inspeccionan antes de publicar un
-archivo del run. Cancelar o agotar el tiempo puede dejar un cargo del proveedor
-y una reserva pendiente. Revise
-[las opciones de recuperación](../workflows.md#media-recovery) antes de reemplazarlo.
 
 ## Archivos { #files }
 

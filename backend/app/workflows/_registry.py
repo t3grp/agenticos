@@ -142,6 +142,7 @@ def load_builtins() -> None:
         human_approval,
         image_generate,
         image_transform,
+        integration_action,
         knowledge_add,
         knowledge_search,
         logic_if,

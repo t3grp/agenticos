@@ -198,6 +198,8 @@ afterEach(() => vi.useRealTimers());
 beforeEach(() => {
   vi.clearAllMocks();
   useAuthStore.setState({ user: null });
+  useAgentSelectionStore.setState({ selectedAgentId: null });
+  // These tests read the open list; the folded default has its own below.
   useChatListPreferencesStore.setState({
     groupedByUser: {},
     expandedByUser: { "": true, reader: true },
@@ -764,7 +766,7 @@ describe("the collapsed rail", () => {
     const older = within(rail).getByRole("button", { name: "Old notes" });
     expect(within(older).queryByRole("status")).toBeNull();
     await userEvent.click(older);
-    await waitFor(() => expect(older).toHaveAttribute("aria-current", "true"));
+    await waitFor(() => expect(older).toHaveAttribute("aria-current", "page"));
   });
 
   it("uses the listed agent avatars and coding logo, and the brand mark for a general chat", async () => {
@@ -792,6 +794,12 @@ describe("the collapsed rail", () => {
     const general = within(rail).getByRole("button", { name: "General notes" });
     expect(within(general).getByTestId("brand-glyph")).toBeVisible();
     expect(general.querySelector("[data-agent-avatar]")).toBeNull();
+
+    await userEvent.click(
+      within(rail).getByRole("button", { name: "Expand conversations sidebar" }),
+    );
+    const expanded = within(list()).getByRole("button", { name: "General notes" });
+    expect(expanded.parentElement?.querySelector('[data-testid="brand-glyph"]')).toBeVisible();
   });
 
   it("shows a shared chat with a new answer too", async () => {
@@ -1132,6 +1140,20 @@ describe("who a row is with", () => {
     await screen.findAllByText("Quarterly numbers");
     const faces = within(list()).getAllByTestId("row-agents");
     expect(faces.map((face) => face.getAttribute("data-names"))).toEqual(["Analyst"]);
+
+  it("keeps the brand mark when a chat without participants is opened and an agent is picked", async () => {
+    mount();
+
+    const chat = await within(list()).findByRole("button", { name: "Quarterly numbers" });
+    const row = chat.parentElement;
+    expect(row?.querySelector('[data-testid="brand-glyph"]')).toBeVisible();
+    await userEvent.click(chat);
+    await waitFor(() => expect(chat).toHaveAttribute("aria-current", "page"));
+    act(() => useAgentSelectionStore.setState({ selectedAgentId: "a-1" }));
+
+    expect(row?.querySelector('[data-testid="brand-glyph"]')).toBeVisible();
+    expect(row?.querySelector("[data-agent-avatar]")).toBeNull();
+    expect(row).not.toHaveTextContent("Analyst");
   });
 });
 
@@ -1236,9 +1258,19 @@ describe("conversation row keyboard access and actions", () => {
       await waitFor(() =>
         expect(useConversationStore.getState().currentConversationId).toBe("c-1"),
       );
-      expect(row).toHaveAttribute("aria-current", "true");
+      expect(row).toHaveAttribute("aria-current", "page");
     },
   );
+
+  it("opens a conversation from its keyboard target and marks the current row", async () => {
+    mount();
+    const row = await within(list()).findByRole("button", { name: "Quarterly numbers" });
+    row.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(useConversationStore.getState().currentConversationId).toBe("c-1"));
+    expect(row).toHaveAttribute("aria-current", "page");
+    expect(within(list()).getByRole("button", { name: "Filter and sort" })).toBeVisible();
+  });
 
   it("opens its portalled actions by keyboard and returns focus on Escape without selecting the thread", async () => {
     mount();
@@ -1344,6 +1376,41 @@ describe("conversation row keyboard access and actions", () => {
     await waitFor(() => expect(useConversationStore.getState().currentConversationId).toBeNull());
   });
 });
+
+describe("sidebar layout previews", () => {
+  it.each(["compact", "comfortable", "workspace"])(
+    "keeps actions and active chat in the %s preview",
+    async (layout) => {
+      serve([
+        {
+          ...conversation("c-1", "Quarterly numbers"),
+          agents: [{ id: "a-1", slug: "analyst", name: "Analyst", has_avatar: false }],
+        },
+      ]);
+      urlParams = new URLSearchParams(`sidebar=${layout}&id=c-1`);
+      useConversationStore.getState().setCurrentConversationId("c-1");
+      mount();
+      const row = await within(list()).findByRole("button", { name: /^Quarterly numbers$/ });
+      expect(list()).toHaveAttribute("data-conversation-sidebar", layout);
+      expect(row).toHaveAttribute("aria-current", "page");
+      expect(row.closest("[data-conversation-layout]")).toHaveAttribute(
+        "data-conversation-layout",
+        layout,
+      );
+      expect(
+        within(list()).getByRole("button", { name: "Conversation actions" }),
+      ).toBeInTheDocument();
+      expect(list().querySelector("[data-agent-avatar]") !== null).toBe(layout !== "compact");
+    },
+  );
+  it.each(["", "sidebar=unknown"])("uses the project layout by default for %j", async (query) => {
+    urlParams = new URLSearchParams(query);
+    mount();
+    await within(list()).findByRole("button", { name: /^Quarterly numbers$/ });
+    expect(list()).toHaveAttribute("data-conversation-sidebar", "workspace");
+  });
+});
+
 
 it("keeps the small-screen chat sheet available after collapsing the desktop sidebar", async () => {
   mount();

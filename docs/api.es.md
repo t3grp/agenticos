@@ -1,9 +1,6 @@
 ---
-source_sha: "42fcf3d558da"
+source_sha: "3540a91e5c3c"
 ---
-
----
-source_sha: "6a754bdcb2ec"---
 
 # La API HTTP { #the-http-api }
 
@@ -55,15 +52,8 @@ SHA-256, y nunca aparece en una línea de log, una entrada de auditoría ni el
 cuerpo de un error. Las listas muestran su prefijo (`aos_1a2b3c4d`), que es
 también como una entrada de auditoría nombra la clave que actuó: cada entrada
 registrada durante una petición autenticada con clave lleva `via_api_key` en sus
-detalles.
-
-De forma predeterminada, una clave caduca a los 90 días; se puede
-elegir una caducidad anterior, pero no una que supere los 90 días. Al rotar una
-clave antigua con una caducidad posterior, la nueva se limita a 90 días.
-Revocarla (`DELETE /api/v1/api-keys/{id}`) surte efecto
-en su siguiente petición. Rotarla (`POST /api/v1/api-keys/{id}/rotate`) sustituye
-su secreto de inmediato: la clave antigua deja de funcionar y la respuesta
-contiene la nueva, una sola vez.
+detalles. Una clave puede caducar, y revocarla (`DELETE /api/v1/api-keys/{id}`)
+surte efecto en su siguiente petición.
 
 La consola muestra las claves antes que la guía de conexión, con las activas
 primero. Busca por nombre, prefijo o emisor; las tarjetas del móvil conservan la
@@ -90,13 +80,15 @@ Aprobar rutinas y watches personales requiere el scope explícito `personal:cons
 **El trabajo que actúa como tú también lo configuras con una clave que emitiste
 tú.** Una clave que creaste, o el token de un cliente MCP que autorizaste, puede
 crear y cambiar tus propias [rutinas](triggers.md) que actúan como tú
-(`runs_as_creator`) y tus [watches](console.md), revisar las fuentes de una rutina
+(`runs_as_creator`) y tus [watches](console.md), revisar el acceso de una rutina
 y publicar un agente sin retirar el consentimiento de las rutinas que actúan como
-tú. La ejecución de esa rutina sigue sujeta a su política de fuentes elegida, sus permisos vigentes y su
+tú. La ejecución de esa rutina sigue sujeta a su revisión de acceso, sus permisos vigentes y su
 presupuesto. No puede hacerlo la credencial de ejecución de un agente fuera de tu
 chat privado, ni un administrador que te suplante.
 
-En rutinas, `source_mode=follow_agent` automatiza la configuración inicial dentro de la autoridad del creador; no autoriza ampliaciones posteriores de fuentes o comportamiento. El propietario puede consentir explícitamente la configuración actual mediante el endpoint de fuentes protegido por un token de revisión. Los metadatos separan `required_unavailable_sources` de las ausencias MCP opcionales de `unavailable_sources`. Una política antigua de seguimiento sin prueba de comportamiento requiere revisión; las políticas restringidas existentes conservan sus reglas.
+Crear una rutina revisa su acceso dentro de la autoridad del creador; no autoriza el crecimiento posterior de sus fuentes. `GET /agents/{agent_id}/triggers/{trigger_id}/access` devuelve la [revisión de acceso](governance.md#routine-access) de la rutina: sus fuentes, el ajuste de cada herramienta y un `review_token`. Un `PUT` a la misma ruta con ese token guarda una nueva, y se rechaza con 409 si las fuentes, las herramientas o la rutina cambiaron desde entonces.
+
+Una clave que emitiste con `personal:consent` puede fijar `ask`, `off` y `allow` en lecturas. `allow` en una herramienta que cambia algo, `delegates: allow` y `mode: trust_agent` exigen una sesión de consola, así que una rutina creada con una clave empieza con esas herramientas en preguntar. La revisión separa `required_unavailable_sources` de las ausencias MCP opcionales de `unavailable_sources`.
 
 Las conversaciones también son públicas: `GET /api/v1/conversations` lista los
 chats del emisor (`runs:view`), y `POST /api/v1/conversations` con `title` y
@@ -175,40 +167,6 @@ run cuando `AGENT_ID` está definido, y revoca la clave al salir.
 ```bash
 BASE=http://localhost:8000 EMAIL=you@example.com PASSWORD=... bash docs/examples/public-api.sh
 ```
-
-
-### Autenticación en dos factores { #two-factor-authentication }
-
-Un segundo paso al iniciar sesión, desde una app autenticadora (TOTP, seis
-dígitos cada 30 segundos). Se configura en la consola, en
-**Ajustes → Cuenta**: el secreto se muestra una vez, para la app, y al
-activarlo se devuelven diez códigos de recuperación de un solo uso, también
-mostrados una vez - el camino de vuelta si se pierde la app autenticadora.
-Desactivarlo, o sustituir los códigos de recuperación, exige un código de la
-cuenta, así que una sesión dejada abierta en una pantalla compartida no puede
-quitar la protección del próximo inicio de sesión.
-
-Un inicio de sesión con contraseña, de directorio o con enlace mágico para
-una cuenta que lo tiene activado se detiene en un desafío en lugar de una
-sesión: la respuesta trae `mfa_required`, un `mfa_token` y `expires_in`
-(cinco minutos), y no se fijan cookies. El cliente lo completa en
-`POST /api/v1/auth/mfa/verify` con el token y el código, y la respuesta es el
-par de tokens - más el destino del enlace mágico, cuando el desafío vino de
-uno.
-
-El token de desafío prueba el paso de la contraseña y nada más: no puede
-llamar a la API como una sesión, y un cambio de contraseña desde que se emitió
-lo invalida. Un código de recuperación también completa el paso, y se gasta
-al hacerlo; el gasto queda auditado, así el titular de la cuenta puede ver
-que se usó un código.
-
-El secreto queda sellado en la bóveda bajo el ámbito propio de la cuenta, y
-de los códigos de recuperación solo se guardan resúmenes - una simple lectura
-de la base de datos no entrega ninguno. La configuración es por cuenta, no
-por despliegue: si el despliegue la exige es una decisión de política del
-operador, no de este mecanismo. El inicio de sesión a través de un
-autenticador externo - un proveedor OAuth, o Kerberos - se autentica allí, y
-depende de la propia política de segundo factor de ese proveedor.
 
 ### Sesiones y revocación { #sessions-and-revocation }
 
@@ -436,8 +394,6 @@ siempre false, y también para una clave de API. Cuando es true, no llames a
 `GET /api/v1/conversations/{id}/transcript` lee una de las conversaciones de
 quien emitió la clave turno a turno, con las herramientas que llamó cada turno y
 lo que costó, para una clave con `runs:view`.
-La ruta paginada `GET /api/v1/conversations/{id}/messages` excluye por defecto las
-respuestas de hilos de salas de proyecto. Usa `top_level_only=false` para incluirlas.
 
 !!! info "Un llamante de la API no puede esquivar el governance"
 
@@ -600,6 +556,27 @@ Para quienes ya usan la API, `error.details.problems` conserva también `field`,
 de la versión publicada actual o del borrador para `"mode": "test"`. Se aplica
 igual por WebSocket y MCP y cuando llama otro workflow.
 
+Los campos **file** y **files** de un trigger reciben archivos subidos con el inicio.
+`POST /api/v1/workflow-runs/with-files` es multipart: `start` es el cuerpo JSON de arriba
+como texto, y cada parte `files` tiene una parte `fields` que nombra su campo, en el mismo
+orden.
+
+Un campo `file` recibe uno, un campo `files` hasta 20. Cada archivo es un
+documento, una hoja de cálculo, texto o una imagen de hasta `MAX_UPLOAD_SIZE_MB`, en
+total como mucho `WORKFLOW_RUN_MAX_FILE_BYTES` (`413 FILE_QUOTA_EXCEEDED`), y pasa a ser
+uno de los archivos propios del run, que la retención de runs elimina con ellos. Un
+archivo para un campo que no recibe ninguno, o uno de más, responde
+`422 WORKFLOW_RUN_INPUT_INVALID`; una referencia escrita en `input` para un campo de
+archivo se rechaza con `file_not_supplied`.
+
+```bash
+curl -X POST "$BASE/api/v1/workflow-runs/with-files" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Organization-Id: $ORG_ID" \
+  -F "start={\"workflow_id\": \"$WORKFLOW_ID\", \"input\": {\"brief\": \"Quote it\"}}" \
+  -F "fields=contract" -F "files=@contract.pdf"
+```
+
 `deadline_seconds` (hasta
 treinta días) fija un plazo que se comprueba cada vez que un nodo va a
 despacharse: el primer nodo pendiente tras cumplirse hace fallar el run con
@@ -740,7 +717,7 @@ curl -X POST "$WEBHOOK_URL" \
 Responde `202` con `{"run_id": ..., "duplicate": false}` en cuanto el run queda
 admitido, sin esperar nunca al run en sí. Un id de entrega ya admitido responde
 `"duplicate": true` con el id del primer run, igual que la misma solicitud firmada con
-otro id, por mucho tiempo que pase antes de repetirla. Una firma que no se verifica es un
+otro id en 24 horas. Una firma que no se verifica es un
 `403`, una entrega sin id o con un cuerpo que no es un objeto JSON un `400`, y un
 webhook pausado o desconocido un `404`.
 

@@ -2,7 +2,7 @@
 title: Projekte
 seo_title: Projekte - gemeinsame Dateien und Anweisungen
 description: Ein Projekt gibt laufender Arbeit einen Container mit Dateien und eine Reihe von Anweisungen, die jeder Chat darin teilt, egal welcher Agent antwortet.
-source_sha: "a7d36f523439"
+source_sha: "abc23bedee41"
 ---
 
 # Projekte { #projects }
@@ -254,8 +254,9 @@ geschrieben wird.
 Ein Projekt öffnet sich auf **Dateien**. Dateien lassen sich auch irgendwo auf
 dem Tab ablegen, und jede zeigt beim Hochladen ihren Fortschritt; ein leeres
 Projekt ist ein Ort, die ersten abzulegen. **Chats** ist eine Tabelle der Chats
-des Projekts, und **Apps** die Apps, die ein Run in einem davon veröffentlicht
-hat - die, die der Leser öffnen darf. **Anweisungen** werden in Markdown mit
+des Projekts, **Apps** die Apps, die ein Run in einem davon veröffentlicht
+hat - die, die der Leser öffnen darf -, und [**Workflow runs**](#workflow-runs)
+die Arbeit, die über eine App für dieses Projekt getan wurde. **Anweisungen** werden in Markdown mit
 Quelltext und Vorschau bearbeitet, wie die eines Agents im Agent Builder, über
 Name, Beschreibung und Standard-Agent des Projekts.
 
@@ -265,6 +266,30 @@ Die Desktop-Konsole leitet Datei-Drags an dieselben Ziele wie die Web-App weiter
 Drop auf eine Datei verwendet deren Ordner; freie Flächen beider Bereiche verwenden
 das Projektverzeichnis. Blobby und das Dock behalten ihre eigene Übergabe an den
 Chat.
+
+## Workflow runs { #workflow-runs }
+
+Arbeit, die über eine App in einer Aufgabe dieses Projekts getan wurde - einer
+[App-Aufgabe](artifacts.md#app-tasks) -, steht unter **Workflow runs**, die neueste
+Aktivität zuerst, mit der App, der Person, die die Aufgabe begonnen hat, und ihrem
+Status. Eingrenzen lässt sich nach Status, nach Workflow und nach den Tagen, an denen
+die Aufgabe aktiv war.
+
+Öffnen Sie eine Aufgabe, um jeden ihrer Runs zu sehen, mit Workflow, Status, wer ihn
+wann gestartet hat, einer Wiederholung als solcher markiert und der ersten Zeile eines
+Fehlers.
+
+Ein Run, dessen Ergebnisse nicht gespeichert werden konnten, sagt warum, und
+**Save again** speichert sie als die Person, die es drückt, wenn sie das Projekt nutzen
+darf. Darunter stehen die Dateien, die sie bekam, wie viele Antworten die Seite
+gespeichert hat, und was die Runs geliefert haben, jeweils als eigene Datei des Projekts
+geöffnet. **Open in** führt zurück zur App mit der offenen Aufgabe. Ihr Ersteller oder
+wer das Projekt bearbeiten darf, kann sie löschen: Verlauf und Antworten verschwinden,
+die Dateien im Projektordner bleiben.
+
+Nur Aufgaben dieses Projekts werden aufgeführt: nie die persönliche Aufgabe eines
+Mitglieds und nie Arbeit für ein anderes Projekt, die dieselbe App oder denselben
+Workflow nutzte. Wer das Projekt ansehen darf, liest den Tab.
 
 ## Graphansicht { #graph-view }
 
@@ -369,161 +394,22 @@ mehrere gearbeitet haben, sagt, wer was gefragt hat. Umbenennen, Archivieren und
 Löschen bleibt bei der Person, die den Chat begonnen hat. Auf dem Tab **Chats**
 sagt jede Zeile, wessen Chat es ist, welche Agents darin antworten, wann sich
 zuletzt etwas getan hat oder wer gerade darin arbeitet, und wer ihn geöffnet hat - die letzten Gesichter, alle Namen beim Darüberfahren; wer ihn gerade
-offen hat, steht vorn, mit einem grünen Punkt. Ein Chat außerhalb eines Projekts
-beginnt privat. Sein Eigentümer kann ausdrücklich Personen oder Agents hinzufügen
-und die bestehende Unterhaltung ohne Verlust ihres Verlaufs in einen gemeinsamen
-Raum umwandeln.
+offen hat, steht vorn, mit einem grünen Punkt. Ein Chat
+außerhalb eines Projekts bleibt bei seinem Autor, wie überall sonst in der Konsole.
 
 Ein Chat eines Projekts wird nicht für sich geteilt, weder per Link noch mit einer
 Person: Gelesen wird er über das Projekt, also teile das Projekt.
 
-## Teamräume { #team-rooms }
-
-Wähle auf dem Tab **Chats** eines Projekts **Neuer Teamraum (New team room)**,
-um eine leere gemeinsame Unterhaltung anzulegen. In der Hauptkonsole zeigen
-Projektchats einen Raumkopf mit der Zielgruppe des Projekts und den anwesenden
-Personen, auch wenn du allein dort bist. **Teilen (Share)** verwaltet den
-Projektzugriff; ein Teilnehmer mit Leserecht kann den Verlauf verfolgen, aber
-keine Nachrichten senden.
-
-Gib `@` ein und wähle eine Person oder einen Agenten aus, um sie zu erwähnen.
-Personen werden benachrichtigt; jeder ausgewählte Agent erhält eine eigene Antwort
-in der Raumwarteschlange auf dieselbe menschliche Nachricht. Ähnliche Anzeigenamen
-bleiben getrennte Optionen. Einen Namen ohne Auswahl eines Vorschlags einzugeben,
-bestimmt keinen antwortenden Agenten. Nachrichten und Antworten zeigen ihren
-Absender; **Antworten (Reply)** übernimmt ein Zitat in die Nachricht und den
-Kontext des Agenten.
-
-Öffne die Teilnehmerliste, um einen berechtigten Agenten hinzuzufügen, bevor du ihn
-erwähnst. Die Projektfreigabe bestimmt weiterhin, welche Personen lesen oder
-schreiben dürfen; die Raum-Mitgliedschaft kann niemandem Projektzugriff gewähren.
-Agents reagieren standardmäßig nur auf Erwähnungen. Ein Raum-Manager kann
-automatische Antworten für ausgewählte Agents aktivieren; eine Nachricht ohne
-Erwähnung kann dann bis zu vier dieser Agents erreichen. Erwähnungen, die nur
-Personen nennen, rufen diese Agents nicht auf.
-
-Die Chat-Seitenleiste bietet auch Räume außerhalb eines Projekts. Erstelle einen
-privaten oder organisationsweit sichtbaren Raum oder tritt einem bestehenden
-öffentlichen Raum bei, bevor du dort schreibst. Eine Person zu einem bestehenden
-Agent-Chat hinzuzufügen, wandelt ihn an Ort und Stelle um. Die Bestätigung erklärt,
-dass der neue Teilnehmer den gespeicherten Verlauf lesen kann. Laufende private
-Arbeit muss vor dieser Umwandlung abgeschlossen oder abgebrochen werden.
-
-Agent-Anfragen kommen in eine dauerhafte Warteschlange pro Raum. Ein Run, der auf
-eine Genehmigung oder Antwort wartet, behält seinen Platz bis zur Klärung. Du
-kannst deine eigene Anfrage abbrechen, solange sie wartet. Die aktuellen Projekt-
-und Agent-Berechtigungen des Auftraggebers werden beim Start und beim Fortsetzen
-erneut geprüft. Eine Folgefrage sieht frühere Nachrichten und fertige Antworten
-auf vorherige Anfragen, ohne später gestellte Fragen zu lesen.
-
-Die Warteschlange zeigt den gespeicherten Status und aktualisiert sich nach einer
-erneuten Verbindung. Ist das Ergebnis des Sendens unklar, wiederhole die wartende
-Nachricht mit derselben Identität. Eine unterbrochene Agent-Anfrage wird nicht
-automatisch neu gestartet; prüfe den gespeicherten Run vor einer neuen Anfrage.
-
-Hänge bis zu zehn Dateien direkt an eine Raumnachricht an, mit oder ohne
-Beschriftung. Es gelten die vorhandenen Upload-Typ- und Größenlimits. Dieselben
-Anhänge erreichen jeden ausgewählten antwortenden Agenten; bei einem erneuten
-Sendeversuch werden sie nicht noch einmal angehängt. Der Tab **Dateien (Files)**
-des Projekts bleibt der gemeinsame Workspace für länger benötigtes
-Referenzmaterial. Raum-Antworten kommen von veröffentlichten, cloud-kompatiblen
-Agents; Desktop- und persönliche Sandbox-Agents benötigen weiterhin ihren
-gerätespezifischen Chat-Ablauf.
-
-Mit der Reaktionssteuerung an einer gespeicherten Nachricht einer Person oder eines
-Agents kannst du dein Emoji hinzufügen oder entfernen. Die Zähler fassen die
-Reaktionen aller zusammen; deine eigene Auswahl bleibt markiert. Pro Nachricht
-sind bis zu zwanzig verschiedene Emoji möglich.
-
-### Seitenthreads { #side-threads }
-
-Wähle **Im Thread antworten (Reply in thread)** an einer gespeicherten Raumnachricht, um ihren Thread zu
-öffnen. Die Seitenansicht zeigt die ursprüngliche Nachricht über den Antworten;
-die Antwortanzahl im Raum öffnet die Diskussion erneut. Die Adresse enthält Raum
-und Thread, sodass ein Link oder Neuladen zur gleichen Diskussion führt. Auf einem
-schmalen Bildschirm nutzt der Thread die verfügbare Breite. **Antworten (Reply)**
-fügt weiterhin ein Zitat innerhalb der aktuellen Diskussion hinzu.
-
-Ein Thread hat dieselbe Zielgruppe und dieselben Schreibrechte wie sein Raum.
-Das Öffnen fordert keine Agent-Antwort an. Wähle einen Agenten mit `@`, um eine
-Antwort anzufordern, oder erwähne nur Personen, um mit ihnen zu sprechen. Die
-Antwort gehört zu diesem Thread, auch wenn der Run nach einer Frage oder
-Genehmigung fortgesetzt wird. Hauptraum und Threads teilen eine Warteschlange für
-Agent-Anfragen; ein wartender Run hält spätere Anfragen in der Warteschlange.
-
-Ohne ausgewählten Kontextbereich haben die ursprüngliche Nachricht und die
-Antworten des Threads Vorrang. Freier Platz im Verlauf kann ältere Nachrichten
-des Hauptraums vor der ursprünglichen Nachricht aufnehmen. Antworten anderer
-Threads und spätere Nachrichten des Hauptraums sind ausgeschlossen.
-Projektanweisungen, gemeinsame Dateien und Projektwissen gelten weiterhin.
-Zitate im Thread beziehen sich auf dessen ursprüngliche Nachricht oder eine Antwort darin.
-
-Pläne und offene Schritte gehören zum jeweiligen Run. Beim Fortsetzen bleiben sie
-erhalten; eine separate Agent-Anfrage im Thread beginnt mit einem neuen Plan.
-
-Der Thread-Starter und Personen, die antworten, folgen dem Thread standardmäßig.
-Mit explizitem Folgen oder Entfolgen steuerst du Benachrichtigungen zu Antworten;
-eine direkte `@`-Erwähnung benachrichtigt dich weiterhin. Das Lesen des Hauptraums
-markiert ungelesene Thread-Antworten nicht als gelesen. Der Raum zeigt die Zahl
-ungelesener Antworten neben der Thread-Zusammenfassung; beim Öffnen eines Threads
-werden nur tatsächlich angesehene Antworten als gelesen markiert.
-
-Der Thread-Starter oder ein Raum-Manager kann einen Thread schließen oder
-archivieren. Eine Antwort öffnet einen geschlossenen Thread wieder. Ein
-archivierter Thread ist schreibgeschützt; beim Wiederherstellen kehrt er zu seinem
-vorherigen offenen oder geschlossenen Zustand zurück. Diese Aktionen bewahren die
-ursprünglichen Nachrichten und Antworten.
-
-Jede Diskussion behält ihren Entwurf und einen ausstehenden Wiederholungsversuch,
-während du in der aktuellen Sitzung zwischen Threads wechselst. Kehre zur
-ursprünglichen Diskussion zurück, um eine ungewisse Sendung mit derselben
-Identität zu wiederholen; die Auswahl eines anderen Threads leitet sie nicht um.
-Ein Konto- oder Organisationswechsel löscht diese Entwürfe.
-
-Wird der Chat aus seinem Projekt entfernt, bleiben bestehende Threads für alle
-lesbar, die weiterhin auf diesen Chat zugreifen dürfen. Thread-Antworten sind
-schreibgeschützt, sofern der Eigentümer den Chat nicht ausdrücklich in einen
-eigenständigen Raum umwandelt. Die frühere Projektmitgliedschaft allein gewährt
-keinen Zugriff mehr.
-
-### Ausgewählter Thread-Kontext { #selected-thread-context }
-
-Wähle **Kontext auswählen (Select context)**, um die erste und die letzte gespeicherte
-Nachricht für einen neuen Thread festzulegen. Vor dem Erstellen kannst du einzelne
-Nachrichten ausschließen. Die Auswahl umfasst 1–500 Nachrichten in Verlaufsreihenfolge;
-der neue Thread öffnet mit eigenem Titel und zeigt den ausgewählten Kontext getrennt
-von den Antworten. Das Erstellen löst keine Agent-Antwort aus.
-
-**In Thread verschieben (Move into thread)** verschiebt die ausgewählten Nachrichten
-aus der Haupt-Zeitleiste und hinterlässt einen Titel mit Anzahl, der zum Thread
-zurückführt. **Zurück in den Raum (Return to room)** stellt nur die verschobenen
-Nachrichten wieder her; Antworten bleiben im Thread. Identitäten, Autoren, Anhänge,
-Reaktionen und ursprüngliche Reihenfolge bleiben erhalten. Eine verschobene Auswahl
-kannst du direkt bearbeiten: Der alte Bereich kehrt zurück und der neue wird
-gemeinsam verschoben.
-
-Wähle einen anderen Quellraum, um dessen Nachrichten zu referenzieren, ohne sie zu
-verschieben. Die Quelle muss in derselben Organisation liegen und für alle aktuellen
-Leser des Zielraums lesbar sein. Private Quellen und Projektquellen erfordern
-zusätzlich kompatible Agent-Mitgliedschaft. Ein Zielraum mit öffentlichem Freigabelink
-kann keinen Kontext importieren. Der Zugriff wird beim Lesen des Kontexts und vor der
-Nutzung durch einen Agenten erneut geprüft.
-
-Leser müssen auf jede verknüpfte Quelle zugreifen können, um den Zielraum, seine
-Dateien oder seine Suchergebnisse zu öffnen. Das Teilen des Zielraums teilt nicht die
-Quelle. Öffentliche Links und Forks mit importiertem Kontext sind nicht verfügbar.
-Sobald der Kontext für eine Anfrage oder Antwort genutzt wurde, bleiben seine Quelle
-und seine Thread-Markierung bestehen, auch wenn Antworten gelöscht werden; du kannst
-die Auswahl innerhalb dieser Quelle weiterhin bearbeiten. Antworten erscheinen nach
-dem Speichern und einer erneuten Zugriffsprüfung, nicht als Stream von
-quellenabgeleitetem Text.
-
-Der Thread-Starter oder ein Raum-Manager kann den Kontext ändern, solange beide
-Räume inaktiv sind. Schließe zuvor wartende, laufende oder pausierte Arbeit ab.
-Archivierte Threads sind schreibgeschützt, und eine Auswahl, die einen anderen
-Thread enthält, kann nicht verschoben werden. Enthaltener Kontext erhöht weder die
-Antwort- noch die Ungelesen-Zähler. Ausschlüsse bleiben aus dem ausgewählten Verlauf
-des Agenten heraus, auch aus automatischen Zitaten.
+**Gemeinsam in einem Chat arbeiten.** In einem Chat eines Projekts können mehrere
+Personen zugleich sein. Eine Leiste über dem Verlauf zeigt, wer ihn noch geöffnet
+hat, und sein Besitzer kann von dort jemanden einladen. Während jemand schreibt,
+sehen die anderen über dem Eingabefeld sein Gesicht und „Anna schreibt“. Eine
+Frage, die eine von ihnen stellt, und die Antwort des Agent erscheinen bei allen im Chat, während sie
+geschrieben werden. **Antworten** bei einer beliebigen Nachricht zitiert sie über
+dem Eingabefeld, und die Antwort trägt das Zitat - auf dem Bildschirm und zum
+Agent, der die Nachricht jeder Person unter ihrem Namen liest und weiß, dass im
+Chat mehrere Personen sein können, sodass er weiß, wer was gefragt hat und worauf
+sich „ja, mach das“ bezieht.
 
 ## Ein Projekt löschen { #deleting-a-project }
 
@@ -550,7 +436,7 @@ mit ihm.
 
 Wähle auf der Projektseite **Projekt auf Kurs halten**. Wähle einen veröffentlichten Agenten, den du bearbeiten darfst, prüfe Ressourcen und verbundene Konten, benenne den neuen Agenten und die Aufgabentabelle, wähle das Intervall und bestätige ausdrücklich die Veröffentlichung und den Start. Es entstehen eine private Kopie des Agenten, eine Aufgabentabelle (privat, sofern du nicht die Organisation als Zielgruppe wählst), gespeicherte Ansichten für alle Aufgaben, Board, offene Aufgaben und Blockaden sowie eine an die neue Version gebundene Routine. Der ursprüngliche Agent bleibt unverändert.
 
-Die Routine handelt als du im Projekt und berichtet in dessen Unterhaltung. Sie liest Aufgaben, prüft Fortschritte anhand der genehmigten Quellen, aktualisiert nächste Schritte und meldet Blockaden und Fristen. Externe Nachrichten benötigen weiterhin die übliche Autorisierung. Neue Quellen, eine erneute Kontozustimmung oder ein ersetzter Projektarbeitsbereich verlangen eine neue Quellenprüfung. Verlorener Projektzugriff stoppt weitere Werkzeuge; wartende Projektbenachrichtigungen prüfen den aktuellen Zugriff des Empfängers erneut. Ein identischer Wiederholungsversuch verwendet vorhandene Ressourcen. Intervall und Quellen verwaltest du unter Routinen; die Tabelle öffnest du auf der Projektseite.
+Die Routine handelt als du im Projekt und berichtet in dessen Unterhaltung. Sie liest Aufgaben, prüft Fortschritte anhand der genehmigten Quellen, aktualisiert nächste Schritte und meldet Blockaden und Fristen. Externe Nachrichten benötigen weiterhin die übliche Autorisierung. Neue Quellen, eine erneute Kontozustimmung oder ein ersetzter Projektarbeitsbereich verlangen eine neue Zugriffsprüfung. Verlorener Projektzugriff stoppt weitere Werkzeuge; wartende Projektbenachrichtigungen prüfen den aktuellen Zugriff des Empfängers erneut. Ein identischer Wiederholungsversuch verwendet vorhandene Ressourcen. Intervall und Zugriffsprüfung verwaltest du unter Routinen; die Tabelle öffnest du auf der Projektseite.
 
 Eine geplante Unterhaltung ohne Eigentümer in einem Projekt kann von Personen mit Bearbeitungsrecht für dieses Projekt umbenannt, archiviert oder gelöscht werden. Von einer anderen Person gestartete Chats bleiben unter deren Verwaltung.
 

@@ -1,5 +1,5 @@
 ---
-source_sha: "1c3891c8286e"
+source_sha: "66361fa2c773"
 ---
 
 # Lizenzen und Drittanbieter-Hinweise { #licences-and-third-party-notices }
@@ -15,16 +15,13 @@ source_sha: "1c3891c8286e"
     wurden geprüft und abgeschlossen - die AGPL-Komponente, die einen eigenen
     Abschnitt hat, und das Redis-Image, das ersetzt wurde.
 
-Der AgenticOS-Kern steht unter Apache-2.0 (`LICENSE`, `NOTICE`). Die separate
-WhatsApp-Bridge in `integrations/whatsapp-bridge/` ist die einzige Ausnahme im
-Projektcode; sie steht unter GPL-3.0-only und hat eine eigene `LICENSE` und
-`NOTICE`. Sie gehört nicht zu den hier beschriebenen Backend- oder Frontend-
-Images. Was ein Deployment tatsächlich ausführt, ist dieser Code plus rund
-fünfhundert Drittanbieter-Pakete, zwei Debian-basierte Images, eine Handvoll Fonts
-und Icons sowie alle Dienste und Modelle, die das Deployment anbindet. Diese Seite
-ist die Prüfung all dessen: was im Umfang liegt, wie das Inventar entsteht, was
-jede Lizenzfamilie verlangt und wie das beantwortet wird, und was zu tun ist, wenn
-sich eine Abhängigkeit oder ein Modell ändert.
+AgenticOS selbst ist Apache-2.0 (`LICENSE`, `NOTICE`). Was ein Deployment
+tatsächlich ausführt, ist dieser Code plus rund fünfhundert Drittanbieter-Pakete,
+zwei Debian-basierte Images, eine Handvoll Fonts und Icons sowie alle Dienste und
+Modelle, die das Deployment anbindet. Diese Seite ist die Prüfung all dessen: was
+im Umfang liegt, wie das Inventar entsteht, was jede Lizenzfamilie verlangt und
+wie das beantwortet wird, und was zu tun ist, wenn sich eine Abhängigkeit oder ein
+Modell ändert.
 
 ## Was im Umfang liegt { #what-is-in-scope }
 
@@ -44,11 +41,12 @@ den Notices. Build-Werkzeuge, die in einer Builder-Stage laufen und in der
 finalen Schicht fehlen, etwa `uv`, sind in `licenses/components.toml` als nicht
 ausgeliefert festgehalten.
 
-Die optionalen Extras `kerberos` und `mirage` fehlen in den veröffentlichten
-Images, daher lassen die Notices sie aus. Das Backend-Image enthält `browser`. Wer ein Image mit
-`EXTRAS` baut, liefert auch diese Pakete aus, unter ihren eigenen Lizenzen. Das
-Extra `mirage` bringt [Mirage](https://github.com/strukto-ai/mirage) (Apache-2.0)
-und die Dienst-Clients mit, die seine Backends nutzen.
+Das veröffentlichte Backend enthält `browser` und [Mirage](https://github.com/strukto-ai/mirage)
+mit dem Extra `email` für IMAP (Apache-2.0). Diese Produktionsabhängigkeiten sind
+in den Notices enthalten. Das optionale Extra `kerberos` und zusätzliche
+Dienst-Clients des vollständigen Extras `mirage` fehlen in den veröffentlichten
+Images. Wer mit diesen `EXTRAS` baut, liefert zusätzliche Pakete unter deren
+eigenen Lizenzen aus.
 
 ## Das Inventar { #the-inventory }
 

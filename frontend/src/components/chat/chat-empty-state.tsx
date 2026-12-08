@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useLocalClock } from "@/hooks/use-local-clock";
 
 import {
@@ -79,6 +80,7 @@ interface ChatEmptyStateProps {
   showSuggestions?: boolean;
   showGreeting?: boolean;
   showDiscoveryHints?: boolean;
+  notice?: ReactNode;
 }
 
 export function ChatEmptyState({
@@ -87,6 +89,7 @@ export function ChatEmptyState({
   showSuggestions = true,
   showGreeting = true,
   showDiscoveryHints = true,
+  notice,
 }: ChatEmptyStateProps) {
   // Whoever will answer, so the page opens on them rather than on a generic
   // sparkle and a line about streaming and tool calls. The list is the one the
@@ -116,6 +119,7 @@ export function ChatEmptyState({
       showSuggestions={showSuggestions}
       showGreeting={showGreeting}
       showDiscoveryHints={showDiscoveryHints}
+      notice={notice}
       onPick={onPick}
     />
   );
@@ -137,6 +141,7 @@ function Welcome({
   showSuggestions,
   showGreeting,
   showDiscoveryHints,
+  notice,
 }: WelcomeProps) {
   const t = useTranslations("chat.empty");
   const th = useTranslations("workspaceHome");
@@ -212,5 +217,46 @@ function Welcome({
         onPick={onPick}
       />
     </div>
+      notice={notice}
+      loading={loading}
+      suggestionsSlot={suggestionsSlot}
+      mark={
+        agent ? (
+          <AgentAvatar
+            agentId={agent.id}
+            slug={agent.slug}
+            hasAvatar={agent.has_avatar}
+            colorSlot={agent.avatar_color}
+            size="lg"
+            alive
+          />
+        ) : loading ? (
+          <Skeleton className="size-14 rounded-full" data-testid="welcome-agent-loading" />
+        ) : (
+          <WelcomeIcon icon={Sparkles} />
+        )
+      }
+      title={
+        hour === null
+          ? ""
+          : firstName
+            ? t(greetingKey(hour), { name: firstName })
+            : t("greetingAnonymous")
+      }
+      lead={
+        isStarter ? (
+          th("lead")
+        ) : agent ? (
+          <>
+            <span className="text-foreground font-medium">{agent.name}</span>
+            {description ? ` · ${description}` : ""}
+          </>
+        ) : (
+          t("lead")
+        )
+      }
+      suggestions={suggestions}
+      onPick={onPick}
+    />
   );
 }

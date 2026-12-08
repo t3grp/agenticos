@@ -1,9 +1,6 @@
 ---
-source_sha: "ef2bff0c583c"
+source_sha: "2072e15f3de9"
 ---
-
----
-source_sha: "1546de1333c1"---
 
 # Workflow-Knoten { #workflow-nodes }
 
@@ -56,7 +53,7 @@ hat, und nennt die Oberfläche in `triggered_by`.
 ::: app.workflows.contracts.io.WorkflowInputPayload
 
 Seine **Eingabefelder** machen die Eingabe zu einem Vertrag. Ein Feld hat einen
-Namen, einen Typ - Text, Liste von Texten, Zahl, ganze Zahl, ja oder nein, Datum oder Auswahl - und ob
+Namen, einen Typ - Text, Liste von Texten, Zahl, ganze Zahl, ja oder nein, Datum, Auswahl, Datei oder Dateien - und ob
 es Pflicht ist. Ohne Felder und ohne Schema nimmt ein Run jedes JSON-Objekt. Mit Feldern fragt
 **Start a run** jedes beim Namen ab, ein Run, dessen Eingabe eines fehlt, eines vom
 falschen Typ oder ein nicht deklariertes sendet, wird vor dem Start mit
@@ -74,6 +71,18 @@ Das Formular entfernt Leerraum an beiden Enden jeder Zeile und überspringt leer
 Eine leere Pflichtliste benötigt einen Eintrag; eine leere optionale Liste wird weggelassen. API-Werte
 bleiben exakt erhalten, einschließlich Leerraum und leerer Zeichenfolgen. Derselbe Feldtyp
 ist bei den Triggern Manual, Form und Called by a workflow verfügbar.
+
+**Datei** (`file`) und **Dateien** (`files`, bis zu 20) nehmen Dateien an, die eine
+[App-Aufgabe](../artifacts.md#app-tasks) liefert, oder Dateien, die beim Start des Runs
+hochgeladen werden: **Start a run** und **Test draft** fragen sie von der Festplatte ab,
+und die API nimmt sie über
+[`POST /api/v1/workflow-runs/with-files`](../api.md#running-a-workflow) an. Spätere
+Schritte lesen jede als Dateiverweis - `{kind, file_id, content_type, byte_size}` -, den
+Datei- und Agent-Schritte öffnen. Eine hochgeladene Datei wird eine der eigenen Dateien
+des Runs, sodass die Run-Aufbewahrung sie entfernt. Ein von Hand in die Eingabe
+geschriebener Verweis wird mit `file_not_supplied` abgewiesen, bevor der Run existiert.
+Eine Wiederholung und ein Workflow, den der Run aufruft, bekommen dieselben Dateien. Ein
+Form-Trigger kann sie nicht deklarieren.
 
 ::: app.workflows.contracts.fields.InputField
 
@@ -158,27 +167,20 @@ Schema-Objekt, bleibt die bisherige untypisierte JSON-Objekteingabe erhalten.
 Rohe Schemas sind bei der Veröffentlichung auf 256 KiB begrenzt. Vor dem
 Annehmen eines Runs muss die als JSON serialisierte Validierungsanfrage mit
 Schema und Eingabe in 1 MiB passen. Die Validierung läuft in einem isolierten
-Prozess. Der Prozess importiert den Validator und meldet innerhalb einer
-Startfrist von zehn Sekunden, dass er bereit ist; danach begrenzt eine Frist von
-zwei Sekunden allein die Auswertung und die Kommunikation, sodass ein langsamer
-Host die Auswertungszeit nicht verkürzt. Jede
+Prozess mit einer Frist von zwei Sekunden einschließlich Prozessstart. Jede
 Ereignisschleife der API oder eines Workers erlaubt höchstens zwei gleichzeitige
 Validierungen; sind beide Plätze belegt, wird der Run sofort mit `429` abgelehnt.
 Bestehende Verträge mit einfachen Feldern werden weiterhin ohne separaten
 Prozess validiert.
 
-Linux erzwingt zusätzlich ein Adressraumlimit von 256 MiB und ein CPU-Limit, das Start und Auswertung zusammen abdeckt.
+Linux erzwingt zusätzlich ein Adressraumlimit von 256 MiB und ein CPU-Limit.
 Bei nativer Entwicklung unter macOS bleiben CPU- und Zeitlimits bestehen, aber
 kein Adressraumlimit, da Darwin `RLIMIT_AS` nicht unterstützt.
 
 Eine Zeitüberschreitung, Speichermangel im Validator oder ein Größenlimit des Validierungsprotokolls lehnt
 den Run mit `422 WORKFLOW_RUN_INPUT_INVALID` ab; `error.details.fields` nennt
 `input`, und der Problemtyp `type` im bisherigen Format ist `validation_limit`.
-
-Ein Validator, der innerhalb der Startfrist nicht bereit ist, liefert dasselbe
-`503` mit dem Grund `start_timeout`; ein Prozess, der nicht gestartet werden kann
-oder vor der Bereitschaft endet oder falsche Angaben macht, verwendet den Grund
-`not_started` oder `start_failed`. Ein späterer abnormaler Prozessabbruch (auch durch
+Ein Fehler beim Starten des Validators, ein abnormaler Prozessabbruch (auch durch
 ein Ressourcenlimit des Betriebssystems) oder eine ungültige Ausgabe liefert
 `503 WORKFLOW_INPUT_VALIDATION_UNAVAILABLE`. Beide Ablehnungen legen keinen Run
 an. Diagnosen sind auf 50 Einträge und 4 KiB UTF-8-JSON begrenzt. Wird eine Grenze
@@ -1078,9 +1080,12 @@ Tab **Approvals** unter Activity oder über `GET /api/v1/workflow-approvals`.
 `approvers` und `approver_groups` nennen, wer entscheiden darf: diese Personen und
 die Gruppenmitglieder mit `approvals:decide`
 ([Genehmigungsgruppen](../governance.md#approval-groups)). Sie werden in der App
-benachrichtigt. Sind beide leer, darf jeder mit `approvals:decide` entscheiden,
-und alle diese Personen werden benachrichtigt. Die Anfrage steht außerdem oben im Inbox aller, die sie
-entscheiden dürfen. Nach `timeout_hours`
+benachrichtigt. Sind beide Listen leer, erhält das aktive Mitglied, das den Run
+gestartet hat, die Anfrage. Bei einem unbeaufsichtigten Run erhält sie der aktive
+Workflow-Eigentümer. Ist niemand von beiden verfügbar, geht sie an Mitglieder
+mit `approvals:decide`. Persönlich zugewiesene Anfragen können in einer
+angemeldeten Sitzung entschieden werden und stehen oben im Inbox.
+Nach `timeout_hours`
 läuft die Anfrage ab, und der Schritt geht über `rejected` mit
 `decision: "expired"` weiter. Einen Run abzubrechen bricht seine Anfragen ab, ebenso der Abbruch eines Workflows, der diesen Run aufgerufen hat.
 Jeder Lauf des Schritts fragt einmal, sodass eine Wiederholung oder eine
@@ -1406,76 +1411,6 @@ Port, und ein `logic.merge` kann die Zweige wieder zusammenführen.
 ::: app.workflows.nodes.table_create._handler.TableCreateConfig
 
 ::: app.workflows.nodes.table_create._handler.TableCreatedOutput
-
-## Asset { #asset-input }
-
-`asset.input@1` prüft ein Bild, eine Audioaufnahme oder ein Video, das der Run
-lesen darf. Binden Sie `file` an einen zugelassenen oder erzeugten `FileRef`.
-Ein Dateiname, eine beliebige URL oder eine nicht importierte Datei eines
-anderen Runs wird abgewiesen. Die Ausgabe behält dieselbe dauerhafte
-Dateireferenz und ergänzt aus den Bytes geprüfte Metadaten.
-
-::: app.workflows.nodes.asset_input._handler.AssetInputConfig
-
-::: app.workflows.nodes.asset_input._handler.AssetInput
-
-::: app.workflows.nodes.asset_input._handler.AssetOutput
-
-Akzeptiert werden statische PNG-, JPEG-, WebP- und GIF-Bilder; WAV-, FLAC-,
-MP3- und erkanntes Ogg-Audio sowie MP4 oder WebM mit einem Videostream und
-optionalem Audio. Animierte Bilder, nicht unterstützte Medien, fehlende Dateien
-und abweichende Typ- oder Größenangaben führen zu kontrollierten Fehlern.
-`required_input_name` verlangt optional dieselbe Referenz in der Run-Eingabe.
-Byte-, Pixel- und Dauergrenzen gelten für den tatsächlichen Inhalt.
-
-`WORKFLOW_ASSET_INPUT_ENABLED` ist standardmäßig false. Deaktivierte
-Installationen behalten Definition und gespeicherte Ausgaben, blenden den
-Schritt in der Palette aus und verweigern neue Ausführung. Audio- und
-Videoprüfung benötigen das im Backend-Image enthaltene `ffprobe`. Der Schritt
-ruft weder Anbieter noch Modell auf.
-
-## Bild generieren { #image-generate }
-
-`image.generate@1` erhält einen `prompt` und optional eine berechtigte
-`reference_image`-Datei. Anbieter, Modell und Optionen müssen im
-Workflow-Katalog zugelassen sein; OpenAI akzeptiert zunächst nur Text. Wählen
-Sie einen Organisations-API-Schlüssel mit zum Anbieter passendem Zweck.
-`WORKFLOW_IMAGE_GENERATION_ENABLED` ist standardmäßig false.
-
-::: app.workflows.nodes._media_config.ImageGenerateConfig
-
-::: app.workflows.nodes._media_config.MediaGenerateInput
-
-::: app.workflows.nodes._media_config.ImageGenerationOutput
-
-Dieser schreibende Schritt verbraucht Budget und deklariert
-`retry_guarantee=none`. Seine dauerhafte Operation reserviert Kosten und Bytes
-vor genau einer Anbieteranfrage. Die veröffentlichte Ausgabe ist eine geprüfte
-Run-Datei samt Beleg, der angefallene Kosten von der offenen Reservierung
-trennt. Wiederherstellung liefert die ursprüngliche gespeicherte Ausgabe;
-eine unbekannte Übermittlung wird nicht still zu einer zweiten Anfrage. Siehe
-[Medienreservierungen und Wiederaufnahme](../workflows.md#media-reservations).
-
-## Video generieren { #video-generate }
-
-`video.generate@1` nutzt dieselbe Prompt-/Referenzbildeingabe und dieselben
-Schlüsselregeln. Der Katalog liefert unterstützte Auflösung, Seitenverhältnis,
-Dauer und Tonoptionen. Optionaler Ton ist zunächst aus. Bestimmt der Anbieter
-die Dauer, wird das Modellmaximum reserviert.
-`WORKFLOW_VIDEO_GENERATION_ENABLED` ist standardmäßig false.
-
-::: app.workflows.nodes._media_config.VideoGenerateConfig
-
-::: app.workflows.nodes._media_config.VideoGenerationOutput
-
-Auch dieser schreibende Schritt verbraucht Budget und deklariert
-`retry_guarantee=none`. Ein bekannter Anbieterbeleg erlaubt Abfragen und Abholen
-genau dieses Auftrags, mit aktuellen Berechtigungen und ursprünglicher
-Autorisierungsversion des Schlüssels. Er erlaubt keine neue Übermittlung.
-Erzeugte Bytes werden vor Veröffentlichung einer Run-Datei geprüft. Abbruch
-oder Timeout kann eine Anbietergebühr und offene Reservierung hinterlassen.
-Prüfen Sie [die Wiederaufnahmeoptionen](../workflows.md#media-recovery), bevor
-Sie Ersatzarbeit starten.
 
 ## Dateien { #files }
 

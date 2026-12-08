@@ -45,6 +45,17 @@ export function WorkflowApprovalsCard() {
           }
         />
       ))}
+      {pageCount > 1 && (
+        <div className="px-3 py-2">
+          <PageNavigation
+            page={page}
+            pageCount={pageCount}
+            hasNext={page < pageCount - 1}
+            isLoading={current.isLoading}
+            onPage={setPage}
+          />
+        </div>
+      )}
     </ListCard>
   );
 }
@@ -88,7 +99,10 @@ export function StepApprovalRow({
 
   return (
     <div className={cn("flex flex-col gap-3 px-5 py-4", className)}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div
+        className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"
+        data-approval-body
+      >
         <div className="min-w-0 space-y-1.5">
           <div className="flex items-center gap-2">
             <UserCheck className="text-muted-foreground h-4 w-4 shrink-0" />
@@ -117,7 +131,7 @@ export function StepApprovalRow({
             )}
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2" data-approval-actions>
           {approval.choices.length > 0 ? (
             approval.choices.map((choice) => (
               <Button

@@ -1,9 +1,6 @@
 ---
-source_sha: "ac85ee1bb708"
+source_sha: "179f9522bb95"
 ---
-
----
-source_sha: "5df46adb7378"---
 
 # Dateiverarbeitung { #file-processing }
 
@@ -639,14 +636,6 @@ Umgebungsvariable. Gespeichert auf `knowledge_bases.ingestion_config`.
 | LlamaParse | Komplexe Layouts und gescannte PDFs; Cloud, seitenweise abgerechnet |
 | Docling | Layout, Tabellen und Seiten bleiben erhalten, mit OCR, auf einem Docling Serve, den Sie selbst betreiben; liest auch Word, Excel, PowerPoint, HTML und Bilder |
 
-Beide lokalen Parser beachten `max_pages` und `parse_timeout_seconds` der
-Collection. PyMuPDF behält außerdem höchstens 5.000.000 extrahierte Zeichen,
-1.000 Tabellen, 1.000 Bildreferenzen, 64 MiB extrahierte Bilddaten und
-10.000.000 Zeichen in vorbereiteten Chunks. Beim Überschreiten wird das
-Dokument abgelehnt, bevor weitere Ausgabe behalten wird; die Speicher- und
-Laufzeitgrenzen des Child-Prozesses für die Hintergrund-Ingestion bleiben die
-harte Begrenzung nativer Arbeit.
-
 ### LiteParse-Optionen { #liteparse-options }
 
 | Einstellung | Vorgabe | Anmerkungen |
@@ -655,7 +644,7 @@ harte Begrenzung nativer Arbeit.
 | `auto_ocr` | `true` | Führt LiteParse' günstige Prüfung der Textebene je Dokument aus und setzt OCR nur dort ein, wo es nötig ist. OCR dominiert die Kosten eines Parsevorgangs. |
 | `ocr_language` | `eng` | Tesseract-Codes — drei Buchstaben, mit `+` verbunden für mehrere (`eng+pol`). Eine Sprache ohne installiertes Paket liest nichts; fügen Sie `tesseract-ocr-<lang>` in das Dockerfile ein. |
 | `liteparse_dpi` | `150` | Höher liest blasse Scans, ist aber langsamer. |
-| `max_pages` | `1000` | Beide lokalen Parser stoppen vor weiteren Seiten; `parse_timeout_seconds` begrenzt ihre verstrichene Arbeitszeit. |
+| `max_pages` | `1000` | Die Einstellung, die die Kosten eines Dokuments begrenzt; `parse_timeout_seconds` begrenzt nur die Wartezeit. |
 
 ### Docling-Optionen { #docling-options }
 
@@ -1825,7 +1814,11 @@ entfernten Datei kosten etwas beim Holen. `update_only` braucht keine Bytes, um
 eine Datei zu überspringen, die es nie gesehen hat, diese Antwort wird also vor
 dem Download gegeben; ein Hash braucht sie, eine unveränderte Datei wird also nach
 einem Download und vor dem Embedding erkannt, das die teure Hälfte ist. Ein
-gespeichertes Dokument ohne `content_hash` wird neu eingelesen, statt als aktuell
+Connector, der eine Revision meldet, die dem Inhalt folgt, wie es der Content-Hash
+von Dropbox tut, lässt einen späteren Lauf eine unveränderte Datei auch schon vor
+dem Download überspringen.
+
+Ein gespeichertes Dokument ohne `content_hash` wird neu eingelesen, statt als aktuell
 angenommen zu werden: eine Datei zu überspringen, die sich geändert haben könnte,
 ist die Antwort, die nichts später korrigiert. Eine ersetzte Datei wird als
 **Aktualisierung** gezählt statt als Ingestion, abgelesen an
@@ -2017,8 +2010,8 @@ werden, damit sie nicht erneut als offensichtlicher Gewinn vorgeschlagen wird:
 Die Regel für diejenigen, die eine Source anlegen, und das, was ein Schritt im
 Assistenten sagen muss, lautet also: **begrenzen Sie die Zugangsdaten, nicht nur
 die Konfiguration.** Ein Service-Account, der in einen Ordner geteilt wurde, eine
-Entra-App, die für eine Site statt für einen Tenant freigegeben ist, ein
-Confluence-Token, das auf einen Space begrenzt ist — das ist die Hälfte der
+Entra-App, die für eine Site statt für einen Tenant freigegeben ist, eine
+Dropbox-App mit App-folder-Zugriff, ein Confluence-Token, das auf einen Space begrenzt ist — das ist die Hälfte der
 Reichweite, die eine Bearbeitung der Source nicht weiten kann. Weit reichende
 Zugangsdaten auf eine `personal`-Collection zu richten verengt die Lesenden, aber
 nicht das Eingelesene; enge Zugangsdaten auf einer `org`-Collection sind die Form,
@@ -2145,7 +2138,9 @@ eines Git-Repositories
 und GCS, deren Bedingung erfüllt ist: `S3Connector` ist eine Unterklasse von
 `ObjectStoreConnector`, jeder davon ist also ein Client und ein `CONNECTOR_TYPE`
 statt einer zweiten Kopie der Auflistungsschleife
-([#988](https://github.com/vstorm-co/agenticos/issues/988)).
+([#988](https://github.com/vstorm-co/agenticos/issues/988)). Dropbox, außerhalb
+dieser Liste, wurde als der `dropbox`-Connector ausgeliefert - siehe [Dropbox
+einrichten](howto/configure-sync-sources.md#dropbox-setup).
 
 Gegen Notion, Slack und E-Mail-Archive ist vorerst **entschieden**, jeweils aus einem dort
 festgehaltenen Grund — die letzten beiden, weil eine Unterhaltung sich schlecht

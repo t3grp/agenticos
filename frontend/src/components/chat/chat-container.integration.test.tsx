@@ -3811,6 +3811,146 @@ describe("the chat container - a conversation shared with the reader", () => {
   });
 });
 
+it("keeps findings beside the composer and leaves approvals to decision cards", async () => {
+  const originalGet = get.getMockImplementation();
+  get.mockImplementation((url: string, ...args: unknown[]) =>
+    url.startsWith("/outcomes?")
+      ? Promise.resolve({
+          items: [
+            {
+              id: "notice",
+              kind: "approval_requested",
+              summary: "Review the pending operation",
+              status: "open",
+              context_url: "/runs?tab=approvals",
+              source_conversation_id: "c-notice",
+            },
+            {
+              id: "finding",
+              kind: "finding",
+              summary: "A finding from this conversation",
+              status: "open",
+              source_conversation_id: "c-notice",
+            },
+          ],
+        })
+      : originalGet?.(url, ...args),
+  );
+  useConversationStore.getState().setCurrentConversationId("c-notice");
+  mount();
+  const notice = await screen.findByText("A finding from this conversation");
+  const dock = screen.getByRole("textbox").closest("[data-chat-dock]");
+  expect(dock).toContainElement(notice);
+  expect(document.querySelector("[data-transcript]")).not.toContainElement(notice);
+  expect(screen.queryByText("Review the pending operation")).not.toBeInTheDocument();
+});
+
+describe("starting a new chat", () => {
+  beforeEach(() => {
+    const base = get.getMockImplementation()!;
+    get.mockImplementation((url: string) =>
+      url === "/me/suggestions"
+        ? Promise.resolve({
+            items: [
+              {
+                id: "briefing-finding",
+                kind: "finding",
+                status: "open",
+                title: "Review the weekly summary",
+                detail: "A finding worth discussing",
+                payload: {},
+                urgent: false,
+                created_at: "2026-11-21T09:00:00Z",
+              },
+            ],
+            total: 1,
+          })
+        : base(url),
+    );
+  });
+  it("puts the Inbox timeline above the composer and the agent's prompts below it", async () => {
+    const base = get.getMockImplementation()!;
+    get.mockImplementation((url: string) =>
+      url === "/agents"
+        ? Promise.resolve({
+            items: [
+              {
+                id: "first-agent",
+                slug: "first-agent",
+                name: "First agent",
+                status: "published",
+                starters: ["Draft a summary", "Find open questions"],
+              },
+            ],
+            total: 1,
+          })
+        : base(url),
+    );
+    useAgentSelectionStore.setState({ selectedAgentId: "first-agent" });
+    mount(undefined, true);
+    const openers = await screen.findAllByRole("button", {
+      name: /^(Draft a summary|Find open questions)$/,
+    });
+    expect(openers).toHaveLength(2);
+    const opener = openers[1]!;
+    const editor = screen.getByRole("textbox");
+    const briefing = await screen.findByRole("region", { name: "Inbox" });
+    expect(await screen.findByText("Review the weekly summary")).toBeVisible();
+    expect(
+      briefing.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(editor.compareDocumentPosition(opener) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(editor);
+    expect(opener).toBeVisible();
+    const hints = opener.closest("[data-chat-welcome-hints]");
+    await userEvent.type(editor, "My own question");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Find open questions" })).toBeNull(),
+    );
+    expect(hints).toBeInTheDocument();
+    expect(hints).toHaveAttribute("inert");
+    expect(hints).toHaveAttribute("data-suggestions-hidden", "true");
+    await userEvent.clear(editor);
+    const restored = await screen.findByRole("button", { name: "Find open questions" });
+    await userEvent.click(restored);
+    await waitFor(() => expect(editor.textContent).toContain(opener.textContent));
+    expect(
+      socket.send.mock.calls.some(([frame]) =>
+        JSON.stringify(frame).includes(opener.textContent ?? ""),
+      ),
+    ).toBe(false);
+    expect(useChatStore.getState().messages).toEqual([]);
+  });
+
+  it("keeps the briefing when the selected agent turns off suggested prompts", async () => {
+    const base = get.getMockImplementation()!;
+    get.mockImplementation((url: string) =>
+      url === "/agents"
+        ? Promise.resolve({
+            items: [
+              {
+                id: "quiet-agent",
+                slug: "quiet-agent",
+                name: "Quiet agent",
+                status: "published",
+                show_starters: false,
+                starters: ["Hidden suggested prompt"],
+              },
+            ],
+            total: 1,
+          })
+        : base(url),
+    );
+    useAgentSelectionStore.setState({ selectedAgentId: "quiet-agent" });
+    mount(undefined, true);
+    await screen.findByText("Quiet agent", { selector: ".chat-empty-state p span" });
+    expect(screen.queryByRole("button", { name: "Hidden suggested prompt" })).toBeNull();
+    expect(document.querySelector("[data-chat-welcome-hints]")).toBeNull();
+    expect(await screen.findByRole("region", { name: "Inbox" })).toBeVisible();
+    expect(await screen.findByText("Review the weekly summary")).toBeVisible();
+  });
+});
+
 describe("opening a saved chat", () => {
   it("never shows welcome prompts while the requested transcript is unresolved", () => {
     useConversationStore.setState({ currentConversationId: null, currentMessages: [] });

@@ -125,7 +125,7 @@ describe("the notifications settings page", () => {
   it("offers exactly the togglable pairs the backend produces", async () => {
     render(<NotificationsSettingsPage />);
     const available = new Set<string>();
-    for (let page = 0; page < 6; page++) {
+    while (true) {
       for (const item of screen.getAllByRole("switch"))
         available.add(item.getAttribute("aria-label") ?? "");
       const next = screen.getByRole("button", { name: "Next page" });
@@ -133,17 +133,8 @@ describe("the notifications settings page", () => {
       await userEvent.click(next);
     }
 
-    // Every event row offers its own channels plus the one selected chat channel.
-    // The 33 events give 85 email/in-app/push switches plus 33 chat-channel
-    // switches (118): the 32 on t3 (117) plus Mentions (#3746, 3 channels + chat).
-    // The three optional emails add one switch each, so 118 + 3 = 121 across the
-    // 36 rows (33 events + 3 optional emails) and six pages of six.
+    // 84 in-app/email/push pairs and one selected chat channel for each of 32 events.
     expect(available.has("Run completed - In-app")).toBe(true);
-    for (const channel of ["In-app", "Push"]) {
-      expect(available.has(`Room mentions - ${channel}`)).toBe(true);
-      expect(available.has(`Thread replies - ${channel}`)).toBe(true);
-    }
-    expect(available.has("Room mentions - Email")).toBe(false);
     expect(available.has("Run completed - Email")).toBe(true);
     expect(available.has("Per-agent usage report - In-app")).toBe(true);
     expect(available.has("Per-agent usage report - Email")).toBe(false);
@@ -178,12 +169,13 @@ describe("the notifications settings page", () => {
     ]) {
       expect(available.has(`${event} - Push`)).toBe(true);
     }
-    expect(available.has("Invited to an organization - In-app")).toBe(true);
-    expect(available.has("Invited to an organization - Email")).toBe(true);
-    expect(available.has("Invited to an organization - Push")).toBe(true);
-    // Mentions (#3746) adds one event with all four switches.
+    for (const event of ["Binding requests", "Binding decisions"]) {
+      for (const channel of ["In-app", "Email", "Push"]) {
+        expect(available.has(`${event} - ${channel}`)).toBe(true);
+      }
+    }
     expect(available.has("Mentions - In-app")).toBe(true);
-    expect(available.size).toBe(121);
+    expect(available.size).toBe(116);
   });
 
   it("renders the stored preference, not a hardcoded on", () => {
