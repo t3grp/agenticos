@@ -25,7 +25,7 @@ from app.agents.mcp import approval_needed
 from app.agents.spec import AgentSpec, OrgMcpServerRef, PersonalMcpServerRef, PlatformMcpServerRef
 from app.core.audit import current_impersonator, record_audit
 from app.core.exceptions import AuthorizationError, BadRequestError, ConflictError
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import AuthContext, Perm, Scope
 from app.db.models.agent_trigger import AgentTrigger
 from app.db.models.mcp_connection import McpConnection
 from app.repositories import agent_trigger_repo, mcp_connection_repo, member_repo, organization_repo
@@ -344,12 +344,17 @@ def in_console(ctx: AuthContext) -> bool:
 async def allow_blocked(db: AsyncSession, ctx: AuthContext) -> AllowBlockedReason | None:
     """Why `ctx` may not let an effectful tool run without asking, if it may not.
 
-    The same rule as standing consent in a chat: the decision the approval
-    queue exists to record, which the organization may withhold.
+    The fork's operator-only stance: standing consent is the decision the
+    approval queue exists to record, and only a privileged decider -
+    `approvals:decide` at `ALL` - may make it in advance of a run. The
+    own-run exception does not reach it: there is no run yet to be its
+    starter, so a member or builder who may decide approvals on runs they
+    started may not grant standing consent for a routine. The organization
+    may withhold it either way.
     """
     if not in_console(ctx):
         return "console"
-    if not ctx.has(Perm.APPROVALS_DECIDE):
+    if not ctx.has_at(Perm.APPROVALS_DECIDE, Scope.ALL):
         return "permission"
     organization = await organization_repo.get_by_id(db, ctx.organization_id)
     if organization is None or not organization.chat_may_waive_approvals:
@@ -637,8 +642,9 @@ class RoutineAccessService:
         ):
             raise AuthorizationError(
                 message=(
-                    "Letting a tool that changes something run without asking needs "
-                    "'approvals:decide' and the organization's standing consent setting"
+                    "Only someone who may decide any approval may let a tool that "
+                    "changes something run without asking; the organization must "
+                    "also allow standing consent"
                 ),
                 details={"reason": allow_reason},
             )

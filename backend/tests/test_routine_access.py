@@ -395,6 +395,12 @@ async def test_an_impersonated_session_is_not_the_person_in_the_console() -> Non
     ("role", "organization", "reason"),
     [
         ("builder", SimpleNamespace(chat_may_waive_approvals=True), "permission"),
+        # A member or builder holds `approvals:decide` for their own runs only:
+        # standing consent is granted in advance of any run, so it needs the
+        # operator scope, not the own-run exception.
+        ("member", SimpleNamespace(chat_may_waive_approvals=True), "permission"),
+        ("operator", SimpleNamespace(chat_may_waive_approvals=True), None),
+        ("admin", SimpleNamespace(chat_may_waive_approvals=True), None),
         ("owner", None, "organization"),
         ("owner", SimpleNamespace(chat_may_waive_approvals=False), "organization"),
         ("owner", SimpleNamespace(chat_may_waive_approvals=True), None),
@@ -414,6 +420,8 @@ async def test_allowing_an_effect_needs_approvals_decide_and_the_organizations_c
     [
         (None, False),
         (SimpleNamespace(role="builder"), False),
+        (SimpleNamespace(role="member"), False),
+        (SimpleNamespace(role="operator"), True),
         (SimpleNamespace(role="owner"), True),
     ],
 )

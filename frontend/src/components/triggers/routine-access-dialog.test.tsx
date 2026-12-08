@@ -159,12 +159,14 @@ it("refuses Run freely on a tool that changes something without the permission, 
   expect(refused).toHaveAttribute("aria-checked", "false");
   fireEvent.focus(refused);
   expect(await screen.findByRole("tooltip")).toHaveTextContent(
-    "Needs permission to decide approvals.",
+    "Only someone who may decide any approval can let tools run without asking.",
   );
   // A read is not standing consent and stays free.
   expect(option("read", "Run freely")).not.toHaveAttribute("aria-disabled");
   expect(
-    screen.getByText("You may not decide approvals, so tools that change something ask first."),
+    screen.getByText(
+      "Only someone who may decide any approval can let tools run without asking, so tools that change something ask first.",
+    ),
   ).toBeVisible();
 });
 

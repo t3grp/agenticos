@@ -12706,7 +12706,7 @@
         "unavailable": "Some sources this routine uses are unavailable: {names}. Check the agent's connections, then save the review again.",
         "requiredUnavailable": "This routine needs sources that are unavailable: {names}. Restore them before saving.",
         "trustNotAllowed": "{reason, select, permission {You may no longer decide approvals, so this routine can no longer trust its agent.} organization {Your organization no longer lets routines trust their agent.} event {A routine started by an event cannot trust its agent.} other {Only you, signed in to the console, can let this routine trust its agent.}} Save its review to run it again.",
-        "allowBlocked": "{reason, select, permission {You may not decide approvals, so tools that change something ask first.} organization {Your organization has turned off standing consent, so tools that change something ask first.} other {Only you, signed in to the console, can let tools run without asking.}}"
+        "allowBlocked": "{reason, select, permission {Only someone who may decide any approval can let tools run without asking, so tools that change something ask first.} organization {Your organization has turned off standing consent, so tools that change something ask first.} other {Only you, signed in to the console, can let tools run without asking.}}"
       },
       "openApprovalSettings": "Open approval settings",
       "inspectAgent": "Check the agent's connections",
@@ -12729,7 +12729,7 @@
       "locked": "Always asks (the agent requires it)",
       "effectiveNow": "{state, select, run {Now runs without asking} ask {Now asks first} consent {Now runs on your standing consent} other {Now off}}",
       "grandfathered": "This routine still runs its tools as its agent allows, as it did before routine access. Saving applies the settings below instead.",
-      "allowRefused": "{reason, select, permission {Needs permission to decide approvals.} organization {Your organization has turned off standing consent.} other {Only you, signed in to the console, can let tools run without asking.}}",
+      "allowRefused": "{reason, select, permission {Only someone who may decide any approval can let tools run without asking.} organization {Your organization has turned off standing consent.} other {Only you, signed in to the console, can let tools run without asking.}}",
       "delegates": "Delegate agents",
       "delegatesHint": "Tools that change something in the agents this one delegates to.",
       "noSources": "This routine reaches no sources.",

@@ -2,7 +2,8 @@
 
 See `docs/design/routine-access.md`. The review is saved by its creator in person;
 `allow` never releases an approval the agent asks for, and on a tool that changes
-something it needs `approvals:decide` and the organization's standing consent.
+something it needs `approvals:decide` at operator scope and the organization's
+standing consent.
 """
 
 import hashlib
@@ -595,12 +596,23 @@ async def test_allow_never_releases_a_tool_the_agent_asks_before(
     assert refused.value.details == {"tools": ["write_file"]}
 
 
-@pytest.mark.parametrize("missing", ["permission", "organization"])
+@pytest.mark.parametrize(
+    ("missing", "role"),
+    [
+        ("permission", OrgRoleName.BUILDER),
+        # A member holds `approvals:decide` for their own runs only: granting
+        # standing consent in advance needs the operator scope, not the
+        # own-run exception.
+        ("permission", OrgRoleName.MEMBER),
+        ("organization", None),
+    ],
+)
 async def test_allowing_a_change_needs_approvals_decide_and_the_organization(
-    db: AsyncSession, world: World, missing: str
+    db: AsyncSession, world: World, missing: str, role: OrgRoleName | None
 ) -> None:
     if missing == "permission":
-        await become(db, world, OrgRoleName.BUILDER)
+        assert role is not None
+        await become(db, world, role)
     else:
         world.org.chat_may_waive_approvals = False
         await db.flush()

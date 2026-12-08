@@ -26,7 +26,8 @@ Each piece had its own rules:
   `follow_agent` meant "the agent's approvals; consent has no effect". The
   console said approvals were configured separately.
 - **The permission gate was inconsistent.** Standing consent required
-  `approvals:decide` and the organization's `chat_may_waive_approvals`.
+  `approvals:decide` at operator scope and the organization's
+  `chat_may_waive_approvals`.
   *Run eligible tools automatically* (`action_mode = agent`) let every tool run
   as the agent allows, which is wider, and checked neither.
 
@@ -66,9 +67,9 @@ For the root agent's tools:
     - A read (no effect): runs.
     - `allow` on an effectful tool: runs without asking. The approval record
       names the creator as having consented, `decided_via = "standing"`. This
-      requires the creator to hold `approvals:decide` and the organization's
-      `chat_may_waive_approvals` at call time. If either is missing, the call
-      asks.
+      requires the creator to hold `approvals:decide` at operator scope
+      (`Scope.ALL`) and the organization's `chat_may_waive_approvals` at call
+      time. If either is missing, the call asks.
     - An effectful tool with no entry (new since the review): asks.
 4. `trust_agent` mode: `ask` asks. Anything else follows the agent's own setting.
 
@@ -159,15 +160,19 @@ The scope and intent rules above still apply.
 | Choice | Requires |
 |---|---|
 | Reading or saving the review | The routine's creator in person: a console session, or a key they issued for `personal:consent` (as the source review allowed) |
-| `allow` on an effectful tool, `delegates = allow` | A console session, `approvals:decide` and `chat_may_waive_approvals` (as standing consent did) |
+| `allow` on an effectful tool, `delegates = allow` | A console session, `approvals:decide` at operator scope and `chat_may_waive_approvals` |
 | `allow` on a read, `ask`, `off` | Nothing more |
 | `trust_agent` | A console session, `approvals:decide`, `routines_may_trust_agent`, a schedule routine |
 
 A routine created through a key or by an agent therefore starts with its
 effectful tools set to ask.
 
-`approvals:decide` belongs to Owner, Admin and Operator. A Builder can create
-routines, but their effectful tools ask.
+`approvals:decide` at operator scope belongs to Owner, Admin and Operator.
+A Member or Builder holds it for their own runs only, so their routines'
+effectful tools ask. The fork's stance, unlike a chat's standing consent:
+granting consent in advance of any run is a privileged decision, and the
+own-run exception does not reach it, because there is no run yet to be its
+starter.
 
 ### Creating a routine
 
