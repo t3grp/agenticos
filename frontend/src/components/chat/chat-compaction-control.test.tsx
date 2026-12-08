@@ -14,7 +14,12 @@ it("offers the supported action without submitting a chat message", async () => 
   view.rerender(<ChatCompactionControl available status="idle" onCompact={compact} />);
   const button = screen.getByRole("button", { name: "Compact now" });
   expect(button).toHaveAttribute("type", "button");
-  expect(button).toHaveAttribute("title", expect.stringContaining("Saved messages remain"));
+  // The icon-only Button shows the longer title in a tooltip now, not as a
+  // native title attribute (#3730): the same words ride aria-description.
+  expect(button).toHaveAttribute(
+    "aria-description",
+    expect.stringContaining("Saved messages remain"),
+  );
   await userEvent.click(button);
   expect(compact).toHaveBeenCalledOnce();
 });

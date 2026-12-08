@@ -35,6 +35,18 @@ _OTHER = uuid.uuid4()
 _MODULE = "app.services.notifications"
 
 
+@pytest.fixture(autouse=True)
+def _no_run_person():
+    """Nobody's run unless a test names its person: an approval asks who it is for.
+
+    Upstream 1.110 reads the run's person through `user_repo.get_by_id` in
+    `_on_behalf_of`, so the approval request needs the lookup mocked even
+    when the test only pins what the request stores.
+    """
+    with patch(f"{_MODULE}.user_repo.get_by_id", new=AsyncMock(return_value=None)):
+        yield
+
+
 def _ctx(role: str, user_id: uuid.UUID | None = _STARTER, **overrides) -> AuthContext:
     return AuthContext(user_id=user_id, organization_id=_ORG, role=role, **overrides)
 

@@ -196,6 +196,11 @@ class RecordWrite:
 _UNKNOWN_KEYS_NAMED = 20
 
 
+def _column_names(columns: Sequence[ColumnDef]) -> dict[str, str]:
+    """Each value's field path, as a refusal names it, to its column's label."""
+    return {f"values.{column.id}": column.label for column in columns}
+
+
 def _merge(
     columns: list[ColumnDef], submitted: dict[str, CellValue], stored: dict[str, CellValue] | None
 ) -> dict[str, CellValue]:
@@ -247,7 +252,7 @@ def _merge(
             ("values", f"{unknown - _UNKNOWN_KEYS_NAMED} more keys name no column of this table")
         )
     if problems:
-        raise InvalidRecordError(problems)
+        raise InvalidRecordError(problems, names=_column_names(columns))
     return merged
 
 
@@ -1849,7 +1854,7 @@ class RecordOperations(Operations):
                     )
                 )
         if problems:
-            raise InvalidRecordError(problems)
+            raise InvalidRecordError(problems, names=_column_names(columns))
 
     @staticmethod
     def _already_exists(external_id: str | None) -> AlreadyExistsError:
@@ -1920,7 +1925,10 @@ class RecordOperations(Operations):
             },
         )
         if problems:
-            raise InvalidRecordError([(f"values.{key}", message) for key, message in problems])
+            raise InvalidRecordError(
+                [(f"values.{key}", message) for key, message in problems],
+                names=_column_names(columns),
+            )
         await self._check_links(ctx, columns, values)
         await quotas.enforce_record_size(ctx, table, merged)
         await quotas.enforce_record_count(self.db, ctx, table)
@@ -2060,7 +2068,10 @@ class RecordOperations(Operations):
             },
         )
         if problems:
-            raise InvalidRecordError([(f"values.{key}", message) for key, message in problems])
+            raise InvalidRecordError(
+                [(f"values.{key}", message) for key, message in problems],
+                names=_column_names(columns),
+            )
         if not await can_write_record(self.db, ctx, table, record.id, columns, merged):
             raise NotFoundError(message="Record not found", details={"record_id": record.id})
         await quotas.enforce_record_size(ctx, table, merged)

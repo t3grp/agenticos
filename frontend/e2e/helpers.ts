@@ -241,7 +241,7 @@ export async function signInAs(
     await page.goto("/login");
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Login" }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page).toHaveURL(/\/chat(\?.*)?$/);
     if (organizationId) {
       const organizations = await rowsAt(context.request, "/api/orgs");
@@ -279,9 +279,16 @@ export function pageHeading(page: Page, name?: string | RegExp): Locator {
   return page.getByRole("heading", { level: 1, name });
 }
 
-/** The status pills a page header sets above its actions - an agent's `published`, say. */
+/**
+ * The state a page header shows as the ring round the page's picture - an
+ * agent's `published`, say. The ring replaced the status word under the title;
+ * its word stays in the DOM for a screen reader (and shows under the pointer),
+ * so `toContainText("published")` still reads it. The "Status" group under the
+ * title now holds only what the draft is against production ("Up to date with
+ * agent v1"), never the agent's own state.
+ */
 export function pageStatus(page: Page): Locator {
-  return page.getByRole("group", { name: "Status" });
+  return page.getByRole("main").locator("div:has(> h1) > [data-status-ring]");
 }
 
 /**
@@ -458,7 +465,18 @@ export async function openAgent(page: Page, name: string): Promise<void> {
  * simply is not mounted, which reads like the control was removed.
  */
 export async function openBuilderTab(page: Page, name: string): Promise<void> {
-  await page.getByRole("tab", { name, exact: true }).click();
+  const tab = page.getByRole("tab", { name, exact: true });
+  // On a phone the Builder hides its tab list (#3779) and opens on Build, so
+  // there is no tab to click; a caller asking for another tab there has no
+  // control to reach it with. Waiting first, so a tab list still mounting on
+  // a desktop is not mistaken for a phone's hidden one.
+  try {
+    await tab.waitFor({ state: "visible", timeout: 5000 });
+  } catch {
+    if (name !== "Build") throw new Error(`Builder tab ${name} has no control on a phone`);
+    return;
+  }
+  await tab.click();
 }
 
 /** The Builder's own word for "what is on screen is not what the server holds". */

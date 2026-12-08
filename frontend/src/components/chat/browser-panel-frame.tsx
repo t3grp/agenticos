@@ -13,7 +13,7 @@ const WIDTHS = {
   sources: { min: 360, max: 420, initial: 400, step: 16 },
 } as const;
 
-/** Dock in the available chat width; narrow chats and explicit expansion use the full screen. */
+/** Dock in the available chat width; narrow chats use the full screen. */
 export function BrowserPanelFrame({
   children,
   label,
@@ -25,7 +25,8 @@ export function BrowserPanelFrame({
   layout = "browser",
   sizing = "wide",
 }: {
-  children: (layout: { fullscreen: boolean; toggleFullscreen: () => void }) => ReactNode;
+  children:
+    ReactNode | ((layout: { fullscreen: boolean; toggleFullscreen: () => void }) => ReactNode);
   label?: string;
   resizeLabel?: string;
   initialWidth?: number;
@@ -144,7 +145,9 @@ export function BrowserPanelFrame({
       {dragging && (
         <div data-native-browser-blocked className="fixed inset-0 z-40 cursor-col-resize" />
       )}
-      {children({ fullscreen, toggleFullscreen: () => setFullscreen((current) => !current) })}
+      {typeof children === "function"
+        ? children({ fullscreen, toggleFullscreen: () => setFullscreen((current) => !current) })
+        : children}
     </aside>
   );
 }

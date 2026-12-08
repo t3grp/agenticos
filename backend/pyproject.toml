@@ -1,6 +1,6 @@
 [project]
 name = "agenticos"
-version = "1.105.0"
+version = "1.111.0"
 description = "OS for your agents."
 requires-python = ">=3.15"
 license = { text = "Apache-2.0" }
@@ -782,6 +782,7 @@ include = [
     "app/services/agent_chat.py",
     "app/services/follow_ups.py",
     "app/services/mentions.py",
+    "app/services/conversation_mentions.py",
     "app/services/agent_environment.py",
     "app/services/agent_exposure.py",
     # What the model is actually told about each tool, read off the built
@@ -1943,6 +1944,7 @@ include = [
     "app/services/agent_chat.py",
     "app/services/follow_ups.py",
     "app/services/mentions.py",
+    "app/services/conversation_mentions.py",
     "app/services/agent_environment.py",
     "app/services/agent_exposure.py",
     # What the model is actually told about each tool, read off the built

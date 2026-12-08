@@ -46,7 +46,7 @@ test.describe("Make a page from /apps", () => {
 
     await expect(page).toHaveURL(/\/chat/);
     await expect(page.getByText("Live")).toBeVisible();
-    const composer = page.getByRole("textbox", { name: "Type a message..." });
+    const composer = page.getByRole("textbox", { name: /^Message / });
     await expect(composer).toBeEnabled();
     await expect(composer).toHaveText(PROMPT);
     await expect(page).not.toHaveURL(/[?&]prompt=/);

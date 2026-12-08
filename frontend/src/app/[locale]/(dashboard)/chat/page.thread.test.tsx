@@ -108,7 +108,11 @@ vi.mock("@/components/chat", () => ({
     </main>
   ),
 }));
-vi.mock("@/components/chat/phone-chat-bar", () => ({ PhoneChatBar: () => null }));
+vi.mock("@/hooks/use-model-picker-prefetch", () => ({ useModelPickerPrefetch: () => undefined }));
+vi.mock("@/components/chat/phone-chat-bar", () => ({
+  PhoneChatBar: () => null,
+  PhoneChatBarProvider: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock("@/hooks", () => ({ useMcpOAuthOutcome: () => undefined }));
 vi.mock("@/hooks/use-chat-with", () => ({ useChatWith: () => undefined }));
 vi.mock("@/components/onboarding/start-example", () => ({

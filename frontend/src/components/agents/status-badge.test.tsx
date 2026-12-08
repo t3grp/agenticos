@@ -11,6 +11,12 @@ describe("AgentStatusBadge", () => {
       container.querySelector(`[data-state="${status === "published" ? "done" : "idle"}"]`),
     ).toBeInTheDocument();
   });
+
+  it("renders the compact form without the badge chrome", () => {
+    const { container } = render(<AgentStatusBadge status="published" compact />);
+    expect(screen.getByText("published")).toBeInTheDocument();
+    expect(container.querySelector('[data-state="done"]')).toBeInTheDocument();
+  });
 });
 
 describe("RunStatusBadge", () => {

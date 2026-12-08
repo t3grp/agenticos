@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Lock, Plug, Plus } from "lucide-react";
+import { Building2, ChevronDown, Lock, Plug, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { VaultTable } from "@/components/vault/vault-table";
@@ -91,28 +91,26 @@ function VaultContent() {
         title={t("vault")}
         description={t("pageDescription")}
         secondaryActions={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+          <>
+            <Button
+              variant="outline"
+              disabled={personal.isConnecting || organization.isConnecting}
+              onClick={() => personal.connect(returnTo)}
+            >
+              <Plug className="size-4" />
+              {t("connectYourAccount")}
+            </Button>
+            {canManageOrganization && (
               <Button
                 variant="outline"
                 disabled={personal.isConnecting || organization.isConnecting}
+                onClick={() => organization.connect(returnTo)}
               >
-                <Plug className="size-4" />
-                {t("connectAccount")}
-                <ChevronDown className="size-4" />
+                <Building2 className="size-4" />
+                {t("connectOrganizationAccount")}
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => personal.connect(returnTo)}>
-                {t("personalAccount")}
-              </DropdownMenuItem>
-              {canManageOrganization && (
-                <DropdownMenuItem onSelect={() => organization.connect(returnTo)}>
-                  {t("organizationAccount")}
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+            )}
+          </>
         }
         actions={
           canCreate ? (

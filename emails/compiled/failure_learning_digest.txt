@@ -9,3 +9,7 @@ The last 7 days left new recurring failures in [[org_name]]. Each one below is n
 Draft entries are not rules yet. Open the failure-learning page in [[app_name]] to curate them.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

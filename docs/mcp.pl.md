@@ -1,5 +1,5 @@
 ---
-source_sha: "d27b371bd39b"
+source_sha: "590b6c8d0287"
 ---
 
 # MCP — narzędzia, których nikt tutaj nie musi pisać { #mcp-the-tools-nobody-here-has-to-write }
@@ -947,9 +947,13 @@ kolizji prefiksów. Zmień nazwę połączenia albo zawęź jego narzędzia.
 
 ### Stan, użycie i wywołania { #health-users-and-calls }
 
-Karta serwera na stronie MCP servers mówi, kiedy któreś z jego kont nie
-odpowiedziało przy ostatnim sprawdzeniu, a lista jego kont mówi, które i co
-zwróciło; kto zarządza serwerami MCP, może sprawdzić go tam ponownie.
+Karta serwera na stronie MCP servers pokazuje jego stan obwódką wokół logo:
+zieloną, gdy jego konta odpowiadają, bursztynową, gdy któreś nie odpowiedziało
+przy ostatnim sprawdzeniu albo wymaga autoryzacji, przerywaną, gdy wszystkie są
+wyłączone, i żadną dla serwera, którego nikt nie połączył. Czytnik ekranu
+odczytuje stan słowami. **Zarządzaj** na karcie otwiera listę jego kont, która
+mówi, które konto i co zwróciło; kto zarządza serwerami MCP, może sprawdzić go
+tam ponownie.
 Konto OAuth, którego logowania nie udało się odnowić, jest pokazywane jako
 wymagające autoryzacji, a nie nieosiągalne, z przyciskiem **Autoryzuj**, by
 zalogować się ponownie.
@@ -1460,7 +1464,7 @@ na pocztę zatwierdzonym szkicem](howto/answer-mail-with-approved-draft.md) poka
 jak odpowiada na pocztę z workflow.
 
 Outlook jest też dostępny przez zewnętrzne usługi MCP. Dołączony rejestr zawiera
-wpisy MintMCP dla poczty i kalendarza:
+wpisy Mintive (dawniej MintMCP) dla poczty i kalendarza:
 
 | Wpis w rejestrze | URL serwera |
 | --- | --- |
@@ -1468,7 +1472,7 @@ wpisy MintMCP dla poczty i kalendarza:
 | `com.mintmcp/outlook-calendar` | `https://outlook-calendar.mintmcp.com/mcp` |
 
 Znajdź wpis w katalogu MCP lub dodaj jego URL jako własny serwer. Skorzystaj z
-[instrukcji dostawcy](https://www.mintmcp.com/servers), skonfiguruj konto i
+[instrukcji dostawcy](https://mintive.com/servers), skonfiguruj konto i
 autoryzację, a następnie przetestuj połączenie i wybierz narzędzia agenta.
 Dostępność, uprawnienia i ewentualne opłaty zależą od dostawcy. Wpis w rejestrze
 nie oznacza testu całej integracji z AgenticOS. Przed włączeniem narzędzi zapisu

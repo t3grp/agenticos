@@ -703,12 +703,23 @@ class ConversationCreate(ConversationBase):
     )
 
 
+ConversationWorkStatus = Literal["todo", "in_progress", "done"]
+"""Where the work a chat holds stands, for everyone who reads it."""
+
+WorkStatusFilter = Literal["none", "todo", "in_progress", "done"]
+"""A listing narrowed to one status; `none` is the chats nobody gave one."""
+
+
 class ConversationUpdate(BaseSchema):
     """Schema for updating a conversation."""
 
     title: str | None = Field(default=None, max_length=255)
     is_archived: bool | None = None
     project_id: UUID | None = Field(default=None, description="The project this chat belongs to")
+    work_status: ConversationWorkStatus | None = Field(
+        default=None,
+        description="To do, In progress or Done for everyone who reads it; null clears it",
+    )
 
 
 class ConversationAgent(BaseSchema):
@@ -778,6 +789,9 @@ class ConversationRead(ConversationBase, TimestampSchema):
         description="Private or public room visibility; null for legacy conversations and project chats",
     )
     is_archived: bool = False
+    work_status: ConversationWorkStatus | None = Field(
+        default=None, description="To do, In progress or Done; null while nobody set one"
+    )
     origin: Literal["api", "workflow", "routine"] | None = Field(
         default=None,
         description="`api` for organization-key runs, `workflow` for private agent-step threads, `routine` for read-only shared routine histories; null otherwise",

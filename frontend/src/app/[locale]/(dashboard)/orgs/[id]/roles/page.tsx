@@ -10,11 +10,13 @@ import {
   Badge,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
-  CardTitle,
-  NativeSelect,
   SearchInput,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   ListCardEmpty,
 } from "@/components/ui";
 import { usePermissions, useRoleCatalog } from "@/hooks";
@@ -22,6 +24,8 @@ import { ROUTES } from "@/lib/constants";
 import type { PermissionScope } from "@/types/permissions";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { CardHeading } from "@/components/ui/card-heading";
+import { ContextHelp } from "@/components/ui/context-help";
 
 const SCOPE_VARIANT: Record<PermissionScope, "default" | "secondary" | "outline"> = {
   none: "outline",
@@ -39,7 +43,6 @@ export default function RolesPage({ params }: PageProps) {
   const t = useTranslations("pages.orgs");
   const tc = useTranslations("common");
   const matrixId = useId();
-  const roleFilterId = useId();
   const [query, setQuery] = useState("");
   const { id: orgId } = use(params);
   const [roleFilter, setRoleFilter] = useState<string | null>(null);
@@ -63,35 +66,26 @@ export default function RolesPage({ params }: PageProps) {
   );
 
   const toolbar = (
-    <search className="flex flex-wrap items-end gap-3 border-b px-4 py-3 sm:px-5">
-      <div className="min-w-0 flex-1 basis-44 sm:max-w-sm">
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          placeholder={t("searchPermissions")}
-          className="w-full"
-        />
-      </div>
-      <div className="min-w-0 flex-1 basis-36 space-y-1 sm:max-w-52">
-        <label htmlFor={roleFilterId} className="text-muted-foreground block text-xs font-medium">
-          {t("filterRole")}
-        </label>
-        <NativeSelect
-          id={roleFilterId}
-          name="role"
-          value={focusedRole?.name ?? "all"}
-          onChange={(event) => setRoleFilter(event.target.value)}
-          disabled={isLoading}
-          className="w-full capitalize"
-        >
-          <option value="all">{t("allRoles")}</option>
+    <search className="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-5">
+      <SearchInput
+        value={query}
+        onChange={setQuery}
+        placeholder={t("searchPermissions")}
+        className="w-full sm:w-64"
+      />
+      <Select value={focusedRole?.name ?? "all"} onValueChange={setRoleFilter} disabled={isLoading}>
+        <SelectTrigger className="w-auto min-w-36 capitalize" aria-label={t("filterRole")}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">{t("allRoles")}</SelectItem>
           {catalogRoles?.map((role) => (
-            <option key={role.name} value={role.name} className="capitalize">
+            <SelectItem key={role.name} value={role.name} className="capitalize">
               {role.name}
-            </option>
+            </SelectItem>
           ))}
-        </NativeSelect>
-      </div>
+        </SelectContent>
+      </Select>
     </search>
   );
 
@@ -99,8 +93,8 @@ export default function RolesPage({ params }: PageProps) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         <Card className="flex min-h-0 flex-1 flex-col">
-          <CardHeader className="border-b px-5 py-4">
-            <CardTitle className="text-sm">{t("permissionMatrix")}</CardTitle>
+          <CardHeader className="border-b">
+            <CardHeading title={t("permissionMatrix")} />
           </CardHeader>
           {toolbar}
           <CardContent className="flex-1 p-0">
@@ -148,28 +142,31 @@ export default function RolesPage({ params }: PageProps) {
           page scrolls to it) while the card still grows to fill taller
           viewports. */}
       <Card data-tour="org-roles" className="flex min-h-[30rem] flex-1 flex-col">
-        <CardHeader className="border-b px-5 py-4">
-          <CardTitle id={matrixId} className="text-sm">
-            {t("permissionMatrix2")}
-          </CardTitle>
-          <CardDescription className="text-xs">
-            {t.rich("scopeDescription", {
-              strong: (chunks) => <strong>{chunks}</strong>,
-            })}
-            {myRole ? (
-              <div className="text-muted-foreground text-xs">
-                {t.rich("yourRoleHere", {
-                  role: myRole,
-                  badge: (chunks) => (
-                    <Badge variant="secondary" className="capitalize">
-                      {chunks}
-                    </Badge>
-                  ),
-                })}
-                {isAppAdmin ? t("platformSuperadmin") : null}
-              </div>
-            ) : null}
-          </CardDescription>
+        <CardHeader className="gap-3 space-y-0 border-b">
+          <CardHeading
+            titleId={matrixId}
+            title={t("permissionMatrix2")}
+            status={
+              <ContextHelp>
+                {t.rich("scopeDescription", { strong: (chunks) => <strong>{chunks}</strong> })}
+              </ContextHelp>
+            }
+            description={
+              myRole ? (
+                <>
+                  {t.rich("yourRoleHere", {
+                    role: myRole,
+                    badge: (chunks) => (
+                      <Badge variant="secondary" className="capitalize">
+                        {chunks}
+                      </Badge>
+                    ),
+                  })}
+                  {isAppAdmin ? t("platformSuperadmin") : null}
+                </>
+              ) : undefined
+            }
+          />
           <details className="text-muted-foreground text-xs leading-5">
             <summary className="focus-visible:outline-ring text-foreground w-fit cursor-pointer rounded-sm underline-offset-2 hover:underline focus-visible:outline-2">
               {t("roleAccessHelp")}

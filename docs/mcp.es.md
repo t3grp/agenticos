@@ -1,5 +1,5 @@
 ---
-source_sha: "d27b371bd39b"
+source_sha: "590b6c8d0287"
 ---
 
 # MCP — las herramientas que aquí nadie tiene que escribir { #mcp-the-tools-nobody-here-has-to-write }
@@ -988,9 +988,13 @@ restringe sus herramientas.
 
 ### Estado, uso y llamadas { #health-users-and-calls }
 
-La tarjeta de un servidor en la página MCP servers dice cuándo una de sus cuentas
-no respondió en la última comprobación, y la lista de sus cuentas dice cuál y qué
-dijo; quien gestiona los servidores MCP puede volver a comprobarlo ahí.
+La tarjeta de un servidor en la página MCP servers muestra su estado como un
+anillo alrededor de su logo: verde cuando sus cuentas responden, ámbar cuando una
+no respondió en la última comprobación o necesita autorización, discontinuo
+cuando todas están desactivadas, y ninguno para un servidor que nadie conectó. Un
+lector de pantalla lee el estado en palabras. **Manage** en la tarjeta abre la
+lista de sus cuentas, que dice cuál y qué dijo; quien gestiona los servidores MCP
+puede volver a comprobarlo ahí.
 Una cuenta OAuth cuyo inicio de sesión no se pudo renovar se muestra como
 pendiente de autorización y no como inalcanzable, con **Autorizar** para volver
 a iniciar sesión.
@@ -1512,7 +1516,7 @@ con un borrador aprobado](howto/answer-mail-with-approved-draft.md) muestra cóm
 responde al correo desde un workflow.
 
 Outlook también está disponible mediante servicios MCP de terceros. El registro
-incluido contiene entradas de MintMCP para correo y calendario:
+incluido contiene entradas de Mintive (antes MintMCP) para correo y calendario:
 
 | Entrada del registro | URL del servidor |
 | --- | --- |
@@ -1520,7 +1524,7 @@ incluido contiene entradas de MintMCP para correo y calendario:
 | `com.mintmcp/outlook-calendar` | `https://outlook-calendar.mintmcp.com/mcp` |
 
 Busca la entrada en el catálogo MCP o añade su URL como servidor personalizado.
-Sigue las [instrucciones del proveedor](https://www.mintmcp.com/servers), configura
+Sigue las [instrucciones del proveedor](https://mintive.com/servers), configura
 la cuenta y la autorización, prueba la conexión y selecciona las herramientas
 del agente. La disponibilidad, los permisos y los posibles cargos dependen del
 proveedor. Una entrada del registro no equivale a una prueba completa de la

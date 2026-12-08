@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Bell, BellOff, Camera, History, MessageSquarePlus, X } from "lucide-react";
+import { Bell, BellOff, Camera, History, MessageSquarePlus, MoreHorizontal, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
@@ -11,6 +11,12 @@ import { ChatContainer, type ChatPrompt } from "@/components/chat/chat-container
 import { ArchitectChatContext } from "@/components/chat/main-chat-context";
 import type { IncomingFiles } from "@/components/chat/chat-input";
 import { useAgents } from "@/hooks/use-agents";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useConversations } from "@/hooks/use-conversations";
 import { recallConversation, rememberConversation } from "@/lib/architect-conversation";
 import { consoleLink, type ConsoleLink } from "@/lib/assistant-highlight";
@@ -72,6 +78,7 @@ export function AssistantWindow({
   const name = isMainAgent
     ? architectName(assistant, t("defaultName"))
     : (selected?.name ?? tPicker("noneSelected"));
+  const tc = useTranslations("common");
   const { startNewChat, selectConversation, currentConversationId } = useConversations({
     agentId: selectedAgentId,
   });
@@ -172,6 +179,7 @@ export function AssistantWindow({
       className={cn(WINDOW_CLASSES, !open && "hidden")}
     >
       <header className="border-border flex min-w-0 items-center gap-2 border-b px-3 py-2">
+        <AssistantFace assistant={assistant} agentId={agentId} size="sm" />
         <div
           data-tour="assistant-agent-picker"
           className="flex min-w-0 flex-1 [&>button]:max-w-full"
@@ -184,17 +192,6 @@ export function AssistantWindow({
             selectedLabel={isMainAgent ? name : undefined}
           />
         </div>
-        <HeaderButton label={t("screenshot")} onClick={() => void screenshot()}>
-          <Camera className="h-4 w-4" />
-        </HeaderButton>
-        <HeaderButton
-          label={t("history")}
-          pressed={showHistory}
-          disabled={selectedAgentId === null}
-          onClick={() => setShowHistory((shown) => !shown)}
-        >
-          <History className="h-4 w-4" />
-        </HeaderButton>
         <HeaderButton
           label={t("newConversation")}
           onClick={() => {
@@ -204,13 +201,36 @@ export function AssistantWindow({
         >
           <MessageSquarePlus className="h-4 w-4" />
         </HeaderButton>
-        <HeaderButton
-          label={tipsOff ? t("tipsOn") : t("tipsOff")}
-          pressed={tipsOff}
-          onClick={toggleTips}
-        >
-          {tipsOff ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-        </HeaderButton>
+        {/* The occasional actions share one menu, so the header keeps a new
+            conversation and Close beside it. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={tc("showMore")}
+              title={tc("showMore")}
+              className={HEADER_BUTTON}
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-max min-w-44">
+            <DropdownMenuItem onSelect={() => setShowHistory((shown) => !shown)}>
+              <History className="h-4 w-4" />
+              {t("history")}
+            </DropdownMenuItem>
+            {canCapture() && (
+              <DropdownMenuItem onSelect={() => void screenshot()}>
+                <Camera className="h-4 w-4" />
+                {t("screenshot")}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={toggleTips}>
+              {tipsOff ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
+              {tipsOff ? t("tipsOn") : t("tipsOff")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <HeaderButton label={t("close")} onClick={() => onOpenChange(false)}>
           <X className="h-4 w-4" />
         </HeaderButton>
@@ -218,14 +238,7 @@ export function AssistantWindow({
       <AssistantPageContextBar page={page} enabled={includePage} onEnabledChange={setIncludePage} />
       <div className="relative flex min-h-0 flex-1" onClickCapture={onClickCapture}>
         {showHistory && selectedAgentId && (
-          <AssistantHistory
-            agentId={selectedAgentId}
-            onClose={() => setShowHistory(false)}
-            onNew={() => {
-              setShowHistory(false);
-              startAfresh();
-            }}
-          />
+          <AssistantHistory agentId={selectedAgentId} onClose={() => setShowHistory(false)} />
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           <ArchitectChatContext.Provider value={isMainAgent}>
@@ -261,6 +274,14 @@ export function AssistantWindow({
   );
 }
 
+const HEADER_BUTTON =
+  "text-muted-foreground hover:text-foreground hover:bg-control data-[state=open]:text-foreground data-[state=open]:bg-control focus-visible:ring-ring inline-flex size-11 shrink-0 items-center justify-center rounded-xl focus-visible:ring-2 focus-visible:outline-none";
+
+/** Phone browsers have no screen capture, so the screenshot is offered only where it can work. */
+function canCapture(): boolean {
+  return typeof navigator.mediaDevices?.getDisplayMedia === "function";
+}
+
 function HeaderButton({
   label,
   onClick,
@@ -282,7 +303,7 @@ function HeaderButton({
       aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
-      className="text-muted-foreground hover:text-foreground hover:bg-control aria-pressed:text-foreground aria-pressed:bg-control focus-visible:ring-ring inline-flex size-11 shrink-0 items-center justify-center rounded-xl focus-visible:ring-2 focus-visible:outline-none"
+      className={HEADER_BUTTON}
     >
       {children}
     </button>

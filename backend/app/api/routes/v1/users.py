@@ -21,6 +21,7 @@ from app.api.deps import (
     SessionSvc,
     UserSvc,
     key_needs,
+    personal_key_needs,
     require_personal_onboarding_session,
     require_recent_sign_in,
 )
@@ -44,7 +45,7 @@ from app.schemas.pre_confirmation import (
     PreConfirmationKind,
     PreConfirmationList,
 )
-from app.schemas.user import UserAgentContext, UserLocale, UserRead, UserUpdate
+from app.schemas.user import UserAgentContext, UserLocale, UserPreferences, UserRead, UserUpdate
 from app.schemas.user_appearance import UserAppearance
 from app.services.email.service import get_email_service
 from app.services.impersonation import current_impersonation
@@ -61,6 +62,21 @@ async def read_current_user(
 ) -> Any:
     """Get current user profile."""
     return current_user
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+async def delete_current_user(
+    current_user: CurrentUser,
+    user_service: UserSvc,
+    payload: AccessPayload,
+    sessions: SessionSvc,
+) -> None:
+    """Delete the signed-in person's own account after a recent sign-in."""
+
+    async def verify_sign_in() -> None:
+        await require_recent_sign_in(current_user, payload, sessions)
+
+    await user_service.delete_own(current_user.id, verify_sign_in=verify_sign_in)
 
 
 @router.patch("/me", response_model=UserRead)
@@ -216,10 +232,44 @@ async def revoke_acting_credentials(
     )
 
 
+@router.get(
+    "/me/preferences",
+    response_model=UserPreferences,
+    dependencies=[PUBLIC, Depends(personal_key_needs(Perm.AGENTS_RUN))],
+)
+async def read_current_user_preferences(current_user: CurrentUser) -> Any:
+    """Read my console theme, style and language, without exposing account details."""
+    return current_user
+
+
+@router.patch(
+    "/me/preferences",
+    response_model=UserPreferences,
+    dependencies=[PUBLIC, Depends(personal_key_needs(Perm.AGENTS_RUN))],
+)
+async def update_current_user_preferences(
+    data: UserPreferences,
+    current_user: CurrentUser,
+    user_service: UserSvc,
+) -> Any:
+    """Change my reversible console preferences, as Settings or my agent.
+
+    Only supplied fields change; no caller-selected user ID is accepted. Open
+    consoles synchronize theme/style and in-chat changes apply immediately.
+    """
+    # Only the fields the caller sent, as the agent-context route does: a
+    # hand dump is what `test_update_nulls` guards against, and the service
+    # still runs `writable` over the update itself.
+    changes = UserUpdate.model_validate(
+        {name: getattr(data, name) for name in data.model_fields_set}
+    )
+    return await user_service.update(current_user.id, changes)
+
+
 @router.put(
     "/me/locale",
     response_model=UserLocale,
-    dependencies=[PUBLIC, Depends(key_needs(Perm.AGENTS_RUN))],
+    dependencies=[PUBLIC, Depends(personal_key_needs(Perm.AGENTS_RUN))],
 )
 async def set_current_user_locale(
     data: UserLocale, current_user: CurrentUser, user_service: UserSvc

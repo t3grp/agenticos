@@ -274,7 +274,7 @@ export function ChatModelPicker({
     (providerKeys.length <= 1 || chosenSecretId !== null) &&
     (!loadingModels || hasCustomEndpoint);
 
-  const apply = async (selectedModel = model) => {
+  const apply = async (selectedModel = model, key = effectiveKey) => {
     if (
       provider === undefined ||
       createProfile.isPending ||
@@ -286,18 +286,24 @@ export function ChatModelPicker({
       return;
     const modelId = selectedModel.trim();
     if (!modelIdIsWellFormed(provider.id, modelId)) return;
+    // The key the caller picked, not the one this render chose: `pickKey`
+    // sets the draft and applies in the same tick, so `chosenSecretId`
+    // still names the old key here, and matching against it would re-emit
+    // the current profile instead of moving to the new key.
+    const matchesPickedKey = (profile: ModelProfile) =>
+      key === undefined ? matchesKey(profile) : profile.secret_id === key.id;
     const matching = profiles.filter(
       (profile) =>
         profile.provider === providerId &&
         profile.model === modelId &&
-        matchesKey(profile) &&
+        matchesPickedKey(profile) &&
         matchesEndpoint(profile) &&
         matchesRegion(profile),
     );
     if (
       loadingModels &&
       !matching.some(
-        (profile) => matchesKey(profile) && profile.base_url && usableForAgents(profile),
+        (profile) => matchesPickedKey(profile) && profile.base_url && usableForAgents(profile),
       )
     )
       return;
@@ -306,8 +312,9 @@ export function ChatModelPicker({
       current?.provider === provider.id &&
       current.model === modelId &&
       currentEndpointMatches &&
-      (currentProfile ? currentProfile.secret_id === chosenSecretId : chosenSecretId === null) &&
-      (!currentProfile || matchesKey(currentProfile)) &&
+      // Without a profile the agent's own model runs on the first key, so a
+      // key picked for it is a change too.
+      (currentProfile ? matchesPickedKey(currentProfile) : key?.id === effectiveKey?.id) &&
       (currentProfile === undefined || usableForAgents(currentProfile))
     ) {
       onChange(value);
@@ -343,12 +350,11 @@ export function ChatModelPicker({
       setFailure(t("modelHasNoKey", { model: modelId }));
       return;
     }
-    if (matching.some(matchesKey) || listingRefuses) {
+    if (matching.some((profile) => matchesPickedKey(profile)) || listingRefuses) {
       setFailure(t("notAChatModel", { model: modelId }));
       return;
     }
 
-    const key = effectiveKey;
     if (key === undefined) {
       // The form below offers to add one, so this says what is missing rather than
       // sending somebody to another page for it.
@@ -474,32 +480,29 @@ export function ChatModelPicker({
 
   const catalogConnection =
     providerId === "openrouter" ? (
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-3">
-          <Label htmlFor={`${panelId}-catalog-region`}>{t("catalogRegion")}</Label>
-          <Select
-            value={endpointIdentity(endpoint)}
-            onValueChange={(next) => {
-              setPickedEndpoint({
-                source: sourceKey,
-                value: next === globalEndpoint ? null : next,
-              });
-              setFailure(null);
-            }}
-          >
-            <SelectTrigger id={`${panelId}-catalog-region`} className="h-8 w-auto min-w-32 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={globalEndpoint}>{t("catalogGlobal")}</SelectItem>
-              <SelectItem value={euEndpoint}>{t("catalogEu")}</SelectItem>
-              {![globalEndpoint, euEndpoint].includes(endpointIdentity(endpoint)) && (
-                <SelectItem value={endpointIdentity(endpoint)}>{t("catalogCustom")}</SelectItem>
-              )}
-            </SelectContent>
-          </Select>
-        </div>
-        <p className="text-muted-foreground text-xs">{t("catalogRegionHint")}</p>
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={`${panelId}-catalog-region`}>{t("catalogRegion")}</Label>
+        <Select
+          value={endpointIdentity(endpoint)}
+          onValueChange={(next) => {
+            setPickedEndpoint({
+              source: sourceKey,
+              value: next === globalEndpoint ? null : next,
+            });
+            setFailure(null);
+          }}
+        >
+          <SelectTrigger id={`${panelId}-catalog-region`} className="h-8 w-auto min-w-32 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={globalEndpoint}>{t("catalogGlobal")}</SelectItem>
+            <SelectItem value={euEndpoint}>{t("catalogEu")}</SelectItem>
+            {![globalEndpoint, euEndpoint].includes(endpointIdentity(endpoint)) && (
+              <SelectItem value={endpointIdentity(endpoint)}>{t("catalogCustom")}</SelectItem>
+            )}
+          </SelectContent>
+        </Select>
       </div>
     ) : undefined;
 
@@ -576,10 +579,19 @@ export function ChatModelPicker({
       </div>
     ) : null;
 
+  // A key is part of what runs: picked while a model of this provider is the
+  // chat's, the chat moves to that model on the key at once. Without one it
+  // only narrows the listing.
+  const pickKey = (next: string) => {
+    setPickedKey(next);
+    const key = providerKeys.find((secret) => secret.id === next);
+    if (key && current?.provider === providerId && current.model) void apply(current.model, key);
+  };
+
   const credentialPicker = !requiresEndpoint && providerKeys.length > 1 && (
     <div className="grid gap-1.5">
       <Label htmlFor="chat-model-key">{tRoot("vault.key")}</Label>
-      <Select value={effectiveKey?.id} onValueChange={setPickedKey}>
+      <Select value={effectiveKey?.id} onValueChange={pickKey}>
         <SelectTrigger id="chat-model-key">
           <SelectValue />
         </SelectTrigger>

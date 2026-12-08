@@ -23,6 +23,8 @@
 
 import { useConsolePresentation } from "@/components/settings/console-experience-provider";
 import { useEffect, useRef } from "react";
+
+import { useMenuSidebarToggle } from "@/hooks/use-menu-sidebar-toggle";
 import { scrollWithin } from "@/lib/scroll-within";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
@@ -189,7 +191,12 @@ export function SidebarNav({
     <nav
       ref={nav}
       aria-label={t("primary")}
-      className={cn("flex flex-col gap-0.5 py-3", collapsed ? "items-center px-2" : "px-3")}
+      // On a touch screen a folded heading is already a 40px row; the gap on
+      // top of it spaced headings 54px apart against 42px links.
+      className={cn(
+        "touch:gap-0 flex flex-col gap-3 py-3",
+        collapsed ? "items-center px-2" : "px-3",
+      )}
     >
       {fixed.map((item) => (
         <NavLink key={item.href} item={item} onNavigate={onNavigate} collapsed={collapsed} />
@@ -282,6 +289,7 @@ export function AppSidebar() {
   const automatic = responsive?.collapseNavigation ?? false;
   const collapsed = mounted && (stored || automatic);
   const toggleCollapsed = useSidebarStore((state) => state.toggleCollapsed);
+  useMenuSidebarToggle(automatic);
   const collapseControl = (
     <button
       type="button"
@@ -289,7 +297,7 @@ export function AppSidebar() {
       aria-label={collapsed ? t("expandSidebar") : t("collapseSidebar")}
       aria-expanded={!collapsed}
       title={collapsed ? t("expandSidebar") : t("collapseSidebar")}
-      className="pressable-icon text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring touch:min-h-11 touch:min-w-11 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors outline-none focus-visible:ring-2"
+      className="pressable-icon text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring touch-hit flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors outline-none focus-visible:ring-2"
     >
       {collapsed ? (
         <PanelLeftOpen className="h-[1.1rem] w-[1.1rem]" aria-hidden />
