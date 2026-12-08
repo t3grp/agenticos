@@ -3408,6 +3408,10 @@ class McpConnectionService:
                 and source.id == payload.account_source_secret_id
                 and source.authorization_generation == payload.account_source_generation
             )
+        if payload.account_source_secret_id is None or payload.account_source_generation is None:
+            # Reached only when bridge_url is None, which the check above
+            # already refuses without a source; kept so the types say so too.
+            return False
         return (
             await organization_secret_repo.authorization_generation(
                 self.db, payload.account_source_secret_id, organization_id=organization_id
