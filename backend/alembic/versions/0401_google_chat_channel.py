@@ -9,9 +9,8 @@ envelope is longer than the 1,000 characters `channel_bots.token_encrypted`
 held, so the column becomes text. `agent_exposures.surface` accepts
 `google_chat`.
 
-Downgrade deletes Google Chat bindings and bots - nothing older can serve them
-- and refuses if any remaining token no longer fits the old column, rather than
-truncating a sealed credential.
+Downgrade refuses Google Chat bindings, bots, and oversized tokens rather
+than deleting or truncating user data.
 """
 
 from collections.abc import Sequence
@@ -27,7 +26,8 @@ depends_on: str | Sequence[str] | None = None
 
 _SURFACE_CHECK = "agent_exposures_ck_exposure_surface_check"
 _SURFACES = (
-    "'slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix'"
+    "'slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', "
+    "'imessage', 'matrix', 'whatsapp_personal'"
 )
 
 
@@ -42,8 +42,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DELETE FROM agent_exposures WHERE surface = 'google_chat'")
-    op.execute("DELETE FROM channel_bots WHERE platform = 'google_chat'")
+    op.execute(
+        "DO $$ BEGIN IF EXISTS (SELECT 1 FROM agent_exposures WHERE surface = 'google_chat') "
+        "OR EXISTS (SELECT 1 FROM channel_bots WHERE platform = 'google_chat') "
+        "THEN RAISE EXCEPTION 'Cannot downgrade: Google Chat data exists'; END IF; END $$"
+    )
     op.drop_constraint(op.f(_SURFACE_CHECK), "agent_exposures", type_="check")
     op.create_check_constraint(op.f(_SURFACE_CHECK), "agent_exposures", f"surface IN ({_SURFACES})")
     op.execute(

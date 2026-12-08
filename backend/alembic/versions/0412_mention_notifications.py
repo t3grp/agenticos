@@ -2,8 +2,8 @@
 
 A member named with `@` in a chat they can open is told in a notice that opens
 the chat at that message. Its event type joins the checks on `notifications`
-and `notification_preferences`. The downgrade deletes those rows first, since
-the narrower checks would refuse them.
+and `notification_preferences`. The downgrade refuses while mentioned rows
+remain; fork values are preserved.
 
 Revision ID: 0412_mention_notifications
 Revises: 0411_conversation_work_status
@@ -28,7 +28,8 @@ _BEFORE = (
     "'artifact_owner_changed', 'artifact_share_requested', "
     "'capability_requested', 'suggestion', 'finding', 'improvement_finished', "
     "'eval_suite_reevaluated', 'eval_run_finished', 'case_generation_finished', "
-    "'workflow_log_alert'"
+    "'workflow_log_alert', 'approval_expired', 'room_mention', "
+    "'room_thread_reply', 'invitation_received'"
 )
 _AFTER = f"{_BEFORE}, 'mentioned'"
 _CHECKS = (
@@ -48,6 +49,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    for table, _name in _CHECKS:
-        op.execute(f"DELETE FROM {table} WHERE event_type = 'mentioned'")
+    # PostgreSQL rejects the narrowed check while mentioned rows exist.
+    # The migration transaction rolls back without deleting user data.
     _write(_BEFORE)

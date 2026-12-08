@@ -1,20 +1,10 @@
 """Join the upstream 1.109.0-1.110.0 history with the t3 history.
 
-Upstream's 0412_mention_notifications and 0401_google_chat_channel each rewrite
-a CHECK constraint to upstream's own list, dropping the fork's values:
-`room_mention`, `room_thread_reply`, `invitation_received` (and
-`approval_expired`) from the notification event types, and
-`whatsapp_personal` from the exposure surfaces. The models keep the union of
-both sides, so this merge revision rewrites both CHECKs to the union after
-the upstream revisions run, keeping the database and the models in agreement.
+The predecessor revisions retain both upstream and fork values. This merge
+reasserts the combined checks after both histories have run.
 
-A deployment whose rows already hold a fork value still fails earlier, at
-0412 or 0401, because Postgres validates a new CHECK against existing rows:
-delete or convert `room_mention`, `room_thread_reply`,
-`invitation_received` and `approval_expired` notification rows, and
-`whatsapp_personal` exposures, before upgrading, or keep this branch's
-earlier revisions. The downgrade restores upstream's narrowed CHECKs and
-fails the same way while such rows exist.
+The predecessor checks preserve fork values before this merge runs. Downgrade
+keeps the union checks, as both predecessor histories remain active.
 
 Revision ID: 0414_merge_t3_v11100
 Revises: 0413_merge_chat_embedding, 0411_merge_t3_v11080
@@ -94,5 +84,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    _event_types(_UPSTREAM_EVENT_TYPES)
-    _surfaces(_UPSTREAM_SURFACES)
+    # Both predecessor histories remain active; retain their union.
+    pass
