@@ -1249,7 +1249,6 @@
     "endpointBeforeKey": "Enter the endpoint first: the key is stored for that address and sent nowhere else.",
     "onePerLine": "One per line",
     "enableIntegrationTool": "Enable {tool}",
-    "contextFilesDetail": "Standing context this agent reads - a glossary or policy injected into its prompt, or files it reads on demand.",
     "tablesGrantsLabel": "Tables this agent may use",
     "tablesGrantsDetail": "Tick a table, then choose what the agent may do in it. Reading is always on. An agent never reaches a table that is not ticked here, and every call is still checked as the member it acts for.",
     "tablesOperationsLabel": "What the agent may do in {name}",
@@ -4468,8 +4467,7 @@
           "approvals": "Actions to approve",
           "questions": "Questions to answer",
           "suggestions": "Agent suggestions"
-        },
-        "review": "Review them"
+        }
       },
       "eval-runs": {
         "title": "Eval runs",
@@ -9978,7 +9976,6 @@
       "solLoopStopReason": "Stopped: {reason}",
       "whyItStopped": "Why it stopped",
       "approveNeedsItsAdminPerson": "Only the person this run acts for, signed in as a deployment admin, can approve this. You can reject it.",
-      "spendOverTimeHint": "What each day of the window cost, in UTC days.",
       "undeliveredWindowNoTemplate": "Not delivered: outside WhatsApp's 24-hour window and no late-answer template is set.",
       "undeliveredWindowTemplateFailed": "Not delivered: outside WhatsApp's 24-hour window and the late-answer template could not be sent.",
       "undeliveredOther": "This answer was not delivered.",
@@ -11786,8 +11783,7 @@
       "text": "Text",
       "download": "Download file",
       "binaryHelp": "Binary files are preserved exactly. Download this file or replace it with an upload."
-    },
-    "savingReachesEveryAgent": "Saving reaches every agent bound to this skill on its next run. There is no draft and no publish step."
+    }
   },
   "states": {
     "loading": "Loading"
