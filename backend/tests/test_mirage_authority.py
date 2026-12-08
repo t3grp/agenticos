@@ -83,7 +83,7 @@ async def test_personal_account_keeps_the_issuing_tenant_and_current_client(monk
     if changed in {"tenant", "legacy", "legacy_generation"}:
         member.assert_not_awaited()
         active_member.assert_not_awaited()
-    if changed in {"tenant", "legacy", "membership", "inactive_member"}:
+    if changed in {"tenant", "legacy", "legacy_generation", "membership", "inactive_member"}:
         identity.assert_not_awaited()
     else:
         identity.assert_awaited_once_with(SOURCE_ORG, kind=SecretKind.GOOGLE_OAUTH_APP)

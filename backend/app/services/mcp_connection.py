@@ -3351,6 +3351,12 @@ class McpConnectionService:
             account.scope == "org" and account.organization_id != organization_id
         ):
             return False
+        if payload.bridge_url is None and (
+            payload.account_source_secret_id is None or payload.account_source_generation is None
+        ):
+            # A grant with no source to check against is refused before any
+            # membership or org-app lookup: the legacy rows carry no source.
+            return False
         if account.scope == "user":
             membership = (
                 await decider_context(
@@ -3389,8 +3395,6 @@ class McpConnectionService:
                 and bool(settings.OAUTH_BRIDGE_URL)
                 and payload.bridge_url == settings.OAUTH_BRIDGE_URL
             )
-        if payload.account_source_secret_id is None or payload.account_source_generation is None:
-            return False
         if payload.organization_oauth_client:
             from app.core.secret_kinds import normalized_mcp_server
 
@@ -3528,13 +3532,7 @@ class McpConnectionService:
         if account.authorization_expired:
             return None
         payload = _decode_payload(account, account.oauth_payload)
-        if (
-            payload is None
-            or payload.refresh_token is None
-            or payload.client_secret is None
-            or payload.account_source_secret_id is None
-            or payload.account_source_generation is None
-        ):
+        if payload is None or payload.refresh_token is None:
             return None
         if not await self._account_source_current(
             account, payload, organization_id, follow_rotation=True

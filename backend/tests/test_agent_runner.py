@@ -9924,7 +9924,7 @@ class TestARunActingAsItsAgent:
             patch.object(
                 service.registry,
                 "with_assistant_guidance",
-                new=AsyncMock(side_effect=lambda _agent, spec: spec),
+                new=AsyncMock(side_effect=lambda _agent, spec, **_kwargs: spec),
             ),
             patch.object(
                 service,
@@ -10017,7 +10017,7 @@ class TestARunActingAsItsAgent:
             patch.object(
                 service.registry,
                 "with_assistant_guidance",
-                new=AsyncMock(side_effect=lambda _agent, spec: spec),
+                new=AsyncMock(side_effect=lambda _agent, spec, **_kwargs: spec),
             ),
             patch.object(
                 service,
@@ -10089,7 +10089,7 @@ class TestARunActingAsItsAgent:
             patch.object(
                 service.registry,
                 "with_assistant_guidance",
-                new=AsyncMock(side_effect=lambda _agent, spec: spec),
+                new=AsyncMock(side_effect=lambda _agent, spec, **_kwargs: spec),
             ),
             patch.object(
                 service,
