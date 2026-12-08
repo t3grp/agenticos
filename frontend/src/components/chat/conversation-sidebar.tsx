@@ -16,7 +16,7 @@ import {
 } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useConversations } from "@/hooks";
+import { useAgents, useConversations } from "@/hooks";
 import { ConversationSearchDialog } from "@/components/chat/conversation-search-dialog";
 import type { ConversationMessageSearchTarget } from "@/lib/conversation-message-search-api";
 import {
@@ -42,6 +42,7 @@ import { useConversationAgentLabel } from "@/hooks/use-conversation-agent-label"
 import { ConversationAgents } from "@/components/agents/conversation-agents";
 import { cn, setUrlParam, timeAgo } from "@/lib/utils";
 import {
+  useAgentSelectionStore,
   useAuthStore,
   useChatBandsStore,
   useChatListModeStore,
@@ -255,9 +256,36 @@ function ConversationItem({
 
   const displayTitle = conversation.title || t("newConversation");
   const unread = conversation.unread === true && !isActive;
-  // The composer selection addresses the next message and does not identify
-  // agents who already took part in this conversation.
-  const agents = conversation.agents ?? [];
+  // Who the thread is with. The listing names the agents its runs went to; the
+  // open thread whose first run has not been listed yet is with the agent the
+  // composer addressed, which the console already knows - so no row falls back
+  // to a generic mark. The agent is the one addressed when the thread was
+  // opened: picking another agent afterwards addresses the next message, it
+  // does not rewrite who the thread is with.
+  const selectedAgentId = useAgentSelectionStore((state) => state.selectedAgentId);
+  const { agents: catalog } = useAgents({ includeArchived: true });
+  const openedWithRef = useRef<string | null | undefined>(undefined);
+  if (!isActive) {
+    openedWithRef.current = undefined;
+  } else if (openedWithRef.current === undefined) {
+    openedWithRef.current = selectedAgentId;
+  }
+  const addressed =
+    isActive && !conversation.agents?.length && openedWithRef.current
+      ? catalog.find((agent) => agent.id === openedWithRef.current)
+      : undefined;
+  const agents =
+    conversation.agents?.length || !addressed
+      ? (conversation.agents ?? [])
+      : [
+          {
+            id: addressed.id,
+            slug: addressed.slug,
+            name: addressed.name,
+            has_avatar: addressed.has_avatar ?? false,
+            avatar_color: addressed.avatar_color,
+          },
+        ];
   // The server's word, or this tab's own when it is the one waiting: a short turn
   // can begin and end between two listings, and the thread asked in must not
   // look idle for it.
@@ -1862,7 +1890,7 @@ function RailFace({
         type="button"
         onClick={() => onSelect(conversation.id)}
         aria-label={title}
-        aria-current={active ? "true" : undefined}
+        aria-current={active ? "page" : undefined}
         className={cn(
           "relative flex size-11 shrink-0 items-center justify-center rounded-lg transition-colors",
           active ? "bg-accent" : "hover:bg-foreground/5",

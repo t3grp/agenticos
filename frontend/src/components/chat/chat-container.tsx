@@ -2818,20 +2818,6 @@ function ChatUIContent({
                   <ConnectServicesCard gaps={personalGaps} />
                 </div>
               )}
-              {pendingApproval && onResumeDecisions && (
-                <div className={cn(contentRail, "pointer-events-auto pb-2")}>
-                  <div className="chat-composer-width">
-                    <ToolApprovalDialog
-                      savedDecisions={pendingApproval.savedDecisions}
-                      actionRequests={pendingApproval.actionRequests}
-                      reviewConfigs={pendingApproval.reviewConfigs}
-                      onDecisions={onResumeDecisions}
-                      mayRemember={mayRememberApproval}
-                      disabled={readOnly || !isConnected || isStopping}
-                    />
-                  </div>
-                </div>
-              )}
               {pendingConnection && onConnectionResponse && (
                 <div className={cn(contentRail, "pointer-events-auto pb-2")}>
                   <ConnectAccountPrompt
@@ -2867,7 +2853,9 @@ function ChatUIContent({
                     {t("questions.reveal")}
                   </button>
                 ) : null}
-                {showDailyBriefing && homeOptions.inbox && (
+                {/* The empty state already carries the Inbox as its notice; this
+                    covers only the moved-thread stubs the empty state skips. */}
+                {showDailyBriefing && homeOptions.inbox && currentMovedThreadStubs.length > 0 && (
                   <div data-chat-home-secondary>
                     <ChatHomeInbox onDiscuss={composeSuggestion} />
                   </div>

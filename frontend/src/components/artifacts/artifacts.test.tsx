@@ -227,7 +227,7 @@ describe("the frame", () => {
         </>
       );
     }
-    render(
+    renderLive(
       <Profiler id="artifact-bridge" onRender={() => (commits += 1)}>
         <Host />
       </Profiler>,

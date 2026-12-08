@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { McpServerList } from "./mcp-server-list";
 import { ManualConnections as McpServersPage } from "@/app/[locale]/(dashboard)/connectors/manual-connections";
+import CatalogPage from "@/app/[locale]/(dashboard)/mcp-servers/page";
 import { Perm, type Permission } from "@/types/permissions";
 import { qk } from "@/lib/query-keys";
 import { apiClient } from "@/lib/api-client";
@@ -542,7 +543,7 @@ describe("McpServerList", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <McpServersPage />
+        <CatalogPage />
       </QueryClientProvider>,
     );
     await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/me/permissions"));

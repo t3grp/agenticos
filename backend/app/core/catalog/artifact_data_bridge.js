@@ -263,6 +263,9 @@ function agenticosDataBridge(window, document, config) {
       if (event.source !== parent || message === null || typeof message !== "object") return;
       if (message.type !== "assistant_context_request" || message.n !== n) return;
       postAssistantContext();
+    });
+  }
+
   // The App task: a snapshot the console posts - `{id, title, status, revision,
   // destination, state, state_version, can_continue, inputs, results}`, or null when
   // no task is open - and requests answered under this nonce, from the parent only.
@@ -372,7 +375,7 @@ function agenticosDataBridge(window, document, config) {
   window.agenticos = Object.freeze(
     Object.assign({}, window.agenticos, {
       data: data, onData: onData, run: run, onRun: onRun,
-      setAssistantContext: setAssistantContext
+      setAssistantContext: setAssistantContext,
       onTask: onTask, saveTask: saveTask, chooseFiles: chooseFiles,
       removeFile: removeFile, openFile: openFile
     })
