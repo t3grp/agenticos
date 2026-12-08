@@ -126,7 +126,7 @@ async def test_browser_replacement_cannot_omit_its_password(client, service) -> 
     async with client() as opened:
         response = await opened.patch(_url(f"/{_SECRET_ID}"), json={"value": value})
     assert response.status_code == 422
-    service.update.assert_not_awaited()
+    service.update_reporting.assert_not_awaited()
 
 
 class TestListing:
