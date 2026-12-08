@@ -46,13 +46,13 @@ class RemoteFile(BaseModel):
     mime_type: str | None = None
     size: int | None = None
     modified_at: datetime | None = None
-    # Exact provider precision when datetime cannot retain it (SMB uses 100ns).
+    # Exact provider precision when datetime cannot retain it (SMB uses 100ns),
+    # and an opaque value the source changes whenever it reports the file's content
+    # or its suffix changed; `None` means unknown, and the file is downloaded and
+    # hashed. It must follow content, not location: a rename or a move must not
+    # change it.
     revision: str | None = None
     source_path: str  # Dedup key: "gdrive://file_id", "s3://bucket/key"
-    # An opaque value the source changes whenever it reports the file's content or its
-    # suffix changed; `None` means unknown, and the file is downloaded and hashed. It
-    # must follow content, not location: a rename or a move must not change it.
-    revision: str | None = None
 
 
 class RemoteListing(BaseModel):

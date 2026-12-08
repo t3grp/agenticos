@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import CallDeferred
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, ToolCallPart
-from pydantic_ai.messages import ToolCallPart
 from pydantic_ai_harness.ask_user import (
     DECLINED,
     AskUserAnswer,

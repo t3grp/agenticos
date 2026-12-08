@@ -24,7 +24,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pydantic import SecretStr
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import ModelHTTPError, ModelRequestTimeout, UsageLimitExceeded, UserError
+from pydantic_ai.exceptions import (
+    ModelHTTPError,
+    ModelRequestTimeout,
+    UsageLimitExceeded,
+    UserError,
+)
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,

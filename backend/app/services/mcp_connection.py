@@ -763,8 +763,8 @@ async def _rotate_token(
         elif payload.provider == "slack":
             refreshed = await slack_oauth.refresh_user_token(
                 client_id=payload.client_id,
-                client_secret=_revealed(payload.client_secret) or "",
-                refresh_token=payload.refresh_token,
+                client_secret=_revealed(client_secret) or "",
+                refresh_token=refresh_token,
             )
             token = OAuthToken(
                 access_token=refreshed.access_token.get_secret_value(),
@@ -776,8 +776,8 @@ async def _rotate_token(
             token = await mcp_oauth.refresh_tokens(
                 token_endpoint=payload.token_endpoint,
                 client_id=payload.client_id,
-                client_secret=_revealed(payload.client_secret),
-                refresh_token=payload.refresh_token.get_secret_value(),
+                client_secret=_revealed(client_secret),
+                refresh_token=refresh_token.get_secret_value(),
                 # Microsoft's v2.0 endpoint refuses RFC 8707's `resource`; the scopes
                 # already say which API the token is for.
                 resource=None

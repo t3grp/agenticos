@@ -2057,4 +2057,3 @@ class TestWorkflowModelOnlyBoundary:
                 organization_id=uuid.uuid4(),
                 model_only=True,
             )
-

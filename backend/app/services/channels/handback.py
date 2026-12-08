@@ -182,8 +182,8 @@ def ensure_channel_adapters() -> None:
     from app.services.channels.sms import SmsAdapter
     from app.services.channels.teams import teams_adapter
     from app.services.channels.telegram import TelegramAdapter
-    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
     from app.services.channels.whatsapp import whatsapp_adapter
+    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
 
     for adapter_class in (
         SlackAdapter,

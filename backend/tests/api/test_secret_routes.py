@@ -22,9 +22,9 @@ from app.core.permissions import AuthContext, OrgRoleName
 from app.core.secret_kinds import SecretKind
 from app.db.models.resource_grant import Visibility
 from app.main import app
-from tests.test_browser_credentials import PASSWORD, SEED, USERNAME, login
 from app.services.dropbox_oauth import PreviousAuthorization
 from app.services.organization_secret import SecretUpdateOutcome
+from tests.test_browser_credentials import PASSWORD, SEED, USERNAME, login
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
@@ -127,7 +127,6 @@ async def test_browser_replacement_cannot_omit_its_password(client, service) -> 
         response = await opened.patch(_url(f"/{_SECRET_ID}"), json={"value": value})
     assert response.status_code == 422
     service.update.assert_not_awaited()
-
 
 
 class TestListing:

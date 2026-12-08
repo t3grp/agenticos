@@ -1,5 +1,5 @@
 ---
-source_sha: "3540a91e5c3c"
+source_sha: "1d32edef0759"
 ---
 
 # Die HTTP-API { #the-http-api }
@@ -54,9 +54,16 @@ Gespeichert wird nur sein SHA-256, und er erscheint nie in einer Logzeile, einem
 Audit-Eintrag oder einem Fehlertext. Listen zeigen sein Präfix (`aos_1a2b3c4d`),
 und so nennt auch ein Audit-Eintrag den Schlüssel, der gehandelt hat — jeder
 Eintrag, der während einer mit einem Schlüssel authentifizierten Anfrage
-geschrieben wird, trägt `via_api_key` in seinen Details. Ein Schlüssel kann ein
-Ablaufdatum haben, und sein Widerruf (`DELETE /api/v1/api-keys/{id}`) wirkt ab
-seiner nächsten Anfrage.
+geschrieben wird, trägt `via_api_key` in seinen Details.
+
+Standardmäßig läuft ein Schlüssel nach 90 Tagen ab; ein früheres Ablaufdatum ist
+möglich, aber keines,
+das mehr als 90 Tage entfernt liegt. Bei der Rotation eines älteren Schlüssels
+wird ein späteres Ablaufdatum des Ersatzschlüssels auf 90 Tage begrenzt. Sein
+Widerruf (`DELETE /api/v1/api-keys/{id}`) wirkt ab
+seiner nächsten Anfrage. Ihn zu rotieren (`POST /api/v1/api-keys/{id}/rotate`)
+ersetzt sein Secret sofort: Der alte Schlüssel funktioniert nicht mehr, und die
+Antwort enthält den neuen, einmal.
 
 In der Konsole stehen die Schlüssel vor der Verbindungsanleitung, aktive zuerst.
 Suche nach Name, Präfix oder Aussteller; auf dem Smartphone zeigen Karten auch
@@ -170,6 +177,43 @@ widerruft den Schlüssel am Ende.
 ```bash
 BASE=http://localhost:8000 EMAIL=you@example.com PASSWORD=... bash docs/examples/public-api.sh
 ```
+
+
+### Zwei-Faktor-Authentifizierung { #two-factor-authentication }
+
+Ein zweiter Schritt bei der Anmeldung, aus einer Authenticator-App (TOTP,
+sechs Ziffern alle 30 Sekunden). Die Einrichtung erfolgt in der Konsole unter
+**Einstellungen → Konto**: Das Geheimnis wird einmal angezeigt, für die App,
+und die Aktivierung antwortet mit zehn einmal verwendbaren
+Wiederherstellungscodes, ebenfalls einmal angezeigt - der Weg zurück, wenn
+die Authenticator-App verloren geht. Das Deaktivieren oder das Ersetzen der
+Wiederherstellungscodes braucht einen Code des Kontos, sodass eine Sitzung,
+die auf einem gemeinsamen Bildschirm offen gelassen wurde, den Schutz der
+nächsten Anmeldung nicht entfernen kann.
+
+Eine Passwort-, Verzeichnis- oder Magic-Link-Anmeldung für ein Konto, bei dem
+sie aktiviert ist, hält stattdessen an einer Herausforderung an: Die Antwort
+enthält `mfa_required`, ein `mfa_token` und `expires_in` (fünf Minuten), und
+es werden keine Cookies gesetzt. Der Client schliesst sie mit
+`POST /api/v1/auth/mfa/verify` mit dem Token und dem Code ab, und die Antwort
+ist das Tokenpaar - plus das Ziel des Magic-Links, wenn die Herausforderung
+von einem kam.
+
+Das Herausforderungstoken beweist den Passwortschritt und
+nichts weiter: Es kann die API nicht als Sitzung aufrufen, und eine
+Passwortänderung seit seiner Ausstellung macht es ungültig. Ein
+Wiederherstellungscode schliesst den Schritt ebenfalls ab und wird dabei
+verbraucht; der Verbrauch wird auditiert, sodass der Kontoinhaber sehen kann,
+dass ein Code verwendet wurde.
+
+Das Geheimnis ist im Tresor im eigenen Bereich des Kontos versiegelt, und von
+den Wiederherstellungscodes werden nur Hashes gespeichert - ein blosser
+Datenbankzugriff ergibt keines von beiden. Die Einrichtung gilt pro Konto,
+nicht pro Deployment: Ob das Deployment sie verlangt, ist eine
+Richtlinienentscheidung des Betreibers, nicht dieses Mechanismus. Die
+Anmeldung über einen externen Authentifikator - einen OAuth-Anbieter oder
+Kerberos - wird dort authentifiziert und stützt sich auf dessen eigene
+Zwei-Faktor-Richtlinie.
 
 ### Sessions und Widerruf { #sessions-and-revocation }
 
@@ -407,6 +451,9 @@ des Runs. Siehe [Außerhalb des Chats entschieden](channels.md#decided-outside-t
 `GET /api/v1/conversations/{id}/transcript` liest eine der Unterhaltungen des
 Ausstellers Zug für Zug, mit den Tools, die jeder Zug aufgerufen hat, und den
 Kosten, für einen Schlüssel mit `runs:view`.
+Die paginierte Route `GET /api/v1/conversations/{id}/messages` lässt Antworten
+in Projekt-Threads standardmäßig aus. Setzen Sie `top_level_only=false`, um sie
+aufzunehmen.
 
 !!! info "Ein API-Aufrufer kann die Governance nicht umgehen"
 
@@ -733,8 +780,9 @@ curl -X POST "$WEBHOOK_URL" \
 Es antwortet mit `202` und `{"run_id": ..., "duplicate": false}`, sobald der Run
 zugelassen ist, und wartet nie auf den Run selbst. Eine bereits zugelassene
 Zustellungs-ID antwortet mit `"duplicate": true` und der ID des ersten Runs, ebenso
-dieselbe signierte Anfrage unter einer anderen ID innerhalb von 24 Stunden. Eine
-Signatur, die sich nicht verifizieren lässt, ist ein `403`, eine Zustellung ohne ID
+dieselbe signierte Anfrage unter einer anderen ID, unabhängig davon, wie spät sie
+wiederholt wird. Eine Signatur, die sich nicht verifizieren lässt, ist ein `403`,
+eine Zustellung ohne ID
 oder mit einem Body, der kein JSON-Objekt ist, ein `400`, und ein pausierter oder
 unbekannter Webhook ein `404`.
 

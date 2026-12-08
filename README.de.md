@@ -1,4 +1,4 @@
-<!-- source_sha: a0bea9888ff9 -->
+<!-- source_sha: 9b9c3e808fe4 -->
 
 <div align="center">
 
@@ -7,7 +7,8 @@
 <p>
   <b>Open-Source-Plattform für die KI-Teammates deines Unternehmens, auf eigener Infrastruktur.</b><br>
   Agents mit eigenen Servern und Modellen bauen, betreiben und steuern: gemeinsamer Chat, RAG, Skills, ein echter Browser, MCP, Budgets, Freigaben und Audit-Protokoll.<br>
-  <sub>Apache-2.0 &middot; gebaut auf Pydantic AI</sub>
+  <sub>Apache-2.0 &middot; gebaut auf Pydantic AI</sub><br>
+  <sub><code>integrations/whatsapp-bridge/</code> ist die GPL-3.0-only-Ausnahme; siehe die <a href="integrations/whatsapp-bridge/NOTICE">NOTICE</a>.</sub>
 </p>
 
 <p>

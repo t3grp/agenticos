@@ -65,8 +65,8 @@ from app.services.rag.connectors import (
     ConnectorConfig,
     RemoteFile,
     RemoteListing,
-    SyncCredential,
     SourceCredentialRefused,
+    SyncCredential,
     WithdrawnFile,
 )
 from app.services.rag.connectors._http import (

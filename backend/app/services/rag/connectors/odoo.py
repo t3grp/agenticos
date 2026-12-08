@@ -10,7 +10,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from app.core.exceptions import BadRequestError, ExternalServiceError
-from app.core.secret_kinds import StorableSecret
 from app.services.integrations import ODOO_MODELS, PRODUCTS, OdooAccountToken
 from app.services.integrations import execute_odoo_operation as execute
 from app.services.rag.connectors import (
@@ -19,6 +18,7 @@ from app.services.rag.connectors import (
     ConnectorConfig,
     RemoteFile,
     RemoteListing,
+    SyncCredential,
 )
 
 
@@ -45,7 +45,7 @@ class OdooKnowledgeConfig(BaseModel):
     )
 
 
-def _account(credential: StorableSecret | None, selected: OdooKnowledgeConfig) -> OdooAccountToken:
+def _account(credential: SyncCredential | None, selected: OdooKnowledgeConfig) -> OdooAccountToken:
     if (
         not isinstance(credential, OdooAccountToken)
         or credential.connection_id != selected.connection_id
@@ -71,7 +71,7 @@ class OdooConnector(BaseSyncConnector):
         return None
 
     async def list_files(
-        self, config: ConnectorConfig, credential: StorableSecret | None
+        self, config: ConnectorConfig, credential: SyncCredential | None
     ) -> RemoteListing:
         selected = OdooKnowledgeConfig.model_validate(config)
         account = _account(credential, selected)
@@ -144,7 +144,7 @@ class OdooConnector(BaseSyncConnector):
         file: RemoteFile,
         dest_path: Path,
         config: ConnectorConfig,
-        credential: StorableSecret | None,
+        credential: SyncCredential | None,
     ) -> None:
         selected = OdooKnowledgeConfig.model_validate(config)
         account = _account(credential, selected)

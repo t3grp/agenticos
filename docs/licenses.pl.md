@@ -1,5 +1,5 @@
 ---
-source_sha: "66361fa2c773"
+source_sha: "d49ac5c66bee"
 ---
 
 # Licencje i noty stron trzecich { #licences-and-third-party-notices }
@@ -15,12 +15,15 @@ source_sha: "66361fa2c773"
     i rozstrzygnięte — komponent na AGPL, który ma własną sekcję, i obraz Redisa,
     który został wymieniony.
 
-Sam AgenticOS jest na Apache-2.0 (`LICENSE`, `NOTICE`). To, co faktycznie
-uruchamia wdrożenie, to ten kod plus mniej więcej pięćset pakietów stron
-trzecich, dwa obrazy oparte na Debianie, garść fontów i ikon oraz te usługi
-i modele, które wdrożenie podłączy. Ta strona jest przeglądem tego wszystkiego:
-co jest w zakresie, jak powstaje inwentarz, o co prosi każda rodzina licencji
-i jak jest to zaspokojone oraz co zrobić, gdy zmienia się zależność albo model.
+Rdzeń AgenticOS jest na licencji Apache-2.0 (`LICENSE`, `NOTICE`). Osobny most
+WhatsApp w `integrations/whatsapp-bridge/` to jedyny wyjątek w kodzie projektu:
+jest na licencji GPL-3.0-only i ma własne pliki `LICENSE` oraz `NOTICE`. Nie jest
+częścią opisanych tu obrazów backendu ani frontendu. To, co faktycznie uruchamia
+wdrożenie, to ten kod plus mniej więcej pięćset pakietów stron trzecich, dwa
+obrazy oparte na Debianie, garść fontów i ikon oraz te usługi i modele, które
+wdrożenie podłączy. Ta strona jest przeglądem tego wszystkiego: co jest w zakresie,
+jak powstaje inwentarz, o co prosi każda rodzina licencji i jak jest to
+zaspokojone oraz co zrobić, gdy zmienia się zależność albo model.
 
 ## Co jest w zakresie { #what-is-in-scope }
 

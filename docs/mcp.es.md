@@ -1,5 +1,5 @@
 ---
-source_sha: "059827947853"
+source_sha: "3c1032843c28"
 ---
 
 # MCP — las herramientas que aquí nadie tiene que escribir { #mcp-the-tools-nobody-here-has-to-write }
@@ -11,8 +11,9 @@ Una organización apunta a un servidor, sus herramientas aparecen en el Builder,
 no cambia ni una línea de código de nuestro lado.
 
 Todo lo que hay en el [catálogo de capabilities](reference/capabilities.md) es
-código que escribimos nosotros y que mantenemos al 100% de cobertura. Todo lo que
-hay aquí es una URL que alguien pegó.
+código que escribimos nosotros y que mantenemos con una cobertura del 100%. Las
+conexiones MCP acceden a las herramientas mediante una URL de servidor o una
+conexión de app gestionada.
 
 !!! info "Las dos cosas no son alternativas"
 
@@ -23,6 +24,59 @@ hay aquí es una URL que alguien pegó.
     **MCP** es la forma correcta para las decenas de productos SaaS que una empresa
     usa por casualidad, donde la única garantía que importa es «las herramientas son
     las que publicó el proveedor».
+
+## Conectar una app mediante Composio { #connect-an-app-through-composio }
+
+En T3OS, **Connections → Apps** permite buscar y explorar el catálogo de apps de
+Composio. El objetivo que elijas destaca sugerencias sin ocultar otras apps. La
+autenticación gestionada está disponible cuando el proveedor la admite; las apps
+que necesitan una configuración de autenticación del operador muestran **Setup
+required**. Das tu consentimiento por separado para cada cuenta, y el backend
+verifica que la cuenta devuelta te pertenece.
+
+Tus cuentas siguen al remitente de cada mensaje. Las siete integraciones
+originales conservan sus acciones de lectura revisadas. Para las demás apps
+compatibles se guarda una lista explícita de herramientas al conectarlas, y cada
+acción requiere tu aprobación. Una actualización posterior del catálogo no puede
+ampliar silenciosamente el acceso de esa cuenta.
+
+**Connections → MCP servers** gestiona los servidores MCP personales, de
+organización y personalizados existentes. Ambos tipos de conexión usan la misma
+infraestructura de propiedad de cuentas, límites de herramientas y aprobaciones.
+Los canales de chat, agentes remotos, el vault y las sandboxes están en **More**.
+Los enlaces `?tab=advanced` existentes siguen abriendo MCP servers.
+
+Composio aloja las credenciales de los proveedores y retransmite solicitudes y
+resultados. Conectar una app no la sincroniza automáticamente con una base de
+conocimiento. La configuración opcional sigue disponible en `/onboarding` y en el
+menú de la cuenta.
+
+El operador configura una clave de proyecto de ejecución, otra clave para los
+metadatos del catálogo, las configuraciones de autenticación de toolkits
+personalizados y la verificación de identidad de callbacks. La [guía de
+configuración de Composio del fork](https://github.com/t3grp/agenticos/blob/t3/integrations/composio/README.md)
+describe la configuración, el tratamiento de datos y las comprobaciones de
+aceptación en vivo requeridas.
+
+## Dispositivos y redes { #tailscale-device-connections }
+
+Usa **Connections → More → Devices & networks** para añadir una conexión de Tailscale a la organización actual de T3OS. Elige un registro personal, visible solo para ti, o uno de organización, visible en esa organización. Crear el registro no inicia sesión; selecciona **Connect** para empezar el inicio de sesión de ese registro.
+
+El enlace de inicio de sesión solo está disponible en la sesión que inició el proceso. No lo compartas ni pidas a otra persona que termine el inicio de sesión. Tailscale puede exigir que un administrador apruebe el nuevo dispositivo. Cada intento de alta vence a los 10 minutos; vuelve a seleccionar **Connect** si vence.
+
+Después del alta, T3OS muestra el tailnet de la conexión y una instantánea de sus peers. Selecciona **Refresh** para solicitar una instantánea nueva; no se actualiza continuamente.
+
+**Pause** detiene el runtime de la conexión y conserva su identidad de Tailscale para usarla más adelante. **Revoke** bloquea de inmediato el uso de la conexión desde T3OS. Cuando se detiene el runtime, T3OS borra las claves guardadas localmente. Si la limpieza aparece como **Manual**, elimina el nodo inactivo en la administración de Tailscale; T3OS no puede confirmar esa eliminación en el servidor.
+
+Los registros de conexión pertenecen a una organización de T3OS. La misma persona debe completar el alta por separado en cada organización de T3OS donde necesite una conexión.
+
+- Puedes tener un alta pendiente por persona en una organización, con un máximo de cuatro altas pendientes por organización.
+- Cada creador puede tener hasta 10 registros de conexión no revocados en una organización.
+- Cada alta vence a los 10 minutos.
+
+La función está desactivada por defecto en cada despliegue. Si está desactivada, **Devices & networks** explica que no está disponible y no permite crear conexiones.
+
+Esta función solo gestiona altas y el inventario de peers. Todavía no da acceso a agentes ni apps al tráfico de dispositivos, terminales, navegadores o archivos mediante Tailscale.
 
 ## Una conexión { #a-connection }
 
@@ -498,19 +552,23 @@ cliente ordinario obtiene del resolver, sin preguntar a DNS una segunda vez. Un
 nombre que responde con una dirección pública y otra privada se rechaza **entero**
 en lugar de estrecharse a su mitad pública.
 
-Quedan dos bordes, ambos estrechos y ambos deliberados:
+La **URL de consentimiento** se comprueba y después se entrega al navegador,
+que resuelve el nombre. Esa conexión del navegador queda fuera de la fijación
+de direcciones del servidor.
 
-- La **URL de consentimiento** se comprueba y luego se entrega al navegador de
-  alguien, que la resuelve por su cuenta. No hay nada que fijar.
-- La **URL propia de la conexión** se comprueba al guardar y se resuelve otra vez
-  cuando un agent se ejecuta — la escribe un operador, así que volver a apuntarla
-  significa ser el operador. Un host de la lista
-  (`OUTBOUND_PRIVATE_ALLOWLIST` o `MCP_ALLOWED_HOSTS`) también se resuelve y se
-  comprueba cada respuesta: una respuesta privada solo pasa para un host que la
-  lista admite, una de loopback o de metadatos nunca, y un host listado por nombre
-  que aún no se resuelve se puede guardar igualmente. Las peticiones
-  OAuth de una conexión cuyo propio host está en la lista pueden alcanzar los
-  hosts de la lista, fijadas como cualquier otro paso.
+La **URL propia de la conexión** se comprueba al guardar. Cada petición HTTP o
+SSE se comprueba de nuevo y conecta a una dirección admitida. Las conexiones
+personales las controla un miembro, no el operador del despliegue. Cada reconexión
+repite la comprobación. Las redirecciones del SDK conservan el origen del endpoint
+(o una actualización HTTPS permitida) y el método. Un POST de herramienta con
+resultado incierto no se repite.
+
+Solo las listas del operador `OUTBOUND_PRIVATE_ALLOWLIST` y `MCP_ALLOWED_HOSTS`
+admiten hosts privados. Se comprueba cada respuesta DNS; loopback, enlace local
+y direcciones de metadatos siguen bloqueados. Un nombre listado que todavía no
+resuelva se puede guardar, pero debe resolver de forma segura antes de conectar.
+Una conexión pública no recibe excepciones privadas de las redirecciones ni
+de los metadatos OAuth del servidor.
 
 Nada que elija un _modelo_ llega a esta comprobación, y nada debería: una URL
 elegida por un agent quiere el `safe_download` de Pydantic AI.
@@ -1468,7 +1526,7 @@ con un borrador aprobado](howto/answer-mail-with-approved-draft.md) muestra cóm
 responde al correo desde un workflow.
 
 Outlook también está disponible mediante servicios MCP de terceros. El registro
-incluido contiene entradas de Mintive (formerly MintMCP) para correo y calendario:
+incluido contiene entradas de Mintive (antes MintMCP) para correo y calendario:
 
 | Entrada del registro | URL del servidor |
 | --- | --- |
@@ -1705,8 +1763,9 @@ El servidor MCP explica las mismas distinciones que los agentes: Desktop puede u
 
 - Un servidor MCP es **una URL que alguien pegó**, y sus herramientas aparecen sin
   un despliegue de código.
-- Las conexiones **personales** llegan al asistente de un miembro; solo las
-  conexiones de **organización** puede nombrarlas un spec publicado.
+- En una ejecución privada, las conexiones **personales** se vinculan en tiempo
+  de ejecución al remitente para cualquier agent; se omiten en salas compartidas.
+  Solo las conexiones de **organización** puede nombrarlas un spec publicado.
 - Cada dirección de un flujo OAuth se **comprueba y se fija**, incluidas las que
   eligió el servidor remoto.
 - Un token nunca sigue a una URL que se movió, una conexión deshabilitada no

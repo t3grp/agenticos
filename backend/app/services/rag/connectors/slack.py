@@ -8,7 +8,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr, ValidationError
 
 from app.core.exceptions import BadRequestError, ExternalServiceError
-from app.core.secret_kinds import StorableSecret
 from app.services.integrations import AccountToken, Operation
 from app.services.integrations import execute_operation as execute
 from app.services.rag.connectors import (
@@ -17,6 +16,7 @@ from app.services.rag.connectors import (
     ConnectorConfig,
     RemoteFile,
     RemoteListing,
+    SyncCredential,
 )
 
 
@@ -79,7 +79,7 @@ _MAX_PAGES = 50
 _MAX_TEXT_BYTES = 20_000_000
 
 
-async def _token(credential: StorableSecret | None) -> SecretStr:
+async def _token(credential: SyncCredential | None) -> SecretStr:
     if not isinstance(credential, AccountToken) or credential.provider != "slack":
         raise BadRequestError(
             message="Choose an organization connected Slack account for this knowledge source"
@@ -104,7 +104,7 @@ class SlackConnector(BaseSyncConnector):
         return None
 
     async def list_files(
-        self, config: ConnectorConfig, credential: StorableSecret | None
+        self, config: ConnectorConfig, credential: SyncCredential | None
     ) -> RemoteListing:
         selected = SlackKnowledgeConfig.model_validate(config)
         await _token(credential)
@@ -160,7 +160,7 @@ class SlackConnector(BaseSyncConnector):
         file: RemoteFile,
         dest_path: Path,
         config: ConnectorConfig,
-        credential: StorableSecret | None,
+        credential: SyncCredential | None,
     ) -> None:
         selected = SlackKnowledgeConfig.model_validate(config)
         channel, _, timestamp = file.id.partition(":")

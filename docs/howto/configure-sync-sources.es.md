@@ -1,5 +1,5 @@
 ---
-source_sha: "40fb8c7af625"
+source_sha: "ddcdacd29b4d"
 ---
 
 # Configura las fuentes de sincronización { #configure-sync-sources }
@@ -29,6 +29,8 @@ de `SyncLog` deja constancia del resultado de cada operación de sincronización
 | `SyncSourceService` | `app/services/sync_source.py` | Lógica de negocio del CRUD y del disparo manual |
 | Comandos CLI de RAG | `app/commands/rag.py` | Interfaz de línea de comandos para gestionar fuentes |
 | Rutas de la API de RAG | `app/api/routes/v1/rag.py` | API REST para gestionar fuentes |
+
+Las sincronizaciones de S3 y Google Drive inspeccionan como máximo 10 000 entradas y 1000 páginas de listado por ejecución. Se comprueba un presupuesto de 15 minutos antes y después de las solicitudes al proveedor. Cada archivo descargado debe respetar `MAX_UPLOAD_SIZE_MB`; cuentan los bytes reales transmitidos aunque falten los metadatos o sean incorrectos. Una ejecución puede descargar hasta 1 GiB, incluidas las transferencias parciales fallidas. Limita la carpeta o el prefijo cuando la fuente supere estos límites. Un listado rechazado no elimina los documentos sincronizados anteriormente.
 
 ## Inicio rápido -- CLI { #quick-start-cli }
 
@@ -365,6 +367,14 @@ siempre se rechaza, y un endpoint en la red privada, como un contenedor MinIO,
 necesita su host en
 [`OUTBOUND_PRIVATE_ALLOWLIST`](../configuration.md#project-settings). El
 `S3_RAG_ENDPOINT` del operador no se comprueba.
+
+Para el endpoint propio de una fuente, cada conexión SDK nueva comprueba DNS de
+nuevo y usa una dirección numérica autorizada. Los certificados TLS, SNI, HTTP Host
+y las firmas AWS conservan el nombre original. Los proxies del despliegue deben
+respetar el destino numérico de CONNECT o de la petición absoluta. Si un perfil
+AWS selecciona direccionamiento virtual, autoriza cada host privado real del
+bucket (por ejemplo `bucket.minio`) o un sufijo/red adecuado aprobado por el
+operador; incluir solo `minio` no autoriza `bucket.minio`.
 
 ### 2. Campos de configuración del connector de S3 { #2-s3-connector-config-fields }
 

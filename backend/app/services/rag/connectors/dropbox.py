@@ -67,7 +67,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.core.config import settings
 from app.core.exceptions import AppException, BadRequestError, ExternalServiceError
-from app.core.secret_kinds import DropboxAppSecret, SecretKind, StorableSecret
+from app.core.secret_kinds import DropboxAppSecret, SecretKind
 from app.services.dropbox_oauth import (
     AccessToken,
     DropboxOAuth,
@@ -83,6 +83,7 @@ from app.services.rag.connectors import (
     RemoteListing,
     SourceChangedDuringSync,
     SourceCredentialRefused,
+    SyncCredential,
     WithdrawnFile,
 )
 from app.services.rag.connectors._http import (
@@ -785,7 +786,7 @@ class DropboxConnector(BaseSyncConnector):
         return _own_folder(session.account.root_info)
 
     async def remote_version(
-        self, config: ConnectorConfig, credential: StorableSecret | None, previous: str | None
+        self, config: ConnectorConfig, credential: SyncCredential | None, previous: str | None
     ) -> str:
         """`dropbox/1 <cursor> ...`: one change-feed cursor per folder, as this run began.
 
@@ -847,7 +848,7 @@ class DropboxConnector(BaseSyncConnector):
         return False
 
     async def list_files(
-        self, config: ConnectorConfig, credential: StorableSecret | None
+        self, config: ConnectorConfig, credential: SyncCredential | None
     ) -> RemoteListing:
         """Every file the patterns select in the folders, and below them unless told not to.
 
@@ -1043,7 +1044,7 @@ class DropboxConnector(BaseSyncConnector):
         file: RemoteFile,
         dest_path: Path,
         config: ConnectorConfig,
-        credential: StorableSecret | None,
+        credential: SyncCredential | None,
     ) -> None:
         """Download one file, or export one Paper document as Markdown, to the path the base chose."""
         if file.id in self._cloud_only:
@@ -1092,7 +1093,7 @@ class DropboxConnector(BaseSyncConnector):
         )
 
     async def check(
-        self, config: ConnectorConfig, credential: StorableSecret | None
+        self, config: ConnectorConfig, credential: SyncCredential | None
     ) -> ConnectionCheck:
         """Sign in, then ask for the first entry of each folder, as a sync would.
 
@@ -1115,7 +1116,7 @@ class DropboxConnector(BaseSyncConnector):
         if session is not None:
             await session.aclose()
 
-    def _session(self, credential: StorableSecret | None) -> _Dropbox:
+    def _session(self, credential: SyncCredential | None) -> _Dropbox:
         """This sync's Dropbox session, opened with the source's own credential.
 
         Raises:

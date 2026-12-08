@@ -202,7 +202,6 @@ _DOWNLOAD_TRANSIENT_ERRORS = (
 )
 
 
-
 def _resume_id(call: VideoCall) -> str | None:
     if call.receipt is None:
         return None
@@ -504,7 +503,6 @@ async def _download_from(
                 httpx.InvalidURL,
                 httpx2.InvalidURL,
                 httpx2.HTTPError,
-                UrlRefusedError,
             ):
                 raise _unusable(call) from None
             remaining = ends - loop.time()
@@ -742,6 +740,33 @@ async def gemini_interactions(client: httpx.AsyncClient, call: VideoCall, deadli
         headers=headers,
         every=POLL_SECONDS["gemini_files"],
         settled=lambda file: file.get("state") in ("ACTIVE", "FAILED"),
+    )
+    if ready.get("state") == "FAILED":
+        raise _job_failure(call, "")
+    return Clip(
+        data=await _download(
+            client, call, _storage_url(call, f"{file_url}:download?alt=media"), deadline, headers
+        ),
+        seconds=None,
+    )
+
+
+async def _gemini_file(
+    client: httpx.AsyncClient,
+    call: VideoCall,
+    deadline: float,
+    file_id: str,
+    headers: dict[str, str],
+) -> Clip:
+    file_url = f"{call.base_url}/files/{file_id}"
+    ready = await _poll(
+        client,
+        call,
+        deadline,
+        url=file_url,
+        headers=headers,
+        every=POLL_SECONDS["gemini_files"],
+        settled=lambda file: file.get("state") in {"ACTIVE", "FAILED"},
     )
     if ready.get("state") == "FAILED":
         raise _job_failure(call, "")

@@ -1,5 +1,5 @@
 ---
-source_sha: "966fcc86da11"
+source_sha: "8ac0c854cced"
 ---
 
 # Apps { #artifacts }
@@ -991,9 +991,9 @@ später auf einen anderen Origin verlegt:
 | `lib/chart-4.5.1.umd.min.js` | Chart.js 4.5.1, als `window.Chart` |
 | `lib/d3-7.9.0.min.js` | d3 7.9.0, als `window.d3` |
 | `lib/lucide-1.46.0.min.js` | Lucide-1.46.0-Icons, als `window.lucide` - derselbe Satz, den die Konsole verwendet |
-| `lib/agenticos-3.css` | Das Seiten-Kit: das Aussehen der Konsole für Seiten, hell und dunkel, und die `ao-`-Komponenten, aus denen eine Seite gebaut wird |
-| `lib/agenticos-3.js` | `window.AO`: Chart.js im Stil der Konsole, Zahlenformate in der Sprache der Seite, Icons, Tabs, `AO.onData`, `AO.records`, `AO.run` und `AO.onRun` für [Aktionen](#actions) sowie `AO.onTask`, `AO.saveTask`, `AO.chooseFiles`, `AO.removeFile` und `AO.openFile` für [Aufgaben](#app-tasks) |
-| `lib/agenticos-2.css`, `lib/agenticos-2.js` | Die vorige Version des Kits, behalten für die Seiten, die gegen sie veröffentlicht wurden |
+| `lib/agenticos-4.css` | Das Seiten-Kit: das Aussehen der Konsole für Seiten, hell und dunkel, und die `ao-`-Komponenten, aus denen eine Seite gebaut wird |
+| `lib/agenticos-4.js` | `window.AO`: Chart.js im Stil der Konsole, Zahlenformate in der Sprache der Seite, Icons, Tabs, `AO.onData`, `AO.records` sowie `AO.run` und `AO.onRun` für [Aktionen](#actions) sowie `AO.onTask`, `AO.saveTask`, `AO.chooseFiles`, `AO.removeFile` und `AO.openFile` für [Aufgaben](#app-tasks) |
+| `lib/agenticos-3.css`, `lib/agenticos-3.js`, `lib/agenticos-2.css`, `lib/agenticos-2.js` | Frühere Versionen des Kits, behalten für die Seiten, die gegen sie veröffentlicht wurden |
 | `lib/agenticos-1.css` | Die erste Version des Aussehens, behalten für die Seiten, die gegen sie veröffentlicht wurden |
 | `lib/three-0.186.0/three.module.js` | three.js 0.186.0 als ES-Modul, mit `addons/controls/OrbitControls.js` daneben - `three` und `three/addons/` per Import Map darauf abbilden |
 | `lib/mermaid-12.1.0.min.js` | Mermaid 12.1.0, als `window.mermaid` |
@@ -1064,6 +1064,42 @@ veröffentlicht. Die Prüfungen:
   lädt;
 - eine gebundene Seite, deren Skript nie `agenticos.onData` aufruft oder
   `agenticos.data` liest und die deshalb keine Datensätze zeigt.
+
+### Kontext mit dem Assistenten teilen { #sharing-context-with-the-assistant }
+
+Mit `agenticos.setAssistantContext` beschreibt eine statische App oder eine App
+mit Datenbindungen ihre aktuelle Ansicht für den schwebenden Assistenten. Die
+Funktion ist im Hauptviewer `/apps/{artifactId}` der Konsole für angemeldete
+Benutzer verfügbar. Rufen Sie sie erneut auf, sobald sich Ansicht, Filter oder
+ausgewählte Datensätze ändern:
+
+```javascript
+agenticos.setAssistantContext({
+  view: "Orders",
+  filters: { status: "waiting", region: "west" },
+  selected_ids: ["order-42"],
+  summary: "Three orders are waiting for review.",
+  selected_text: "Order 42: awaiting approval."
+});
+```
+
+Alle Felder sind optional. Mit `agenticos.setAssistantContext(null)` löschen Sie
+die von der App gelieferten Details. Texte werden auf diese Länge gekürzt;
+überzählige Einträge werden weggelassen:
+
+| Feld | Grenze |
+|---|---|
+| `view` | 120 Zeichen |
+| `filters` | 20 Einträge; Schlüssel mit 80 Zeichen; Zeichenkettenwerte mit 240 Zeichen |
+| `selected_ids` | 20 IDs als Zeichenketten, je 128 Zeichen |
+| `summary` | 6.000 Zeichen |
+| `selected_text` | 2.000 Zeichen |
+
+Die Konsole liefert App-ID, Titel, Version und aktuellen Pfad. Der iframe kann
+diese Identität nicht ersetzen oder zusätzliche Berechtigungen erteilen. Die API
+nutzt die bestehende Sandbox-Brücke; sie liest das DOM nicht aus und erfasst
+weder Formularfelder noch URL-Abfrageparameter automatisch. Die Person, die die App betrachtet,
+steuert die Freigabe im [Assistentenfenster](console.md#the-assistant).
 
 ### Die Seite sehen: Vorschau { #seeing-the-page-preview }
 
@@ -1701,7 +1737,7 @@ Chat-Vorschauen reservieren Platz, während der Visual-Renderer oder das App-Vor
 
 Vorübergehende Renderer-Fehler und Zeitüberschreitungen werden höchstens zweimal mit zunehmender Verzögerung erneut versucht. Bei einem nicht konfigurierten Renderer oder verweigertem Zugriff gibt es keine Wiederholung. Die Rückkehr zu einer Karte oder eine Änderung ihrer Sichtbarkeit startet ausgeschöpfte Versuche nicht neu. Erfolgreiche Bilder bleiben für die autorisierte Version zwischengespeichert.
 
-Der Apps-Skill enthält interaktive HTML-Präsentationen, PDF-Druckstile und wiederverwendbare Komponentenbeispiele. PDF-Export benötigt den konfigurierten Renderer; reine Validierung beweist keine erfolgreiche Skriptausführung. Diagramme, Tabellen und interaktive Inhalte müssen in der gerenderten Vorschau geprüft werden. PowerPoint-Export ist nicht enthalten.
+Der Apps-Skill enthält interaktive HTML-Präsentationen, PDF-Druckstile und wiederverwendbare Komponentenbeispiele. PDF-Export benötigt den konfigurierten Renderer; eine Vorschau mit reiner Validierung beweist keine erfolgreiche Skriptausführung. Diagramme, Tabellen und interaktive Inhalte müssen in der gerenderten Vorschau geprüft werden. PowerPoint-Export ist nicht enthalten.
 
 Das Plattform-MCP-Tool `create_app_public_link` benötigt Bearbeitungszugriff und die ausdrückliche Bestätigung der öffentlichen Freigabe. Es verwendet vorhandene Links weiter und erhält Passwort, Ablaufdatum und festgelegte Version. Live-Daten benötigen eine separate Zustimmung des Eigentümers. Ein Aufruf ist erst erfolgreich, wenn die API die öffentliche URL bestätigt.
 

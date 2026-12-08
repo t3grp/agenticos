@@ -1540,6 +1540,7 @@ class OrganizationSecretService:
             and ctx.key_allows(Perm.SECRETS_EDIT)
         )
 
+    @staticmethod
     def _holds_token(other: OrganizationSecret, token: str, scope: VaultScope) -> bool:
         """Whether another Dropbox credential holds `token`; one that cannot be opened counts.
 

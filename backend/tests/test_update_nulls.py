@@ -125,9 +125,9 @@ from app.schemas.project import ProjectUpdate
 from app.schemas.project_resource import ProjectEntrypointUpdate
 from app.schemas.push import ApnsKeyUpdate, PushFocusUpdate, PushPreferencesUpdate
 from app.schemas.resource_grant import VisibilityUpdate
+from app.schemas.retention import RetentionUpdate
 from app.schemas.room_participant import RoomParticipantAutoReplyUpdate
 from app.schemas.room_thread import RoomThreadContextUpdate
-from app.schemas.retention import RetentionUpdate
 from app.schemas.routine_access import RoutineAccessUpdate
 from app.schemas.sandbox_connection import SandboxConnectionUpdate
 from app.schemas.scoring import DatasetScoringUpdate, JudgeScorerUpdate
