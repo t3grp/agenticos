@@ -264,15 +264,21 @@ function ConversationItem({
   // does not rewrite who the thread is with.
   const selectedAgentId = useAgentSelectionStore((state) => state.selectedAgentId);
   const { agents: catalog } = useAgents({ includeArchived: true });
-  const openedWithRef = useRef<string | null | undefined>(undefined);
-  if (!isActive) {
-    openedWithRef.current = undefined;
-  } else if (openedWithRef.current === undefined) {
-    openedWithRef.current = selectedAgentId;
+  // The agent addressed when this thread was opened, captured on activation:
+  // picking another agent afterwards addresses the next message, it does not
+  // rewrite who the thread is with. Adjusting state during render keeps the
+  // capture in the same commit as the activation.
+  const [prevActive, setPrevActive] = useState(isActive);
+  const [openedWith, setOpenedWith] = useState<string | null>(() =>
+    isActive ? selectedAgentId : null,
+  );
+  if (prevActive !== isActive) {
+    setPrevActive(isActive);
+    setOpenedWith(isActive ? selectedAgentId : null);
   }
   const addressed =
-    isActive && !conversation.agents?.length && openedWithRef.current
-      ? catalog.find((agent) => agent.id === openedWithRef.current)
+    isActive && !conversation.agents?.length && openedWith
+      ? catalog.find((agent) => agent.id === openedWith)
       : undefined;
   const agents =
     conversation.agents?.length || !addressed
