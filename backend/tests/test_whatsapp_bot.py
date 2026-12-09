@@ -41,6 +41,14 @@ from tests.test_run_history_schema import _row as _run_row
 
 pytestmark = pytest.mark.anyio
 
+
+@pytest.fixture(autouse=True)
+def _audit_trail_is_not_the_test():
+    """The service writes the audit trail; a mocked session cannot take the
+    advisory lock it chains on, so these tests stand it aside."""
+    with patch("app.services.channel_bot.record_audit", new=AsyncMock()):
+        yield
+
 ACCESS_TOKEN = "EAAG-access-token-0123456789"
 APP_SECRET = "app-secret-abcdef"
 VERIFY_TOKEN = "verify-token-xyz"
@@ -732,6 +740,10 @@ def _ceiling(*, missing: bool):
             new=AsyncMock(side_effect=_NO_CEILING if missing else None),
         ) as refuse,
         patch("app.services.channel_bot.record_audit", new=AsyncMock()) as audit,
+        # The management audit (created/updated) is the fork's, not the
+        # public-line audit this helper watches: stand it aside so `audit`
+        # only ever sees the line changing.
+        patch.object(ChannelBotService, "_audit", new=AsyncMock()),
     ):
         yield SimpleNamespace(spec=spec, refuse=refuse, audit=audit)
 

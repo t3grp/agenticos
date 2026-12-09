@@ -744,7 +744,7 @@ class TestAuditTrail:
             ),
             patch("app.services.channel_bot.record_audit", new=AsyncMock()) as audit,
         ):
-            await ChannelBotService(MagicMock(), organization_id=org_id).create(data, ctx)
+            await ChannelBotService(MagicMock(), organization_id=org_id).create(data, ctx=ctx)
 
         audit.assert_awaited_once()
         entry = audit.await_args.kwargs
