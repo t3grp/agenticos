@@ -29,13 +29,20 @@ async def client(mock_db_session, monkeypatch):
     from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeClient
     from app.db.session import get_db_session
     from app.services import whatsapp_bridge_owner as owner_service
+    from app.services.whatsapp_bridge_receipt import get_receipt_session_factory
     from app.whatsapp_private import app
 
     owner = SimpleNamespace(boot_id=uuid4())
     monkeypatch.setattr(transport, "_BOOT_REGISTRY_FENCING_READY", True)
     monkeypatch.setattr(owner_service.whatsapp_bridge_owner, "lock", AsyncMock(return_value=owner))
-    monkeypatch.setattr(
-        owner_service.whatsapp_bridge_request, "reserve", AsyncMock(return_value=True)
+    # Unit routes stub receipt persistence; never enter a real database factory.
+    monkeypatch.setattr(owner_service, "reserve_receipt", AsyncMock(return_value=True))
+
+    def forbidden_receipt_factory():
+        raise AssertionError("unit fixture must not open a receipt database")
+
+    monkeypatch.setitem(
+        app.dependency_overrides, get_receipt_session_factory, lambda: forbidden_receipt_factory
     )
     monkeypatch.setitem(app.dependency_overrides, get_db_session, lambda: mock_db_session)
 

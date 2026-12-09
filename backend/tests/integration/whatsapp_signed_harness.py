@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -18,6 +19,8 @@ import httpx
 import uvicorn
 from pydantic import SecretStr
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.api.routes.v1 import _whatsapp_personal_bridge_transport as transport
 from app.clients import whatsapp_personal_bridge as bridge_client
@@ -29,6 +32,7 @@ from app.repositories import (
     whatsapp_cleanup_operation,
     whatsapp_personal_cleanup,
 )
+from app.services.whatsapp_bridge_receipt import get_receipt_session_factory
 from app.whatsapp_private import app
 from tests.integration.proxy_task_ownership import (
     ProxyTasks,
@@ -261,7 +265,22 @@ class SignedMtlsHarness:
             async with self.session_factory() as session, session.begin():
                 yield session
 
+        @asynccontextmanager
+        async def receipt_override():
+            # Use a separate pool-less engine for this fixture's database, not
+            # the application default or the parent transaction's connection.
+            engine = create_async_engine(self.session_factory.kw["bind"].url, poolclass=NullPool)
+            factory = async_sessionmaker(engine, expire_on_commit=False)
+            try:
+                async with factory() as session, session.begin():
+                    yield session
+            finally:
+                await engine.dispose()
+
         self.monkeypatch.setitem(app.dependency_overrides, get_db_session, db_override)
+        self.monkeypatch.setitem(
+            app.dependency_overrides, get_receipt_session_factory, lambda: receipt_override
+        )
         sock = socket.socket()
         sock.bind(("127.0.0.1", 0))
         sock.listen(128)

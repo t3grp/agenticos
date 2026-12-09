@@ -32,9 +32,9 @@ async def reserve_receipt(
     try:
         async with asyncio.timeout(5):
             async with session_factory() as db:
-                # Refuse a child bound to a different configured database. This
-                # also prevents a synthetic parent from silently using the default
-                # production engine when its receipt dependency was not overridden.
+                # Refuse a different configured database before this function's
+                # SQL. An injected context can do work before yielding; URL
+                # equality is not proof of physical isolation or pool independence.
                 parent_bind = parent.bind
                 child_bind = db.bind
                 if (

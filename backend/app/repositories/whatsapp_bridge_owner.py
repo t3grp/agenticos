@@ -14,6 +14,9 @@ async def lock(db: AsyncSession) -> WhatsAppBridgeOwner:
 
 
 async def register(db: AsyncSession, *, boot_id: UUID, expected_epoch: int) -> bool:
+    # Zero is reserved for bootstrap control envelopes, never a live owner.
+    if boot_id.int == 0:
+        return False
     owner = await lock(db)
     if owner.epoch != expected_epoch or owner.boot_id == boot_id:
         return False
