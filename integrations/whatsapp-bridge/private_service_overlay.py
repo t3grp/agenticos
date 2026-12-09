@@ -39,7 +39,7 @@ def generate_private_service_overlay(config: Mapping[str, object]) -> dict:
             private_service: {
                 "profiles": ["whatsapp-private"],
                 "image": snapshot["private_backend_image"],
-                "command": ["uvicorn", "app.whatsapp_private:app", "--host", "127.0.0.1", "--port", str(backend_port), "--no-proxy-headers"],
+                "command": ["uvicorn", "app.whatsapp_private:app", "--host", "127.0.0.1", "--port", str(backend_port), "--no-proxy-headers", "--lifespan", "on"],
                 "env_file": ["./backend/.env"],
                 "environment": {"POSTGRES_HOST": "db", "REDIS_HOST": "redis", "ENVIRONMENT": "production", "DEBUG": "false"},
                 "depends_on": {
