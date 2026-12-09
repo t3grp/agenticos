@@ -1167,40 +1167,29 @@ function ConversationList({
                     />
                   </button>
                 )}
-                {/* Kept in the page while folded, as the navigation's groups are,
-                    so folding and opening slide rather than jump; inert and
-                    hidden from assistive technology the moment it folds. */}
-                <div
-                  className="sidebar-group-content"
-                  data-open={!(heading !== null && isFolded(key)) || undefined}
-                  inert={heading !== null && isFolded(key)}
-                  aria-hidden={(heading !== null && isFolded(key)) || undefined}
-                >
-                  <div className="sidebar-group-links min-h-0 space-y-0.5">
-                    {rows.map((conversation) => (
-                      <ConversationItem
-                        layout={layout}
-                        key={conversation.id}
-                        conversation={conversation}
-                        isActive={conversation.id === currentConversationId}
-                        onSelect={() => handleSelect(conversation.id)}
-                        onDelete={() => onDelete(conversation.id)}
-                        onArchive={() => onArchive(conversation.id)}
-                        onUnarchive={() => onUnarchive(conversation.id)}
-                        onFavourite={(favourite) => onFavourite(conversation.id, favourite)}
-                        onRename={(title) => onRename(conversation.id, title)}
-                        onShare={() => setShareConversationId(conversation.id)}
-                        onMoveProject={() => setProjectConversationId(conversation.id)}
-                        shared={
-                          conversation.share_permission !== undefined
-                            ? conversation.share_permission !== null
-                            : shared?.some((entry) => entry.id === conversation.id) === true
-                        }
-                        onLeave={() => onLeaveShared?.(conversation.id)}
-                      />
-                    ))}
-                  </div>
-                </div>
+                {!(heading !== null && isFolded(key)) &&
+                  rows.map((conversation) => (
+                    <ConversationItem
+                      layout={layout}
+                      key={conversation.id}
+                      conversation={conversation}
+                      isActive={conversation.id === currentConversationId}
+                      onSelect={() => handleSelect(conversation.id)}
+                      onDelete={() => onDelete(conversation.id)}
+                      onArchive={() => onArchive(conversation.id)}
+                      onUnarchive={() => onUnarchive(conversation.id)}
+                      onFavourite={(favourite) => onFavourite(conversation.id, favourite)}
+                      onRename={(title) => onRename(conversation.id, title)}
+                      onShare={() => setShareConversationId(conversation.id)}
+                      onMoveProject={() => setProjectConversationId(conversation.id)}
+                      shared={
+                        conversation.share_permission !== undefined
+                          ? conversation.share_permission !== null
+                          : shared?.some((entry) => entry.id === conversation.id) === true
+                      }
+                      onLeave={() => onLeaveShared?.(conversation.id)}
+                    />
+                  ))}
               </div>
             ))}
           </div>
