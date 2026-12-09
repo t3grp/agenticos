@@ -30,7 +30,7 @@ def generate_private_service_overlay(config: Mapping[str, object]) -> dict:
     private_service = "whatsapp-private-backend"
     def mount(source: object, target: str) -> dict:
         return {"type": "bind", "source": source, "target": target, "read_only": True}
-    return {
+    overlay = {
         "services": {
             # Overlay is separately supplied; default Compose files stay untouched.
             "app": {"image": snapshot["main_backend_image"]},
@@ -82,6 +82,10 @@ def generate_private_service_overlay(config: Mapping[str, object]) -> dict:
             "wa-callback": {"external": True, "name": snapshot["callback_network"]},
         },
     }
+    if snapshot.get("image_mode", "registry") == "local-vm":
+        for service in ("app", "migrate", "worker", private_service):
+            overlay["services"][service]["pull_policy"] = "never"
+    return overlay
 
 
 def render_private_service_overlay(config: Mapping[str, object]) -> str:

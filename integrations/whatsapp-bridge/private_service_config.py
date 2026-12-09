@@ -17,6 +17,7 @@ _IMAGE = re.compile(
 )
 _HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _NETWORK_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}")
+_LOCAL_IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
 _PRIVATE_RANGES = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 _FIELDS = frozenset({
     "main_backend_image", "private_backend_image", "proxy_image",
@@ -79,9 +80,16 @@ def validate_private_service_config(config: Mapping[str, object]) -> None:
     as references; their existence, contents, permissions and trust are unknown.
     Exceptions do not include input values.
     """
-    if not isinstance(config, Mapping) or set(config) != _FIELDS:
+    if not isinstance(config, Mapping) or set(config) not in (_FIELDS, _FIELDS | {"image_mode"}):
         raise ValueError("Invalid configuration fields")
-    if not all(_image(config[key]) for key in ("main_backend_image", "private_backend_image", "proxy_image")):
+    mode = config.get("image_mode", "registry")
+    if mode not in ("registry", "local-vm"):
+        raise ValueError("Invalid image mode")
+    backend_refs = (config["main_backend_image"], config["private_backend_image"])
+    backend_valid = all(_image(value) for value in backend_refs) if mode == "registry" else all(
+        isinstance(value, str) and _LOCAL_IMAGE.fullmatch(value) for value in backend_refs
+    )
+    if not backend_valid or not _image(config["proxy_image"]):
         raise ValueError("Invalid immutable image reference")
     if config["main_backend_image"] != config["private_backend_image"]:
         raise ValueError("Backend image references differ")
