@@ -362,9 +362,11 @@ test.describe("artifact actions", () => {
       const frame = framedPage(colleague, fixture.title);
       // The page is drawn, so the view that lists actions has been answered.
       await expect(frame.locator("#marker")).toHaveText("actions-v1");
-      await expect(colleague.getByRole("button", { name: "Workflows", exact: true })).toHaveCount(
-        0,
-      );
+      // The fork calls the nav entry Automations, and the strip button
+      // carries that label; upstream calls it Workflows.
+      await expect(
+        colleague.getByRole("button", { name: "Automations", exact: true }),
+      ).toHaveCount(0);
 
       await frame.locator("#go").click();
       await expect(frame.locator("#result")).toHaveText(CANNOT_ACT);
@@ -390,7 +392,7 @@ test.describe("artifact actions", () => {
       const frame = framedPage(colleague, fixture.title);
       await expect(frame.locator("#marker")).toHaveText("actions-v1");
       // The workflow's own name, never the page's label.
-      const workflows = colleague.getByRole("button", { name: "Workflows", exact: true });
+      const workflows = colleague.getByRole("button", { name: "Automations", exact: true });
       await expect(workflows).toBeVisible();
       await expect(workflows).toHaveAttribute(
         "title",

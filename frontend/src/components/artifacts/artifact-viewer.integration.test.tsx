@@ -1952,7 +1952,9 @@ describe("what a page can run, in the viewer", () => {
     });
     render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
 
-    const trigger = screen.getByRole("button", { name: "Workflows" });
+    // The fork calls the nav entry Automations, and the strip button carries
+    // that label; upstream calls it Workflows.
+    const trigger = screen.getByRole("button", { name: "Automations" });
     expect(trigger).toHaveAttribute("title", "This page can run: Send report, Archive deals");
     expect(screen.queryByText("Send report")).not.toBeInTheDocument();
     await userEvent.click(trigger);
@@ -1969,7 +1971,7 @@ describe("what a page can run, in the viewer", () => {
   it("draws nothing for a page that offers none", () => {
     useArtifactViewMock.mockReturnValue(STATIC_VIEW);
     render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
-    expect(screen.queryByRole("button", { name: "Workflows" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Automations" })).not.toBeInTheDocument();
   });
 
   it("points at a run that waits on someone", () => {

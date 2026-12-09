@@ -37,6 +37,14 @@ vi.mock("@/hooks/use-artifacts", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
+// The fork's ArtifactFrame reads the locale-aware pathname (whether this is
+// the page's own /apps/<id> window); upstream's frame does not, so the
+// upstream test carries no navigation mock. Same mock as the viewer test.
+vi.mock("@/lib/locale-navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/apps/a1",
+}));
+
 const REVIEW: ArtifactActionView = {
   workflow_id: "w1",
   name: "Review contract",
