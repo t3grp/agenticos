@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { getNavPins, putNavPins, type NavPins } from "@/lib/nav-pins-api";
-import { toggledPins } from "@/lib/nav-pins";
+import { effectivePins, storedPins, toggledPins } from "@/lib/nav-pins";
 import { qk } from "@/lib/query-keys";
 import { useOrgStore } from "@/stores";
 
@@ -67,18 +67,20 @@ export function useNavPins(): UseNavPinsResult {
         startedSaving > 0 ||
         (saving.get(scopeId) ?? 0) > 0 ||
         startedSettled !== (settled.get(scopeId) ?? 0);
-      if (outdated) return queryClient.getQueryData<NavPins>(queryKey) ?? read;
-      confirmed.set(scopeId, read.item_ids);
-      return read;
+      const resolved = { item_ids: effectivePins(read.item_ids, read.has_preferences) };
+      if (outdated) return queryClient.getQueryData<NavPins>(queryKey) ?? resolved;
+      confirmed.set(scopeId, resolved.item_ids);
+      return resolved;
     },
   });
 
   const save = useMutation({
     scope: { id: scopeId },
     mutationFn: async ({ key, id }: SaveRequest) => {
-      const saved = await putNavPins(toggledPins(confirmed.get(key.join(":")) ?? [], id));
-      confirmed.set(key.join(":"), saved.item_ids);
-      return saved;
+      const saved = await putNavPins(storedPins(toggledPins(confirmed.get(key.join(":")) ?? [], id)));
+      const resolved = { item_ids: effectivePins(saved.item_ids, saved.has_preferences) };
+      confirmed.set(key.join(":"), resolved.item_ids);
+      return resolved;
     },
     onMutate: async ({ key, id }) => {
       await queryClient.cancelQueries({ queryKey: key });

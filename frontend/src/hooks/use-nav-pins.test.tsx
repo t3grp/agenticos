@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useNavPins } from "./use-nav-pins";
 import * as api from "@/lib/nav-pins-api";
 import { qk } from "@/lib/query-keys";
+import { defaultPinIds } from "@/lib/nav-pins";
 import { useOrgStore } from "@/stores";
 
 vi.mock("@/lib/nav-pins-api", () => ({ getNavPins: vi.fn(), putNavPins: vi.fn() }));
@@ -19,7 +20,7 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 async function hook(saved: string[]) {
-  vi.mocked(api.getNavPins).mockResolvedValue({ item_ids: saved });
+  vi.mocked(api.getNavPins).mockResolvedValue({ item_ids: ["navPinsFormatV2", "navPinsFormatV2", ...saved], has_preferences: true });
   const rendered = renderHook(() => useNavPins(), { wrapper });
   await waitFor(() => expect(rendered.result.current.ready).toBe(true));
   expect(rendered.result.current.pinnedIds).toEqual(saved);
@@ -33,29 +34,36 @@ beforeEach(() => {
 });
 
 describe("useNavPins", () => {
+  it("defaults all known pins only when no preference has been saved", async () => {
+    vi.mocked(api.getNavPins).mockResolvedValue({ item_ids: [], has_preferences: false });
+    const { result } = renderHook(() => useNavPins(), { wrapper });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.pinnedIds).toEqual(defaultPinIds());
+  });
+
   it("reads nothing pinned as an empty list", async () => {
     const result = await hook([]);
     expect(result.current.pinnedIds).toEqual([]);
   });
 
   it("pins by appending and saves the whole ordered list", async () => {
-    vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["agents", "skills"] });
+    vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["navPinsFormatV2", "agents", "skills"] });
     const result = await hook(["agents"]);
 
     act(() => result.current.toggle("skills"));
 
     await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents", "skills"]));
-    await waitFor(() => expect(api.putNavPins).toHaveBeenCalledWith(["agents", "skills"]));
+    await waitFor(() => expect(api.putNavPins).toHaveBeenCalledWith(["navPinsFormatV2", "agents", "skills"]));
   });
 
   it("unpins a pinned entry", async () => {
-    vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: [] });
+    vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["navPinsFormatV2"] });
     const result = await hook(["agents"]);
 
     act(() => result.current.toggle("agents"));
 
     await waitFor(() => expect(result.current.pinnedIds).toEqual([]));
-    expect(api.putNavPins).toHaveBeenCalledWith([]);
+    expect(api.putNavPins).toHaveBeenCalledWith(["navPinsFormatV2"]);
   });
 
   it("stays not ready and refuses clicks before the first read arrives", () => {
@@ -90,7 +98,7 @@ describe("useNavPins", () => {
   });
 
   it("keeps each organization's pins under its own key", async () => {
-    vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["skills"] });
+    vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["navPinsFormatV2", "skills"] });
     const result = await hook([]);
 
     act(() => result.current.toggle("skills"));
@@ -102,7 +110,7 @@ describe("useNavPins", () => {
 
   it("reads the current organization's pins when none is chosen yet", async () => {
     useOrgStore.setState({ activeOrgId: null });
-    vi.mocked(api.getNavPins).mockResolvedValue({ item_ids: ["agents"] });
+    vi.mocked(api.getNavPins).mockResolvedValue({ item_ids: ["navPinsFormatV2", "agents"] });
     const { result } = renderHook(() => useNavPins(), { wrapper });
 
     await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents"]));
@@ -124,7 +132,7 @@ describe("useNavPins", () => {
       const first = deferred<api.NavPins>();
       vi.mocked(api.putNavPins)
         .mockReturnValueOnce(first.promise)
-        .mockResolvedValueOnce({ item_ids: ["agents", "skills"] });
+        .mockResolvedValueOnce({ item_ids: ["navPinsFormatV2", "agents", "skills"] });
       const result = await hook([]);
 
       act(() => result.current.toggle("agents"));
@@ -132,10 +140,10 @@ describe("useNavPins", () => {
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents", "skills"]));
       expect(api.putNavPins).toHaveBeenCalledTimes(1);
 
-      await act(async () => first.resolve({ item_ids: ["agents"] }));
+      await act(async () => first.resolve({ item_ids: ["navPinsFormatV2", "agents"] }));
 
       await waitFor(() => expect(api.putNavPins).toHaveBeenCalledTimes(2));
-      expect(api.putNavPins).toHaveBeenLastCalledWith(["agents", "skills"]);
+      expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "agents", "skills"]);
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents", "skills"]));
     });
 
@@ -149,11 +157,11 @@ describe("useNavPins", () => {
 
       act(() => result.current.toggle("agents"));
       act(() => result.current.toggle("skills"));
-      await act(async () => first.resolve({ item_ids: ["agents"] }));
+      await act(async () => first.resolve({ item_ids: ["navPinsFormatV2", "agents"] }));
       await waitFor(() => expect(api.putNavPins).toHaveBeenCalledTimes(2));
 
       expect(result.current.pinnedIds).toEqual(["agents", "skills"]);
-      await act(async () => second.resolve({ item_ids: ["agents", "skills"] }));
+      await act(async () => second.resolve({ item_ids: ["navPinsFormatV2", "agents", "skills"] }));
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents", "skills"]));
     });
 
@@ -161,7 +169,7 @@ describe("useNavPins", () => {
       const first = deferred<api.NavPins>();
       vi.mocked(api.putNavPins)
         .mockReturnValueOnce(first.promise)
-        .mockResolvedValueOnce({ item_ids: ["skills"] });
+        .mockResolvedValueOnce({ item_ids: ["navPinsFormatV2", "skills"] });
       const result = await hook([]);
 
       act(() => result.current.toggle("agents"));
@@ -169,12 +177,12 @@ describe("useNavPins", () => {
       await act(async () => first.reject(new Error("boom")));
 
       // The second save is built from what the server confirmed, not from the failed click.
-      await waitFor(() => expect(api.putNavPins).toHaveBeenLastCalledWith(["skills"]));
+      await waitFor(() => expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "skills"]));
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["skills"]));
     });
 
     it("rolls back to the confirmed list when the newest save fails", async () => {
-      vi.mocked(api.putNavPins).mockResolvedValueOnce({ item_ids: ["agents"] });
+      vi.mocked(api.putNavPins).mockResolvedValueOnce({ item_ids: ["navPinsFormatV2", "agents"] });
       vi.mocked(api.putNavPins).mockRejectedValueOnce(new Error("boom"));
       const result = await hook([]);
 
@@ -189,18 +197,18 @@ describe("useNavPins", () => {
     it("keeps both pins when a read in flight answers late after two clicks", async () => {
       const late = deferred<api.NavPins>();
       vi.mocked(api.putNavPins)
-        .mockResolvedValueOnce({ item_ids: ["agents"] })
-        .mockResolvedValueOnce({ item_ids: ["agents", "skills"] });
+        .mockResolvedValueOnce({ item_ids: ["navPinsFormatV2", "agents"] })
+        .mockResolvedValueOnce({ item_ids: ["navPinsFormatV2", "agents", "skills"] });
       const result = await hook([]);
       vi.mocked(api.getNavPins).mockReturnValueOnce(late.promise);
       void client.refetchQueries({ queryKey: qk.nav.pins("org1") });
 
       act(() => result.current.toggle("agents"));
       act(() => result.current.toggle("skills"));
-      await act(async () => late.resolve({ item_ids: [] }));
+      await act(async () => late.resolve({ item_ids: ["navPinsFormatV2"] }));
 
       await waitFor(() => expect(api.putNavPins).toHaveBeenCalledTimes(2));
-      expect(api.putNavPins).toHaveBeenLastCalledWith(["agents", "skills"]);
+      expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "agents", "skills"]);
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents", "skills"]));
     });
 
@@ -209,7 +217,7 @@ describe("useNavPins", () => {
       const read = deferred<api.NavPins>();
       vi.mocked(api.putNavPins)
         .mockReturnValueOnce(first.promise)
-        .mockResolvedValueOnce({ item_ids: ["agents", "skills"] });
+        .mockResolvedValueOnce({ item_ids: ["navPinsFormatV2", "agents", "skills"] });
       const result = await hook([]);
 
       act(() => result.current.toggle("agents"));
@@ -219,11 +227,11 @@ describe("useNavPins", () => {
       void client.refetchQueries({ queryKey: qk.nav.pins("org1") });
       await waitFor(() => expect(api.getNavPins).toHaveBeenCalledTimes(2));
 
-      await act(async () => read.resolve({ item_ids: [] }));
+      await act(async () => read.resolve({ item_ids: ["navPinsFormatV2"] }));
       expect(result.current.pinnedIds).toEqual(["agents", "skills"]);
-      await act(async () => first.resolve({ item_ids: ["agents"] }));
+      await act(async () => first.resolve({ item_ids: ["navPinsFormatV2", "agents"] }));
 
-      await waitFor(() => expect(api.putNavPins).toHaveBeenLastCalledWith(["agents", "skills"]));
+      await waitFor(() => expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "agents", "skills"]));
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents", "skills"]));
     });
 
@@ -243,7 +251,7 @@ describe("useNavPins", () => {
         const read = deferred<api.NavPins>();
         vi.mocked(api.putNavPins)
           .mockReturnValueOnce(first.promise)
-          .mockResolvedValueOnce({ item_ids: ["agents", "routines"] });
+          .mockResolvedValueOnce({ item_ids: ["navPinsFormatV2", "agents", "routines"] });
         const result = await hook(["agents"]);
         act(() => result.current.toggle("skills"));
         await waitFor(() => expect(api.putNavPins).toHaveBeenCalledTimes(1));
@@ -251,31 +259,31 @@ describe("useNavPins", () => {
         vi.mocked(api.getNavPins).mockReturnValueOnce(read.promise);
         const tab = otherTab();
         await waitFor(() => expect(api.getNavPins).toHaveBeenCalledTimes(2));
-        await act(async () => read.resolve({ item_ids: [] }));
+        await act(async () => read.resolve({ item_ids: ["navPinsFormatV2"] }));
         act(() => result.current.toggle("routines"));
         await act(async () => first.reject(new Error("boom")));
 
         // Built from what was confirmed before the failed save: `agents` is still there.
         await waitFor(() =>
-          expect(api.putNavPins).toHaveBeenLastCalledWith(["agents", "routines"]),
+          expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "agents", "routines"]),
         );
         tab.unmount();
       });
 
       it("does not rewrite what the server confirmed when it was cancelled", async () => {
         const read = deferred<api.NavPins>();
-        vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["agents", "routines"] });
+        vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["navPinsFormatV2", "agents", "routines"] });
         const result = await hook(["agents"]);
 
         vi.mocked(api.getNavPins).mockReturnValueOnce(read.promise);
         const tab = otherTab();
         await waitFor(() => expect(api.getNavPins).toHaveBeenCalledTimes(2));
         tab.unmount();
-        await act(async () => read.resolve({ item_ids: ["skills"] }));
+        await act(async () => read.resolve({ item_ids: ["navPinsFormatV2", "skills"] }));
         act(() => result.current.toggle("routines"));
 
         await waitFor(() =>
-          expect(api.putNavPins).toHaveBeenLastCalledWith(["agents", "routines"]),
+          expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "agents", "routines"]),
         );
       });
     });
@@ -287,23 +295,23 @@ describe("useNavPins", () => {
 
     it("keeps a click when a read that was in flight answers late with the old list", async () => {
       const late = deferred<api.NavPins>();
-      vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["skills"] });
+      vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["navPinsFormatV2", "skills"] });
       const result = await hook([]);
       vi.mocked(api.getNavPins).mockReturnValueOnce(late.promise);
       void client.refetchQueries({ queryKey: qk.nav.pins("org1") });
 
       act(() => result.current.toggle("skills"));
-      await act(async () => late.resolve({ item_ids: [] }));
+      await act(async () => late.resolve({ item_ids: ["navPinsFormatV2"] }));
 
-      await waitFor(() => expect(api.putNavPins).toHaveBeenCalledWith(["skills"]));
+      await waitFor(() => expect(api.putNavPins).toHaveBeenCalledWith(["navPinsFormatV2", "skills"]));
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["skills"]));
     });
 
     it("keeps the first click when an in-flight read answers before the second click", async () => {
       const late = deferred<api.NavPins>();
       vi.mocked(api.putNavPins)
-        .mockResolvedValueOnce({ item_ids: ["agents"] })
-        .mockResolvedValueOnce({ item_ids: ["agents", "skills"] });
+        .mockResolvedValueOnce({ item_ids: ["navPinsFormatV2", "agents"] })
+        .mockResolvedValueOnce({ item_ids: ["navPinsFormatV2", "agents", "skills"] });
       const result = await hook([]);
       vi.mocked(api.getNavPins).mockReturnValueOnce(late.promise);
       const read = client.refetchQueries({ queryKey: qk.nav.pins("org1") });
@@ -317,7 +325,7 @@ describe("useNavPins", () => {
       );
 
       await act(async () => {
-        late.resolve({ item_ids: [] });
+        late.resolve({ item_ids: ["navPinsFormatV2"] });
         await read;
       });
       expect(result.current.pinnedIds).toEqual(["agents"]);
@@ -325,7 +333,7 @@ describe("useNavPins", () => {
       act(() => result.current.toggle("skills"));
 
       await waitFor(() => expect(api.putNavPins).toHaveBeenCalledTimes(2));
-      expect(api.putNavPins).toHaveBeenLastCalledWith(["agents", "skills"]);
+      expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "agents", "skills"]);
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents", "skills"]));
     });
   });

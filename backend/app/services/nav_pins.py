@@ -18,9 +18,9 @@ class NavPinsService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def get_for_user(self, *, user_id: UUID, organization_id: UUID) -> list[str]:
+    async def get_for_user(self, *, user_id: UUID, organization_id: UUID) -> list[str] | None:
         row = await nav_pins_repo.get(self.db, user_id=user_id, organization_id=organization_id)
-        return list(row.item_ids) if row is not None else []
+        return list(row.item_ids) if row is not None else None
 
     async def replace(
         self, *, user_id: UUID, organization_id: UUID, data: NavPinsUpdate

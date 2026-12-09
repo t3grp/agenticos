@@ -18,9 +18,9 @@ router = APIRouter()
 
 @router.get("", response_model=NavPinsRead)
 async def get_nav_pins(service: NavPinsSvc, user: CurrentUser, org: ActiveOrg) -> Any:
-    """Return the caller's pins in pinned order; empty when none are saved."""
+    """Return pins and whether the caller has saved a preference."""
     ids = await service.get_for_user(user_id=user.id, organization_id=org.id)
-    return NavPinsRead(item_ids=ids)
+    return NavPinsRead(item_ids=ids or [], has_preferences=ids is not None)
 
 
 @router.put("", response_model=NavPinsRead)
@@ -29,4 +29,4 @@ async def replace_nav_pins(
 ) -> Any:
     """Replace the caller's pins with the given ordered list."""
     ids = await service.replace(user_id=user.id, organization_id=org.id, data=data)
-    return NavPinsRead(item_ids=ids)
+    return NavPinsRead(item_ids=ids, has_preferences=True)
