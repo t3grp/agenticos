@@ -110,6 +110,7 @@ export function PersonalWhatsAppCard() {
               expired={card.qrExpired}
               loading={card.qrLoading}
               error={card.qrError}
+              codeAvailable={status.qr_expires_at !== null}
               onGetQr={() => void card.getQr()}
             />
           )}
