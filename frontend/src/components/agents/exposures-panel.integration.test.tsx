@@ -528,7 +528,8 @@ describe("a binding on a public line", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /review the line/i })).toHaveAttribute(
       "href",
-      "/channels",
+      // The fork's channels live under Connectors, not at /channels.
+      "/connectors/channels",
     );
   });
 

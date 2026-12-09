@@ -88,7 +88,7 @@ describe("the channels card", () => {
     show([bot()], 2);
 
     const row = screen.getByRole("link", { name: "2 binding requests" });
-    expect(row).toHaveAttribute("href", "/channels?requests=open");
+    expect(row).toHaveAttribute("href", "/connectors/channels?requests=open");
   });
 
   it("uses the singular for one", () => {

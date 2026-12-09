@@ -81,6 +81,7 @@ it.each(["ready", "ambiguous"])("does not create a second client when status is 
   expect(screen.queryByRole("button", { name: "Save OAuth app in Vault" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Manage credentials in Vault" })).toHaveAttribute(
     "href",
-    "/vault",
+    // The fork's vault lives under Connectors, not at /vault.
+    "/connectors/vault",
   );
 });
