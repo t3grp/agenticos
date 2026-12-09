@@ -21,6 +21,7 @@ to a storage host. Of a provider's error only its code is logged
 import asyncio
 import base64
 import binascii
+import ipaddress
 import logging
 import re
 import uuid
@@ -36,7 +37,7 @@ import httpx2
 import logfire
 
 from app.core.pinned_http import PinnedAsyncClient
-from app.core.sanitize import UrlRefusedError
+from app.core.sanitize import SSRFBlockedError, UrlRefusedError
 from app.services.provider_error_code import error_code, safe_code
 from app.services.video_generation.exceptions import VideoFailure, VideoPhase, VideoProviderError
 from app.services.video_generation.receipts import VideoReceipt
@@ -493,6 +494,20 @@ async def _download_from(
                 logger.warning(
                     "Video download from %s failed in transit; trying again", call.provider
                 )
+            # A storage address that IS a private IP was refused before
+            # dialling: the request named something unrequestable. A public
+            # name that merely resolves to a private address is an unusable
+            # answer instead, so only the literal case is REJECTED.
+            except SSRFBlockedError:
+                try:
+                    blocked_ip = ipaddress.ip_address(url.host or "")
+                except ValueError:
+                    blocked_ip = None
+                if blocked_ip is not None:
+                    raise VideoProviderError(
+                        VideoFailure.REJECTED, provider=call.provider
+                    ) from None
+                raise _unusable(call) from None
             # httpx builds a redirect's address while it answers, so one that
             # cannot be decoded, such as `xn--`, or that grows past its length
             # limit once resolved, fails here rather than below.

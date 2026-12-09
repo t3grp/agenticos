@@ -235,7 +235,7 @@ def _payload_pinned_to_google(
     Keyed on the same question as the org secret: a connection whose client is the
     organization's app is pinned, whether it is an MCP row or an account row.
     """
-    if _org_app_organization(connection, payload) is None:
+    if not _uses_org_google_app(connection, payload):
         return payload
     return payload.model_copy(
         update={
@@ -749,8 +749,10 @@ async def _rotate_token(
         return None
     client_secret = await McpConnectionService(db)._refresh_client_secret(locked, payload)
     # A public client has no secret to spend, so None is only a refusal when the
-    # client came from an organization app that is gone or switched.
-    if client_secret is None and _org_app_organization(locked, payload) is not None:
+    # client came from an organization app that is gone or switched. A bridge
+    # flow carries no client secret here - the bridge holds it - so its
+    # absence refuses nothing.
+    if client_secret is None and _uses_org_google_app(locked, payload):
         return None
     payload = _payload_pinned_to_google(locked, payload)
     try:
@@ -1094,6 +1096,19 @@ def _org_app_organization(connection: McpConnection, payload: McpOAuthPayload) -
     if connection.purpose == "account":
         return payload.account_source_organization_id
     return None
+
+
+def _uses_org_google_app(connection: McpConnection, payload: McpOAuthPayload) -> bool:
+    """Whether this flow's client is the organization's Google app.
+
+    Microsoft/Slack flows answer to their own clients, so the org's
+    Google app changing says nothing about them. A generic MCP payload
+    carries no provider, and its client may be the org's Google app, so
+    those still read it - as does a Google flow, bridge or not.
+    """
+    if payload.provider in {microsoft_oauth.PROVIDER, "slack"}:
+        return False
+    return _org_app_organization(connection, payload) is not None
 
 
 def _without_org_secret(connection: McpConnection, payload: McpOAuthPayload) -> McpOAuthPayload:
@@ -3504,10 +3519,10 @@ class McpConnectionService:
         org_id = _org_app_organization(connection, payload)
         if org_id is None:
             return payload.client_secret
-        # The organization's app is its Google app: a Microsoft or Slack
-        # account answers to the bridge's client, not to it, so its secret
-        # is the one the payload already holds.
-        if payload.provider != google_oauth.PROVIDER:
+        # The organization's app is its Google app: a bridge flow answers
+        # to the bridge's client and a Microsoft or Slack account to
+        # theirs, so neither reads the org's Google secret.
+        if not _uses_org_google_app(connection, payload):
             return payload.client_secret
         # A member who has left the organization keeps no organization client. An
         # organization-scoped row has no person behind it, so there is nothing to check.
@@ -3656,12 +3671,10 @@ class McpConnectionService:
             raise OAuthError(
                 "The account's organization or OAuth client changed; start consent again."
             )
-        # The pin is Google-only: a Microsoft or Slack account answers to
-        # the bridge's client, and the organization's Google app changing
-        # says nothing about it.
-        if payload.provider == google_oauth.PROVIDER and (
-            _org_app_organization(connection, payload) is not None
-        ):
+        # The pin is Google-only: a bridge flow answers to the bridge's
+        # client and a Microsoft or Slack account to theirs, and the
+        # organization's Google app changing says nothing about them.
+        if _uses_org_google_app(connection, payload):
             org_secret = await self._refresh_client_secret(connection, payload)
             if org_secret is None:
                 raise OAuthError(

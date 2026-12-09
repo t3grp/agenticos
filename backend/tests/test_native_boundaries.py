@@ -282,7 +282,9 @@ async def test_revoking_the_trigger_input_grant_blocks_polling_even_without_a_ca
     with pytest.raises(RoutineSourcesRequired):
         await service.require_current(ctx, trigger, expected_id=review.id)
     assert granted.await_args.args[2] is native
-    assert granted.await_args.args[3].value == "mcp:manage"
+    # Binding an account is a use of it: the fork splits `mcp:use` from
+    # `mcp:manage`, so the check reads the use permission, not manage.
+    assert granted.await_args.args[3].value == "mcp:use"
     poller = AgentTriggerService(AsyncMock())
     poller.sources = service
     monkeypatch.setattr(poller, "_creator_context", AsyncMock(return_value=ctx))
