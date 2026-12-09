@@ -144,6 +144,9 @@ export function firstChat(agentId?: string): string {
   });
   return `/chat?${query}`;
 }
+export function startGoal(value: string | null): StartGoal | null {
+  return START_GOALS.find((goal) => goal === value) ?? null;
+}
 export async function previewMemberStart(userId: string): Promise<{ has_common_agent: boolean }> {
   return z
     .object({ has_common_agent: z.boolean() })

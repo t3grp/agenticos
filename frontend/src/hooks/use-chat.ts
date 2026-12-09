@@ -2773,7 +2773,6 @@ export function useChat(options: UseChatOptions = {}) {
       setQueue,
       pauseQueued,
       settleSocketStop,
-      queryClient,
       t,
     ],
   );

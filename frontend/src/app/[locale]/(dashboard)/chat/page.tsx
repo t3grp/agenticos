@@ -15,6 +15,8 @@ import { useChatWith } from "@/hooks/use-chat-with";
 import { useLinkedMessage } from "@/hooks/use-linked-message";
 import { useModelPickerPrefetch } from "@/hooks/use-model-picker-prefetch";
 import { SAFE_AREA_CLEARANCE } from "@/lib/page-clearance";
+import { StartExample } from "@/components/onboarding/start-example";
+import { startGoal } from "@/lib/onboarding-api";
 import { cn, setUrlParam } from "@/lib/utils";
 import { usePathname, useRouter } from "@/lib/locale-navigation";
 import { useConversationStore } from "@/stores";
@@ -32,6 +34,7 @@ export default function ChatPage() {
   const composerDraft = item
     ? { text: suggestionChatPrompt(item, t), consume: () => setUrlParam("discuss", null) }
     : undefined;
+  const example = startGoal(params.get("example"));
   const requestedConversationId = params.get("id");
   const [questionConversationId, questionRunId] = params.get("question")?.split(":") ?? [];
   const requestedThreadRootId = params.get("thread");
