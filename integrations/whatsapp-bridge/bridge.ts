@@ -191,8 +191,20 @@ export class Bridge {
       eventQueue = eventQueue.then(async () => { if (current()) await action(); })
         .catch(() => { if (current()) this.fail(s,'callback_failed'); });
     };
-    socket.ev.on('connection.update', update => handle(async () => {
-      if (update.qr) await this.call(s,'status',{state:'pairing',qr:update.qr});
+    socket.ev.on('connection.update', update => {
+      // Baileys v7 uses 60 seconds for the first QR and 20 for later ones.
+      // Use the shorter lifetime for every QR, starting at event delivery.
+      const qrExpires = Math.floor(Date.now() / 1000) + 20;
+      handle(async () => {
+      if (update.qr) {
+        if (!this.journal) throw new Refused(503);
+        const reservation = await this.journal.reserveQr(s.account,s.generation,this.journal.boot,
+          createHash('sha256').update(update.qr).digest('hex'),qrExpires);
+        const fields = {state:'pairing',qr:update.qr,qr_seq:reservation.sequence,qr_expires_at:reservation.expires};
+        // A retry gets a fresh signed request ID; the journal keeps the same QR sequence.
+        try { await this.call(s,'status',fields); }
+        catch { await this.call(s,'status',fields); }
+      }
       if (update.connection === 'open') {
         const self = directJid(socket.user?.id);
         if (!self) throw new Refused(502);
@@ -233,7 +245,8 @@ export class Bridge {
           }
         }, Math.min(20_000, 500 * 2 ** s.retries));
       }
-    }));
+      });
+    });
     const remember = (items: Partial<Contact>[]) => {
       if (!current()) return;
       for (const item of items) {

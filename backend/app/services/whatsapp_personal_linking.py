@@ -117,13 +117,17 @@ class WhatsAppPersonalLinkingService:
                 return self._status_read(available, state, cleanup, None)
             valid_qr = (
                 account.pairing_qr_expires_at
-                if account.pairing_qr_encrypted is not None
+                if account.pairing_qr_guard_ready is True
+                and account.pairing_qr_encrypted is not None
                 and account.pairing_qr_expires_at is not None
                 and account.pairing_qr_expires_at > datetime.now(UTC)
                 else None
             )
             if account.state == "pairing":
-                state = "pairing" if available and valid_qr is not None else "starting"
+                if account.pairing_qr_guard_ready is not True:
+                    state = "failed"
+                else:
+                    state = "pairing" if available and account.pairing_qr_sequence > 0 else "starting"
             elif account.state == "authenticated":
                 state = "linked"
             else:

@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, JsonValue, StrictBool
+from pydantic import BaseModel, ConfigDict, JsonValue, StrictBool, StrictInt
 
 from app.api.deps import DBSession
 from app.api.routes.v1._whatsapp_personal_bridge_transport import _authenticate, _body
@@ -37,6 +37,8 @@ class AuthState(Callback):
 class Status(Callback):
     state: Literal["pairing", "authenticated", "disconnected", "error"]
     qr: str | None = None
+    qr_seq: StrictInt | None = None
+    qr_expires_at: StrictInt | None = None
     self_jid: str | None = None
     error_code: (
         Literal["state_write_failed", "callback_failed", "reconnect_failed", "bridge_unavailable"]
@@ -168,7 +170,8 @@ async def status(request: Request, db: DBSession, receipt: ReceiptFactory) -> An
     data = await _body(request, Status, db, receipt)
     assert isinstance(data, Status)
     await WhatsAppPersonalBridgeService(db).status(
-        data.account_id, data.generation, data.state, data.qr, data.self_jid, data.error_code
+        data.account_id, data.generation, data.state, data.qr, data.self_jid, data.error_code,
+        qr_seq=data.qr_seq, qr_expires_at=data.qr_expires_at,
     )
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 

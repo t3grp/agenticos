@@ -11,6 +11,7 @@ from typing import Literal
 
 from sqlalchemy import (
     Boolean,
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
@@ -94,6 +95,9 @@ class WhatsAppPersonalAccount(Base, TimestampMixin):
         Boolean, nullable=False, server_default=text("false")
     )
     pairing_qr_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pairing_qr_sequence: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
     # Callers must store the vault's active key version; there is no safe
     # implicit version after a staged key rotation.
     secret_key_version: Mapped[int] = mapped_column(Integer, nullable=False)
