@@ -5,7 +5,7 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0418_whatsapp_bridge_boot_history"
+revision: str = "0418_whatsapp_boot_history"
 down_revision: str = "0417_whatsapp_qr_sequence"
 branch_labels = None
 depends_on = None
