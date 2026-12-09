@@ -447,7 +447,13 @@ class WhatsAppPersonalLinkingService:
                     existing.secret_key_version = account.secret_key_version
                 existing.status = "pending"
                 existing.last_error_code = None
-                existing.next_attempt_at = datetime.now(UTC)
+                now = datetime.now(UTC)
+                existing.next_attempt_at = max(
+                    now,
+                    existing.start_lease_until + _START_QUIET
+                    if existing.start_lease_until is not None
+                    else now,
+                )
                 existing.expires_at = max(existing.expires_at, datetime.now(UTC) + _AUTH_RETENTION)
                 await self._queue_stop(existing)
                 return existing
@@ -773,7 +779,9 @@ class WhatsAppPersonalCleanupService:
                 await self._drop_account_rows(db, cleanup, account)
                 await db.delete(cleanup)
                 return
-            cleanup.status = "failed"
+            # A missing closure proof is still pending, not a completed or
+            # manually resolvable cleanup. Keep the encrypted snapshot for retry.
+            cleanup.status = "failed" if locally_closed else "pending"
             cleanup.last_error_code = error_code
 
     async def sweep(self) -> int:
