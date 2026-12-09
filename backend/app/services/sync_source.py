@@ -543,10 +543,6 @@ class SyncSourceService:
         connection = config.get("connection_id")
         if connection is None:
             return
-        if secret_id is not None:
-            raise refused_field(
-                "config.connection_id", "Choose a connected account or a vault credential, not both"
-            )
         provider = {
             "gdrive": "google",
             "sharepoint": "microsoft",
@@ -554,8 +550,13 @@ class SyncSourceService:
             "odoo": "odoo",
         }.get(connector_type)
         if provider is None:
+            # Not an OAuth connected account: an SMB source's connection_id
+            # names its network binding, authorized separately by
+            # authorize_smb_binding, so this check has nothing to say here.
+            return
+        if secret_id is not None:
             raise refused_field(
-                "config.connection_id", "This source cannot use a connected account"
+                "config.connection_id", "Choose a connected account or a vault credential, not both"
             )
         from app.services.integrations import (
             IntegrationService,
