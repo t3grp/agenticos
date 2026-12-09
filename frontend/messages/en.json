@@ -9890,7 +9890,7 @@
         "loadingQr": "Loading code…",
         "qrLabel": "WhatsApp device pairing code",
         "qrExpiresIn": "{seconds, plural, =1 {Code expires in 1 second.} other {Code expires in # seconds.}}",
-        "qrExpired": "This pairing code expired. Wait for a new code, or cancel pairing and complete cleanup before starting again.",
+        "qrExpired": "This pairing code expired. Check for a new code, or cancel pairing and complete cleanup before starting again.",
         "qrWaiting": "No unused code is available yet. Wait for a new code, or cancel pairing and complete cleanup before starting again.",
         "qrFailed": "Could not get a pairing code. Try again.",
         "cancelPairing": "Cancel pairing",
