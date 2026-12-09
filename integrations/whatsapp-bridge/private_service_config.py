@@ -23,6 +23,7 @@ _FIELDS = frozenset({
     "database_network", "callback_network", "database_subnet", "callback_subnet",
     "database_address", "callback_address", "backend_port", "proxy_port",
     "proxy_ca_file", "proxy_cert_file", "proxy_key_file",
+    "proxy_config_file", "backend_env_file",
 })
 
 
@@ -65,7 +66,7 @@ def _address(value: object, network: ipaddress.IPv4Network) -> None:
 
 def _file_reference(value: object) -> bool:
     if (not isinstance(value, str) or not value.startswith("/") or value.startswith("//")
-            or any(unicodedata.category(char) == "Cc" for char in value)):
+            or "$" in value or any(unicodedata.category(char) == "Cc" for char in value)):
         return False
     path = PurePosixPath(value)
     return str(path) == value and value != "/" and ".." not in path.parts
@@ -96,5 +97,5 @@ def validate_private_service_config(config: Mapping[str, object]) -> None:
     ports = (config["backend_port"], config["proxy_port"])
     if any(type(port) is not int or not 1 <= port <= 65535 for port in ports) or ports[0] == ports[1]:
         raise ValueError("Invalid listener ports")
-    if not all(_file_reference(config[key]) for key in ("proxy_ca_file", "proxy_cert_file", "proxy_key_file")):
+    if not all(_file_reference(config[key]) for key in ("proxy_ca_file", "proxy_cert_file", "proxy_key_file", "proxy_config_file", "backend_env_file")):
         raise ValueError("Invalid certificate file reference")

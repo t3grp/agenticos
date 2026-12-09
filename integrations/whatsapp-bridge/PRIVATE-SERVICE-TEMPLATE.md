@@ -1,6 +1,6 @@
 # Private callback service: inert wiring template
 
-This is a design template, not a Compose file or an activation instruction. It is not included by any Compose file and cannot start services. Source activation gates remain off. No image, host address, port, network, certificate or production environment value is supplied here.
+This is a design template, not a Compose file or an activation instruction. The offline generator is not included by any Compose file and cannot start services. Source activation gates remain off. No image, host address, port, network, certificate or production environment value is supplied here.
 
 ## Required inputs and checks before any executable configuration
 
@@ -25,6 +25,10 @@ reviewed L2 mTLS proxy, sharing private backend network namespace
 
 The proxy shares the backend namespace so the backend sees a loopback peer; it must not bind on the database network or expose a host port. Future implementation must account for the difference between startup ordering and continuing health: a Compose dependency does not itself stop an already running proxy if backend health later fails.
 
+## Offline overlay generator
+
+`private_service_overlay.py` returns an opt-in Compose mapping after validation. It does not serialize, read inputs from disk, execute Compose or activate services. Explicit inputs include a proxy config file and backend environment file as absolute paths; no credentials belong in the mapping. The caller must handle the mapping privately because it contains file references and infrastructure details. The overlay supplies no ports or ingress labels. It assumes the base Compose provides `db`, `migrate`, `app` and `worker`, and that `db` is already on the specified external database network. The existing app's ports are unchanged. The proxy config must use `/run/whatsapp-proxy/config`, `ca`, `cert`, and `key` as mounted; its image must be independently reviewed to load them and bind only the private address and port. The generator cannot verify this contract, network topology, or the image's behavior. Its TCP health probe proves only that a loopback listener accepted a connection. These are review gates, not established properties.
+
 ## Explicitly unimplemented
 
-The standalone `private_service_config.py` validates a complete explicit mapping without reading files or printing values. It is not integrated into a launcher. There is no Compose overlay, proxy configuration, backend health endpoint, runtime image binding, network verification or activation mechanism in this template. The backend's existing loopback check does not authenticate a local process. Even a future validator cannot establish proxy behavior or actual network policy merely by checking configuration strings; independent deployment and negative-connectivity evidence are required. No runtime, test, build or live state is asserted. Preserve all existing holds and migration history.
+The standalone `private_service_config.py` validates a complete explicit mapping without reading files or printing values. It is not integrated into a launcher. There is no verified proxy configuration, backend application-readiness endpoint, runtime image attestation, network verification or activation mechanism in this template. The backend's existing loopback check does not authenticate a local process. Even a future validator cannot establish proxy behavior or actual network policy merely by checking configuration strings; independent deployment and negative-connectivity evidence are required. No runtime, test, build or live state is asserted. Preserve all existing holds and migration history.
