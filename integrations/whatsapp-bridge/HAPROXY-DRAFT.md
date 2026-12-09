@@ -24,7 +24,7 @@ backend control_loopback
   server bridge 127.0.0.1:<bridge-control-port>
 ```
 
-The proxy shares the bridge namespace; the bridge listens on loopback. Backend configuration uses `WHATSAPP_PERSONAL_BRIDGE_CA_FILE`, `WHATSAPP_PERSONAL_BRIDGE_CLIENT_CERT_FILE`, `WHATSAPP_PERSONAL_BRIDGE_CLIENT_KEY_FILE`, and the configured bridge HTTPS URL. The server certificate must match that URL's identity. Restrict authenticated client certificates to the intended backend. No host port or public router is allowed in either direction.
+The proxy shares the bridge namespace; the bridge listens on loopback. Backend configuration uses `WHATSAPP_PERSONAL_BRIDGE_CA_FILE`, `WHATSAPP_PERSONAL_BRIDGE_CLIENT_CERT_FILE`, `WHATSAPP_PERSONAL_BRIDGE_CLIENT_KEY_FILE`, and `WHATSAPP_PERSONAL_BRIDGE_URL`. The server certificate must match that URL's identity. Restrict authenticated client certificates to the intended backend. No host port or public router is allowed in either direction.
 
 ## Unresolved inputs and release constraints
 
