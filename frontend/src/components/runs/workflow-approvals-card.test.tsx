@@ -151,6 +151,42 @@ describe("WorkflowApprovalsCard", () => {
     );
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("retries a failed page, reading both pages when past the first", async () => {
+    const pageOne = [{ ...ASKING, id: "wa-0", title: "Ask 0" }];
+    const pageTwo = [{ ...ASKING, id: "wa-50", title: "Ask 50" }];
+    vi.mocked(apiClient.get)
+      .mockResolvedValueOnce({ items: pageOne, total: 51 })
+      .mockRejectedValueOnce(new Error("the queue went away"))
+      .mockResolvedValue({ items: pageTwo, total: 51 });
+    render(<WorkflowApprovalsCard />, { wrapper });
+
+    await screen.findByText("Ask 0");
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByText("The approvals queue could not be read");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Ask 50");
+  });
+
+  it("steps back when deciding empties the page the reader is on", async () => {
+    const items = Array.from({ length: 51 }, (_, index) => ({
+      ...ASKING,
+      id: `wa-${index}`,
+      title: `Ask ${index}`,
+    }));
+    vi.mocked(apiClient.get)
+      .mockResolvedValueOnce({ items: items.slice(0, 50), total: 51 })
+      .mockResolvedValueOnce({ items: [items[50]], total: 51 })
+      .mockResolvedValue({ items: items.slice(0, 50), total: 50 });
+    vi.mocked(apiClient.post).mockResolvedValue({ ...items[50], status: "approved" });
+    render(<WorkflowApprovalsCard />, { wrapper });
+
+    await screen.findByText("Ask 0");
+    await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByText("Ask 50");
+    await userEvent.click(screen.getByRole("button", { name: /Approve/ }));
+    await waitFor(() => expect(screen.getByText("Ask 0")).toBeTruthy());
+  });
 });
 
 describe("WorkflowApprovalsCard editing", () => {
