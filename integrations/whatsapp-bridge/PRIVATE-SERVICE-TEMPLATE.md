@@ -1,0 +1,30 @@
+# Private callback service: inert wiring template
+
+This is a design template, not a Compose file or an activation instruction. It is not included by any Compose file and cannot start services. Source activation gates remain off. No image, host address, port, network, certificate or production environment value is supplied here.
+
+## Required inputs and checks before any executable configuration
+
+- One immutable backend image reference of the form `<repository>@sha256:<64 lowercase hex characters>`. A future preflight must validate its syntax and bind both the existing main backend and private backend to the same resolved digest; the current main service uses a tag, so this binding is not implemented.
+- An explicitly identified database network and an explicitly identified private callback network, with reviewed non-overlapping private subnet, private backend address and proxy listener port. A future validator must reject missing, malformed, public, wildcard, or inconsistent values and verify actual network isolation. A network name or an `internal` declaration alone is not isolation evidence.
+- Reviewed backend environment references and database identity, plus an independently reviewed mTLS proxy image pinned by digest, configuration and certificate file references. Never put credential values in this template. The proxy must authenticate bridge clients and bind only the specified private address. Neither its image nor config is specified or verified here.
+- A dedicated backend loopback listener port and a proxy listener port, both explicit, distinct where they share a namespace, and within 1–65535. No published ports, ingress labels, or wildcard proxy bind.
+- A measured database connection budget, migration/recovery plan, historical nonzero boot-ID reuse protection, authenticated trust boundaries and independent review. Reject missing or untrusted evidence. Zero-ID rejection does not prevent nonzero ID reuse.
+
+## Intended dependency graph, pending implementation
+
+```text
+healthy db + successful migrate
+             ↓
+private backend, same pinned image as main
+  uvicorn app.whatsapp_private:app on 127.0.0.1:<backend-port>
+  --no-proxy-headers; database network + private callback network
+             ↓ healthy backend (probe and semantics still to be designed)
+reviewed L2 mTLS proxy, sharing private backend network namespace
+  binds <private-address>:<proxy-port>, forwards to loopback backend
+```
+
+The proxy shares the backend namespace so the backend sees a loopback peer; it must not bind on the database network or expose a host port. Future implementation must account for the difference between startup ordering and continuing health: a Compose dependency does not itself stop an already running proxy if backend health later fails.
+
+## Explicitly unimplemented
+
+There is no input validator, Compose overlay, proxy configuration, backend health endpoint, image-digest equality enforcement, runtime network verification or activation mechanism in this template. The backend's existing loopback check does not authenticate a local process. Even a future validator cannot establish proxy behavior or actual network policy merely by checking configuration strings; independent deployment and negative-connectivity evidence are required. No runtime, test, build or live state is asserted. Preserve all existing holds and migration history.
