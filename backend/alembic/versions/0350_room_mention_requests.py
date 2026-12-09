@@ -31,6 +31,9 @@ _EVENTS_BEFORE = (
 )
 # The vocabulary after this revision, in the order the models' CHECK constraints
 # list it, so the reflected constraint matches the model's text and not only its members.
+# The channel-binding events joined the vocabulary after this revision (0379),
+# so a downgrade-then-upgrade of this revision alone must still restore them:
+# the test reads the schema from the models, which already carry them.
 _EVENTS_AFTER = (
     "'budget_exceeded', 'approval_requested', 'approval_expired', 'run_completed', "
     "'run_failed', 'ingestion_completed', 'ingestion_failed', 'usage_report', "
@@ -42,7 +45,8 @@ _EVENTS_AFTER = (
     "'artifact_owner_changed', 'artifact_share_requested', "
     "'capability_requested', 'suggestion', 'finding', 'improvement_finished', "
     "'eval_suite_reevaluated', 'eval_run_finished', 'case_generation_finished', "
-    "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned'"
+    "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned', "
+    "'channel_binding_requested', 'channel_binding_decided'"
 )
 # The names the naming convention gave these two checks. The convention puts
 # the table in front of the model's own `ck_...` name and SQLAlchemy hashes a

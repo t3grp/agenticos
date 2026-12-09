@@ -14,7 +14,11 @@ from app.services.access import MCP_CONNECTION, decider_context, resolve_access
 
 
 async def authorize(db: AsyncSession, account: McpConnection, ctx: AuthContext) -> None:
-    if not await resolve_access(db, ctx, account, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION):
+    # Binding an account is a use of it, not its administration: the fork
+    # splits the two, so a `use` grant binds while only an `edit` grant
+    # manages. Upstream never split them, so its manage check would refuse
+    # every use-granted binding.
+    if not await resolve_access(db, ctx, account, Perm.MCP_USE, resource_type=MCP_CONNECTION):
         raise AuthorizationError(message="This account is not available for you to bind")
 
 

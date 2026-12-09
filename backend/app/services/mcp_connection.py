@@ -3504,6 +3504,11 @@ class McpConnectionService:
         org_id = _org_app_organization(connection, payload)
         if org_id is None:
             return payload.client_secret
+        # The organization's app is its Google app: a Microsoft or Slack
+        # account answers to the bridge's client, not to it, so its secret
+        # is the one the payload already holds.
+        if payload.provider != google_oauth.PROVIDER:
+            return payload.client_secret
         # A member who has left the organization keeps no organization client. An
         # organization-scoped row has no person behind it, so there is nothing to check.
         if connection.user_id is not None and not await self._is_current_member(
@@ -3651,7 +3656,12 @@ class McpConnectionService:
             raise OAuthError(
                 "The account's organization or OAuth client changed; start consent again."
             )
-        if _org_app_organization(connection, payload) is not None:
+        # The pin is Google-only: a Microsoft or Slack account answers to
+        # the bridge's client, and the organization's Google app changing
+        # says nothing about it.
+        if payload.provider == google_oauth.PROVIDER and (
+            _org_app_organization(connection, payload) is not None
+        ):
             org_secret = await self._refresh_client_secret(connection, payload)
             if org_secret is None:
                 raise OAuthError(
