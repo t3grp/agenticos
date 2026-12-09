@@ -30,6 +30,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Serialize the emptiness check with registration until the drop commits.
+    op.execute("LOCK TABLE whatsapp_bridge_owner IN EXCLUSIVE MODE")
     op.execute("""
         DO $$ BEGIN
             IF EXISTS (SELECT 1 FROM whatsapp_bridge_boot_history) THEN
