@@ -19,7 +19,7 @@ from app.agents.mcp import McpSourceIdentity, tool_prefix
 from app.agents.spec import AgentSpec, OrgMcpServerRef, PersonalMcpServerRef, PlatformMcpServerRef
 from app.core.audit import current_impersonator, record_audit
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import AuthContext, Perm, Scope
 from app.db.models.agent_trigger import AgentTrigger
 from app.db.models.context import ContextFile
 from app.db.models.external_agent import ExternalAgent
@@ -1432,7 +1432,10 @@ async def trust_blocked(
     """Why this routine may not trust its agent, as `ctx` (its creator) would run it."""
     if trigger.trigger_type != "schedule":
         return "event"
-    if not ctx.has(Perm.APPROVALS_DECIDE):
+    # `approvals:decide` at `OWN` decides one person's runs; trusting the
+    # agent decides what the routine may do across the organization, so it
+    # takes the same privileged decider as the switch that allows it.
+    if not ctx.has_at(Perm.APPROVALS_DECIDE, Scope.ALL):
         return "permission"
     organization = await organization_repo.get_by_id(db, ctx.organization_id)
     if organization is None or not organization.routines_may_trust_agent:

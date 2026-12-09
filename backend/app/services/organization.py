@@ -618,7 +618,15 @@ class OrganizationService:
             raise AuthorizationError(
                 message="Changing whether chats may waive approvals requires 'approvals:decide'"
             )
-        if wants_trust and not holds(Perm.APPROVALS_DECIDE):
+        # The trust switch is organization-wide, like the waiver switch
+        # above: `approvals:decide` at `OWN` decides one person's runs,
+        # flipping the switch decides what every routine in the
+        # organization may trust its agent with, so it takes the same
+        # privileged decider.
+        if wants_trust and not (
+            role_has_at(membership.role, Perm.APPROVALS_DECIDE, Scope.ALL)
+            and (key_scopes is None or Perm.APPROVALS_DECIDE in key_scopes)
+        ):
             raise AuthorizationError(
                 message="Changing whether routines may trust their agent requires 'approvals:decide'"
             )
