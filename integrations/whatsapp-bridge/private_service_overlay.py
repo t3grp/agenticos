@@ -16,7 +16,8 @@ def generate_private_service_overlay(config: Mapping[str, object]) -> dict:
     The proxy image must be independently reviewed to load the mounted config
     and certificates. Health is a loopback TCP listener check, not an mTLS,
     migration, network, or application-readiness proof. The base Compose must
-    supply healthy db and migrate services and connect db to the named network.
+    be the unmodified production base, with healthy db and migrate services,
+    shared ./backend/.env and db connected to the named network.
     The db hostname matches the production migration configuration; its actual
     resolution and address remain a separate verification gate.
     """
@@ -39,8 +40,8 @@ def generate_private_service_overlay(config: Mapping[str, object]) -> dict:
                 "profiles": ["whatsapp-private"],
                 "image": snapshot["private_backend_image"],
                 "command": ["uvicorn", "app.whatsapp_private:app", "--host", "127.0.0.1", "--port", str(backend_port), "--no-proxy-headers"],
-                "env_file": [snapshot["backend_env_file"]],
-                "environment": {"POSTGRES_HOST": "db", "ENVIRONMENT": "production"},
+                "env_file": ["./backend/.env"],
+                "environment": {"POSTGRES_HOST": "db", "REDIS_HOST": "redis", "ENVIRONMENT": "production", "DEBUG": "false"},
                 "depends_on": {
                     "db": {"condition": "service_healthy"},
                     "migrate": {"condition": "service_completed_successfully"},

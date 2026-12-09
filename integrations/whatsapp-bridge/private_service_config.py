@@ -23,7 +23,7 @@ _FIELDS = frozenset({
     "database_network", "callback_network", "database_subnet", "callback_subnet",
     "database_address", "callback_address", "backend_port", "proxy_port",
     "proxy_ca_file", "proxy_cert_file", "proxy_key_file",
-    "proxy_config_file", "backend_env_file",
+    "proxy_config_file",
 })
 
 
@@ -97,5 +97,5 @@ def validate_private_service_config(config: Mapping[str, object]) -> None:
     ports = (config["backend_port"], config["proxy_port"])
     if any(type(port) is not int or not 1 <= port <= 65535 for port in ports) or ports[0] == ports[1]:
         raise ValueError("Invalid listener ports")
-    if not all(_file_reference(config[key]) for key in ("proxy_ca_file", "proxy_cert_file", "proxy_key_file", "proxy_config_file", "backend_env_file")):
+    if not all(_file_reference(config[key]) for key in ("proxy_ca_file", "proxy_cert_file", "proxy_key_file", "proxy_config_file")):
         raise ValueError("Invalid certificate file reference")
