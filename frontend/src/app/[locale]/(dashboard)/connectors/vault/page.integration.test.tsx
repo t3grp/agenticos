@@ -226,7 +226,7 @@ describe("authorizing Dropbox again", () => {
 describe("vault inventory", () => {
   it("offers typed browser creation only when the backend publishes those kinds", async () => {
     state.kinds = [LOGIN, PROFILE];
-    render(<VaultPage />);
+    render(<VaultPage />, { wrapper: TooltipProvider });
     await userEvent.click(screen.getByRole("button", { name: "Add browser credential" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Add browser contact profile" }));
     expect(state.add).toHaveBeenLastCalledWith(
@@ -253,7 +253,7 @@ describe("vault inventory", () => {
         can_edit: true,
       },
     ];
-    render(<VaultPage />);
+    render(<VaultPage />, { wrapper: TooltipProvider });
     await userEvent.click(
       screen.getByRole("button", { name: "Manage browser use for Browser login" }),
     );
