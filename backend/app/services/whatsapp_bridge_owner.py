@@ -1,17 +1,28 @@
 """Coordinate signed bridge-owner registration under the database fence."""
 
+import asyncio
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.session import get_independent_db_context
 from app.repositories import whatsapp_bridge_owner, whatsapp_bridge_request
 from app.services.whatsapp_bridge_signed_request import SignedRequest
 
 
 class WhatsAppBridgeOwnerService:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        *,
+        receipt_session: Callable[[], AbstractAsyncContextManager[AsyncSession]] | None = None,
+    ) -> None:
         self.db = db
+        self.receipt_session = receipt_session or get_independent_db_context
 
     async def epoch(self) -> int:
         return (await whatsapp_bridge_owner.lock(self.db)).epoch
@@ -26,11 +37,20 @@ class WhatsAppBridgeOwnerService:
         owner = await whatsapp_bridge_owner.lock(self.db)
         if not bootstrap and owner.boot_id != envelope.boot_id:
             return False
-        return await whatsapp_bridge_request.reserve(
-            self.db,
-            request_id=envelope.request_id,
-            boot_id=envelope.boot_id,
-            account_id=envelope.account_id,
-            generation=envelope.generation,
-            expires_at=datetime.fromtimestamp(envelope.expires, UTC),
-        )
+        # The owner fence stays in the caller's transaction.  The receipt has
+        # its own connection and commits before validation or callback effects,
+        # so a later rollback cannot make an accepted envelope reusable.
+        # An error or uncertain commit must propagate without admitting effects.
+        async with asyncio.timeout(5):
+            async with self.receipt_session() as receipt_db:
+                await receipt_db.execute(text("SET LOCAL lock_timeout = '2s'"))
+                await receipt_db.execute(text("SET LOCAL statement_timeout = '4s'"))
+                accepted = await whatsapp_bridge_request.reserve(
+                    receipt_db,
+                    request_id=envelope.request_id,
+                    boot_id=envelope.boot_id,
+                    account_id=envelope.account_id,
+                    generation=envelope.generation,
+                    expires_at=datetime.fromtimestamp(envelope.expires, UTC),
+                )
+        return accepted
