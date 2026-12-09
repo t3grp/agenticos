@@ -942,9 +942,9 @@ describe("testing the connection from the credential step", () => {
     );
     await userEvent.type(screen.getByLabelText("Source name"), "Engineering docs");
     await userEvent.click(screen.getByRole("button", { name: new RegExp(connector.name) }));
-    await userEvent.click(screen.getByRole("button", { name: /Continue/ }));
-    const folder = screen.queryByLabelText(/Google Drive Folder ID/);
-    if (folder) await userEvent.type(folder, "1AbC");
+    // Drive puts the credential step before configure - the folder picker on
+    // the configure step browses through the account chosen here - so the
+    // first Continue lands on the credential step, not the configure step.
     await userEvent.click(screen.getByRole("button", { name: /Continue/ }));
   }
 
@@ -981,6 +981,11 @@ describe("testing the connection from the credential step", () => {
       .mockResolvedValue({ ok: false, findings: ["The library has no folder."] });
     await openCredentialStepWith(CHECKABLE, onCheck);
     await pickTheCredential();
+    // The folder lives on the configure step, after the credential step for
+    // Drive, so fill it in there and come back to test.
+    await userEvent.click(screen.getByRole("button", { name: /Continue/ }));
+    await userEvent.type(screen.getByLabelText(/Google Drive Folder ID/), "1AbC");
+    await userEvent.click(screen.getByRole("button", { name: /Back/ }));
 
     await userEvent.click(screen.getByRole("button", { name: /Test connection/ }));
 
