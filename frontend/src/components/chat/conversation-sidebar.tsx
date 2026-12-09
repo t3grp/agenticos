@@ -307,8 +307,10 @@ function ConversationItem({
     (conversation.running_run_ids
       ? conversation.running_run_ids.some((id) => !finishedRuns?.[id])
       : !finishedAt || Date.parse(serverSince) > Date.parse(finishedAt));
-  const listedSince = listedWorking ? serverSince : null;
-  const runningSince = workingHere ?? listedSince;
+  const hasFinishedRun = conversation.running_run_ids?.some((id) => finishedRuns?.[id]);
+  // The listed start may belong to a finished run in a mixed, stale response.
+  const runningSince = workingHere ?? (hasFinishedRun ? undefined : (serverSince ?? undefined));
+  const running = !!workingHere || listedWorking;
   // The server's word, the same way: a run parked on a question in another tab
   // or on another device waits here too. This tab's own mark wins while it has
   // one; a park older than a turn this tab finished is a stale word for a run
@@ -453,7 +455,7 @@ function ConversationItem({
           >
             {waitingStatus ? (
               tTools("toolState", { status: waitingStatus })
-            ) : runningSince ? (
+            ) : running ? (
               <RunningFor key={runningSince} since={runningSince} />
             ) : (
               <>
