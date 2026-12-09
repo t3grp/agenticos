@@ -40,7 +40,7 @@ def generate_private_service_overlay(config: Mapping[str, object]) -> dict:
                 "image": snapshot["private_backend_image"],
                 "command": ["uvicorn", "app.whatsapp_private:app", "--host", "127.0.0.1", "--port", str(backend_port), "--no-proxy-headers"],
                 "env_file": [snapshot["backend_env_file"]],
-                "environment": {"POSTGRES_HOST": "db"},
+                "environment": {"POSTGRES_HOST": "db", "ENVIRONMENT": "production"},
                 "depends_on": {
                     "db": {"condition": "service_healthy"},
                     "migrate": {"condition": "service_completed_successfully"},
