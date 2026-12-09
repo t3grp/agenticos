@@ -2630,7 +2630,7 @@ describe("the chat container - an answer still being written after its person le
       );
       useConversationStore.getState().setCurrentConversationId(LEFT);
       useChatListPreferencesStore.getState().setExpanded(SIGNED_IN.id, true);
-      mount(undefined, false, <ConversationSidebar />);
+      mount(undefined, undefined, undefined, undefined, false, <ConversationSidebar />);
       const sidebar = within(screen.getByRole("complementary"));
       await sidebar.findByRole("button", { name: "A rollout plan" });
       expect(await sidebar.findByText(/Working for /)).toBeVisible();

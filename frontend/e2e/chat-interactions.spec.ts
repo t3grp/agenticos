@@ -518,7 +518,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(input).toBeFocused();
     await expect(firstFinding).toBeVisible();
     await expect(secondFinding).toBeHidden();
-    expect((await composer.boundingBox())?.y).toBeCloseTo(populated?.y ?? -1, 0);
+    expect((await composer.boundingBox())?.y).toBeCloseTo(populatedAfter?.y ?? -1, 0);
     showInbox = false;
     const suggestionsLoaded = page.waitForResponse(
       (response) => response.url().endsWith("/api/me/suggestions") && response.ok(),
