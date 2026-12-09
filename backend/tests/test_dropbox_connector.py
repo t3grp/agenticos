@@ -1008,7 +1008,9 @@ class TestFetch:
 
         with pytest.raises(
             BadRequestError,
-            match=re.escape("Big.pdf is 3 MB, and a synced file may be at most 1 MB."),
+            # The shared download path refuses an over-cap listed size before
+            # the connector's own fetch runs, so this is its wording now.
+            match=re.escape("A synced file is larger than the 1 MB limit."),
         ):
             await _fetch(_connector(account), big, tmp_path)
 

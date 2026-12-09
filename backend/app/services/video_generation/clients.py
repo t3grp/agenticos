@@ -489,8 +489,6 @@ async def _download_from(
                             # still publishing the object - is no clip.
                             raise _unusable(call)
                         return bytes(data)
-            except UrlRefusedError:
-                raise VideoProviderError(VideoFailure.REJECTED, provider=call.provider) from None
             except _DOWNLOAD_TRANSIENT_ERRORS:
                 logger.warning(
                     "Video download from %s failed in transit; trying again", call.provider
@@ -503,6 +501,7 @@ async def _download_from(
                 httpx.InvalidURL,
                 httpx2.InvalidURL,
                 httpx2.HTTPError,
+                UrlRefusedError,
             ):
                 raise _unusable(call) from None
             remaining = ends - loop.time()
