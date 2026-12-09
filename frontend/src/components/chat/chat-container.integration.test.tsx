@@ -2598,7 +2598,7 @@ describe("the chat container - an answer still being written after its person le
     "labels and sends the available action for a followed turn (%s)",
     async (turnId, label, frame) => {
       useConversationStore.getState().setCurrentConversationId(LEFT);
-      useConversationStore.getState().setCurrentMessages([
+      loadTranscript([
         {
           id: "m-1",
           conversation_id: LEFT,
