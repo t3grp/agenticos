@@ -124,6 +124,10 @@ PHRASES: dict[str, dict[str, str]] = {
         "en": "stopped (it was looping)",
         "fr": "arrêtée (elle tournait en boucle)",
     },
+    "run.status.timed_out": {
+        "en": "stopped (timed out)",
+        "fr": "arrêtée (délai dépassé)",
+    },
     "command.stop.requested": {
         "en": (
             "Stop requested. I will stop before the next model request; "

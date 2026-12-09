@@ -45,6 +45,7 @@ def _row() -> MagicMock:
     row.used_by = []
     row.purpose = "dropbox"
     row.visibility = "org"
+    row.usage_scope = "organization"
     row.owner_user_id = None
     row.owner_email = None
     row.created_at = datetime.now(UTC)
