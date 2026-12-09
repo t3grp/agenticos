@@ -17,6 +17,8 @@ def generate_private_service_overlay(config: Mapping[str, object]) -> dict:
     and certificates. Health is a loopback TCP listener check, not an mTLS,
     migration, network, or application-readiness proof. The base Compose must
     supply healthy db and migrate services and connect db to the named network.
+    The db hostname matches the production migration configuration; its actual
+    resolution and address remain a separate verification gate.
     """
     # Copy before validating so generation uses the same ordinary snapshot.
     if not isinstance(config, Mapping):
@@ -38,7 +40,7 @@ def generate_private_service_overlay(config: Mapping[str, object]) -> dict:
                 "image": snapshot["private_backend_image"],
                 "command": ["uvicorn", "app.whatsapp_private:app", "--host", "127.0.0.1", "--port", str(backend_port), "--no-proxy-headers"],
                 "env_file": [snapshot["backend_env_file"]],
-                "environment": {"POSTGRES_HOST": snapshot["database_address"]},
+                "environment": {"POSTGRES_HOST": "db"},
                 "depends_on": {
                     "db": {"condition": "service_healthy"},
                     "migrate": {"condition": "service_completed_successfully"},
