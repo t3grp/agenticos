@@ -1829,6 +1829,7 @@ function CollapsedSidebar({
 
   return (
     <div
+      data-conversation-sidebar="collapsed"
       className={cn(
         "bg-sidebar-secondary hidden min-h-0 w-12 min-w-0 shrink-0 flex-col lg:flex",
         className,
