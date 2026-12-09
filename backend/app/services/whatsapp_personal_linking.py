@@ -220,11 +220,11 @@ class WhatsAppPersonalLinkingService:
         """Read an unexpired QR once, only while both live gates remain enabled."""
         from app.schemas.whatsapp_personal import WhatsAppPersonalQr
 
-        user_id, org_enabled = await self._owner(ctx)
+        user_id, org_enabled = await self._owner(ctx, lock=True)
         if not org_enabled or not available_for_start():
             raise AuthorizationError(message="Personal WhatsApp pairing is unavailable")
         account = await cleanup_repo.owner_account(
-            self.db, organization_id=ctx.organization_id, user_id=user_id
+            self.db, organization_id=ctx.organization_id, user_id=user_id, for_update=True
         )
         if (
             account is None
@@ -239,7 +239,10 @@ class WhatsAppPersonalLinkingService:
             scope=_account_scope(account),
             key_version=account.secret_key_version,
         )
-        return WhatsAppPersonalQr(qr_code=qr, expires_at=account.pairing_qr_expires_at)
+        expires_at = account.pairing_qr_expires_at
+        account.pairing_qr_encrypted = None
+        account.pairing_qr_expires_at = None
+        return WhatsAppPersonalQr(qr_code=qr, expires_at=expires_at)
 
     async def unlink(self, ctx: AuthContext):
         from app.schemas.whatsapp_personal import WhatsAppPersonalUnlinkAccepted
