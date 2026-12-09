@@ -2532,11 +2532,9 @@ class McpConnectionService:
         )
         # A placeholder until Google names the account; names are unique per owner.
         name = f"{provider}-account-{secrets.token_hex(6)}"
-        await mcp_connection_repo.lock_account_owner(
-            self.db,
-            user_id=None if for_organization else ctx.subject_id,
-            organization_id=ctx.organization_id if for_organization else None,
-        )
+        # The owner lock is already held: _reconnect_account takes it at the
+        # top of every account mutation, with the same owner, so taking it
+        # again here would only re-lock what the start already holds.
         from app.repositories import member_repo
 
         if (

@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from app.agents.mcp_oauth import McpOAuthPayload
 from app.core.exceptions import AuthorizationError, NotFoundError
@@ -2377,7 +2378,19 @@ async def test_bridge_callback_keeps_tokens_and_receipt_in_owner_bound_vault(rep
     assert stored.code_verifier is None and stored.client_secret is None
     assert "fresh-secret" not in row.oauth_payload and "receipt-secret" not in repr(stored)
     assert row.oauth_pending_payload is None and row.granted_scopes == ["openid", "email"]
-    exchange.assert_awaited_once_with(pending, code="encrypted-ticket")
+    # The callback pins the payload to the organization's Google client
+    # before the exchange, so the bridge is asked for the org app's
+    # account scopes, not the pending payload's unset scope. (model_copy
+    # does not coerce the secret, so it is restated as a SecretStr.)
+    exchange.assert_awaited_once_with(
+        pending.model_copy(
+            update={
+                "scope": " ".join(google_oauth.ACCOUNT_SCOPES),
+                "client_secret": SecretStr("org-secret"),
+            }
+        ),
+        code="encrypted-ticket",
+    )
 
 
 async def test_bridge_refresh_persists_rotated_receipt_with_rotated_token(monkeypatch):

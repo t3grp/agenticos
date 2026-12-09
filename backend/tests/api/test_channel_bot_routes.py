@@ -39,7 +39,10 @@ async def test_a_created_bot_is_attributed_to_the_caller() -> None:
     status, service, ctx = await _call("POST", "", _whatsapp())
 
     assert status == 201
-    assert service.create.await_args.kwargs == {"actor_user_id": ctx.subject_id}
+    assert service.create.await_args.kwargs == {
+        "actor_user_id": ctx.subject_id,
+        "ctx": ctx,
+    }
 
 
 @pytest.mark.security
