@@ -566,7 +566,7 @@ for (const columnWidth of [600, 760]) {
     await page.goto(`/chat?id=${conversationId}`);
     await expect(
       page.getByRole("button", { name: conversationTitle, exact: true }),
-    ).toHaveAttribute("aria-current", "true");
+    ).toHaveAttribute("aria-current", "page");
     const composer = page.locator(".composer-box");
     await expect(composer).toBeVisible();
     const workspace = composer.getByRole("button", { name: "Open workspace", exact: true });

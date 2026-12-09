@@ -364,9 +364,9 @@ test.describe("artifact actions", () => {
       await expect(frame.locator("#marker")).toHaveText("actions-v1");
       // The fork calls the nav entry Automations, and the strip button
       // carries that label; upstream calls it Workflows.
-      await expect(
-        colleague.getByRole("button", { name: "Automations", exact: true }),
-      ).toHaveCount(0);
+      await expect(colleague.getByRole("button", { name: "Automations", exact: true })).toHaveCount(
+        0,
+      );
 
       await frame.locator("#go").click();
       await expect(frame.locator("#result")).toHaveText(CANNOT_ACT);

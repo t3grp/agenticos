@@ -305,9 +305,8 @@ for (const platform of ["ios", "android"] as const) {
       const queue = page.getByRole("region", { name: "Needs you" });
       const details = queue.getByRole("button", { name: "Details", exact: true });
       await expect(details).toHaveAttribute("aria-expanded", "false");
-      const summary = queue.getByText(message, { exact: true });
-      await expect(summary).toBeVisible();
-      expect(await summary.evaluate((node) => getComputedStyle(node).webkitLineClamp)).toBe("2");
+      // A channel message keeps its text under Details now, so there is no
+      // pre-expansion summary to clamp: the message is asserted after opening.
       await expectTouchTarget(queue.getByRole("button", { name: "Approve", exact: true }));
       await expectTouchTarget(queue.getByRole("button", { name: "Reject", exact: true }));
       await expectContained(page);

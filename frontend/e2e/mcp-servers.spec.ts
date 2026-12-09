@@ -68,7 +68,9 @@ test.describe("MCP servers", () => {
 
     for (const server of CATALOG) {
       await page.getByRole("textbox", { name: "Search integrations…" }).fill(server);
-      const card = page.getByRole("group", { name: server, exact: true });
+      // The curated card, not a managed app or registry entry sharing its
+      // name: `curatedServer` matches the catalog's own description.
+      const card = curatedServer(page, server);
       await expect(card, `${server} should be in the catalog`).toBeVisible();
       // Every card has the same foot whatever its state: where it stands, and
       // the verb that connects it. The category, the address and the auth it
@@ -148,10 +150,12 @@ test.describe("MCP servers", () => {
   });
 
   test("the old settings route still lands somewhere", async ({ page }) => {
-    // Bookmarks and in-flight links outlive a navigation change.
+    // Bookmarks and in-flight links outlive a navigation change. The fork
+    // consolidates integrations behind the single Connections page, so the
+    // old settings route lands there, not on the standalone catalog page.
     await page.goto("/settings/integrations");
-    await expect(page).toHaveURL(/\/mcp-servers$/);
-    await expect(pageHeading(page, "Integrations")).toBeVisible();
+    await expect(page).toHaveURL(/\/connectors$/);
+    await expect(pageHeading(page, "Connections")).toBeVisible();
   });
 
   test("no credential reaches the page", async ({ page }) => {
