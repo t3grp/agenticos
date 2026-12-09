@@ -25,7 +25,14 @@ _FIELDS = frozenset({
 
 
 def _image(value: object) -> bool:
-    return isinstance(value, str) and bool(_IMAGE.fullmatch(value))
+    if not isinstance(value, str) or not _IMAGE.fullmatch(value):
+        return False
+    registry = value.split("/", 1)[0]
+    if ":" in registry:
+        port = registry.rsplit(":", 1)[1]
+        if not 1 <= int(port) <= 65535:
+            return False
+    return True
 
 
 def _network(value: object) -> ipaddress.IPv4Network:
@@ -52,7 +59,8 @@ def _address(value: object, network: ipaddress.IPv4Network) -> None:
 
 
 def _file_reference(value: object) -> bool:
-    if not isinstance(value, str) or not value.startswith("/") or "\x00" in value:
+    if (not isinstance(value, str) or not value.startswith("/") or value.startswith("//")
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
         return False
     path = PurePosixPath(value)
     return str(path) == value and value != "/" and ".." not in path.parts
