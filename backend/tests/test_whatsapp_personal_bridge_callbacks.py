@@ -130,6 +130,7 @@ def account() -> WhatsAppPersonalAccount:
         consent_version="synthetic-test-v1",
         secret_key_version=1,
         state="pairing",
+        pairing_qr_guard_ready=True,
     )
 
 
@@ -251,6 +252,14 @@ async def test_pairing_status_requires_qr_and_seals_it_to_owner(
     assert account.pairing_qr_encrypted == "sealed-qr"
     assert account.pairing_qr_expires_at is not None
     assert seal.call_args.kwargs["scope"] == bridge._scope(account)
+
+    # A retry cannot reissue a consumed QR; an unordered new value is refused.
+    account.pairing_qr_encrypted = None
+    account.pairing_qr_expires_at = None
+    await service.status(account.id, account.authorization_generation, "pairing", qr="synthetic-qr")
+    assert account.pairing_qr_encrypted is None
+    with pytest.raises(AuthorizationError):
+        await service.status(account.id, account.authorization_generation, "pairing", qr="other-qr")
 
 
 async def test_sessions_require_auth_and_are_not_cacheable(

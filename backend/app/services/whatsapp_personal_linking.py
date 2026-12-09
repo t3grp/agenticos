@@ -228,6 +228,8 @@ class WhatsAppPersonalLinkingService:
         )
         if (
             account is None
+            or account.pairing_qr_guard_ready is not True
+            or account.pairing_qr_digest is None
             or account.state != "pairing"
             or account.pairing_qr_encrypted is None
             or account.pairing_qr_expires_at is None

@@ -4,6 +4,8 @@ The caller authenticates the bridge before invoking these methods. Every callbac
 then revalidates the live organization, membership, account and generation.
 """
 
+import hashlib
+import hmac
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -150,6 +152,15 @@ class WhatsAppPersonalBridgeService:
         if state == "pairing":
             if not qr or len(qr.encode()) > 8192 or self_jid is not None or error_code is not None:
                 raise BadRequestError(message="Invalid bridge status")
+            if account.state != "pairing" or account.pairing_qr_guard_ready is not True:
+                raise AuthorizationError(message="Bridge account is not authorized")
+            digest = hashlib.sha256(qr.encode()).hexdigest()
+            if account.pairing_qr_digest is not None:
+                if hmac.compare_digest(account.pairing_qr_digest, digest):
+                    return
+                # Without an ordered producer contract, later values may be stale.
+                raise AuthorizationError(message="Bridge pairing attempt is exhausted")
+            account.pairing_qr_digest = digest
             account.pairing_qr_encrypted = seal(
                 qr, scope=_scope(account), key_version=account.secret_key_version
             ).ciphertext

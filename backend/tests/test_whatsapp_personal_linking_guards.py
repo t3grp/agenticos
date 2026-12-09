@@ -187,7 +187,7 @@ async def test_qr_is_consumed_under_account_lock(monkeypatch):
     expires_at = datetime.now(UTC) + timedelta(seconds=30)
     account = SimpleNamespace(
         state="pairing", pairing_qr_encrypted="synthetic", pairing_qr_expires_at=expires_at,
-        secret_key_version=1,
+        secret_key_version=1, pairing_qr_guard_ready=True, pairing_qr_digest="digest",
     )
     service = linking.WhatsAppPersonalLinkingService(AsyncMock())
     service._owner = AsyncMock(return_value=(ctx.user_id, True))
