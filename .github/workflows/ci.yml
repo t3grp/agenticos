@@ -283,9 +283,13 @@ jobs:
           POSTGRES_DB: test_db
         ports:
           - 5432:5432
-        # Parallel migration histories and their WAL can exceed 1 GiB.
+        # No tmpfs on the data directory: `make ci-test-db-configure`
+        # writes max_locks_per_transaction=256 with ALTER SYSTEM and then
+        # restarts the server, and a tmpfs data directory is wiped by that
+        # restart, so the setting is lost and the =256 check fails. The
+        # disk-backed volume keeps postgresql.auto.conf across the restart.
+        # (Upstream added the tmpfs for WAL size; the runner disk holds it.)
         options: >-
-          --tmpfs /var/lib/postgresql/data:rw,size=2g
           --health-cmd pg_isready
           --health-interval 10s
           --health-timeout 5s
