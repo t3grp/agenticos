@@ -154,7 +154,9 @@ describe("the approvals card", () => {
 
   it("adds the masked handle beside a customer's unverified name", () => {
     renderWidget({
-      approvals: [
+      // The fork's queue reads tools/steps with a count, not upstream's
+      // approvals/total; every other test in this file already does this.
+      tools: [
         approval({
           triggered_by_email: null,
           asked_in_chat: {
@@ -165,7 +167,7 @@ describe("the approvals card", () => {
           },
         }),
       ],
-      total: 1,
+      count: 1,
     });
 
     expect(screen.getByRole("listitem")).toHaveTextContent(

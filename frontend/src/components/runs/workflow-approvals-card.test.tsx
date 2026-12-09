@@ -144,7 +144,11 @@ describe("WorkflowApprovalsCard", () => {
   it("draws nothing while nothing waits", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ items: [], total: 0 });
     const { container } = render(<WorkflowApprovalsCard />, { wrapper });
-    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/workflow-approvals"));
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith("/workflow-approvals", {
+        params: { limit: "50", skip: "0" },
+      }),
+    );
     expect(container).toBeEmptyDOMElement();
   });
 });
