@@ -49,6 +49,7 @@ def _audit_trail_is_not_the_test():
     with patch("app.services.channel_bot.record_audit", new=AsyncMock()):
         yield
 
+
 ACCESS_TOKEN = "EAAG-access-token-0123456789"
 APP_SECRET = "app-secret-abcdef"
 VERIFY_TOKEN = "verify-token-xyz"
