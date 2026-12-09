@@ -1979,6 +1979,7 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                             assert existing.content_hash is not None
                             next_manifest.record(remote_file, existing.content_hash)
                             skipped += 1
+                            continue
                         # Likewise when the source vouches for the file as stored:
                         # its revision follows content, so an equal one is the
                         # same bytes without the transfer a hash would need. Never

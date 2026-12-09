@@ -17,6 +17,7 @@ def _row(organization_id: uuid.UUID, *, sealed: str) -> SimpleNamespace:
     return SimpleNamespace(
         id=uuid.uuid4(),
         kind=SecretKind.API_KEY.value,
+        usage_scope="organization",
         sealed_secret=sealed,
         key_version=1,
         authorization_generation=uuid.uuid4(),
