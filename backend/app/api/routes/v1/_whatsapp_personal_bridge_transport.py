@@ -27,7 +27,11 @@ def _invalid_request() -> NoReturn:
 
 
 async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -> None:
-    bootstrap = request.url.path.endswith(("/owner-epoch", "/register-owner"))
+    root = f"{settings.API_V1_STR}/channels/whatsapp-personal/bridge"
+    bootstrap = (request.method, request.url.path) in {
+        ("GET", f"{root}/owner-epoch"),
+        ("POST", f"{root}/register-owner"),
+    }
     if (
         not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
         or (bootstrap and not _BOOT_REGISTRATION_READY)
