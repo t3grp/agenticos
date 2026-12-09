@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError
 from app.repositories import whatsapp_bridge_owner as owner_repo
-from app.repositories import whatsapp_bridge_request as request_repo
 from app.repositories import whatsapp_cleanup_operation as operation_repo
 from app.repositories import whatsapp_personal_cleanup as cleanup_repo
+from app.services.whatsapp_bridge_receipt import ReceiptSession, reserve_receipt
 from app.services.whatsapp_bridge_signed_request import SignedRequest, verify_signature
 from app.services.whatsapp_personal_bridge import WhatsAppPersonalBridgeService
 
@@ -32,10 +32,12 @@ async def consume_control(
     operation_id: UUID | None,
     owner_epoch: int | None,
     local_proof: bool,
+    receipt_session: ReceiptSession,
 ) -> None:
     owner = await owner_repo.lock(db)
     if owner.boot_id != owner_boot:
         raise AuthenticationError(message="Invalid bridge request")
+    operation: str | None = None
     if path == "/internal/v1/boot":
         if (
             method != "GET"
@@ -56,6 +58,23 @@ async def consume_control(
         operation = match.group(2)
         if method != ("GET" if operation == "contacts" else "POST"):
             raise AuthenticationError(message="Invalid bridge request")
+        expected_boot = owner_boot
+    verify_signature(
+        envelope=envelope,
+        method=method,
+        path=path,
+        body=b"",
+        body_digest=body_digest,
+        secret=settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value().encode(),
+        current_boot=expected_boot,
+        now=datetime.now(UTC),
+    )
+    # The outer ID is committed already. Consume the inner ID while holding
+    # the owner fence and before acquiring account or cleanup locks.
+    accepted = await reserve_receipt(envelope, receipt_session, db)
+    if not accepted:
+        raise AuthenticationError(message="Invalid bridge request")
+    if operation is not None:
         if operation == "stop":
             if operation_id is None or owner_epoch != owner.epoch:
                 raise AuthenticationError(message="Invalid bridge request")
@@ -102,24 +121,3 @@ async def consume_control(
                 db, account_id=envelope.account_id, generation=envelope.generation
             ):
                 raise AuthenticationError(message="Invalid bridge request")
-        expected_boot = owner_boot
-    verify_signature(
-        envelope=envelope,
-        method=method,
-        path=path,
-        body=b"",
-        body_digest=body_digest,
-        secret=settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value().encode(),
-        current_boot=expected_boot,
-        now=datetime.now(UTC),
-    )
-    accepted = await request_repo.reserve(
-        db,
-        request_id=envelope.request_id,
-        boot_id=envelope.boot_id,
-        account_id=envelope.account_id,
-        generation=envelope.generation,
-        expires_at=datetime.fromtimestamp(envelope.expires, UTC),
-    )
-    if not accepted:
-        raise AuthenticationError(message="Invalid bridge request")

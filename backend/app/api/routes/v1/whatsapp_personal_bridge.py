@@ -1,9 +1,9 @@
 """Private bridge callbacks; never expose credential-bearing validation details."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, JsonValue, StrictBool
 
 from app.api.deps import DBSession
@@ -11,10 +11,12 @@ from app.api.routes.v1._whatsapp_personal_bridge_transport import _authenticate,
 from app.core.exceptions import AuthorizationError
 from app.services.whatsapp_bridge_control import consume_control
 from app.services.whatsapp_bridge_owner import WhatsAppBridgeOwnerService
+from app.services.whatsapp_bridge_receipt import ReceiptSession, get_receipt_session_factory
 from app.services.whatsapp_bridge_signed_request import SignedRequest
 from app.services.whatsapp_personal_bridge import WhatsAppPersonalBridgeService
 
 router = APIRouter()
+ReceiptFactory = Annotated[ReceiptSession, Depends(get_receipt_session_factory)]
 
 
 class Callback(BaseModel):
@@ -71,19 +73,21 @@ class OwnerRegistration(Callback):
 
 
 @router.get("/owner-epoch", response_model=None)
-async def owner_epoch(request: Request, response: Response, db: DBSession) -> Any:
-    await _authenticate(request, db)
-    epoch = await WhatsAppBridgeOwnerService(db).epoch()
+async def owner_epoch(
+    request: Request, response: Response, db: DBSession, receipt: ReceiptFactory
+) -> Any:
+    await _authenticate(request, db, receipt)
+    epoch = await WhatsAppBridgeOwnerService(db, receipt_session=receipt).epoch()
     response.headers["Cache-Control"] = "no-store"
     return {"epoch": epoch}
 
 
 @router.post("/register-owner", response_model=None)
-async def register_owner(request: Request, db: DBSession) -> Any:
-    data = await _body(request, OwnerRegistration, db)
+async def register_owner(request: Request, db: DBSession, receipt: ReceiptFactory) -> Any:
+    data = await _body(request, OwnerRegistration, db, receipt)
     if data.account_id.int or data.generation.int or data.expected_epoch < 0:
         raise AuthorizationError(message="Bridge ownership unavailable")
-    if not await WhatsAppBridgeOwnerService(db).register(
+    if not await WhatsAppBridgeOwnerService(db, receipt_session=receipt).register(
         boot_id=data.boot_id, expected_epoch=data.expected_epoch
     ):
         raise AuthorizationError(message="Bridge ownership unavailable")
@@ -91,8 +95,8 @@ async def register_owner(request: Request, db: DBSession) -> Any:
 
 
 @router.post("/authorize-control", response_model=None)
-async def authorize_control(request: Request, db: DBSession) -> Any:
-    data = await _body(request, ControlAuthorization, db)
+async def authorize_control(request: Request, db: DBSession, receipt: ReceiptFactory) -> Any:
+    data = await _body(request, ControlAuthorization, db, receipt)
     envelope = SignedRequest(
         request_id=data.request_id,
         boot_id=data.request_boot,
@@ -111,28 +115,35 @@ async def authorize_control(request: Request, db: DBSession) -> Any:
         operation_id=data.operation_id,
         owner_epoch=data.owner_epoch,
         local_proof=data.local_proof,
+        receipt_session=receipt,
     )
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/sessions", response_model=None)
-async def sessions(request: Request, response: Response, db: DBSession) -> Any:
+async def sessions(
+    request: Request, response: Response, db: DBSession, receipt: ReceiptFactory
+) -> Any:
     """Return only opted-in, current sessions to the authenticated bridge."""
-    await _authenticate(request, db)
+    await _authenticate(request, db, receipt)
     response.headers["Cache-Control"] = "no-store"
     return {"accounts": await WhatsAppPersonalBridgeService(db).sessions()}
 
 
 @router.get("/recovery-candidates", response_model=None)
-async def recovery_candidates(request: Request, response: Response, db: DBSession) -> Any:
-    await _authenticate(request, db)
+async def recovery_candidates(
+    request: Request, response: Response, db: DBSession, receipt: ReceiptFactory
+) -> Any:
+    await _authenticate(request, db, receipt)
     response.headers["Cache-Control"] = "no-store"
     return {"accounts": await WhatsAppPersonalBridgeService(db).recovery_candidates()}
 
 
 @router.post("/recovery-admission", response_model=None)
-async def recovery_admission(request: Request, response: Response, db: DBSession) -> Any:
-    data = await _body(request, RecoveryAdmission, db)
+async def recovery_admission(
+    request: Request, response: Response, db: DBSession, receipt: ReceiptFactory
+) -> Any:
+    data = await _body(request, RecoveryAdmission, db, receipt)
     assert isinstance(data, RecoveryAdmission)
     response.headers["Cache-Control"] = "no-store"
     return await WhatsAppPersonalBridgeService(db).recovery_admission(
@@ -141,9 +152,9 @@ async def recovery_admission(request: Request, response: Response, db: DBSession
 
 
 @router.post("/auth-state", response_model=None)
-async def auth_state(request: Request, db: DBSession) -> Any:
+async def auth_state(request: Request, db: DBSession, receipt: ReceiptFactory) -> Any:
     """Store the current account generation's encrypted socket state."""
-    data = await _body(request, AuthState, db)
+    data = await _body(request, AuthState, db, receipt)
     assert isinstance(data, AuthState)
     await WhatsAppPersonalBridgeService(db).auth_state(
         data.account_id, data.generation, data.auth_state
@@ -152,9 +163,9 @@ async def auth_state(request: Request, db: DBSession) -> Any:
 
 
 @router.post("/status", response_model=None)
-async def status(request: Request, db: DBSession) -> Any:
+async def status(request: Request, db: DBSession, receipt: ReceiptFactory) -> Any:
     """Update the current account generation's pairing or connection status."""
-    data = await _body(request, Status, db)
+    data = await _body(request, Status, db, receipt)
     assert isinstance(data, Status)
     await WhatsAppPersonalBridgeService(db).status(
         data.account_id, data.generation, data.state, data.qr, data.self_jid, data.error_code
@@ -163,9 +174,9 @@ async def status(request: Request, db: DBSession) -> Any:
 
 
 @router.post("/message", response_model=None)
-async def message(request: Request, db: DBSession) -> Any:
+async def message(request: Request, db: DBSession, receipt: ReceiptFactory) -> Any:
     """Admit an authenticated direct message to the owner-bound channel queue."""
-    data = await _body(request, Message, db)
+    data = await _body(request, Message, db, receipt)
     assert isinstance(data, Message)
     await WhatsAppPersonalBridgeService(db).admit_message(
         data.account_id,

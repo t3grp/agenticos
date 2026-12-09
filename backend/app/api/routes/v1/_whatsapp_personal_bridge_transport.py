@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import AuthenticationError, BadRequestError
 from app.services.whatsapp_bridge_owner import WhatsAppBridgeOwnerService
+from app.services.whatsapp_bridge_receipt import ReceiptSession
 from app.services.whatsapp_bridge_signed_request import SignedRequest, verify_signature
 
 _MAX_BODY = 4 * 1024 * 1024
@@ -26,7 +27,9 @@ def _invalid_request() -> NoReturn:
     raise ValueError
 
 
-async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -> None:
+async def _authenticate(
+    request: Request, db: AsyncSession, receipt_session: ReceiptSession, body: bytes = b""
+) -> None:
     root = f"{settings.API_V1_STR}/channels/whatsapp-personal/bridge"
     bootstrap = (request.method, request.url.path) in {
         ("GET", f"{root}/owner-epoch"),
@@ -73,9 +76,8 @@ async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -
             now=datetime.now(UTC),
         )
         # Hold the same owner row lock through reservation and the route's DB effects.
-        accepted = await WhatsAppBridgeOwnerService(db).reserve_callback(
-            envelope=envelope, bootstrap=bootstrap
-        )
+        owner = WhatsAppBridgeOwnerService(db, receipt_session=receipt_session)
+        accepted = await owner.reserve_callback(envelope=envelope, bootstrap=bootstrap)
         if not accepted:
             _invalid_request()
         request.state.bridge_envelope = envelope
@@ -89,7 +91,7 @@ async def _authenticate(request: Request, db: AsyncSession, body: bytes = b"") -
 
 
 async def _body[ModelT: BaseModel](
-    request: Request, model: type[ModelT], db: AsyncSession
+    request: Request, model: type[ModelT], db: AsyncSession, receipt_session: ReceiptSession
 ) -> ModelT:
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise BadRequestError(message="Invalid bridge payload")
@@ -102,7 +104,7 @@ async def _body[ModelT: BaseModel](
                 body.extend(chunk)
     except TimeoutError:
         raise BadRequestError(message="Invalid bridge payload") from None
-    await _authenticate(request, db, bytes(body))
+    await _authenticate(request, db, receipt_session, bytes(body))
     try:
         return model.model_validate_json(body)
     except ValidationError:
