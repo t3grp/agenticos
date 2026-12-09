@@ -1975,7 +1975,21 @@ export function useChat(options: UseChatOptions = {}) {
           // `kind` (see `AgentSession._browser_event`), so the payload narrows
           // itself and the cases share one reducer.
           const frame = wsEvent.data as BrowserFrame;
-          setBrowses((current) => applyBrowserFrame(current, frame));
+          // A Stop already asked for must not open a browse this turn never
+          // opened: the frame is buffered from before it, and a new card after
+          // Stop is a reopen, not the turn's own view. An existing browse
+          // still takes its frames - protection erases it above - so only
+          // creation is refused here.
+          const stopPending = stoppingRef.current !== null;
+          setBrowses((current) => {
+            if (
+              wsEvent.type === "browser_opened" &&
+              stopPending &&
+              !current.some((browse) => browse.callId === frame.call_id)
+            )
+              return current;
+            return applyBrowserFrame(current, frame);
+          });
           if (wsEvent.type === "browser_opened" && !replayingWorkspaceCall.current) {
             const opened = applyBrowserFrame([], frame)[0];
             if (opened?.navigable && !opened.environmentId && !opened.nativeId)
