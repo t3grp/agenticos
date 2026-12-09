@@ -30,11 +30,11 @@ NavigationEntry = Literal[
     "context",
     "documents",
     "connectors",
-    "mcpServers",
-    "channels",
-    "remoteAgents",
-    "vault",
-    "sandboxes",
+    # The fork keeps one Connectors entry: upstream 1.112 lists channels,
+    # remote agents, vault, sandboxes and MCP servers as entries of their
+    # own, but those areas live behind the Connectors page's tabs here, so
+    # they are not navigation entries. Keep this list aligned with the
+    # frontend's NAV_GROUPS (see console-navigation.test.ts).
     "settings",
 ]
 NAVIGATION_ENTRIES: tuple[NavigationEntry, ...] = get_args(NavigationEntry)
