@@ -15,6 +15,7 @@ _IMAGE = re.compile(
     r"[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]{1,5})?"
     r"(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)+@sha256:[0-9a-f]{64}"
 )
+_HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _NETWORK_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}")
 _PRIVATE_RANGES = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 _FIELDS = frozenset({
@@ -31,10 +32,11 @@ def _image(value: object) -> bool:
     registry = value.split("/", 1)[0]
     if registry != "localhost" and "." not in registry and ":" not in registry:
         return False
-    if ":" in registry:
-        port = registry.rsplit(":", 1)[1]
-        if not 1 <= int(port) <= 65535:
-            return False
+    host, _, port = registry.partition(":")
+    if len(host) > 253 or not all(_HOST_LABEL.fullmatch(label) for label in host.split(".")):
+        return False
+    if port and not 1 <= int(port) <= 65535:
+        return False
     return True
 
 
