@@ -133,8 +133,18 @@ describe("the notifications settings page", () => {
       await userEvent.click(next);
     }
 
-    // 84 in-app/email/push pairs and one selected chat channel for each of 32 events.
+    // Every event row offers its own channels plus the one selected chat channel.
+    // The 35 events give 91 email/in-app/push switches plus 35 chat-channel
+    // switches (126): the fork's 33 (118) plus the two channel-binding events
+    // from 1.112 (3 channels + chat each). The three optional emails add one
+    // switch each, so 126 + 3 = 129 across the 38 rows (35 events + 3 optional
+    // emails) and six pages of six.
     expect(available.has("Run completed - In-app")).toBe(true);
+    for (const channel of ["In-app", "Push"]) {
+      expect(available.has(`Room mentions - ${channel}`)).toBe(true);
+      expect(available.has(`Thread replies - ${channel}`)).toBe(true);
+    }
+    expect(available.has("Room mentions - Email")).toBe(false);
     expect(available.has("Run completed - Email")).toBe(true);
     expect(available.has("Per-agent usage report - In-app")).toBe(true);
     expect(available.has("Per-agent usage report - Email")).toBe(false);
@@ -174,8 +184,12 @@ describe("the notifications settings page", () => {
         expect(available.has(`${event} - ${channel}`)).toBe(true);
       }
     }
+    expect(available.has("Invited to an organization - In-app")).toBe(true);
+    expect(available.has("Invited to an organization - Email")).toBe(true);
+    expect(available.has("Invited to an organization - Push")).toBe(true);
+    // Mentions (#3746) adds one event with all four switches.
     expect(available.has("Mentions - In-app")).toBe(true);
-    expect(available.size).toBe(116);
+    expect(available.size).toBe(129);
   });
 
   it("renders the stored preference, not a hardcoded on", () => {
