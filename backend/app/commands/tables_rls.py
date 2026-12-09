@@ -36,6 +36,7 @@ async def _run(*, activate: bool) -> None:
             engine = create_async_engine(
                 async_postgres_url(url),
                 poolclass=NullPool,
+                hide_parameters=True,
                 connect_args={"timeout": 10, "command_timeout": 30},
             )
             stack.push_async_callback(engine.dispose)

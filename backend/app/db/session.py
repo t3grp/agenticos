@@ -296,6 +296,7 @@ async def get_table_maintenance_context(
         async_postgres_url(configured.get_secret_value()),
         echo=False,
         poolclass=NullPool,
+        hide_parameters=True,
         connect_args={"timeout": 10, "command_timeout": 30},
     )
     factory = async_sessionmaker(maintenance_engine, expire_on_commit=False)

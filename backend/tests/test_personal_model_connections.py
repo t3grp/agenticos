@@ -591,7 +591,8 @@ async def test_background_embedding_parsing_and_connectors_never_open_personal_k
         )
         with pytest.raises(BadRequestError, match="cannot spend"):
             await IngestionConfigService(_db())._llamaparse_key(ctx.organization_id, config)
-        assert await _connector_credential(_db(), row.id, ctx.organization_id) is None
+        credential, _generation = await _connector_credential(_db(), row.id, ctx.organization_id)
+        assert credential is None
     embedding_unseal.assert_not_called()
     parser_unseal.assert_not_called()
     connector_unseal.assert_not_called()
