@@ -4,6 +4,7 @@ The returned mapping is not deployment approval or evidence of isolation. The
 caller is responsible for serializing it privately and explicitly selecting it.
 """
 
+import json
 from collections.abc import Mapping
 
 from private_service_config import validate_private_service_config
@@ -78,3 +79,8 @@ def generate_private_service_overlay(config: Mapping[str, object]) -> dict:
             "wa-callback": {"external": True, "name": snapshot["callback_network"]},
         },
     }
+
+
+def render_private_service_overlay(config: Mapping[str, object]) -> str:
+    """Return JSON (a Compose-supported YAML subset); do not print or write it."""
+    return json.dumps(generate_private_service_overlay(config), sort_keys=True, indent=2) + "\n"
