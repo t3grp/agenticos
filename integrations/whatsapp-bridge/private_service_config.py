@@ -6,6 +6,7 @@ A successful validation is not authorization to activate the bridge.
 
 import ipaddress
 import re
+import unicodedata
 from pathlib import PurePosixPath
 from typing import Mapping
 
@@ -28,6 +29,8 @@ def _image(value: object) -> bool:
     if not isinstance(value, str) or not _IMAGE.fullmatch(value):
         return False
     registry = value.split("/", 1)[0]
+    if registry != "localhost" and "." not in registry and ":" not in registry:
+        return False
     if ":" in registry:
         port = registry.rsplit(":", 1)[1]
         if not 1 <= int(port) <= 65535:
@@ -60,7 +63,7 @@ def _address(value: object, network: ipaddress.IPv4Network) -> None:
 
 def _file_reference(value: object) -> bool:
     if (not isinstance(value, str) or not value.startswith("/") or value.startswith("//")
-            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+            or any(unicodedata.category(char) == "Cc" for char in value)):
         return False
     path = PurePosixPath(value)
     return str(path) == value and value != "/" and ".." not in path.parts
