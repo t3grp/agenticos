@@ -55,6 +55,7 @@ export class Bridge {
   private readonly journal?: CommandJournal;
   private readonly recovery?: Recovery;
   private readonly recoveryTimeoutMs: number;
+  private readonly checkGeneration?: (account:string, generation:string) => Promise<void>;
   private readonly cleanups = new Map<string, Map<string, Cleanup>>();
   private readonly revoked = new Set<string>();
   private readonly closingSockets = new WeakMap<Socket, Promise<boolean>>();
@@ -63,11 +64,13 @@ export class Bridge {
   constructor(
     secret: string, callback: Callback, factory: SocketFactory = defaultSocket,
     logoutTimeoutMs = DEFAULT_LOGOUT_TIMEOUT_MS, journal?: CommandJournal, recovery?: Recovery,
-    recoveryTimeoutMs = 10_000
+    recoveryTimeoutMs = 10_000,
+    checkGeneration?: (account:string, generation:string) => Promise<void>
   ) {
     this.secret = secret; this.callback = callback; this.factory = factory;
     this.logoutTimeoutMs = logoutTimeoutMs; this.journal = journal; this.recovery = recovery;
     this.recoveryTimeoutMs = recoveryTimeoutMs;
+    this.checkGeneration = checkGeneration;
   }
   ownsJournal(journal: CommandJournal) { return this.journal === journal; }
   private generationKey(account: string, generation: string) {
@@ -107,6 +110,11 @@ export class Bridge {
       const stopped = await this.stopInner(account,generation,false);
       if (stopped.state !== 'stopped') throw new Refused(409);
       const admissionId = randomUUID();
+      // Start the local budget before sending admission. The backend persists
+      // a 30-second lease before replying; a shorter budget prevents a late
+      // response from reopening a generation after unlink's quiet period.
+      const admissionStarted = performance.now();
+      const admissionWallStarted = Date.now();
       let timer: NodeJS.Timeout | undefined;
       let value: unknown;
       try {
@@ -125,6 +133,9 @@ export class Bridge {
           !Array.isArray(row.allowed_chats) || row.allowed_chats.length > 100 ||
           !row.allowed_chats.every(v => typeof v === 'string' && directJid(v) === v)) throw new Refused(403);
       if (expires !== undefined && Date.now() >= expires * 1000) throw new Refused(409);
+      const elapsedWall = Date.now() - admissionWallStarted;
+      if (elapsedWall < 0 || elapsedWall >= 20_000 || performance.now() - admissionStarted >= 20_000)
+        throw new Refused(409);
       await this.startInner(account,generation,row.auth_state,row.allowed_chats as string[]);
     },expires,authorize);
   }
@@ -206,6 +217,11 @@ export class Bridge {
         catch { await this.call(s,'status',fields); }
       }
       if (update.connection === 'open') {
+        if (this.journal) {
+          if (!this.checkGeneration) throw new Refused(503);
+          await this.checkGeneration(s.account,s.generation);
+          if (!current()) return;
+        }
         const self = directJid(socket.user?.id);
         if (!self) throw new Refused(502);
         await s.auth.persist();
@@ -248,7 +264,7 @@ export class Bridge {
       });
     });
     const remember = (items: Partial<Contact>[]) => {
-      if (!current()) return;
+      if (!current() || !s.open) return;
       for (const item of items) {
         const jid = directJid(item.id);
         if (jid && (s.contacts.size < 1000 || s.contacts.has(jid))) {
@@ -296,11 +312,12 @@ export class Bridge {
     return this.journal.start(account.toLowerCase(),generation.toLowerCase(),boot.toLowerCase(),
       async () => this.contacts(account,generation),expires,authorize);
   }
-  async send(account: string, generation: string, chat: string, text: string, replyTo: string, boot?: string, expires?: number, authorize?: () => Promise<void>) {
+  async send(account: string, generation: string, chat: string, text: string, replyTo: string, boot?: string, expires?: number, authorize?: () => Promise<void>, recheck?: (account:string, generation:string) => Promise<void>) {
     account = account.toLowerCase(); generation = generation.toLowerCase();
     // Reject a stale owner before waiting for a potentially stalled callback.
     if (this.journal && boot?.toLowerCase() !== this.journal.boot) throw new Refused(409);
     const s = this.require(account,generation);
+    if (this.journal && !recheck) throw new Refused(503);
     if (!fitsText(text)) throw new Refused(400);
     const key = JSON.stringify([chat,replyTo]);
     const admission = s.admittedChats.get(key);
@@ -324,8 +341,16 @@ export class Bridge {
       }
       let operation: Promise<string>;
       try {
-        operation = Promise.resolve(s.socket!.sendMessage(chat,{text},{messageId:id}))
-          .then(() => id).finally(() => { s.busy = false; });
+        operation = (async () => {
+          if (this.journal) await recheck!(account,generation);
+          // Recheck local state after the network round trip as unlink may have
+          // closed the socket while backend admission was in flight.
+          if (this.sessions.get(account) !== s || !s.open || !s.socket || this.socketIsClosed(s.socket) ||
+              (expires !== undefined && Date.now() >= expires * 1000) ||
+              (!this.self(s,chat) && !s.allowed.has(chat))) throw new Refused(409);
+          await s.socket.sendMessage(chat,{text},{messageId:id});
+          return id;
+        })().finally(() => { s.busy = false; });
       } catch (error) {
         // A vendor can begin a write and then throw without returning a handle.
         // Keep this process fenced; closure alone cannot settle that operation.

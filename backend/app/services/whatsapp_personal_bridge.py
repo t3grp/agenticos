@@ -24,6 +24,8 @@ from app.repositories import channel_bot as channel_bot_repo
 from app.repositories import channel_identity as identity_repo
 from app.repositories import member as member_repo
 from app.repositories import whatsapp_personal_bridge as bridge_repo
+from app.repositories import whatsapp_personal_cleanup as cleanup_repo
+from app.repositories import whatsapp_cleanup_operation as operation_repo
 from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter, direct_jid
 
 _JID = re.compile(r"[0-9]{1,20}@(s\.whatsapp\.net|lid)\Z")
@@ -230,13 +232,24 @@ class WhatsAppPersonalBridgeService:
     async def recovery_admission(
         self, account_id: UUID, generation: UUID, boot_id: UUID, admission_id: UUID
     ) -> dict[str, object]:
-        """Fresh read-only admission; journal ownership fences the subsequent open."""
+        """Admit recovery under the owner/account locks and persist its start lease."""
         if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED or not available_for_start():
             raise AuthorizationError(message="Bridge recovery is unavailable")
         account = await bridge_repo.recovery_candidate(
             self.db, account_id=account_id, generation=generation
         )
         if account is None or account.auth_state_encrypted is None:
+            raise AuthorizationError(message="Bridge recovery is unavailable")
+        await self._bot(account)
+        if (
+            await cleanup_repo.cleanup_for_generation(
+                self.db, account_id=account_id, generation=generation, for_update=True
+            )
+            is not None
+            or await operation_repo.has_unsettled_stop(
+                self.db, account_id=account_id, generation=generation
+            )
+        ):
             raise AuthorizationError(message="Bridge recovery is unavailable")
         try:
             auth = json.loads(_open(account, account.auth_state_encrypted))
@@ -245,6 +258,12 @@ class WhatsAppPersonalBridgeService:
             raise AuthorizationError(message="Bridge recovery is unavailable") from None
         if not isinstance(auth, dict):
             raise AuthorizationError(message="Bridge recovery is unavailable")
+        # Unlink copies this bound into cleanup and waits an additional quiet
+        # period before stopping. Never shorten an already outstanding lease.
+        lease_until = datetime.now(UTC) + timedelta(seconds=30)
+        if account.bridge_start_lease_until is None or account.bridge_start_lease_until < lease_until:
+            account.bridge_start_lease_until = lease_until
+        await self.db.flush()
         return {
             "account_id": str(account.id),
             "generation": str(generation),

@@ -6,6 +6,10 @@ import { CommandJournal } from './command_journal.ts';
 import { backendClient, controlServer } from './http.ts';
 
 async function main() {
+  // Both independent checks are required; missing or misspelled values stay off.
+  if (process.env.ENVIRONMENT !== 'staging' ||
+      process.env.WHATSAPP_PERSONAL_STAGING_ACTIVATION !== 'true')
+    throw new Error('invalid_configuration');
   verifyOwnership();
   const secret = process.env.WHATSAPP_BRIDGE_SHARED_SECRET;
   const origin = process.env.BACKEND_URL;
@@ -21,13 +25,16 @@ async function main() {
   const journal = new CommandJournal(fd);
   const backend = backendClient(origin,secret,journal.boot);
   await backend.registerOwner();
-  const bridge = new Bridge(secret,backend.callback,undefined,undefined,journal,backend.recovery);
-  // Recovery is disabled: do not fetch stored credentials until its gate is enabled.
-  const server = controlServer(bridge,secret,journal,false,false,backend.authorizeControl);
+  const bridge = new Bridge(secret,backend.callback,undefined,undefined,journal,backend.recovery,undefined,backend.recheckGeneration);
+  const server = controlServer(bridge,secret,journal,true,true,backend.authorizeControl,backend.recheckGeneration);
   // A private proxy must terminate TLS on the same host; never expose control directly.
   const bind = process.env.WHATSAPP_BRIDGE_BIND ?? '127.0.0.1';
   if (bind !== '127.0.0.1' && bind !== '::1') throw new Error('invalid_configuration');
-  server.listen(port,bind);
+  server.listen(port,bind,() => {
+    void backend.reconcile(bridge,journal.boot,true).catch(() => {
+      process.stderr.write('WhatsApp bridge recovery failed.\n');
+    });
+  });
   function stop() {
     server.close();
     void Promise.allSettled(Array.from(bridge.sessions.values(),

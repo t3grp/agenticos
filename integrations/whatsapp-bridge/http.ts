@@ -49,7 +49,7 @@ function reply(res: ServerResponse, status: number, obj: object) {
   res.end(JSON.stringify(obj));
 }
 
-export function controlServer(bridge: Bridge, secret: string, journal?: CommandJournal, startEnabled = false, recoveryEnabled = false, authorize?: (req:IncomingMessage, path:string, raw:Buffer, account:string, generation:string) => Promise<void>) {
+export function controlServer(bridge: Bridge, secret: string, journal?: CommandJournal, startEnabled = false, recoveryEnabled = false, authorize?: (req:IncomingMessage, path:string, raw:Buffer, account:string, generation:string) => Promise<void>, recheck?: (account:string, generation:string) => Promise<void>) {
   if (Buffer.byteLength(secret) < 32) throw new Refused(503);
   return createServer({requestTimeout:20_000, headersTimeout:10_000},async (req,res) => {
     try {
@@ -119,7 +119,7 @@ export function controlServer(bridge: Bridge, secret: string, journal?: CommandJ
         if (!chat || chat !== data.chat_id || !fitsText(data.text) ||
             typeof data.reply_to_message_id !== 'string' || data.reply_to_message_id.length < 1 ||
             data.reply_to_message_id.length > 200) throw new Refused(400);
-        return reply(res,200,{message_id:await bridge.send(account,generation,chat,data.text,data.reply_to_message_id,uuid(data.boot_id),expires,admit)});
+        return reply(res,200,{message_id:await bridge.send(account,generation,chat,data.text,data.reply_to_message_id,uuid(data.boot_id),expires,admit,recheck)});
       }
       reply(res,200,{ok:true});
     } catch (error) {
@@ -147,6 +147,25 @@ export function backendClient(origin: string, secret: string, boot?: string) {
       'x-bridge-signature':createHmac('sha256',secret).update(canonical).digest('hex')};
   };
   return {
+    async recheckGeneration(account: string, generation: string) {
+      // Use a fresh one-use signed control envelope: replaying the original
+      // request would be refused by the backend's durable receipt fence.
+      const path = `/internal/v1/accounts/${uuid(account)}/send`;
+      const body = '{}';
+      const innerUrl = new URL(path,url);
+      const inner = signedHeaders('POST',innerUrl,body,account,generation);
+      const target = new URL('authorize-control',root);
+      const encoded = JSON.stringify({account_id:account,generation,boot_id:uuid(boot),method:'POST',
+        path,body_digest:createHash('sha256').update(body).digest('hex'),
+        request_id:inner['x-bridge-request-id'],request_boot:inner['x-bridge-boot-id'],
+        expires:Number(inner['x-bridge-expires']),signature:inner['x-bridge-signature'],
+        operation_id:null,owner_epoch:null,local_proof:false});
+      const response = await privateFetch(target,{method:'POST',
+        headers:signedHeaders('POST',target,encoded,account,generation),body:encoded,
+        signal:AbortSignal.timeout(10_000)});
+      await response.body?.cancel();
+      if (!response.ok) throw new Refused(403);
+    },
     async registerOwner() {
       const zero = '00000000-0000-0000-0000-000000000000';
       const epochUrl = new URL('owner-epoch',root);

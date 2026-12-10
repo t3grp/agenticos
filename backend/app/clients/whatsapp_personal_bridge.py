@@ -15,10 +15,9 @@ import httpx
 from app.core.config import settings
 
 _MIN_SECRET_BYTES = 32
-# The bridge currently keeps generation tombstones only in process memory. A
-# worker can resume after the tombstone expires or after a bridge restart, so
-# starts stay disabled until durable bridge-side generation authorization lands.
-_DURABLE_START_FENCING_IMPLEMENTED = False
+# Staging only: database admission and a durable journal reduce stale starts;
+# they cannot make external socket writes atomic with unlink.
+_DURABLE_START_FENCING_IMPLEMENTED = True
 # No production ownership topology has been independently verified.
 _LOCAL_ERASURE_BOUNDARY_VERIFIED = False
 
@@ -33,7 +32,11 @@ class WhatsAppPersonalBridgeError(Exception):
 
 def _origin(*, starting: bool) -> str:
     """Require explicit HTTPS and exact private-host attestation before connecting."""
-    if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
+    if (
+        not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
+        or settings.ENVIRONMENT != "staging"
+        or not settings.WHATSAPP_PERSONAL_STAGING_ACTIVATION
+    ):
         raise WhatsAppPersonalBridgeError("bridge_unavailable")
     if starting and (
         not _DURABLE_START_FENCING_IMPLEMENTED or not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED

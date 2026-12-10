@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     WHATSAPP_PERSONAL_BRIDGE_ENABLED: bool = False
     """Deployment gate for starting personal WhatsApp sessions; off by default."""
 
+    WHATSAPP_PERSONAL_STAGING_ACTIVATION: bool = False
+    """Allow the personal bridge on staging only; never enables production."""
+
     WHATSAPP_PERSONAL_BRIDGE_URL: str | None = None
     """HTTPS origin for the private WhatsApp bridge; never follows redirects."""
 

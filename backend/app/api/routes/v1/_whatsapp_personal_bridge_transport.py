@@ -18,9 +18,9 @@ from app.services.whatsapp_bridge_signed_request import SignedRequest, verify_si
 
 _MAX_BODY = 4 * 1024 * 1024
 _ZERO = UUID(int=0)
-# Keep intake and registration disabled until independent review and topology proof.
-_BOOT_REGISTRY_FENCING_READY = False
-_BOOT_REGISTRATION_READY = False
+# Readiness applies only behind the explicit staging deployment gate below.
+_BOOT_REGISTRY_FENCING_READY = True
+_BOOT_REGISTRATION_READY = True
 
 
 def _invalid_request() -> NoReturn:
@@ -37,6 +37,8 @@ async def _authenticate(
     }
     if (
         not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
+        or settings.ENVIRONMENT != "staging"
+        or not settings.WHATSAPP_PERSONAL_STAGING_ACTIVATION
         or (bootstrap and not _BOOT_REGISTRATION_READY)
         or (not bootstrap and not _BOOT_REGISTRY_FENCING_READY)
     ):

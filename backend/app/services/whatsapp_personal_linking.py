@@ -44,7 +44,7 @@ _CleanupView = Literal["unlink_pending", "unlink_failed", "manual_removal_requir
 
 _AUTH_RETENTION = timedelta(days=30)
 _TOMBSTONE_RETENTION = timedelta(days=90)
-_START_LEASE = timedelta(seconds=45)
+_START_LEASE = timedelta(seconds=30)
 _START_QUIET = timedelta(seconds=15)
 
 
