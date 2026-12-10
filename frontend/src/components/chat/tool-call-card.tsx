@@ -231,7 +231,12 @@ function ToolResultBody({
     const view = toolView(toolCall, resultText, renderer);
     if (view !== null) return view;
   }
-  return <ReadableToolResult toolCall={toolCall} resultText={resultText} error={error} />;
+  return (
+    <>
+      <p className="text-muted-foreground mb-2 truncate font-mono text-xs">{toolCall.name}</p>
+      <ReadableToolResult toolCall={toolCall} resultText={resultText} error={error} />
+    </>
+  );
 }
 
 function toolView(

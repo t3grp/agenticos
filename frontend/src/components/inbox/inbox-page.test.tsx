@@ -650,7 +650,7 @@ describe("approvals waiting on the reader", () => {
     ];
     render(<InboxPage />);
 
-    const section = screen.getByRole("region", { name: "Approval requests" });
+    const section = screen.getByRole("region", { name: "Needs you" });
     expect(section).toHaveTextContent("Confirm the delivery date");
     expect(section).not.toHaveTextContent("Refund policy");
     await userEvent.click(within(section).getByRole("button", { name: "Review proposal" }));
