@@ -47,13 +47,13 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import cache
 from typing import Literal, TypedDict
 from urllib.parse import urlencode
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,7 +68,8 @@ from app.core.currency import sum_usd
 from app.core.permissions import OrgRoleName
 from app.core.redaction import scrubbed
 from app.db.models.agent import Agent, AgentVersion
-from app.db.models.agent_run import AgentRun, PartialReason, RunStatus, ToolApproval
+from app.db.models.agent_run import AgentRun, PartialReason, RunStatus, RunSurface, ToolApproval
+from app.db.models.agent_trigger import AgentTrigger
 from app.db.models.artifact import Artifact
 from app.db.models.audit_log import AppAdminAuditLog
 from app.db.models.case_generation import CaseGeneration, GenerationStatus
@@ -97,6 +98,7 @@ from app.repositories import member as member_repo
 from app.repositories import organization as organization_repo
 from app.repositories import user as user_repo
 from app.repositories import watch as watch_repo
+from app.repositories import workflow_run as workflow_run_repo
 from app.schemas.change_event import ChangeEvent
 from app.schemas.eval_suite import EvalSuiteSummary, ThresholdReason
 from app.schemas.improvement import NextStepBlocked
@@ -145,9 +147,22 @@ _SECURITY_EVENT_SUMMARY: dict[str, str] = {
     "secret.rotated": "A vault secret was rotated.",
     "secret.updated": "A vault secret was updated.",
     "secret.deleted": "A vault secret was deleted.",
+    "secret.dropbox_revocation_failed": (
+        "Dropbox did not revoke an authorization AgenticOS stopped using. "
+        "Disconnect the app under Connected apps in that Dropbox account."
+    ),
     "sandbox_connection.created": "A sandbox connection was created.",
     "sandbox_connection.deleted": "A sandbox connection was deleted.",
 }
+
+
+def approval_occurrence_id(approval_ids: Iterable[UUID]) -> str:
+    """The key of the approval-request notification for exactly this set of approvals.
+
+    A digest of the sorted ids, since `occurrence_id` is `String(255)` and a pause on
+    seven or more calls overflows the joined ids.
+    """
+    return hashlib.sha256(":".join(sorted(str(i) for i in approval_ids)).encode()).hexdigest()
 
 
 def agent_face(agent: Agent) -> dict[str, str | bool | int | None]:
@@ -840,11 +855,16 @@ class NotificationService:
             f"{approval.tool_id} ({approval.account})" if approval.account else approval.tool_id
             for approval in approvals
         ]
-        asked_by, summary = await self._asked_by(run, agent)
+        # A workflow's step is waiting on the call too: say which workflow (#3938).
+        workflow = (
+            await self._workflow_of(run) if run.surface == RunSurface.WORKFLOW.value else None
+        )
+        asked_by, summary = await self._asked_by(run, agent, workflow=workflow)
         calls = approval_email_calls(approvals)
         left = len(approvals) - len(calls)
         render_context = {
             "agent_name": agent.name,
+            **({"workflow_name": workflow} if workflow is not None else {}),
             **agent_face(agent),
             **_outcome_links(run),
             # Whose run this is, for the decide link's recheck at send and
@@ -866,9 +886,7 @@ class NotificationService:
             "approvals_url": absolute_context_url(approvals_path),
             "app_name": settings.PROJECT_NAME,
         }
-        occurrence_id = hashlib.sha256(
-            ":".join(sorted(str(approval.id) for approval in approvals)).encode()
-        ).hexdigest()
+        occurrence_id = approval_occurrence_id(approval.id for approval in approvals)
         if person is not None:
             # In the conversation the call was asked in its card comes back; a run asked
             # in none waits in their Inbox, which lists it with or without the permission.
@@ -983,7 +1001,9 @@ class NotificationService:
             return ""
         return user.full_name or user.email
 
-    async def _asked_by(self, run: AgentRun, agent: Agent) -> tuple[str, str]:
+    async def _asked_by(
+        self, run: AgentRun, agent: Agent, *, workflow: str | None
+    ) -> tuple[str, str]:
         """The sentence naming who asked, and the in-app summary, for an approval.
 
         A chat message from an unlinked person runs as the binding's publisher,
@@ -992,6 +1012,13 @@ class NotificationService:
         audience is still resolved from `run.user_id`.
         """
         summary = f"{agent.name} is waiting on your approval"
+        if run.surface == RunSurface.WORKFLOW.value:
+            if workflow is None:
+                return "", summary
+            return (
+                f"Asked in the workflow {workflow}.",
+                f"{agent.name} is waiting on your approval in {workflow}",
+            )
         if not (run.initiated_by_publisher_fallback and run.channel_identity_id is not None):
             return "", summary
         identity = await channel_identity_repo.get_by_id(self.db, run.channel_identity_id)
@@ -1006,6 +1033,22 @@ class NotificationService:
             f"Asked in {platform} by {name} (unverified){through}.",
             f"{agent.name} is waiting on an approval {asked}",
         )
+
+    async def _workflow_of(self, run: AgentRun) -> str | None:
+        """The name of the workflow whose agent step owns `run`, or none once it is gone."""
+        node = await workflow_run_repo.find_node_run_for_agent_run(
+            self.db, run.id, organization_id=run.organization_id
+        )
+        if node is None:
+            return None
+        workflows = await workflow_run_repo.workflows_for_runs(
+            self.db,
+            run_ids={node.workflow_run_id},
+            organization_id=run.organization_id,
+            public_only=False,
+        )
+        workflow = workflows.get(node.workflow_run_id)
+        return workflow.name if workflow is not None else None
 
     async def _chat_bot_name(self, run: AgentRun) -> str | None:
         """The bot the run's chat reached the agent through, or none once it is unbound."""
@@ -1270,6 +1313,46 @@ class NotificationService:
             },
             organization_id=organization_id,
             channels=None if external_delivery else {NotificationChannel.IN_APP},
+            use_savepoint=True,
+        )
+
+    async def routine_access_expanded(self, trigger: AgentTrigger, *, sources: list[str]) -> None:
+        """A routine that trusts its agent now reaches more than its creator last saw.
+
+        Told to the creator alone, once per expansion: the ceiling moves with it.
+        `sources` are the names the routine's own review shows, never content.
+        """
+        if trigger.created_by_user_id is None:
+            return
+        recipients = await member_repo.list_member_ids_for(
+            self.db,
+            organization_id=trigger.organization_id,
+            user_ids=[trigger.created_by_user_id],
+        )
+        if not recipients:
+            return
+        named = ", ".join(sources[:5]) + (
+            f" and {len(sources) - 5} more" if len(sources) > 5 else ""
+        )
+        path = self._link("/routines", trigger.organization_id)
+        await self._center.write(
+            recipients=list(recipients),
+            event_type=NotificationEventType.SHARED_CHANGE_APPLIED,
+            occurrence_id=f"routine-access:{trigger.id}:{uuid4()}",
+            summary=(
+                f"{trigger.name or 'Your routine'} trusts its agent and now also reaches: {named}"
+            ),
+            context_url=path,
+            render_context={
+                "wording": "routine_access_expanded",
+                "sources": named,
+                **({"routine_name": trigger.name} if trigger.name else {}),
+                "routine_origin_id": str(trigger.id),
+                "routine_kind": "trigger",
+                "app_name": settings.PROJECT_NAME,
+                "run_url": absolute_context_url(path),
+            },
+            organization_id=trigger.organization_id,
             use_savepoint=True,
         )
 
@@ -1682,6 +1765,7 @@ class NotificationService:
         agent: Agent,
         conversation_id: UUID,
         error: str | None,
+        use_savepoint: bool = True,
     ) -> None:
         """A chat turn finished after the person who asked it left (#2108).
 
@@ -1725,7 +1809,7 @@ class NotificationService:
                 "run_url": absolute_context_url(chat_path),
             },
             organization_id=run.organization_id,
-            use_savepoint=True,
+            use_savepoint=use_savepoint,
         )
 
     async def ingestion_failed(self, doc: RAGDocument, *, attempt: int, error_message: str) -> None:
@@ -3022,6 +3106,122 @@ class NotificationService:
                 context_url=path,
                 render_context=render_context,
                 organization_id=artifact.organization_id,
+            )
+
+    @staticmethod
+    def _binding_ask(kind: str, *, agent_name: str, bot_name: str) -> str:
+        """What a binding request asks, in the words a notification names it by."""
+        return {
+            "bind": f"bind {agent_name} to {bot_name}",
+            "environment": f"change the environment {agent_name} answers with on {bot_name}",
+            "resume": f"resume {agent_name} on {bot_name}",
+        }[kind]
+
+    async def channel_binding_requested(
+        self,
+        *,
+        organization_id: UUID,
+        request_id: UUID,
+        kind: str,
+        agent_name: str,
+        bot_name: str,
+        requester_name: str,
+        recipients: Sequence[UUID],
+    ) -> None:
+        """Somebody asked to put an agent behind a bot that answers people with no account.
+
+        Told to those who may decide it (see
+        :func:`app.services.channel_binding_requests.deciders`). Names the agent, the bot
+        and the requester, never a customer and never the note, which the deciders read in
+        the console.
+        """
+        path = self._link("/channels?requests=open", organization_id)
+        ask = self._binding_ask(kind, agent_name=agent_name, bot_name=bot_name)
+        render_context = {
+            "request_id": str(request_id),
+            "kind": kind,
+            "app_name": settings.PROJECT_NAME,
+            "page_url": absolute_context_url(path),
+        }
+        for user_id in recipients:
+            await self._center.write(
+                recipients=[user_id],
+                event_type=NotificationEventType.CHANNEL_BINDING_REQUESTED,
+                occurrence_id=str(request_id),
+                summary=f"{requester_name} asked to {ask}. The bot answers people with no account.",
+                context_url=path,
+                render_context=render_context,
+                organization_id=organization_id,
+            )
+
+    async def channel_binding_decided(
+        self,
+        *,
+        organization_id: UUID,
+        request_id: UUID,
+        kind: str,
+        approved: bool,
+        agent_id: UUID,
+        agent_name: str,
+        bot_name: str,
+        requester_id: UUID,
+    ) -> None:
+        """Tell the one who asked that their request to bind an agent was decided."""
+        path = self._link(f"/agents/{agent_id}", organization_id)
+        ask = self._binding_ask(kind, agent_name=agent_name, bot_name=bot_name)
+        await self._center.write(
+            recipients=[requester_id],
+            event_type=NotificationEventType.CHANNEL_BINDING_DECIDED,
+            occurrence_id=str(request_id),
+            summary=f"Your request to {ask} was {'approved' if approved else 'declined'}.",
+            context_url=path,
+            render_context={
+                "request_id": str(request_id),
+                "kind": kind,
+                "approved": approved,
+                "app_name": settings.PROJECT_NAME,
+                "page_url": absolute_context_url(path),
+            },
+            organization_id=organization_id,
+        )
+
+    async def content_reported(
+        self,
+        *,
+        organization_id: UUID,
+        report_id: UUID,
+        reason: str,
+        agent_answer: bool,
+        blocked_author: bool,
+        reporter_name: str,
+        recipients: Sequence[UUID],
+    ) -> None:
+        """Somebody reported a message, and perhaps blocked who wrote it.
+
+        Told to those who decide reports (see
+        :data:`app.services.content_reports.MEMBERS_MANAGE_ROLES`). Names the reporter
+        and the reason, never the message, which the deciders read in the console.
+        """
+        path = self._link(f"/orgs/{organization_id}/members?tab=reports", organization_id)
+        what = "an agent's answer" if agent_answer else "a member's message"
+        summary = f"{reporter_name} reported {what} as {reason}."
+        if blocked_author:
+            summary = f"{reporter_name} reported {what} as {reason} and blocked its author."
+        render_context = {
+            "report_id": str(report_id),
+            "reason": reason,
+            "app_name": settings.PROJECT_NAME,
+            "page_url": absolute_context_url(path),
+        }
+        for user_id in recipients:
+            await self._center.write(
+                recipients=[user_id],
+                event_type=NotificationEventType.CONTENT_REPORTED,
+                occurrence_id=str(report_id),
+                summary=summary,
+                context_url=path,
+                render_context=render_context,
+                organization_id=organization_id,
             )
 
     async def workflow_log_alert(

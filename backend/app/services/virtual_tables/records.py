@@ -16,6 +16,7 @@ Concurrency rests on three database facts rather than on checks made in Python:
 """
 
 import csv
+import functools
 import io
 import json
 import re
@@ -96,6 +97,7 @@ from app.services.virtual_tables.exceptions import (
     RevisionConflictError,
     RevisionRequiredError,
 )
+from app.services.virtual_tables.media import PictureCopies, place_pictures
 from app.services.virtual_tables.principals import principal_problems
 from app.services.virtual_tables.receipts import DeleteOutcome, WriteOutcome, run_once
 from app.services.virtual_tables.record_access import (
@@ -661,6 +663,11 @@ class _BoundWalk:
 
 class RecordOperations(Operations):
     """Reading and writing the records of one table."""
+
+    @functools.cached_property
+    def _picture_copies(self) -> PictureCopies:
+        """The knowledge base pictures this request copied into tables, read once each."""
+        return PictureCopies()
 
     async def get_record(self, ctx: AuthContext, table_id: UUID, record_id: UUID) -> RecordRead:
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
@@ -1911,6 +1918,7 @@ class RecordOperations(Operations):
             # from a new ID this caller cannot create.
             raise NotFoundError(message="Record not found", details={"table_id": table.id})
         columns = await self._columns(table)
+        values = await place_pictures(self.db, ctx, table, columns, values, self._picture_copies)
         merged = await normalize_task_cells(
             self.db, ctx.organization_id, table.id, _merge(columns, values, None)
         )
@@ -2034,6 +2042,7 @@ class RecordOperations(Operations):
             raise NotFoundError(message="Record not found", details={"table_id": table.id})
         self._check_revision(record, expected_revision)
         before = dict(record.values)
+        values = await place_pictures(self.db, ctx, table, columns, values, self._picture_copies)
         merged = _merge(columns, values, baseline)
         if link_changes:
             # Check explicit intent before applying it or checking cardinality:

@@ -448,7 +448,11 @@ describe("the workflow steps beside the tool calls", () => {
 
     render(<ApprovalsTab period={PERIOD} onFocusRun={vi.fn()} />, { wrapper });
 
-    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/workflow-approvals"));
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith("/workflow-approvals", {
+        params: { limit: "50", skip: "0" },
+      }),
+    );
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
     expect(screen.queryByText("Agents are running without needing you.")).toBeNull();
   });

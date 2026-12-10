@@ -17,7 +17,7 @@ from app.services import mcp_connection, mirage_mounts
 from app.services.agent_runner import AgentRunnerService, PausedRunState
 from app.services.mcp_connection import McpConnectionService
 from app.services.mirage_mounts import MirageMountService
-from app.services.routine_actions import routine_effect
+from app.services.routine_access import routine_effect
 from app.services.routine_sources import RoutineSourcesRequired, require_bound_sources
 from tests.test_connected_accounts import (
     SOURCE_GENERATION,
@@ -42,11 +42,18 @@ pytestmark = [pytest.mark.anyio, pytest.mark.security]
         "client",
         "removed",
         "legacy",
+        "legacy_generation",
     ],
 )
 async def test_personal_account_keeps_the_issuing_tenant_and_current_client(monkeypatch, changed):
     account = _account()
-    payload = _payload(account_source_secret_id=None) if changed == "legacy" else _payload()
+    payload = (
+        _payload(account_source_secret_id=None)
+        if changed == "legacy"
+        else _payload(account_source_generation=None)
+        if changed == "legacy_generation"
+        else _payload()
+    )
     account.oauth_payload = _sealed(account, payload)
     member = AsyncMock(return_value=None if changed == "membership" else MagicMock())
     active_member = AsyncMock(return_value=None if changed == "inactive_member" else MagicMock())
@@ -73,10 +80,10 @@ async def test_personal_account_keeps_the_issuing_tenant_and_current_client(monk
     if result is not None:
         assert result.client_id == "org-client"
         assert result.client_secret == app.client_secret
-    if changed in {"tenant", "legacy"}:
+    if changed in {"tenant", "legacy", "legacy_generation"}:
         member.assert_not_awaited()
         active_member.assert_not_awaited()
-    if changed in {"tenant", "legacy", "membership", "inactive_member"}:
+    if changed in {"tenant", "legacy", "legacy_generation", "membership", "inactive_member"}:
         identity.assert_not_awaited()
     else:
         identity.assert_awaited_once_with(SOURCE_ORG, kind=SecretKind.GOOGLE_OAUTH_APP)

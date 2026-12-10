@@ -9,8 +9,19 @@ import type { WorkflowApprovalList, WorkflowApprovalRead } from "@/lib/workflows
 const ROOT = "/workflow-approvals";
 
 /** The organization's pending requests, oldest first. */
-export async function listWorkflowApprovals(): Promise<WorkflowApprovalList> {
-  return apiClient.get<WorkflowApprovalList>(ROOT);
+export const WORKFLOW_APPROVAL_PAGE_SIZE = 50;
+
+export async function listWorkflowApprovals(skip = 0): Promise<WorkflowApprovalList> {
+  return apiClient.get<WorkflowApprovalList>(ROOT, {
+    params: { skip: String(skip), limit: String(WORKFLOW_APPROVAL_PAGE_SIZE) },
+  });
+}
+
+/** The pending requests of one workflow run's steps that the caller may see. */
+export async function listRunWorkflowApprovals(
+  workflowRunId: string,
+): Promise<WorkflowApprovalList> {
+  return apiClient.get<WorkflowApprovalList>(ROOT, { params: { workflow_run_id: workflowRunId } });
 }
 
 /** The first `limit` pending requests the caller may decide, and how many there are in all. */

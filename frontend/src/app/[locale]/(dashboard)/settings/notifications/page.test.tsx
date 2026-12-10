@@ -125,7 +125,7 @@ describe("the notifications settings page", () => {
   it("offers exactly the togglable pairs the backend produces", async () => {
     render(<NotificationsSettingsPage />);
     const available = new Set<string>();
-    for (let page = 0; page < 6; page++) {
+    while (true) {
       for (const item of screen.getAllByRole("switch"))
         available.add(item.getAttribute("aria-label") ?? "");
       const next = screen.getByRole("button", { name: "Next page" });
@@ -134,10 +134,11 @@ describe("the notifications settings page", () => {
     }
 
     // Every event row offers its own channels plus the one selected chat channel.
-    // The 33 events give 85 email/in-app/push switches plus 33 chat-channel
-    // switches (118): the 32 on t3 (117) plus Mentions (#3746, 3 channels + chat).
-    // The three optional emails add one switch each, so 118 + 3 = 121 across the
-    // 36 rows (33 events + 3 optional emails) and six pages of six.
+    // The 37 events give 97 email/in-app/push switches plus 37 chat-channel
+    // switches (134): the fork's 35 (126) plus `content_reported` and
+    // `workflow_input_requested` from 1.116/1.117 (3 channels + chat each).
+    // The three optional emails add one switch each, so 134 + 3 = 137 across
+    // the 40 rows (37 events + 3 optional emails).
     expect(available.has("Run completed - In-app")).toBe(true);
     for (const channel of ["In-app", "Push"]) {
       expect(available.has(`Room mentions - ${channel}`)).toBe(true);
@@ -157,6 +158,7 @@ describe("the notifications settings page", () => {
     expect(available.has("Workflow log alerts - Email")).toBe(true);
     expect(available.has("Page ownership changes - In-app")).toBe(true);
     expect(available.has("Page requests - In-app")).toBe(true);
+    expect(available.has("Reported messages - Push")).toBe(true);
     expect(available.has("Page requests - Email")).toBe(true);
     expect(available.has("Run completed - Push")).toBe(true);
     expect(available.has("Per-agent usage report - Push")).toBe(true);
@@ -178,12 +180,20 @@ describe("the notifications settings page", () => {
     ]) {
       expect(available.has(`${event} - Push`)).toBe(true);
     }
+    for (const event of ["Binding requests", "Binding decisions"]) {
+      for (const channel of ["In-app", "Email", "Push"]) {
+        expect(available.has(`${event} - ${channel}`)).toBe(true);
+      }
+    }
     expect(available.has("Invited to an organization - In-app")).toBe(true);
     expect(available.has("Invited to an organization - Email")).toBe(true);
     expect(available.has("Invited to an organization - Push")).toBe(true);
     // Mentions (#3746) adds one event with all four switches.
     expect(available.has("Mentions - In-app")).toBe(true);
-    expect(available.size).toBe(121);
+    for (const channel of ["In-app", "Email", "Push", "Slack"]) {
+      expect(available.has(`Workflow approvals and questions - ${channel}`)).toBe(true);
+    }
+    expect(available.size).toBe(137);
   });
 
   it("renders the stored preference, not a hardcoded on", () => {

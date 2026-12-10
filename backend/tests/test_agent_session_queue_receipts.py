@@ -32,6 +32,35 @@ from tests.test_agent_session import (
 pytestmark = pytest.mark.anyio
 
 
+@pytest.fixture(autouse=True)
+def one_agent_per_chat(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """These tests are about one agent's turn; who else takes part is tested apart.
+
+    Every named agent is admitted, and nobody else takes part, so no turn is
+    offered `pass_turn` unless a test says otherwise. Mirrors the fixture of
+    the same name in `test_agent_session.py`, which this file does not inherit.
+    """
+    service = MagicMock()
+    service.admit = AsyncMock(
+        side_effect=lambda **kwargs: [
+            SimpleNamespace(
+                id=agent_id,
+                name=f"Agent {str(agent_id)[:4]}",
+                slug=f"agent-{str(agent_id)[:4]}",
+                description=None,
+                has_avatar=False,
+                avatar_color=None,
+            )
+            for agent_id in dict.fromkeys(kwargs["agent_ids"])
+        ]
+    )
+    service.others = AsyncMock(return_value=[])
+    monkeypatch.setattr(
+        "app.services.agent_session.ChatParticipantService", MagicMock(return_value=service)
+    )
+    return service
+
+
 @asynccontextmanager
 async def _running_turn(
     session: AgentSession,
@@ -482,7 +511,7 @@ class TestReleasingUnappliedReceipts:
                 "app.services.agent_session.AcceptedQueuedMessageService",
                 service_factory,
             ):
-                await session._end_live_turn(inbox)
+                await session._end_live_turn(inbox, None, stopped=False)
 
         assert [steer.accepted_queue_id for steer in inbox.unapplied_steers()] == receipt_ids
         service_factory.assert_not_called()
@@ -501,7 +530,7 @@ class TestReleasingUnappliedReceipts:
             "app.services.agent_session.AcceptedQueuedMessageService",
             service_factory,
         ):
-            await session._end_live_turn(inbox)
+            await session._end_live_turn(inbox, None, stopped=False)
 
         service_factory.assert_not_called()
 
@@ -531,7 +560,7 @@ class TestReleasingUnappliedReceipts:
             patch.object(session, "_chat_context", new=AsyncMock(return_value=MagicMock())),
             patch("app.services.agent_session.AcceptedQueuedMessageService", return_value=service),
         ):
-            await session._end_live_turn(inbox)
+            await session._end_live_turn(inbox, None, stopped=False)
 
         expected = (
             [

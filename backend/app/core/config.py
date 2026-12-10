@@ -31,6 +31,13 @@ from app.core.sanitize import (
 SmtpTlsMode = Literal["auto", "implicit", "starttls"]
 """How an encrypted SMTP connection is opened: chosen by the port, or forced."""
 
+PRODUCT_NAME = "AgenticOS"
+"""The product's own name where the backend shows one, until an operator renames the deployment.
+
+Resolved through `DeploymentSettingsService.app_name_or`, which prefers the name set
+under Admin -> Settings -> Identity.
+"""
+
 
 def _reaches_host(listed: PrivateAllowlist, host: str, *, suffix_reaches: bool) -> bool:
     """Whether a parsed entry names *host*: exactly, by suffix, or by a network holding it."""
@@ -206,6 +213,11 @@ class Settings(BaseSettings):
     # 20MB attachment passed the client, crossed the wire and was refused by a
     # limit no configuration produced (#498).
     CHAT_MAX_UPLOAD_SIZE_MB: int = 10
+    # An App task keeps its own copies of its input files, the snapshot each result
+    # was made from, for as long as the task exists (#3712). An operator who wants
+    # abandoned tasks cleaned sets this many idle days, after which the copies go;
+    # answers, history and delivered files stay. 0, the default, keeps them.
+    APP_TASK_SCRATCH_DAYS: int = Field(default=0, ge=0)
 
     # Processing bounds for the extra chat attachment formats (FA-013). Each has a
     # concrete default and `gt=0` so a misconfigured `0`/negative is refused at
@@ -352,6 +364,11 @@ class Settings(BaseSettings):
     # at the transcription client's own 25 MB, which is the smallest engine
     # ceiling behind this surface and so the first one a larger file would meet.
     ML_MAX_UPLOAD_SIZE_MB: int = 25
+    # The most of one Docling result a worker reads when pictures are described:
+    # they come base64-encoded in the body, twice, and the whole body is parsed in
+    # memory (several times its size). A 40-page document with 30 pictures is about
+    # 90 MB. Past this the document is refused with this setting named.
+    DOCLING_MAX_RESULT_MB: int = Field(default=256, ge=1)
     # How many documents this worker parses at once for the ML services. The
     # rate limit counts starts and cannot see what is still running, so without
     # this a minute's allowance of OCR calls is that many recognitions in flight,
@@ -571,6 +588,32 @@ class Settings(BaseSettings):
     # after the first change, so a burst of them is one run on the end state.
     EVAL_SUITE_DEPENDENCY_DEBOUNCE_SECONDS: int = 600
     ALGORITHM: str = "HS256"
+    OAUTH_BRIDGE_ACCESS_KEY: SecretStr = SecretStr("")
+    """Console-issued deployment key; server-only and never returned to the browser."""
+    OAUTH_BRIDGE_URL: str = ""
+    """Trusted HTTPS OAuth broker origin; empty keeps account consent fully local."""
+
+    @field_validator("OAUTH_BRIDGE_URL")
+    @classmethod
+    def validate_oauth_bridge_url(cls, value: str) -> str:
+        if not value:
+            return value
+        url = urlsplit(value)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path not in {"", "/"}
+        ):
+            raise ValueError("OAUTH_BRIDGE_URL must be an HTTPS origin")
+        if any(ord(char) <= 32 or char == "\\" for char in value):
+            raise ValueError("OAUTH_BRIDGE_URL must not contain whitespace or backslashes")
+        _ = url.port
+        return value.rstrip("/")
+
     FRONTEND_URL: str = "http://localhost:3000"
     PUBLIC_BASE_URL: str = "http://localhost:8000"
 
@@ -605,6 +648,10 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/oauth/google/callback"
+
+    GITHUB_CLIENT_ID: str = ""
+    GITHUB_CLIENT_SECRET: SecretStr = SecretStr("")
+    GITHUB_REDIRECT_URI: str = "http://localhost:8000/api/v1/oauth/github/callback"
 
     # A generic OpenID Connect provider - Entra ID, Okta, Keycloak, anything that
     # publishes a discovery document. A company deploying this on its own
@@ -1381,6 +1428,9 @@ class Settings(BaseSettings):
     # bound secret to. Exact host names. Empty allows no typed address at all;
     # SaaS backends (Drive, GitHub, Notion...) reach their fixed APIs regardless.
     MIRAGE_ALLOWED_HOSTS: list[str] = []
+
+    # Exact Odoo hosts approved by the operator to receive database API keys.
+    ODOO_ALLOWED_HOSTS: list[str] = []
 
     # The browser a person signs in to a site with from Settings (#2129). An
     # agent's browser is named in its spec; signing in from Settings involves no

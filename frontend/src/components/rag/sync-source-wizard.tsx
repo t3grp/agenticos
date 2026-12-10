@@ -23,6 +23,8 @@ import { ConnectorStep } from "@/components/rag/sync-source-connector-step";
 import { ScheduleStep } from "@/components/rag/sync-source-schedule-step";
 import type {
   ConnectorInfo,
+  SyncSourceCheck,
+  SyncSourceCheckResult,
   SyncSourceCreate,
   SyncSourceRead,
   SyncSourceUpdate,
@@ -59,6 +61,8 @@ interface SyncSourceWizardProps {
   /** The org-integrations request failed, so the "use existing" offer is missing, not absent. */
   orgIntegrationsFailed?: boolean;
   onSubmit: (data: SyncSourceCreate) => Promise<void> | void;
+  /** Tests the connection without saving; absent, the credential step offers no test. */
+  onCheck?: (data: SyncSourceCheck) => Promise<SyncSourceCheckResult>;
   /**
    * The source being edited, which turns the wizard into its edit form: filled
    * in from the row, the connector fixed, and saved through {@link onUpdate}.
@@ -101,7 +105,7 @@ const EMPTY_FORM: SyncSourceCreate = {
   secret_id: null,
   connected_account_id: null,
   organizational_unit: null,
-  sync_mode: "full",
+  sync_mode: "new_only",
   schedule_minutes: null,
 };
 
@@ -115,6 +119,7 @@ export function SyncSourceWizard({
   connectorsFailed = false,
   orgIntegrationsFailed = false,
   onSubmit,
+  onCheck,
   editing = null,
   onUpdate,
   onClone,
@@ -269,7 +274,8 @@ export function SyncSourceWizard({
       return (
         selectedConnector.secret_kind === "none" ||
         Boolean(form.secret_id) ||
-        Boolean(form.connected_account_id)
+        Boolean(form.connected_account_id) ||
+        Boolean(form.config.connection_id)
       );
     }
     // An edit that changes nothing has nothing to save.
@@ -444,6 +450,7 @@ export function SyncSourceWizard({
                   error={configErrors.secret_id}
                   resumeFrom={resume?.knownAccountIds ?? null}
                   onResumed={handleResumed}
+                  onCheck={onCheck}
                 />
               )}
               {step === "schedule" && (

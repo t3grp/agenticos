@@ -20,6 +20,7 @@ from app.api.routes.v1 import (
 )
 from app.api.routes.v1 import admin_users, auth, mfa, users
 from app.api.routes.v1 import admin_ratings
+from app.api.routes.v1 import content_reports
 from app.api.routes.v1 import oauth
 from app.api.routes.v1 import push
 from app.api.routes.v1 import sessions
@@ -43,6 +44,7 @@ from app.api.routes.v1 import sandbox_connections
 from app.api.routes.v1 import agent
 from app.api.routes.v1 import rag
 from app.api.routes.v1 import files
+from app.api.routes.v1 import app_tasks
 from app.api.routes.v1 import generated_media
 from app.api.routes.v1 import channels, whatsapp_personal_bridge
 from app.api.routes.v1 import audit
@@ -103,6 +105,7 @@ from app.api.routes.v1 import (
     projects,
 )
 from app.api.routes.v1 import teams_webhook
+from app.api.routes.v1 import whatsapp_webhook
 from app.api.routes.v1 import embed as embed_widget
 from app.api.routes.v1 import embed_generated_media
 from app.api.routes.v1 import members, organizations
@@ -234,6 +237,7 @@ v1_router.include_router(virtual_table_triggers.router, prefix="/tables", tags=[
 # aliases for the v1 policy's 90 days (docs/api.md), so a script written against
 # them keeps working while it is moved.
 v1_router.include_router(artifacts.router, prefix="/apps", tags=["apps"])
+v1_router.include_router(app_tasks.router, tags=["apps:tasks"])
 v1_router.include_router(artifacts.public_router, prefix="/public/apps", tags=["apps:public"])
 v1_router.include_router(artifacts.router, prefix="/artifacts", tags=["apps"], deprecated=True)
 v1_router.include_router(visuals.router, prefix="/visuals", tags=["visuals"])
@@ -365,6 +369,10 @@ v1_router.include_router(
     tags=["channels"],
 )
 
+v1_router.include_router(
+    content_reports.router, prefix="/content-reports", tags=["content-reports"]
+)
+
 v1_router.include_router(telegram_webhook.router, prefix="/telegram", tags=["telegram"])
 v1_router.include_router(sms_webhook.router, prefix="/sms", tags=["sms"])
 v1_router.include_router(email_webhook.router, prefix="/email", tags=["email"])
@@ -389,6 +397,7 @@ v1_router.include_router(
     sharing.project_sharing_router, prefix="/projects", tags=["projects:sharing"]
 )
 v1_router.include_router(teams_webhook.router, prefix="/teams", tags=["teams"])
+v1_router.include_router(whatsapp_webhook.router, prefix="/whatsapp", tags=["whatsapp"])
 v1_router.include_router(google_chat_webhook.router, prefix="/google-chat", tags=["google-chat"])
 
 v1_router.include_router(organizations.router, prefix="/orgs", tags=["organizations"])

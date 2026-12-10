@@ -1,5 +1,5 @@
 ---
-source_sha: "b9547e900b08"
+source_sha: "b462fc21daa8"
 ---
 
 # Usługi ML { #the-ml-services }
@@ -81,7 +81,7 @@ pliku:
 `parser` wybiera między `liteparse`, który zachowuje układ i czyta formaty
 biurowe tam, gdzie zainstalowano LibreOffice, a `pymupdf`, który czyta PDF-y i
 `.docx` i jest szybszy. Plik `.docx` czyta wybrany silnik, a nie osobny wbudowany czytnik. `chunk_size`, `chunk_overlap` i `chunking_strategy` kształtują
-przygotowane chunki; strategie to `recursive`, `fixed` i `markdown`, a czwarta
+przygotowane chunki; strategie to `recursive`, `fixed`, `markdown` i `structured`, a każda inna
 pisownia zostaje odrzucona, zamiast po cichu potraktowana jak `recursive`.
 
 `chunk_overlap` musi być **mniejszy** niż `chunk_size`. Równy jest odrzucany i nie

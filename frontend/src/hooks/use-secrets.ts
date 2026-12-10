@@ -28,6 +28,7 @@ import type {
   SecretKindList,
   SecretList,
   SecretPurposeList,
+  SecretUpdated,
   SecretVisibility,
   StorableSecretKind,
 } from "@/types/secrets";
@@ -77,17 +78,18 @@ export function secretListQuery() {
     queryFn: () => apiClient.get<SecretList>("/secrets"),
   });
 }
-export function useSecrets() {
+export function useSecrets({ enabled = true }: { enabled?: boolean } = {}) {
   const tErrors = useTranslations("errors");
   const t = useTranslations("vault");
   const tb = useTranslations("browserCredentials");
   const queryClient = useQueryClient();
 
-  const secrets = useQuery(secretListQuery());
+  const secrets = useQuery({ ...secretListQuery(), enabled });
 
   const kinds = useQuery({
     queryKey: qk.secrets.kinds(),
     queryFn: () => apiClient.get<SecretKindList>("/secrets/kinds"),
+    enabled,
     // The set of shapes changes when the platform is redeployed, never while a
     // dialog is open. Refetching it on every focus buys nothing.
     staleTime: Infinity,
@@ -104,6 +106,8 @@ export function useSecrets() {
     // An organization-visible key is one of the credentials speech to text is
     // sent with, so which providers are usable can change with it.
     await invalidateSpeechSettings(queryClient);
+    await queryClient.cancelQueries({ queryKey: qk.connectedAccounts.all() });
+    await queryClient.invalidateQueries({ queryKey: qk.connectedAccounts.all() });
   }, [queryClient]);
 
   // Neither writing mutation toasts its failure: a name already in use is the
@@ -139,12 +143,12 @@ export function useSecrets() {
     mutationFn: ({ id, ...data }: SecretEdit) =>
       isBrowserSecretKind(data.value?.kind)
         ? browserCredentialRequest(secretAudience(), (options) =>
-            apiClient.patch<Secret>(`/secrets/${id}`, data, {
+            apiClient.patch<SecretUpdated>(`/secrets/${id}`, data, {
               ...options,
               retryAfterRefresh: false,
             }),
           )
-        : apiClient.patch<Secret>(`/secrets/${id}`, data),
+        : apiClient.patch<SecretUpdated>(`/secrets/${id}`, data),
     onMutate: secretAudience,
     onSuccess: async (secret, _variables, audience) => {
       if (isBrowserSecretKind(secret.kind) && !isBrowserCredentialAudienceCurrent(audience)) return;
@@ -163,14 +167,24 @@ export function useSecrets() {
           ? tb("replaced", { name: secret.name })
           : t("secretRotated", { name: secret.name, hint: secret.hint }),
       );
+      // What became of the Dropbox authorization the new value replaced.
+      if (secret.previous_authorization === "revoking") {
+        toast.info(t("dropboxPreviousRevoking"));
+      } else if (secret.previous_authorization === "kept") {
+        toast.info(t("dropboxPreviousKept"));
+      }
     },
   });
 
   const remove = useMutation({
     mutationFn: (id: string) => apiClient.delete<void>(`/secrets/${id}`),
-    onSuccess: async (_result, id) => {
+    onSuccess: async (_, id) => {
+      // Read before the list is refetched: the row is gone from it afterwards.
+      const kind = queryClient
+        .getQueryData<SecretList>(qk.secrets.list())
+        ?.items.find((item) => item.id === id)?.kind;
       await Promise.all([resetCredentialCatalogs(queryClient, id), invalidate()]);
-      toast.success(t("secretDeleted"));
+      toast.success(t(kind === "dropbox_app" ? "secretDeletedDropbox" : "secretDeleted"));
     },
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),
   });

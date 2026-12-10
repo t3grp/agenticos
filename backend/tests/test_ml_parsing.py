@@ -251,6 +251,24 @@ async def test_the_chunking_strategy_a_caller_names_is_the_one_used() -> None:
     assert built[0].chunking_strategy == "markdown"
 
 
+async def test_the_structured_strategy_reaches_the_processor() -> None:
+    built: list[object] = []
+
+    async def record(settings: object, path: Path) -> Document:
+        del path
+        built.append(settings)
+        return _parsed()
+
+    # `DocumentProcessor` is gone: parsing now runs in a child process, and
+    # the settings it is handed are observed at the `_parse_in_child` seam.
+    with patch(_PARSE, new=record):
+        await parsing.analyze(
+            b"%PDF-1.4", "notes.pdf", parser="pymupdf", chunking_strategy="structured"
+        )
+
+    assert built[0].chunking_strategy == "structured"
+
+
 async def test_an_overlap_at_or_above_the_chunk_is_refused() -> None:
     """The splitter accepts it and the document comes back multiplied.
 
@@ -778,3 +796,22 @@ async def test_the_parser_child_starts_with_hard_limits_and_its_own_session() ->
     environment = spawned.await_args.kwargs["env"]
     assert environment["TOKIO_WORKER_THREADS"] == "1"
     assert environment["TMPDIR"] == str(Path("document.pdf").parent)
+
+
+async def test_a_pdf_with_a_picture_has_no_token_and_no_image_ref_in_any_parser() -> None:
+    """The public parse API has no describer: a picture is nothing, not a stray marker."""
+    pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 160, 100))
+    pixmap.clear_with(120)
+    document = pymupdf.open()
+    page = document.new_page()
+    page.insert_textbox(pymupdf.Rect(50, 60, 545, 110), "alpha words before the picture")
+    page.insert_image(pymupdf.Rect(50, 130, 250, 230), stream=pixmap.tobytes("png"))
+    page.insert_textbox(pymupdf.Rect(50, 250, 545, 300), "omega words after the picture")
+    content = bytes(document.tobytes())
+
+    for parser in ("liteparse", "pymupdf"):
+        result = await parsing.analyze(content, "notes.pdf", parser=parser)
+
+        shown = " ".join([parsed.content for parsed in result.pages] + list(result.chunks))
+        assert "alpha" in shown and "omega" in shown
+        assert "![](img_" not in shown and "agenticos:picture" not in shown

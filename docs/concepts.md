@@ -282,8 +282,9 @@ It is stamped the `schedule` surface, so *how is this agent used* can tell an
 unattended run from a person's. Each fire is its own run in Activity, and its
 answers accumulate in one run-log conversation the trigger opens once — eagerly,
 the moment the trigger is created, so it is a clickable item before it has ever
-fired. A trigger can also post each answer to a Teams channel or group chat its
-organization's bot is in ([Microsoft Teams](channels.md#microsoft-teams)).
+fired. A trigger can also have its agent's Teams bot post each answer to a team
+channel, or to a group chat its creator is in
+([Microsoft Teams](channels.md#microsoft-teams)).
 
 ### Two ways to fire
 
@@ -637,6 +638,18 @@ finds out.
 
 The cost of that is paid in the Builder, which compares each pin against what the
 delegate publishes now and offers to move it.
+
+The publish dialog lists the agents that pin the one you are publishing.
+Select the callers you want to move. They are republished in the same
+transaction with the new version pinned, and their drafts take the same change.
+Callers you may not republish keep their pin. The dialog counts callers you
+may not see without naming them.
+
+Through the API, `GET /api/v1/agents/{agent_id}/callers` lists them, and
+`update_callers` on `POST /api/v1/agents/{agent_id}/publish` names the ones to
+move. If one caller refuses, nothing is published. A caller whose default
+environment is pinned gets a new version, but that environment stays where it
+is, the same as for any other publish.
 
 See the [`subagents` capability](reference/capabilities.md#delegation) for the
 ceilings and the tools, and

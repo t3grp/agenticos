@@ -24,12 +24,13 @@ from app.core.exceptions import (
     NotFoundError,
     ValidationError,
 )
-from app.core.permissions import AuthContext
+from app.core.permissions import AuthContext, Perm
 from app.db.models.audit_log import AppAdminAuditLog
 from app.db.models.group import Group, GroupMember
 from app.db.models.notification import Notification
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.user import User
+from app.db.models.workflow import Workflow
 from app.db.models.workflow_approval import WorkflowApproval, WorkflowApprovalStatus
 from app.db.models.workflow_run import NodeAttempt, NodeRun, NodeRunStatus, WorkflowRunStatus
 from app.repositories import workflow_approval as approval_repo
@@ -809,6 +810,80 @@ class TestWhoDecides:
                 .all()
             )
         assert told == ["Approval needed: Send the refund?"]
+
+    @pytest.mark.parametrize("triggered_by", ["webhook", "schedule"])
+    async def test_an_unattended_run_leaves_the_request_with_the_operators(
+        self, engine: AsyncEngine, wakes, triggered_by: str
+    ):
+        # t3: upstream 1.117.0 assigns the workflow owner as the approver of
+        # an unattended run's request and lets them decide it. The fork does
+        # neither: a workflow step stays privileged-only (see
+        # `WorkflowApprovalService._eligible`), so an unassigned request
+        # belongs to the operators' queue - the owner sees nothing of it,
+        # and only an operator may decide it.
+        seeded = await seed_run(engine, Graph().graph, triggered_by=triggered_by)
+        owner = await _another_member(seeded, role="member")
+        async with seeded.factory() as db:
+            await db.execute(
+                update(Workflow)
+                .where(Workflow.id == seeded.run.workflow_id)
+                .values(owner_user_id=owner.user_id)
+            )
+            await db.commit()
+        await drive(seeded)
+        request = await _request(seeded)
+        assert request.approver_user_ids == []
+        unrelated = await _another_member(seeded, role="member")
+        admin = await _another_member(seeded, role="admin")
+        key = AuthContext(
+            user_id=owner.user_id,
+            organization_id=seeded.org.id,
+            role="member",
+            api_key_id=uuid.uuid4(),
+            key_scopes=frozenset({Perm.WORKFLOWS_VIEW}),
+        )
+        async with seeded.factory() as db:
+            service = WorkflowApprovalService(db)
+            mine = await service.queue(owner, statuses=[], decidable=True)
+            assert [(item.id, item.can_decide) for item in mine.items] == []
+            # The run view asks for its own run's steps only (#3938).
+            here = await service.queue(admin, statuses=[], workflow_run_id=seeded.run.id)
+            assert [item.id for item in here.items] == [request.id]
+            elsewhere = await service.queue(admin, statuses=[], workflow_run_id=uuid.uuid4())
+            assert elsewhere.total == 0
+            assert (await service.queue(unrelated, statuses=[])).total == 0
+            assert (await service.queue(admin, statuses=[], decidable=True)).total == 1
+            with pytest.raises(AuthorizationError):
+                await service.queue(key, statuses=[])
+        with pytest.raises(AuthorizationError):
+            await _decide(seeded, request.id, approved=True, ctx=unrelated)
+        with pytest.raises(AuthorizationError):
+            await _decide(seeded, request.id, approved=True, ctx=key)
+        with pytest.raises(AuthorizationError):
+            await _decide(seeded, request.id, approved=True, ctx=owner)
+        decided = await _decide(seeded, request.id, approved=True, ctx=admin)
+        assert decided.decided_by_user_id == admin.user_id
+
+    async def test_an_unattended_run_with_no_owner_uses_the_organization_queue(
+        self, engine: AsyncEngine
+    ):
+        seeded = await seed_run(engine, Graph().graph, triggered_by="webhook")
+        admin = await _another_member(seeded, role="admin")
+        member = await _another_member(seeded, role="member")
+        async with seeded.factory() as db:
+            await db.execute(
+                update(Workflow)
+                .where(Workflow.id == seeded.run.workflow_id)
+                .values(owner_user_id=None)
+            )
+            await db.commit()
+        await drive(seeded)
+        request = await _request(seeded)
+        assert request.approver_user_ids == []
+        async with seeded.factory() as db:
+            service = WorkflowApprovalService(db)
+            assert (await service.queue(admin, statuses=[], decidable=True)).total == 1
+            assert (await service.queue(member, statuses=[], decidable=True)).total == 0
 
     async def test_named_approvers_are_told_and_must_be_members(self, engine: AsyncEngine):
         seeded = await seed_run(engine, Graph().graph)

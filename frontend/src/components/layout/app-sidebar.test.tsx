@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsolePresentationContext } from "@/components/settings/console-experience-provider";
 import { scrollWithin } from "@/lib/scroll-within";
 import { Perm } from "@/types/permissions";
-import { NAV_GROUPS, SidebarNav, isActive } from "./app-sidebar";
+import { NAV_GROUPS, SidebarNav, isActive, navigationCollapsed } from "./app-sidebar";
 
 vi.mock("@/lib/scroll-within", () => ({ scrollWithin: vi.fn() }));
 
@@ -30,6 +30,12 @@ vi.mock("@/hooks/use-permissions", () => ({
     isLoaded: navigation.isLoaded,
   }),
 }));
+const recentProjects = vi.fn<() => { id: string; name: string; has_unread_chats?: boolean }[]>(
+  () => [],
+);
+vi.mock("@/hooks/use-projects", () => ({
+  useProjects: () => ({ projects: recentProjects() }),
+}));
 vi.mock("@/hooks/use-nav-pins", () => ({
   useNavPins: () => ({ pinnedIds: pins.ids, ready: pins.ready, toggle: pins.toggle }),
 }));
@@ -47,10 +53,13 @@ const questions = vi.fn<() => number>(() => 0);
 vi.mock("@/hooks/use-waiting-chat-questions", () => ({
   useWaitingChatQuestions: () => ({ count: questions() }),
 }));
+const workflowQuestions = vi.fn<() => number>(() => 0);
+vi.mock("@/hooks/use-waiting-workflow-questions", () => ({
+  useWaitingWorkflowQuestions: () => ({ count: workflowQuestions() }),
+}));
 const sidebar = {
-  openGroups: [] as string[],
-  closedGroups: [] as string[],
-  toggleGroup: vi.fn<(key: string) => void>(),
+  isCollapsed: false,
+  chatNavigationExpanded: false,
 };
 vi.mock("@/stores", () => ({
   useAuthStore: () => ({ user: currentUser() }),
@@ -70,7 +79,7 @@ beforeEach(() => {
   pins.ids = [];
   pins.ready = true;
   questions.mockReturnValue(0);
-  sidebar.closedGroups = [];
+  workflowQuestions.mockReturnValue(0);
 });
 
 function renderNav() {
@@ -443,6 +452,7 @@ describe("the navigation definition", () => {
     // would hide somebody's own files behind an operator's authority. Groups too:
     // any member reads them, because a group is what somebody shares with (#2072).
     // The inbox holds only what was brought to the person looking (#2301).
+    // Integrations lets any member connect their own accounts.
     // Everything else must state what it needs, or a Viewer is shown pages that
     // will refuse them.
     const open = new Set([
@@ -453,6 +463,7 @@ describe("the navigation definition", () => {
       "organizations",
       "groups",
       "documents",
+      "mcpServers",
     ]);
     const unguarded = NAV_GROUPS.filter((group) => !group.adminOnly)
       .flatMap((group) => group.items)
@@ -480,9 +491,10 @@ describe("the inbox count (#2301)", () => {
     waiting.mockReturnValue([{ id: "s1" }]);
     approvals.mockReturnValue(2);
     questions.mockReturnValue(1);
+    workflowQuestions.mockReturnValue(3);
     pins.ids = ["inbox"];
     const { unmount } = render(<SidebarNav />);
-    expect(screen.getByLabelText("inboxCount")).toHaveTextContent("4");
+    expect(screen.getByLabelText("inboxCount")).toHaveTextContent("7");
     unmount();
 
     waiting.mockReturnValue([]);
@@ -618,5 +630,26 @@ describe("the More row", () => {
       "href",
       "/agents",
     );
+  });
+});
+
+describe("navigationCollapsed", () => {
+  const base = { automatic: false, preferRail: false, stored: false, chatExpanded: false };
+
+  it("is always a rail where the window is too narrow for the column", () => {
+    expect(navigationCollapsed({ ...base, automatic: true, chatExpanded: true })).toBe(true);
+  });
+
+  it("follows the stored preference away from the chat", () => {
+    expect(navigationCollapsed(base)).toBe(false);
+    expect(navigationCollapsed({ ...base, stored: true })).toBe(true);
+  });
+
+  it("starts the chat on the rail and keeps a widening made there, whatever elsewhere says", () => {
+    expect(navigationCollapsed({ ...base, preferRail: true })).toBe(true);
+    expect(navigationCollapsed({ ...base, preferRail: true, chatExpanded: true })).toBe(false);
+    expect(
+      navigationCollapsed({ ...base, preferRail: true, stored: true, chatExpanded: true }),
+    ).toBe(false);
   });
 });

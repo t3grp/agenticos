@@ -30,6 +30,12 @@ NavigationEntry = Literal[
     "context",
     "documents",
     "connectors",
+    # The fork keeps one Connectors entry: upstream 1.112 lists channels,
+    # remote agents, vault, sandboxes and MCP servers as entries of their
+    # own, but those areas live behind the Connectors page's tabs here, so
+    # they are not navigation entries. Keep this list aligned with the
+    # frontend's NAV_GROUPS (see console-navigation.test.ts).
+    "settings",
 ]
 NAVIGATION_ENTRIES: tuple[NavigationEntry, ...] = get_args(NavigationEntry)
 SIMPLE_NAVIGATION: tuple[NavigationEntry, ...] = ("chat", "inbox", "allProjects", "documents")
@@ -118,6 +124,7 @@ class ConsolePresentationRead(BaseSchema):
         default_factory=lambda: list(NAVIGATION_ENTRIES)
     )
     navigation: list[NavigationEntry] = Field(default_factory=lambda: list(NAVIGATION_ENTRIES))
+    settings_in_search: bool = True
     preferences: StoredConsolePreferences = Field(default_factory=StoredConsolePreferences)
     notices_available: ConsoleNotices = Field(default_factory=ConsoleNotices)
     organization_notices: ConsoleNotices = Field(default_factory=ConsoleNotices)
@@ -156,6 +163,7 @@ def resolve_console_presentation(
         navigation_base_default=ceiling,
         navigation_default=organization,
         navigation=effective,
+        settings_in_search="settings" in organization,
         preferences=personal,
         notices_available=ConsoleNotices(
             desktop_install_prompt=available.desktop_install_prompt,

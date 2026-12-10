@@ -1,5 +1,5 @@
 ---
-source_sha: "635845a5ed85"
+source_sha: "927faafdcf24"
 ---
 
 # Begriffe { #concepts }
@@ -316,9 +316,9 @@ genutzt_ einen unbeaufsichtigten Run von dem einer Person unterscheiden kann.
 Jedes Auslösen ist ein eigener Run in **Aktivität** (Aktivität), und seine Antworten sammeln sich
 in einer Run-Log-Unterhaltung, die der Trigger einmal eröffnet — sofort, sobald
 der Trigger angelegt ist, sodass er ein anklickbarer Eintrag ist, bevor er je
-ausgelöst hat. Ein Trigger kann außerdem jede Antwort in einem Teams-Channel oder
-Gruppenchat posten, in dem der Bot seiner Organisation ist
-([Microsoft Teams](channels.md#microsoft-teams)).
+ausgelöst hat. Ein Trigger kann außerdem jede Antwort vom Teams-Bot seines Agents
+in einem Team-Channel posten lassen oder in einem Gruppenchat, in dem die Person ist,
+die ihn erstellt hat ([Microsoft Teams](channels.md#microsoft-teams)).
 
 ### Zwei Arten auszulösen { #two-ways-to-fire }
 
@@ -703,6 +703,19 @@ ist schlimmer als eine Ablehnung, weil niemand es erfährt.
 
 Bezahlt wird das im Builder, der jeden Pin mit dem vergleicht, was der Delegate
 jetzt veröffentlicht, und anbietet, ihn weiterzusetzen.
+
+Der Veröffentlichungsdialog zeigt die Agenten, die den zu veröffentlichenden
+Agenten gepinnt haben. Wählen Sie die Aufrufer aus, die zur neuen Version
+wechseln sollen. Das System veröffentlicht sie in derselben Transaktion erneut
+und setzt den Pin auch in ihren Entwürfen auf die neue Version. Aufrufer,
+die Sie nicht neu veröffentlichen dürfen, behalten ihren Pin. Aufrufer,
+die Sie nicht sehen dürfen, erscheinen nur als Anzahl.
+
+Über die API listet `GET /api/v1/agents/{agent_id}/callers` sie auf, und
+`update_callers` in `POST /api/v1/agents/{agent_id}/publish` nennt die, die
+mitgehen. Verweigert einer, wird nichts veröffentlicht. Ein Aufrufer, dessen
+Standard-Environment gepinnt ist, erhält eine neue Version, aber dieses
+Environment bleibt, wo es ist, wie bei jeder anderen Veröffentlichung.
 
 Siehe die [`subagents`-Capability](reference/capabilities.md#delegation) für die
 Obergrenzen und die Tools, und

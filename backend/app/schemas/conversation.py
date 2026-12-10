@@ -58,6 +58,7 @@ class HistorySource(BaseSchema):
     exclude_message_id: UUID | None = None
     before_message_id: UUID | None = None
     snapshot: bool = False
+    answering_agent_id: UUID | None = None
 
 
 class ChatPageResource(BaseSchema):
