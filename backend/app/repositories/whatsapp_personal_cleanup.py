@@ -212,6 +212,23 @@ async def due_cleanups(
     return list(result.scalars().all())
 
 
+async def auth_retention_due(
+    db: AsyncSession, *, cutoff: datetime, limit: int = 100
+) -> list[WhatsAppPersonalCleanup]:
+    """Find retained snapshots whose fixed retry period has ended."""
+    result = await db.execute(
+        select(WhatsAppPersonalCleanup)
+        .where(
+            WhatsAppPersonalCleanup.created_at <= cutoff,
+            WhatsAppPersonalCleanup.auth_state_encrypted.is_not(None),
+            WhatsAppPersonalCleanup.status.in_(("pending", "failed")),
+        )
+        .order_by(WhatsAppPersonalCleanup.created_at)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
 async def expired_cleanups(
     db: AsyncSession, *, now: datetime, limit: int = 100
 ) -> list[WhatsAppPersonalCleanup]:

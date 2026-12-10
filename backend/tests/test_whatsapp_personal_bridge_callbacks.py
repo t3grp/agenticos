@@ -103,7 +103,7 @@ def test_bridge_intake_defaults_off():
     ],
 )
 async def test_intake_gate_and_signature_are_both_required(client, monkeypatch, method, path):
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: SECRET)
     monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", False)
     response = await client.request(
         method, f"{ROOT}/{path}", headers=HEADERS, json={} if method == "POST" else None
@@ -144,7 +144,7 @@ async def test_authentication_fails_closed_before_service_access(
     monkeypatch: pytest.MonkeyPatch,
     account: WhatsAppPersonalAccount,
 ) -> None:
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: SECRET)
     get = AsyncMock(side_effect=AssertionError("unauthenticated request reached database"))
     monkeypatch.setattr(bridge.bridge_repo, "get_admitted", get)
     for auth in (None, "Bearer wrong", "Bearer " + SECRET, "Basic " + SECRET):
@@ -156,7 +156,7 @@ async def test_authentication_fails_closed_before_service_access(
         assert response.status_code == 401
         assert "synthetic" not in response.text
     get.assert_not_awaited()
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(""))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: "")
     assert (await client.get(f"{ROOT}/sessions", headers=HEADERS)).status_code == 401
 
 
@@ -167,7 +167,7 @@ async def test_revoked_account_or_stale_generation_cannot_write_or_dispatch(
     account: WhatsAppPersonalAccount,
     endpoint: str,
 ) -> None:
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: SECRET)
     get = AsyncMock(return_value=None)
     monkeypatch.setattr(bridge.bridge_repo, "get_admitted", get)
     payload = {
@@ -226,7 +226,7 @@ async def test_bridge_state_uses_account_owner_and_organization_vault_scope(
 async def test_invalid_payload_never_echoes_credentials(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch, account: WhatsAppPersonalAccount
 ) -> None:
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: SECRET)
     get = AsyncMock(side_effect=AssertionError("invalid request reached the account"))
     monkeypatch.setattr(bridge.bridge_repo, "get_admitted", get)
     payload = {**_ids(account), "auth_state": "synthetic-private-value"}
@@ -267,7 +267,7 @@ async def test_pairing_status_requires_qr_and_seals_it_to_owner(
 async def test_sessions_require_auth_and_are_not_cacheable(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: SECRET)
     listed = AsyncMock(return_value=[])
     monkeypatch.setattr(bridge.bridge_repo, "list_admitted", listed)
     assert (await client.get(f"{ROOT}/sessions")).status_code == 401
@@ -429,7 +429,7 @@ async def test_revoked_scope_is_rechecked_when_queued_work_runs(account, deliver
 async def test_authenticated_message_callback_queues_only_after_authentication(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch, account, delivery
 ):
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: SECRET)
     _, _, _, queue = delivery
     payload = {
         **_ids(account),
@@ -513,7 +513,7 @@ async def test_callback_worker_creates_separate_owner_conversation(
     from app.services.channels.router import ChannelMessageRouter
     from app.worker.tasks import channel_tasks
 
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: SECRET)
     _, bot, identity, queue = delivery
     identity.id = uuid4()
     incoming_body = {
@@ -594,7 +594,7 @@ async def test_self_chat_callback_reaches_router_and_one_stub_model_reply(
     from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
     from app.worker.tasks import channel_tasks
 
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: SECRET)
     _, bot, identity, queue = delivery
     identity.id = uuid4()
     bot.stream_answers = False
@@ -698,7 +698,7 @@ async def test_selected_contact_membership_is_rechecked_before_reply(
 
 
 async def test_recovery_admission_is_gated_and_boot_bound(client, account, monkeypatch):
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: SECRET)
     monkeypatch.setattr(bridge, "available_for_start", lambda: False)
     boot = uuid4()
     admission_id = uuid4()
@@ -744,7 +744,7 @@ async def test_recovery_admission_is_gated_and_boot_bound(client, account, monke
 
 
 async def test_recovery_candidates_are_gated_identifiers_only(client, account, monkeypatch):
-    monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(SECRET))
+    monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda self, direction: SECRET)
     listed = AsyncMock(return_value=[account])
     monkeypatch.setattr(bridge.bridge_repo, "list_recovery_candidates", listed)
     monkeypatch.setattr(bridge, "available_for_start", lambda: False)
