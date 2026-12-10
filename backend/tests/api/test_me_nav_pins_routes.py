@@ -27,7 +27,7 @@ _ORG_ID = uuid4()
 
 def _service(saved: list[str] | None = None) -> MagicMock:
     service = MagicMock()
-    service.get_for_user = AsyncMock(return_value=saved or [])
+    service.get_for_user = AsyncMock(return_value=saved)
     service.replace = AsyncMock(side_effect=lambda **kw: kw["data"].item_ids)
     return service
 
@@ -50,18 +50,25 @@ async def test_no_saved_pins_reads_as_an_empty_list() -> None:
     async with _client(service) as client:
         resp = await client.get("/api/v1/me/nav-pins")
     assert resp.status_code == 200
-    assert resp.json() == {"item_ids": []}
+    assert resp.json() == {"item_ids": [], "has_preferences": False}
     assert service.get_for_user.call_args.kwargs == {
         "user_id": _USER_ID,
         "organization_id": _ORG_ID,
     }
 
 
+async def test_saved_empty_pins_are_explicit_preferences() -> None:
+    service = _service([])
+    async with _client(service) as client:
+        resp = await client.get("/api/v1/me/nav-pins")
+    assert resp.json() == {"item_ids": [], "has_preferences": True}
+
+
 async def test_saved_pins_come_back_in_order() -> None:
     service = _service(["agentMessages", "runs"])
     async with _client(service) as client:
         resp = await client.get("/api/v1/me/nav-pins")
-    assert resp.json() == {"item_ids": ["agentMessages", "runs"]}
+    assert resp.json() == {"item_ids": ["agentMessages", "runs"], "has_preferences": True}
 
 
 async def test_replacing_pins_uses_the_callers_user_and_active_org() -> None:
@@ -69,7 +76,7 @@ async def test_replacing_pins_uses_the_callers_user_and_active_org() -> None:
     async with _client(service) as client:
         resp = await client.put("/api/v1/me/nav-pins", json={"item_ids": ["runs", "agents"]})
     assert resp.status_code == 200
-    assert resp.json() == {"item_ids": ["runs", "agents"]}
+    assert resp.json() == {"item_ids": ["runs", "agents"], "has_preferences": True}
     kwargs = service.replace.call_args.kwargs
     assert (kwargs["user_id"], kwargs["organization_id"]) == (_USER_ID, _ORG_ID)
 

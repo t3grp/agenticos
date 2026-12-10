@@ -136,10 +136,10 @@ describe("isActive", () => {
 });
 
 describe("SidebarNav", () => {
-  it("starts with only the four fixed entries and More", () => {
+  it("shows the current page and More when no entries are pinned", () => {
     render(<SidebarNav />);
 
-    expect(navLabels()).toEqual(["dashboard", "chat", "inbox", "agentMessages"]);
+    expect(navLabels()).toEqual(["dashboard"]);
     expect(screen.getByRole("button", { name: "more" })).toBeInTheDocument();
   });
 
@@ -147,14 +147,7 @@ describe("SidebarNav", () => {
     pins.ids = ["workflows", "agents"];
     render(<SidebarNav />);
 
-    expect(navLabels()).toEqual([
-      "dashboard",
-      "chat",
-      "inbox",
-      "agentMessages",
-      "workflows",
-      "agents",
-    ]);
+    expect(navLabels()).toEqual(["dashboard", "workflows", "agents"]);
     expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["build"]);
     expect(
       within(screen.getByRole("heading", { name: "build" }).parentElement!).getAllByRole("link"),
@@ -163,9 +156,7 @@ describe("SidebarNav", () => {
 
   it("hides what the caller's role does not allow", () => {
     // Presentation, not enforcement - but a link that can only refuse them is
-    // an invitation to try something that cannot work. This fork pins the
-    // fixed four in the column and lists the rest behind More, so the gate
-    // is asserted in the panel, not the column.
+    // an invitation to try something that cannot work. Assert the gate in More.
     can.mockImplementation(
       (permission) => permission !== "skills:view" && permission !== "event_sources:view",
     );
@@ -178,16 +169,17 @@ describe("SidebarNav", () => {
     expect(within(panel()).getByRole("link", { name: "agents" })).toBeInTheDocument();
   });
 
-  it("ignores pins for entries the caller may not see, unknown ids and the fixed four", () => {
+  it("ignores inaccessible and unknown pins and deduplicates visible pins", () => {
     can.mockImplementation((permission) => permission !== "workflows:view");
     navigation.hiddenItems = ["skills"];
     pins.ids = ["workflows", "skills", "goneInThisBuild", "chat", "agents", "agents"];
     render(<SidebarNav />);
 
-    expect(navLabels()).toEqual(["dashboard", "chat", "inbox", "agentMessages", "agents"]);
+    expect(navLabels()).toEqual(["chat", "dashboard", "agents"]);
   });
 
-  it("keeps the fixed entries behind the permission they need", () => {
+  it("keeps pinned entries behind the permission they need", () => {
+    pins.ids = ["dashboard", "chat", "inbox", "agentMessages"];
     can.mockReturnValue(false);
     render(<SidebarNav />);
 
@@ -204,6 +196,7 @@ describe("SidebarNav", () => {
 
   it("marks the current page for assistive technology", () => {
     currentPath.mockReturnValue("/en/chat");
+    pins.ids = ["dashboard", "chat"];
     render(<SidebarNav />);
 
     expect(screen.getByRole("link", { name: "chat" })).toHaveAttribute("aria-current", "page");
@@ -251,7 +244,7 @@ describe("SidebarNav", () => {
   });
 
   it.each([
-    ["a fixed page", "/chat", []],
+    ["a pinned former fixed page", "/chat", ["chat"]],
     ["a pinned page", "/agents", ["agents"]],
     ["a page no entry owns", "/settings/profile", []],
   ])("shows no extra entry on %s", (_name, path, saved) => {
@@ -293,6 +286,7 @@ describe("SidebarNav", () => {
 
   it("runs the caller's callback on navigation, so the drawer can close", () => {
     const onNavigate = vi.fn();
+    pins.ids = ["chat"];
     render(<SidebarNav onNavigate={onNavigate} />);
 
     fireEvent.click(screen.getByRole("link", { name: "chat" }));
@@ -311,8 +305,8 @@ describe("the More panel", () => {
     for (const entry of ["activity", "failureLearning", "backgroundWork", "skills", "groups"]) {
       expect(within(panel()).getByRole("link", { name: entry })).toBeInTheDocument();
     }
-    // The fixed four are in the column, not the panel.
-    expect(within(panel()).queryByRole("link", { name: "chat" })).toBeNull();
+    // Formerly fixed entries can also be found and pinned from More.
+    expect(within(panel()).getByRole("link", { name: "chat" })).toBeInTheDocument();
   });
 
   it("leaves out what permissions or the role's navigation choices hide", () => {
@@ -472,6 +466,7 @@ describe("the inbox count (#2301)", () => {
   it("says how many wait, as a number in the column and a dot on the rail", () => {
     can.mockReturnValue(true);
     waiting.mockReturnValue([{ id: "s1" }, { id: "s2" }]);
+    pins.ids = ["inbox"];
     const { unmount } = render(<SidebarNav />);
     expect(screen.getByLabelText("inboxCount")).toHaveTextContent("2");
     unmount();
@@ -485,6 +480,7 @@ describe("the inbox count (#2301)", () => {
     waiting.mockReturnValue([{ id: "s1" }]);
     approvals.mockReturnValue(2);
     questions.mockReturnValue(1);
+    pins.ids = ["inbox"];
     const { unmount } = render(<SidebarNav />);
     expect(screen.getByLabelText("inboxCount")).toHaveTextContent("4");
     unmount();
