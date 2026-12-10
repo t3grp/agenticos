@@ -985,6 +985,44 @@ class TestFollowingFromAnotherSocket:
             await first_stop
             await second_stop
 
+    async def test_a_stop_for_a_writer_already_being_cancelled_does_not_cancel_it_again(
+        self, store: _Store
+    ) -> None:
+        """A writer cancelled through another path is not cancelled a second time.
+
+        The stop waits for the writer's cleanup to finish rather than
+        cancelling it again: `cancelling()` stays at one.
+        """
+        session = _session()
+        started = asyncio.Future[live_turn.Turn]()
+        cleaning = asyncio.Event()
+        finish = asyncio.Event()
+
+        async def write() -> None:
+            turn = await live_turn.begin(CONVERSATION, owner=session._turn_owner())
+            assert turn is not None
+            started.set_result(turn)
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaning.set()
+                try:
+                    await finish.wait()
+                finally:
+                    await live_turn.end(turn)
+
+        async with asyncio.TaskGroup() as group, asyncio.timeout(3):
+            writer = group.create_task(write())
+            session._turn_task = writer
+            await started
+            writer.cancel()
+            await cleaning.wait()
+            stop = group.create_task(session.handle_frame({"type": "stop"}))
+            await asyncio.sleep(0)
+            assert writer.cancelling() == 1
+            finish.set()
+            await stop
+
     @pytest.mark.parametrize("failure", ["lookup", "enqueue"])
     async def test_redis_failure_refuses_stop(self, store: _Store, failure: str) -> None:
         owner = live_turn.TurnOwner(uuid4(), uuid4())
