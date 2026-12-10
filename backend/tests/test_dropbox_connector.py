@@ -938,6 +938,23 @@ class TestFetch:
         )
         assert account.requests == []
 
+    async def test_the_connector_itself_refuses_an_over_cap_file(
+        self, account: DropboxAccount, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The shared path refuses a listed size first, so this check only
+        # fires when the fetch is called directly: it is the connector's
+        # own guard, and the coverage gate counts it.
+        monkeypatch.setattr(settings, "MAX_UPLOAD_SIZE_MB", 1)
+        big = _file(account, "big", "Big.pdf", size=3 * 1024 * 1024)
+
+        with pytest.raises(
+            BadRequestError,
+            match=re.escape("Big.pdf is 3 MB, and a synced file may be at most 1 MB."),
+        ):
+            await _connector(account)._fetch(big, tmp_path, CONFIG, CREDENTIAL)
+
+        assert account.requests == []
+
     async def test_download_answering_unsupported_file_is_the_cloud_document_failure(
         self, account: DropboxAccount, tmp_path: Path
     ) -> None:

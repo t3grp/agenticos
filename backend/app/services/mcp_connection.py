@@ -3421,9 +3421,13 @@ class McpConnectionService:
                 and source.id == payload.account_source_secret_id
                 and source.authorization_generation == payload.account_source_generation
             )
-        if payload.account_source_secret_id is None or payload.account_source_generation is None:
-            # Reached only when bridge_url is None, which the check above
-            # already refuses without a source; kept so the types say so too.
+        # Unreachable: the check above already refuses a grant with no
+        # source when there is no bridge URL, and a bridge URL returns
+        # through the bridge check. Kept so the types say the ids are
+        # present for the lookup below.
+        if (
+            payload.account_source_secret_id is None or payload.account_source_generation is None
+        ):  # pragma: no cover - unreachable, refused above
             return False
         return (
             await organization_secret_repo.authorization_generation(

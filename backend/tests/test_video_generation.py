@@ -30,6 +30,7 @@ from app.services.video_generation import (
     FirstFrame,
     VideoFailure,
     VideoProviderError,
+    VideoReceipt,
     generate_video,
 )
 from app.services.video_generation import clients as clients_module
@@ -266,6 +267,22 @@ class TestGemini:
         }
         with _answering(routes), pytest.raises(VideoProviderError) as caught:
             await _make("google", "gemini-omni-1.1-flash")
+
+        assert caught.value.failure is VideoFailure.UNAVAILABLE
+
+    async def test_a_resumed_file_that_failed_is_unavailable(self):
+        # The same FAILED state on the resume path, which reads the file
+        # by id rather than from the interaction's answer.
+        routes = {("GET", f"{self.BASE}/files/f1"): _json({"state": "FAILED"})}
+        receipt = VideoReceipt(
+            provider="google",
+            api="gemini_interactions",
+            model="gemini-omni-1.1-flash",
+            kind="file",
+            id="f1",
+        )
+        with _answering(routes), pytest.raises(VideoProviderError) as caught:
+            await _make("google", "gemini-omni-1.1-flash", receipt=receipt)
 
         assert caught.value.failure is VideoFailure.UNAVAILABLE
 
