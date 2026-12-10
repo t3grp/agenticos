@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 import httpx
 
 from app.core.config import settings
+from app.core.whatsapp_staging import whatsapp_staging_allowed
 
 _MIN_SECRET_BYTES = 32
 # Staging only: database admission and a durable journal reduce stale starts;
@@ -34,8 +35,7 @@ def _origin(*, starting: bool) -> str:
     """Require explicit HTTPS and exact private-host attestation before connecting."""
     if (
         not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
-        or settings.ENVIRONMENT != "staging"
-        or not settings.WHATSAPP_PERSONAL_STAGING_ACTIVATION
+        or not whatsapp_staging_allowed()
     ):
         raise WhatsAppPersonalBridgeError("bridge_unavailable")
     if starting and (

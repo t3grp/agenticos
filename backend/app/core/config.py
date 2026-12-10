@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     WHATSAPP_PERSONAL_BRIDGE_ENABLED: bool = False
     """Deployment gate for starting personal WhatsApp sessions; off by default."""
 
+    WHATSAPP_STAGING_ENABLED: bool = False
+    """Explicitly allow the identified agenticos-demo deployment only."""
+
     WHATSAPP_PERSONAL_STAGING_ACTIVATION: bool = False
     """Allow the personal bridge on staging only; never enables production."""
 

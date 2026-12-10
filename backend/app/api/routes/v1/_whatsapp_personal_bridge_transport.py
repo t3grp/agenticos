@@ -11,6 +11,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.whatsapp_staging import whatsapp_staging_allowed
 from app.core.exceptions import AuthenticationError, BadRequestError
 from app.services.whatsapp_bridge_owner import WhatsAppBridgeOwnerService
 from app.services.whatsapp_bridge_receipt import ReceiptSession
@@ -37,8 +38,7 @@ async def _authenticate(
     }
     if (
         not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
-        or settings.ENVIRONMENT != "staging"
-        or not settings.WHATSAPP_PERSONAL_STAGING_ACTIVATION
+        or not whatsapp_staging_allowed()
         or (bootstrap and not _BOOT_REGISTRATION_READY)
         or (not bootstrap and not _BOOT_REGISTRY_FENCING_READY)
     ):
