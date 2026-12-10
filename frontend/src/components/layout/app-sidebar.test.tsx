@@ -463,7 +463,6 @@ describe("the navigation definition", () => {
       "organizations",
       "groups",
       "documents",
-      "mcpServers",
     ]);
     const unguarded = NAV_GROUPS.filter((group) => !group.adminOnly)
       .flatMap((group) => group.items)
