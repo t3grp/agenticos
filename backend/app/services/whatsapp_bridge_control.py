@@ -65,7 +65,7 @@ async def consume_control(
         path=path,
         body=b"",
         body_digest=body_digest,
-        secret=settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value().encode(),
+        secret=settings.whatsapp_bridge_secret().encode(),
         current_boot=expected_boot,
         now=datetime.now(UTC),
     )

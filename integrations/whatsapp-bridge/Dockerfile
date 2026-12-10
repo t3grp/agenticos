@@ -8,8 +8,8 @@ FROM ${NODE_IMAGE} AS bridge
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system bridge \
-    && useradd --system --gid bridge --no-create-home --shell /usr/sbin/nologin bridge
+    && groupadd --system --gid 10001 bridge \
+    && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin bridge
 
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app

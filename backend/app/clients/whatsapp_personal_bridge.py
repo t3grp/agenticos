@@ -42,7 +42,10 @@ def _origin(*, starting: bool) -> str:
         not _DURABLE_START_FENCING_IMPLEMENTED or not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
     ):
         raise WhatsAppPersonalBridgeError("bridge_unavailable")
-    secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value()
+    try:
+        secret = settings.whatsapp_bridge_secret()
+    except ValueError:
+        raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
     raw_url = settings.WHATSAPP_PERSONAL_BRIDGE_URL
     if len(secret.encode()) < _MIN_SECRET_BYTES or not raw_url:
         raise WhatsAppPersonalBridgeError("bridge_unavailable")
@@ -117,7 +120,7 @@ class WhatsAppPersonalBridgeClient:
     def _headers(
         method: str, path: str, body: bytes, boot: UUID, account: UUID, generation: UUID
     ) -> dict[str, str]:
-        secret = settings.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value().encode()
+        secret = settings.whatsapp_bridge_secret().encode()
         request_id = uuid4()
         expires = int(datetime.now(UTC).timestamp()) + 30
         canonical = "\n".join(

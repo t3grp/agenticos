@@ -2,6 +2,7 @@
 # ruff: noqa: I001 - Imports structured for Jinja2 template conditionals
 
 import ipaddress
+import os
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -67,6 +68,26 @@ class Settings(BaseSettings):
 
     WHATSAPP_BRIDGE_SHARED_SECRET: SecretStr = SecretStr("")
     """Private bridge credential; unset disables all bridge endpoints."""
+
+    WHATSAPP_BRIDGE_SHARED_SECRET_FILE: str | None = None
+    """Optional private secret file; when set, it takes precedence over the env value."""
+
+    def whatsapp_bridge_secret(self) -> str:
+        path = self.WHATSAPP_BRIDGE_SHARED_SECRET_FILE
+        # Settings ignores empty environment variables globally. An explicitly
+        # empty file setting must still fail closed rather than use the secret.
+        if path is None and "WHATSAPP_BRIDGE_SHARED_SECRET_FILE" in os.environ:
+            path = os.environ["WHATSAPP_BRIDGE_SHARED_SECRET_FILE"]
+        if path is None:
+            return self.WHATSAPP_BRIDGE_SHARED_SECRET.get_secret_value()
+        try:
+            with Path(path).open("rb") as stream:
+                raw = stream.read(4097)
+            if len(raw) < 32 or len(raw) > 4096:
+                raise ValueError
+            return raw.decode("utf-8")
+        except (OSError, UnicodeError, ValueError):
+            raise ValueError("WhatsApp bridge secret unavailable") from None
 
     WHATSAPP_PERSONAL_BRIDGE_ENABLED: bool = False
     """Deployment gate for starting personal WhatsApp sessions; off by default."""

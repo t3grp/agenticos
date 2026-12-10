@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { Bridge } from './bridge.ts';
 import { verifyOwnership, verifyJournal } from './ownership.ts';
-import { openSync, constants, closeSync } from 'node:fs';
+import { openSync, constants, closeSync, readFileSync } from 'node:fs';
 import { CommandJournal } from './command_journal.ts';
 import { backendClient, controlServer } from './http.ts';
 
@@ -11,7 +11,10 @@ async function main() {
       process.env.WHATSAPP_PERSONAL_STAGING_ACTIVATION !== 'true')
     throw new Error('invalid_configuration');
   verifyOwnership();
-  const secret = process.env.WHATSAPP_BRIDGE_SHARED_SECRET;
+  const secretFile = process.env.WHATSAPP_BRIDGE_SHARED_SECRET_FILE;
+  const secret = secretFile !== undefined
+    ? readFileSync(secretFile, 'utf8')
+    : process.env.WHATSAPP_BRIDGE_SHARED_SECRET;
   const origin = process.env.BACKEND_URL;
   const port = Number(process.env.WHATSAPP_BRIDGE_PORT ?? 8098);
   if (!secret || Buffer.byteLength(secret) < 32 || !origin ||

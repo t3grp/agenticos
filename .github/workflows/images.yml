@@ -53,10 +53,19 @@ jobs:
         id: tags
         env:
           REF: ${{ inputs.ref || github.ref_name }}
+          MATRIX_IMAGE: ${{ matrix.image }}
         run: |
           set -euo pipefail
           short="$(git rev-parse --short=12 HEAD)"
           safe="$(printf '%s' "$REF" | tr '/' '-' | tr -cd 'A-Za-z0-9._-')"
+          if [ "$MATRIX_IMAGE" = whatsapp-bridge ]; then
+            image="$IMAGE_PREFIX-backend"
+            safe="$safe-whatsapp-bridge"
+            short="$short-whatsapp-bridge"
+          else
+            image="$IMAGE_PREFIX-$MATRIX_IMAGE"
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "short=$short" >> "$GITHUB_OUTPUT"
           echo "safe=$safe" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -69,7 +78,7 @@ jobs:
 
       - name: Build
         env:
-          IMAGE: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}
+          IMAGE: ${{ steps.tags.outputs.image }}
           MATRIX_IMAGE: ${{ matrix.image }}
           SAFE: ${{ steps.tags.outputs.safe }}
           SHORT: ${{ steps.tags.outputs.short }}
@@ -93,7 +102,7 @@ jobs:
 
       - name: Push
         env:
-          IMAGE: ${{ env.IMAGE_PREFIX }}-${{ matrix.image }}
+          IMAGE: ${{ steps.tags.outputs.image }}
           SAFE: ${{ steps.tags.outputs.safe }}
           SHORT: ${{ steps.tags.outputs.short }}
         run: |
