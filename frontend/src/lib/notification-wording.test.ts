@@ -337,7 +337,8 @@ describe("wordedSummary", () => {
   it("names the agent and the workflow a question waits in", () => {
     const asked = { wording: "workflow_question", agent_name: "Scorer", workflow_name: "Leads" };
     expect(say(asked)).toBe("Scorer asks you a question in Leads");
-    expect(say(asked, polish)).toBe("Scorer zadaje Ci pytanie w przepływie Leads");
+    // t3: upstream also asserts the Polish wording here, but the fork ships
+    // English catalogs only, so there is no Polish translator to say it with.
   });
 
   it("keeps the English summary for a wording it does not know", () => {

@@ -5,6 +5,7 @@ import {
   FileCheck2,
   FileText,
   FileX2,
+  Flag,
   GitPullRequest,
   Hand,
   Lightbulb,
@@ -19,6 +20,7 @@ import {
   ServerCrash,
   Share2,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   UserRoundCog,
   XCircle,
@@ -234,6 +236,7 @@ export const PREFERENCE_EVENTS: readonly PreferenceEvent[] = [
   {
     eventType: "workflow_input_requested",
     words: "prefWorkflowInputRequested",
+    icon: ShieldCheck,
     channels: ["in_app", "email", "push"],
   },
   {
@@ -275,6 +278,7 @@ export const PREFERENCE_EVENTS: readonly PreferenceEvent[] = [
   {
     eventType: "content_reported",
     words: "prefContentReported",
+    icon: Flag,
     channels: ["in_app", "email", "push"],
   },
 ];
