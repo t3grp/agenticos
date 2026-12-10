@@ -167,11 +167,13 @@ async function colleaguePage(
   await expect(organization).toContainText(fixture.orgName);
   await organization.click();
   // Chat pages default to the icon rail, where the switcher shows only the
-  // org's initial: widen the nav first so the switch shows its full name.
-  const expandSidebar = page
-    .locator("[data-app-sidebar]")
-    .getByRole("button", { name: "Expand the sidebar", exact: true });
-  if (await expandSidebar.count()) await expandSidebar.click();
+  // org's initial: widen the nav so the switch shows its full name. The org
+  // switch can suspend the column while it settles, so wait for the rail to
+  // be there before widening it - a bare count() here raced the settle and
+  // skipped the click.
+  const nav = page.locator("[data-app-sidebar]");
+  await expect(nav).toHaveAttribute("data-collapsed", "", { timeout: 15000 });
+  await nav.getByRole("button", { name: "Expand the sidebar", exact: true }).click();
   await expect(switcher).toContainText(fixture.orgName);
   return page;
 }
