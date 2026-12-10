@@ -569,6 +569,7 @@ export function TriggerFormDialog({
       if (source && !sourceTargets.some((agent) => agent.id === effectiveAgentId)) {
         setPickedAgentId("");
         changeEnvironment(DEFAULT_ENV);
+        setTeamsPost(NO_TEAMS_POST);
       } else {
         setPickedAgentId(effectiveAgentId ?? "");
       }
@@ -1128,7 +1129,13 @@ export function TriggerFormDialog({
                 )}
 
                 {resultMode === "report" && (
-                  <TeamsPostField value={teamsPost} onChange={setTeamsPost} />
+                  <TeamsPostField
+                    value={teamsPost}
+                    onChange={setTeamsPost}
+                    agentId={effectiveAgentId}
+                    isCreator={isCreator}
+                    runsAsCreator={runsAsCreator}
+                  />
                 )}
 
                 {resultMode === "report" && (
@@ -1276,9 +1283,10 @@ export function TriggerFormDialog({
                   value={effectiveAgentId ?? ""}
                   onValueChange={(next) => {
                     setPickedAgentId(next);
-                    // A named environment belongs to one agent; carrying the
-                    // previous agent's choice across would be refused on create.
+                    // A named environment and a Teams conversation belong to one
+                    // agent; carrying the previous agent's across is refused on create.
                     changeEnvironment(DEFAULT_ENV);
+                    setTeamsPost(NO_TEAMS_POST);
                   }}
                 >
                   <SelectTrigger id="trigger-agent">
@@ -1380,7 +1388,13 @@ export function TriggerFormDialog({
               )}
 
               {resultMode === "report" && (
-                <TeamsPostField value={teamsPost} onChange={setTeamsPost} />
+                <TeamsPostField
+                  value={teamsPost}
+                  onChange={setTeamsPost}
+                  agentId={effectiveAgentId}
+                  isCreator={isCreator}
+                  runsAsCreator={runsAsCreator}
+                />
               )}
 
               {resultMode === "report" && (

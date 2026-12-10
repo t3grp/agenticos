@@ -1,5 +1,5 @@
 ---
-source_sha: "376397572669"
+source_sha: "059122c3dc56"
 ---
 
 # Governance { #governance }
@@ -1388,7 +1388,7 @@ fuera de ella manda a la gente a la base de datos.
 | Pregunta | Respuesta |
 | --- | --- |
 | `GET /runs/export` | El historial de runs, los mismos filtros que `GET /runs` (también `partial`) y el mismo valor por defecto de solo nivel superior. `runs:view` |
-| `GET /approvals/export` | El registro de aprobaciones, los mismos filtros que `GET /approvals`. `approvals:decide` — quien lo tiene solo en `OWN` exporta las filas de sus propios runs |
+| `GET /approvals/export` | El registro de aprobaciones, los mismos filtros que `GET /approvals`. `approvals:decide` |
 | `GET /spend/export` | El desglose de gasto por agent, la misma ventana que `GET /spend`. `runs:view` |
 | `GET /audit/export` | El rastro de auditoría sobre una ventana, CSV o JSONL (`?fmt=`). `audit:read` |
 
@@ -2112,10 +2112,23 @@ paso que nombra a quienes aprueban solo puede decidirlo esa gente. Una solicitud
 que nadie decide a tiempo caduca, y un run cancelado cancela sus solicitudes.
 
 Un paso que nombra a quienes aprueban o [grupos de aprobación](#approval-groups)
-avisa a esas personas y a los miembros de los grupos que tienen
-`approvals:decide`. Un paso que no nombra ni a unos ni a otros avisa a todos los
-que tienen `approvals:decide`. El aviso llega en la campana, y la solicitud
-encabeza el Inbox de quien puede decidirla.
+avisa a esas personas y a los miembros de los grupos con `approvals:decide`.
+Si ambas listas están vacías, la solicitud llega al miembro activo que inició
+el run o al propietario activo del workflow si fue automático. Si ninguno
+está disponible, la reciben los miembros con `approvals:decide`. Quien puede
+decidir ve el aviso y la solicitud en su Inbox.
+
+En las preferencias de notificación de cada persona, estos avisos son **Workflow
+approvals and questions**, aparte de **Workflow notifications**. Se pueden recibir
+por correo, push o un chat vinculado, y dejar los mensajes de los pasos en la
+consola. Una aprobación en un run iniciado desde un enlace público se avisa solo en
+la consola, para que el enlace no pueda enviar correos ni mensajes de chat a los
+aprobadores.
+
+Una llamada a herramienta en la que se detiene el agente de un paso de
+agente se avisa como cualquier aprobación de agente, a la audiencia de aprobaciones
+del agente, y el aviso nombra el workflow que espera. Una pregunta de un paso de
+agente va a la persona en cuyo nombre actúa el run.
 
 Un paso `editable` también muestra a quien aprueba una propuesta, como una
 respuesta redactada, que puede cambiar antes de aprobarla. La entrada de auditoría
@@ -2462,6 +2475,36 @@ estos cambios, y un umbral más estricto, se registra como
 registra como `dataset.scoring_changed`, con los nombres de las partes que
 cambiaron en lugar de su contenido, y la creación de su juez como
 `dataset.judge_created`.
+
+## Mensajes denunciados { #reported-messages }
+
+Quien puede leer un chat puede denunciar un mensaje en él: la respuesta de un
+agent o un mensaje que escribió un compañero. La bandera bajo el mensaje abre un
+formulario breve con un motivo (ofensivo, acoso, dañino o peligroso, spam, otro
+motivo) y una nota opcional. El mensaje de un compañero se puede denunciar con
+**Bloquear** marcado. No se pueden denunciar los mensajes propios ni los del
+sistema.
+
+- **Quién decide.** Todas las personas cuyo rol incluye `members:manage` reciben
+  una notificación `content_reported`. La notificación nombra a quien denuncia,
+  el motivo y si se bloqueó al autor. Nunca cita el mensaje, y el miembro
+  denunciado no recibe aviso. Las denuncias aparecen en **Miembros → Denuncias**,
+  filtradas por estado.
+- **Rechazar o eliminar.** **Rechazar** deja el mensaje y cierra la denuncia.
+  **Eliminar mensaje** lo borra del chat para todos y cierra todas las denuncias
+  abiertas sobre él. Un mensaje cuyo run sigue en marcha no se puede eliminar
+  hasta que el run termina. La denuncia conserva los primeros 500 caracteres del
+  mensaje, para que la decisión se pueda revisar después de eliminarlo.
+- **Bloqueo.** Un bloqueo pertenece a una persona en una organización. Los
+  mensajes del miembro bloqueado se pliegan en una línea para quien lo bloqueó,
+  que puede seguir abriendo cada uno, y el miembro bloqueado no recibe aviso. Los
+  bloqueos aparecen en **Ajustes → Cuenta y seguridad → Miembros bloqueados**,
+  cada uno con **Desbloquear**.
+- **Auditoría.** `content.reported`, `content.report_dismissed` y
+  `content.removed` quedan en el registro de auditoría. Cada denuncia interrumpe
+  a quienes moderan, así que una persona puede presentar 10 por hora por
+  defecto. El límite es `RATE_LIMIT_ARTIFACT_SHARE_REQUESTS_PER_HOUR`, el mismo
+  que para las solicitudes de compartir una página.
 
 ## Auditoría { #audit }
 

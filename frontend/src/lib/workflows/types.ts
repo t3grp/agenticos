@@ -700,6 +700,8 @@ export interface WorkflowNodeRunRead {
   ended_at: string | null;
   /** The decision an approval step asked for; null for every other step. */
   approval?: WorkflowStepDecision | null;
+  /** The agent run a parked agent step waits on; null otherwise and once it moved on. */
+  waiting_agent_run_id?: Uuid | null;
 }
 
 /** Unparsed editor settings: the estimate route validates the complete provider-specific config. */

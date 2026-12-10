@@ -36,6 +36,8 @@ import { TURN_ACTION } from "./turn-action";
 import { SkillShortcut } from "./skill-shortcut";
 import { TurnShortcuts } from "./turn-shortcuts";
 import { RatingButtons } from "./rating-buttons";
+import { BlockedFold } from "./blocked-fold";
+import { ReportMessage } from "./report-message";
 import { RunFailedNotice } from "./run-failed-notice";
 import { useChatStore, useFilePreviewStore, useWorkingStore } from "@/stores";
 import { useMcpToolServers } from "@/hooks";
@@ -295,7 +297,7 @@ export const MessageItem = memo(function MessageItem({
     </div>
   );
 
-  return (
+  const row = (
     <div
       ref={messageElementRef}
       // The anchor the turn rail scrolls to. On the row rather than on a wrapper
@@ -779,11 +781,22 @@ export const MessageItem = memo(function MessageItem({
                 }}
               />
             )}
+            {/* An agent's answer or a teammate's words, once saved: the reader's own
+                turns are not theirs to report. */}
+            {(!isUser || teammate) && !message.isTemporaryId && message.conversationId && (
+              <ReportMessage
+                conversationId={message.conversationId}
+                messageId={message.id}
+                author={teammate ? { id: teammate.user_id, name: teammate.name } : null}
+              />
+            )}
           </div>
         )}
       </div>
     </div>
   );
+  // A teammate the reader blocked: folded away until the reader asks to see it.
+  return teammate ? <BlockedFold authorId={teammate.user_id}>{row}</BlockedFold> : row;
 });
 
 /**

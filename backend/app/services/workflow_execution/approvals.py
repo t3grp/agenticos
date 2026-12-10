@@ -16,7 +16,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.audit import record_audit
+from app.core.audit import current_impersonator, record_audit
 from app.core.background import spawn_after_commit
 from app.core.exceptions import (
     AuthorizationError,
@@ -51,6 +51,17 @@ from app.services.workflow_execution.approval_audience import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _is_personal_session(ctx: AuthContext) -> bool:
+    """Direct assignments may be answered by the signed-in person."""
+    return (
+        ctx.acts_in_person
+        and ctx.api_key_id is None
+        and ctx.key_scopes is None
+        and ctx.source_conversation_id is None
+        and current_impersonator() is None
+    )
 
 
 def _normalised(text: str) -> str:
@@ -115,11 +126,13 @@ class WorkflowApprovalService:
         created_to: datetime | None = None,
         oldest_first: bool = True,
         decidable: bool = False,
+        workflow_run_id: UUID | None = None,
     ) -> WorkflowApprovalList:
         """The organization's requests in `statuses` - pending when none.
 
         Oldest first, as the queue drains; newest first reads the record of
-        decisions. `created_from` and `created_to` narrow it to a window.
+        decisions. `created_from` and `created_to` narrow it to a window, and
+        `workflow_run_id` to one run's steps.
         `decidable` keeps only the requests the caller may decide, and `total`
         then counts those across every page. The database applies it to the
         page and the count alike, with the caller's groups read once, because
@@ -134,6 +147,9 @@ class WorkflowApprovalService:
         privileged = ctx.has_at(Perm.APPROVALS_DECIDE, Scope.ALL)
         if not privileged:
             decidable = True
+        organization_decider = ctx.has(Perm.APPROVALS_DECIDE)
+        if not organization_decider and not _is_personal_session(ctx):
+            raise AuthorizationError(message="This credential cannot read workflow approvals")
         my_groups: set[str] = set()
         if decidable:
             my_groups = await groups_deciding_through(
@@ -148,8 +164,15 @@ class WorkflowApprovalService:
             created_from=created_from,
             created_to=created_to,
             oldest_first=oldest_first,
-            decidable_by=ctx.subject_id if decidable else None,
+            decidable_by=ctx.subject_id if decidable or not organization_decider else None,
             through_groups=my_groups,
+            # t3: unassigned requests belong to the operators' queue, not to a
+            # member's - a member holding `approvals:decide` only at OWN sees
+            # only the requests that name them, as the docstring above says.
+            # Upstream passes `organization_decider` here, which in the fork
+            # is true for OWN holders too.
+            include_unassigned=privileged,
+            workflow_run_id=workflow_run_id,
         )
         items = [
             _read(
@@ -210,10 +233,15 @@ class WorkflowApprovalService:
                 its time has run out - a decision after the step stopped
                 waiting would decide nothing.
         """
+        operates_queue = ctx.has(Perm.APPROVALS_DECIDE)
+        if not operates_queue and not _is_personal_session(ctx):
+            raise AuthorizationError(message="This credential cannot decide workflow approvals")
         approval = await approval_repo.get_for_update(
             self.db, approval_id, organization_id=ctx.organization_id
         )
-        if approval is None:
+        if approval is None or (
+            not operates_queue and str(ctx.user_id) not in approval.approver_user_ids
+        ):
             raise NotFoundError(
                 message="Approval not found", details={"approval_id": str(approval_id)}
             )

@@ -1,5 +1,5 @@
 ---
-source_sha: "376397572669"
+source_sha: "059122c3dc56"
 ---
 
 # Governance { #governance }
@@ -1469,7 +1469,7 @@ und außerhalb davon nicht, schickt Menschen in die Datenbank.
 | Frage | Antwort |
 | --- | --- |
 | `GET /runs/export` | Die Run-Historie, dieselben Filter wie `GET /runs` (auch `partial`) und dieselbe Voreinstellung nur oberste Ebene. `runs:view` |
-| `GET /approvals/export` | Der Freigabe-Datensatz, dieselben Filter wie `GET /approvals`. `approvals:decide` — wer es nur in `OWN` hält, exportiert die Zeilen eigener Runs |
+| `GET /approvals/export` | Der Freigabe-Datensatz, dieselben Filter wie `GET /approvals`. `approvals:decide` |
 | `GET /spend/export` | Die Ausgaben-Aufschlüsselung je Agent, dasselbe Fenster wie `GET /spend`. `runs:view` |
 | `GET /audit/export` | Die Audit-Spur über ein Fenster, CSV oder JSONL (`?fmt=`). `audit:read` |
 
@@ -2228,10 +2228,25 @@ Anfrage, die niemand rechtzeitig entscheidet, läuft ab, und ein abgebrochener R
 bricht seine Anfragen ab.
 
 Ein Schritt, der Freigebende oder [Genehmigungsgruppen](#approval-groups) nennt,
-benachrichtigt diese Freigebenden und die Gruppenmitglieder mit
-`approvals:decide`. Ein Schritt, der keines von beiden nennt, benachrichtigt alle
-mit `approvals:decide`. Die Benachrichtigung kommt an der Glocke, und die Anfrage
-steht oben im Inbox aller, die sie entscheiden dürfen.
+benachrichtigt diese Personen und Gruppenmitglieder mit `approvals:decide`.
+Sind beide Listen leer, erhält das aktive Mitglied, das den Run gestartet hat,
+die Anfrage. Bei einem unbeaufsichtigten Run erhält sie der aktive
+Workflow-Eigentümer. Ist niemand von beiden verfügbar, geht sie an Mitglieder
+mit `approvals:decide`. Wer entscheiden darf, sieht die Benachrichtigung und
+die Anfrage im Inbox.
+
+In den Benachrichtigungseinstellungen jeder Person heißen diese Benachrichtigungen
+**Freigaben und Fragen in Workflows** (Workflow approvals and questions), getrennt
+von **Workflow notifications**. Man kann sie per E-Mail, Push oder in einem
+verknüpften Chat erhalten und Nachrichten aus Schritten in der Konsole lassen. Eine
+Freigabe in einem Run, der über einen öffentlichen Link gestartet wurde, wird nur
+in der Konsole gemeldet, damit der Link den Freigebenden keine E-Mails oder
+Chat-Nachrichten schicken kann.
+
+Ein Tool-Aufruf, bei dem der Agent eines Agentenschritts anhält, wird wie jede
+Agent-Freigabe gemeldet, an die Freigabe-Empfänger des Agents, und die
+Benachrichtigung nennt den Workflow, der darauf wartet. Eine Frage aus einem
+Agentenschritt geht an die Person, für die der Run handelt.
 
 Ein Schritt mit `editable` zeigt der freigebenden Person auch einen Vorschlag,
 etwa eine vorbereitete Antwort, den sie vor der Freigabe ändern darf. Der
@@ -2599,6 +2614,38 @@ Berechtigung; jede dieser Änderungen, und eine strengere Schwelle, wird als
 eines Datasets wird als `dataset.scoring_changed` verzeichnet, mit den Namen
 der geänderten Teile statt ihrem Inhalt, das Anlegen seines Judges als
 `dataset.judge_created`.
+
+## Gemeldete Nachrichten { #reported-messages }
+
+Wer einen Chat lesen kann, kann darin eine Nachricht melden: die Antwort eines
+Agents oder eine Nachricht, die ein Teammitglied geschrieben hat. Die Flagge unter
+der Nachricht öffnet ein kurzes Formular mit einem Grund (beleidigend,
+Belästigung, schädlich oder gefährlich, Spam, etwas anderes) und einer optionalen
+Notiz. Die Nachricht eines Teammitglieds lässt sich mit angehaktem **Blockieren**
+melden. Eigene Nachrichten und Systemnachrichten lassen sich nicht melden.
+
+- **Wer entscheidet.** Alle, deren Rolle `members:manage` enthält, erhalten eine
+  Benachrichtigung `content_reported`. Sie nennt die meldende Person, den Grund
+  und ob der Verfasser blockiert wurde. Sie zitiert die Nachricht nie, und das
+  gemeldete Mitglied erfährt nichts davon. Meldungen stehen unter
+  **Mitglieder → Meldungen**, nach Status gefiltert.
+- **Abweisen oder entfernen.** **Abweisen** lässt die Nachricht stehen und
+  schließt die Meldung. **Nachricht entfernen** löscht sie für alle aus dem Chat
+  und schließt jede offene Meldung dazu. Eine Nachricht, deren Run noch läuft,
+  lässt sich erst entfernen, wenn der Run beendet ist. Die Meldung behält die
+  ersten 500 Zeichen der Nachricht, damit die Entscheidung auch nach dem
+  Entfernen nachvollziehbar bleibt.
+- **Blockieren.** Eine Blockierung gehört einer Person in einer Organisation.
+  Die Nachrichten des blockierten Mitglieds werden für die blockierende Person auf
+  eine Zeile eingeklappt. Sie kann jede davon weiterhin öffnen, und das blockierte
+  Mitglied erfährt nichts davon. Blockierungen stehen unter **Einstellungen →
+  Konto & Sicherheit → Blockierte Mitglieder**, jeweils mit **Blockierung
+  aufheben**.
+- **Audit.** `content.reported`, `content.report_dismissed` und `content.removed`
+  werden im Audit-Log festgehalten. Jede Meldung unterbricht die Moderation,
+  daher kann eine Person standardmäßig 10 pro Stunde einreichen. Das Limit ist
+  `RATE_LIMIT_ARTIFACT_SHARE_REQUESTS_PER_HOUR`, dasselbe wie für Anfragen, eine
+  Seite zu teilen.
 
 ## Audit { #audit }
 

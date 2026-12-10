@@ -19,6 +19,7 @@ import {
 import { createPortal } from "react-dom";
 import { ArrowDown, Bot, Gauge, PhoneCall, SlidersHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { AiConsentGate, useAiConsentGuard } from "./ai-consent-gate";
 import type { ChatMessageFile, ChatPerson, Conversation } from "@/types";
 import type { PublishedModel } from "@/types/agents";
 import type { ParkedSecretRequest } from "@/types/runs";
@@ -688,11 +689,13 @@ export function ChatContainer({
   );
   // An agent that works on this computer is sent to with the folder this chat or
   // the agent was given; with none, it asks when it needs the files.
-  const sendMessage = useLocalAccessGate(sendChatMessage, selectedAgent, {
-    selectedAgentId,
-    metadataPending: agentsLoading,
-    projectId: listed?.project_id,
-  });
+  const sendMessage = useAiConsentGuard(
+    useLocalAccessGate(sendChatMessage, selectedAgent, {
+      selectedAgentId,
+      metadataPending: agentsLoading,
+      projectId: listed?.project_id,
+    }),
+  );
   useComputerAccessOnUse({
     pending:
       readOnly ||
@@ -3066,6 +3069,7 @@ function ChatUIContent({
                           files, settings, the microphone and send on the right. A
                           limit near its end changes an icon's colour and never
                           costs the row a button. */}
+                            <AiConsentGate>
                             <ChatInput
                               composerDraft={composerDraft}
                               key={JSON.stringify([accountId, activeOrgId, selectionVersion])}
@@ -3337,6 +3341,7 @@ function ChatUIContent({
                                   : undefined
                               }
                             />
+                            </AiConsentGate>
                           </div>
                         </div>
                       </div>
