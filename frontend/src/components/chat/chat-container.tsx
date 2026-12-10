@@ -3356,8 +3356,7 @@ function ChatUIContent({
           {showWorkspaceHome &&
             !emptyState &&
             // On a phone the starters live in the dock slot above the composer
-            // (#3779), not here: this later slot would steal the shared ref and
-            // the focus rule that hides the dock slot would hide an empty box.
+            // (#3779), not here: this later slot would steal the shared ref.
             !(showDailyBriefing && phoneLayout) && (
               <div
                 ref={setHomeHintsSlot}

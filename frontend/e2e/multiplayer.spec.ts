@@ -166,6 +166,12 @@ async function colleaguePage(
   const organization = page.getByRole("menuitem").nth(organizationIndex);
   await expect(organization).toContainText(fixture.orgName);
   await organization.click();
+  // Chat pages default to the icon rail, where the switcher shows only the
+  // org's initial: widen the nav first so the switch shows its full name.
+  const expandSidebar = page
+    .locator("[data-app-sidebar]")
+    .getByRole("button", { name: "Expand the sidebar", exact: true });
+  if (await expandSidebar.count()) await expandSidebar.click();
   await expect(switcher).toContainText(fixture.orgName);
   return page;
 }

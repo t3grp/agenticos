@@ -671,11 +671,6 @@
   .chat-layout .chat-home-timeline [data-chat-welcome-avatar] {
     scale: 0.76;
   }
-  .chat-layout
-    .chat-home-timeline:has(.composer-editor:focus)
-    :is([data-chat-home-secondary].chat-home-starters, [data-chat-welcome-notice]) {
-    display: none;
-  }
   .chat-layout .chat-home-timeline .chat-input-editor {
     min-block-size: 2.75rem;
     padding-block-start: 0.125rem;
