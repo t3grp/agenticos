@@ -87,8 +87,7 @@ export type NavGroup = {
 };
 
 export const NAV_GROUPS: NavGroup[] = [
-  // The fixed group: always shown, never pinned or unpinned. Everything below
-  // it is reached through a person's pins or the More panel.
+  // The first group has no heading in the sidebar or More panel.
   {
     labelKey: null,
     domain: "use",

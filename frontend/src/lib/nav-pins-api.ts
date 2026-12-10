@@ -9,6 +9,7 @@ import { apiClient } from "./api-client";
 
 export interface NavPins {
   item_ids: string[];
+  has_preferences?: boolean;
 }
 
 const ROOT = "/me/nav-pins";

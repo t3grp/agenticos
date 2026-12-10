@@ -139,8 +139,7 @@ function NavIcon({ icon: Icon }: { icon: NavItem["icon"] }) {
  * The link list on its own, so the desktop column and the mobile slide-over
  * cannot drift into offering different destinations.
  *
- * Four fixed entries, then pins and the current page grouped by the More-panel
- * sections, then More.
+ * Pins and the current page are grouped by the More-panel sections, then More.
  */
 export function SidebarNav({
   onNavigate,
@@ -203,17 +202,15 @@ export function SidebarNav({
       ))}
       {sidebarSections.map((section, sectionIndex) => (
         <div
-          key={section.labelKey ?? "admin"}
-          data-nav-section={section.labelKey ?? "admin"}
+          key={section.labelKey ?? `unlabelled-${sectionIndex}`}
+          data-nav-section={section.labelKey ?? `unlabelled-${sectionIndex}`}
           className={cn(
             "flex flex-col gap-0.5",
-            section.labelKey === null && !collapsed && "mt-1 border-t pt-1",
+            section.labelKey === null && sectionIndex > 0 && !collapsed && "mt-1 border-t pt-1",
           )}
         >
           {collapsed
-            ? (sectionIndex > 0 || section.labelKey === null) && (
-                <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
-              )
+            ? sectionIndex > 0 && <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
             : section.labelKey && (
                 <div
                   role="heading"
