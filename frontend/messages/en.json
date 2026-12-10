@@ -9468,13 +9468,13 @@
       "mattermostSetupManualHint": "Enter an existing bot token and server URL.",
       "mattermostSetupPlugin": "Use plugin",
       "mattermostSetupPluginHint": "Create and connect the bot from Mattermost.",
-      "mattermostPluginIntro": "Install the AgenticOS plugin on your own Mattermost server. No AgenticOS Bridge account is needed.",
+      "mattermostPluginIntro": "Install the T3OS plugin on your own Mattermost server. No T3OS Bridge account is needed.",
       "mattermostPluginInstall": "Download or build the plugin bundle, upload it in Mattermost → System Console → Plugin Management, and enable it.",
-      "mattermostPluginConfigure": "Set this AgenticOS instance’s HTTPS URL, your organization ID and a published agent ID in the plugin settings.",
+      "mattermostPluginConfigure": "Set this T3OS instance’s HTTPS URL, your organization ID and a published agent ID in the plugin settings.",
       "mattermostPluginConnect": "Run <command>/agenticos connect</command> in the target Mattermost channel and complete the private authorization dialog.",
       "mattermostPluginOrganization": "Organization ID: <code>{id}</code>",
       "mattermostPluginInstructions": "Plugin and installation instructions",
-      "mattermostPluginFinishHint": "After connecting in Mattermost, refresh the channels here. Each person must link their own AgenticOS account before chatting.",
+      "mattermostPluginFinishHint": "After connecting in Mattermost, refresh the channels here. Each person must link their own T3OS account before chatting.",
       "mattermostPluginRefresh": "Refresh channels"
     },
     "invitations": {
@@ -10546,9 +10546,9 @@
           "accountOptions": "Account options",
           "manageIntegrations": "Integrations",
           "credentialsSource": "Connection method",
-          "continueAgenticos": "Continue with AgenticOS",
+          "continueAgenticos": "Continue with T3OS",
           "ownCredentials": "Use your own credentials",
-          "bridgePrivacy": "Use the AgenticOS OAuth app. Tokens are exchanged through our bridge and stored in this deployment’s Vault. Your work data goes directly to the provider.",
+          "bridgePrivacy": "Use the T3OS OAuth app. Tokens are exchanged through our bridge and stored in this deployment’s Vault. Your work data goes directly to the provider.",
           "bridgeUnavailable": "Not available on this deployment yet.",
           "bridgeRequestAccess": "To request an access code, email <contact></contact>.",
           "ownCredentialsHelp": "Use your organization’s OAuth app.",
@@ -12428,13 +12428,13 @@
     "dropboxRedirectUri": "Redirect URI",
     "dropboxRedirectUriCopy": "Copy redirect URI",
     "dropboxRedirectUriHelp": "Add this address under OAuth 2, Redirect URIs in the Dropbox App Console, exactly as shown. Dropbox redirects only to an address registered there.",
-    "dropboxRedirectUriHttp": "Dropbox accepts an http address only for localhost. Serve AgenticOS over https, or paste a refresh token instead.",
+    "dropboxRedirectUriHttp": "Dropbox accepts an http address only for localhost. Serve T3OS over https, or paste a refresh token instead.",
     "dropboxRefused": "Dropbox refused the app key, the app secret or the authorization. Check them against the app's Settings tab in the Dropbox App Console.",
     "dropboxRefusedRetype": "Dropbox refused the app key, the app secret or the authorization. Check the app key and retype the app secret.",
     "dropboxUnreachable": "Dropbox could not be reached to finish the authorization. Start again.",
     "dropboxPreviousKept": "The earlier Dropbox authorization was left valid because another credential here uses it.",
-    "dropboxPreviousRevoking": "AgenticOS is asking Dropbox to revoke the earlier authorization. If Dropbox does not confirm it, this organization's admins are told to end it in Dropbox.",
-    "secretDeletedDropbox": "Secret deleted. Any agent using it fails at its next run. AgenticOS asks Dropbox to revoke this authorization unless another credential here uses it."
+    "dropboxPreviousRevoking": "T3OS is asking Dropbox to revoke the earlier authorization. If Dropbox does not confirm it, this organization's admins are told to end it in Dropbox.",
+    "secretDeletedDropbox": "Secret deleted. Any agent using it fails at its next run. T3OS asks Dropbox to revoke this authorization unless another credential here uses it."
   },
   "context": {
     "created": "Created {name}",
@@ -13464,7 +13464,7 @@
         "title": "You're all set",
         "body": "Everything here is in Settings when you want to change it."
       },
-      "onlyInApp": "This welcome belongs to the AgenticOS desktop app."
+      "onlyInApp": "This welcome belongs to the T3OS desktop app."
     },
     "readiness": {
       "title": "App readiness",
@@ -13869,7 +13869,7 @@
         "sandbox_connection_created": "A sandbox connection was created.",
         "sandbox_connection_deleted": "A sandbox connection was deleted.",
         "admin_user_email_confirmation": "An administrator changed whether a user's email address is confirmed.",
-        "secret_dropbox_revocation_failed": "Dropbox did not revoke an authorization AgenticOS stopped using. Disconnect the app under Connected apps in that Dropbox account."
+        "secret_dropbox_revocation_failed": "Dropbox did not revoke an authorization T3OS stopped using. Disconnect the app under Connected apps in that Dropbox account."
       },
       "securityEventOther": "A privileged action was recorded: {action}",
       "backgroundTaskPaused": "Background jobs of the kind {kind} are paused{scoped, select, yes { for {organization}} other {}}: {reason}. Resume them on the Background jobs page once the cause is fixed.",
@@ -18206,7 +18206,7 @@
   },
   "mcpConnect": {
     "title": "Connect an MCP client",
-    "why": "Use AgenticOS from Claude Code, Codex, Cursor or any MCP client.",
+    "why": "Use T3OS from Claude Code, Codex, Cursor or any MCP client.",
     "docs": "What the MCP server can do",
     "serverUrl": "Server URL",
     "client": "MCP client",
@@ -18224,7 +18224,7 @@
         "key": "Codex reads the key from AGENTICOS_API_KEY in its environment."
       },
       "claude-desktop": {
-        "browser": "In Claude (desktop or claude.ai), open Settings → Connectors → Add custom connector, name it AgenticOS and paste the server URL. Claude signs in through this console. The URL has to be reachable from the internet over HTTPS.",
+        "browser": "In Claude (desktop or claude.ai), open Settings → Connectors → Add custom connector, name it T3OS and paste the server URL. Claude signs in through this console. The URL has to be reachable from the internet over HTTPS.",
         "key": "Claude’s connectors always sign in through the browser, so an API key is not used here. Switch to “Through the browser”."
       },
       "cursor": {
@@ -21782,7 +21782,7 @@
     "loadFailed": "Could not load your coding accounts",
     "retry": "Try again",
     "localHelp": "In the Coding agent tool, choose Private cloud task with my account to use this profile. On this computer uses the local CLI sign-in and your approved folder instead; local credentials stay on your computer.",
-    "disconnectHelp": "Disconnect removes AgenticOS’s copy and stops its tasks. Revoke a ChatGPT grant at OpenAI from ChatGPT Settings. Scheduled and channel jobs do not use these accounts.",
+    "disconnectHelp": "Disconnect removes T3OS’s copy and stops its tasks. Revoke a ChatGPT grant at OpenAI from ChatGPT Settings. Scheduled and channel jobs do not use these accounts.",
     "personalAccount": "Personal account: {label}",
     "loading": "Loading your coding accounts…",
     "usage": {
@@ -21882,7 +21882,7 @@
       "devin": "Devin",
       "meta": "Meta AI"
     },
-    "localReturnHelp": "This sign-in returns to localhost on your computer, not to the AgenticOS website. A website cannot read that tab or display a page on that local port. The address bar still contains the result needed to finish connecting.",
+    "localReturnHelp": "This sign-in returns to localhost on your computer, not to the T3OS website. A website cannot read that tab or display a page on that local port. The address bar still contains the result needed to finish connecting.",
     "tableProvider": "Provider",
     "tableStatus": "Status",
     "tableActions": "Actions",
@@ -22104,7 +22104,7 @@
     "back": "Back to getting started",
     "connectTitle": "Connect AI and prepare your first task",
     "connectHint": "Choose a shared chat model or add an available provider. A consumer subscription does not automatically include API usage. Your provider sets the price.",
-    "localPrivacy": "Running AgenticOS on this computer keeps your organization's data local. A remote AI model still receives the material you send. Local models need a separately running compatible model server.",
+    "localPrivacy": "Running T3OS on this computer keeps your organization's data local. A remote AI model still receives the material you send. Local models need a separately running compatible model server.",
     "prepare": "Prepare a text assistant",
     "preparing": "Preparing…",
     "prepareHint": "Creates one shared text assistant with a $5 monthly agent limit, within the organization's budget. No model call, sandbox, computer permissions or external account is needed to prepare it. Your first task verifies the response.",
@@ -22188,7 +22188,7 @@
       "announcementTitle": "A first hello for your team?",
       "announcementGuide": "This is optional. A short welcome or a useful link will appear above the app. You can see the message below before saving it.",
       "welcomeMessage": "Team announcement",
-      "announcementPlaceholder": "Welcome! Start a conversation with AgenticOS, or ask your team for help.",
+      "announcementPlaceholder": "Welcome! Start a conversation with T3OS, or ask your team for help.",
       "livePreview": "Live preview",
       "announcementEmpty": "No announcement will be displayed.",
       "info": "Information",
@@ -22228,7 +22228,7 @@
         "task": "First task",
         "subscriptions": "Your subscriptions"
       },
-      "guideName": "AgenticOS",
+      "guideName": "T3OS",
       "advancedAccess": "Email domains, starting roles and account limits ↗",
       "announcementTone": "Announcement type",
       "advancedSafetyHint": "Choose when approval is required and how public links use live data.",
@@ -22247,7 +22247,7 @@
       "personalHint": "Your accounts are personal and stay yours. They do not replace the shared model for your organization."
     },
     "experience": {
-      "configureAgent": "Configure AgenticOS",
+      "configureAgent": "Configure T3OS",
       "designs": "Onboarding design",
       "variants": {
         "conversation": "Conversation",
@@ -22262,7 +22262,7 @@
       },
       "architectName": "Architect",
       "architectAside": "Helps you design agents and workflows.",
-      "agenticosName": "AgenticOS",
+      "agenticosName": "T3OS",
       "modelsTitle": "Choose what powers your work",
       "modelsGuide": "Already have a model or an API key? Use it here. You can also pick a model your workspace already has.",
       "modelsScope": "Your choice is remembered for your own new chats. Personal subscriptions stay yours; shared agent defaults are configured in the Builder.",
@@ -22271,13 +22271,13 @@
       "toolsHint": "Use the same connection catalog as the app: sign in to a service or add a custom server. Everything here is optional.",
       "toolsScope": "Connecting an account does not give every agent access to it. Bind its tools in the Builder, or ask Architect to help.",
       "launchTitle": "Meet your first teammates",
-      "launchGuide": "AgenticOS helps you get work done. Architect helps you build agents and workflows for the way your team works.",
+      "launchGuide": "T3OS helps you get work done. Architect helps you build agents and workflows for the way your team works.",
       "dailyPartner": "Your everyday agent",
       "builderPartner": "Your agent builder",
       "agenticosBody": "Research, write, work with documents and code. Start with a real task, then add the tools and knowledge it needs.",
       "architectBody": "Describe a process you want to improve. Architect helps you shape an agent or workflow, with instructions, tools and connections.",
-      "openAgent": "Start with AgenticOS",
-      "setupAgent": "Set up AgenticOS",
+      "openAgent": "Start with T3OS",
+      "setupAgent": "Set up T3OS",
       "openArchitect": "Build with Architect",
       "agentUnavailable": "Your workspace has not made this agent available yet. Ask an administrator to set it up.",
       "architectUnavailable": "Architect is disabled, needs a model, or is not available to your account. Your administrator can configure it in workspace settings.",
@@ -22380,15 +22380,15 @@
         "hours": "Working hours"
       },
       "chat": {
-        "agent": "AgenticOS",
+        "agent": "T3OS",
         "company": "Now your company: what is it called?",
         "language": "First: which language should we use?",
         "role": "Last question: what will you mostly do here?",
         "ai": "Next, the important part: how should your agents reach a model?",
         "tools": "Should your agents reach any tools, like GitHub, Linear or Notion? This one is optional.",
-        "task": "That's everything, thank you. AgenticOS is waiting for you in the chat.",
+        "task": "That's everything, thank you. T3OS is waiting for you in the chat.",
         "skipped": "Skipped for now",
-        "typing": "AgenticOS is typing",
+        "typing": "T3OS is typing",
         "access": "Thanks. Who should be able to create an account here?",
         "mfa": "Should everyone sign in with a second step, like an authenticator app?",
         "landing": "Where should new people start when they join?",
@@ -22403,7 +22403,7 @@
       },
       "composer": {
         "choose": "Choose an answer above",
-        "waiting": "AgenticOS is typing…"
+        "waiting": "T3OS is typing…"
       },
       "usage": {
         "hint": "Just yourself skips the company's name, the sign-up rules and the invitations. You can add a company later.",
@@ -22477,8 +22477,8 @@
         "later": "Who can join, two-step verification, budget and branding wait on the dashboard’s Finish setup list.",
         "laterTeam": "Two-step verification and the budget wait on the dashboard’s Finish setup list.",
         "invitationOnly": "New accounts join by invitation until you change it there.",
-        "preparing": "Preparing AgenticOS…",
-        "noModel": "One thing is missing: no AI model is connected yet, so AgenticOS can't answer. The chat shows how to connect one: your own subscription, a provider key or a local model.",
+        "preparing": "Preparing T3OS…",
+        "noModel": "One thing is missing: no AI model is connected yet, so T3OS can't answer. The chat shows how to connect one: your own subscription, a provider key or a local model.",
         "ownModel": "Your {model} subscription answers your own chats. Teammates' agents need a shared model; add one from Finish setup on the dashboard.",
         "failed": "Something went wrong: {reason}",
         "openChat": "Go to the chat"
@@ -32916,7 +32916,7 @@
       "hideModels": "Hide Models",
       "hideFirstTask": "Hide First task",
       "defaultModel": "Default chat model",
-      "defaultModelHint": "Used for the AgenticOS starter when it has no published model.",
+      "defaultModelHint": "Used for the T3OS starter when it has no published model.",
       "useAgentModel": "Use the starter's model",
       "startAgent": "Open chat with",
       "startAgentHint": "Members open this agent if they have access to it.",
