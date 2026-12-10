@@ -4,6 +4,8 @@ The caller authenticates the bridge before invoking these methods. Every callbac
 then revalidates the live organization, membership, account and generation.
 """
 
+import hashlib
+import hmac
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -143,19 +145,47 @@ class WhatsAppPersonalBridgeService:
         qr: str | None = None,
         self_jid: str | None = None,
         error_code: str | None = None,
+        *,
+        qr_seq: int | None = None,
+        qr_expires_at: int | None = None,
     ) -> None:
         account = await self._account(account_id, generation)
         if state not in {"pairing", "authenticated", "disconnected", "error"}:
             raise BadRequestError(message="Invalid bridge status")
         if state == "pairing":
-            if not qr or len(qr.encode()) > 8192 or self_jid is not None or error_code is not None:
+            if (not qr or len(qr.encode()) > 8192 or self_jid is not None or error_code is not None
+                    or type(qr_seq) is not int or not 1 <= qr_seq <= 9007199254740991
+                    or type(qr_expires_at) is not int):
                 raise BadRequestError(message="Invalid bridge status")
-            account.pairing_qr_encrypted = seal(
-                qr, scope=_scope(account), key_version=account.secret_key_version
-            ).ciphertext
-            account.pairing_qr_expires_at = datetime.now(UTC) + timedelta(seconds=60)
+            if account.state != "pairing" or account.pairing_qr_guard_ready is not True:
+                raise AuthorizationError(message="Bridge account is not authorized")
+            digest = hashlib.sha256(qr.encode()).hexdigest()
+            if qr_seq < account.pairing_qr_sequence:
+                return
+            if qr_seq == account.pairing_qr_sequence:
+                if account.pairing_qr_digest and hmac.compare_digest(account.pairing_qr_digest, digest):
+                    return
+                raise AuthorizationError(message="Bridge pairing sequence conflict")
+            try:
+                expiry = datetime.fromtimestamp(qr_expires_at, UTC)
+            except (OverflowError, OSError, ValueError):
+                raise BadRequestError(message="Invalid bridge status") from None
+            now = datetime.now(UTC)
+            if expiry > now + timedelta(seconds=20):
+                raise BadRequestError(message="Invalid bridge status")
+            account.pairing_qr_sequence = qr_seq
+            account.pairing_qr_digest = digest
+            if expiry <= now:
+                account.pairing_qr_encrypted = None
+                account.pairing_qr_expires_at = None
+            else:
+                account.pairing_qr_encrypted = seal(
+                    qr, scope=_scope(account), key_version=account.secret_key_version
+                ).ciphertext
+                account.pairing_qr_expires_at = expiry
         else:
-            if qr is not None or (state != "authenticated" and self_jid is not None):
+            if (qr is not None or qr_seq is not None or qr_expires_at is not None
+                    or (state != "authenticated" and self_jid is not None)):
                 raise BadRequestError(message="Invalid bridge status")
             if state == "authenticated" and (not self_jid or not _JID.fullmatch(self_jid)):
                 raise BadRequestError(message="Invalid bridge status")

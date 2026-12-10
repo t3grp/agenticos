@@ -10,6 +10,8 @@ from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import (
+    Boolean,
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
@@ -87,6 +89,14 @@ class WhatsAppPersonalAccount(Base, TimestampMixin):
     pairing_qr_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     pairing_qr_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # Legacy attempts cannot prove which QR values were already served.
+    pairing_qr_guard_ready: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    pairing_qr_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pairing_qr_sequence: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
     )
     # Callers must store the vault's active key version; there is no safe
     # implicit version after a staged key rotation.

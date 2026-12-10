@@ -117,13 +117,17 @@ class WhatsAppPersonalLinkingService:
                 return self._status_read(available, state, cleanup, None)
             valid_qr = (
                 account.pairing_qr_expires_at
-                if account.pairing_qr_encrypted is not None
+                if account.pairing_qr_guard_ready is True
+                and account.pairing_qr_encrypted is not None
                 and account.pairing_qr_expires_at is not None
                 and account.pairing_qr_expires_at > datetime.now(UTC)
                 else None
             )
             if account.state == "pairing":
-                state = "pairing" if available and valid_qr is not None else "starting"
+                if account.pairing_qr_guard_ready is not True:
+                    state = "failed"
+                else:
+                    state = "pairing" if available and account.pairing_qr_sequence > 0 else "starting"
             elif account.state == "authenticated":
                 state = "linked"
             else:
@@ -220,14 +224,16 @@ class WhatsAppPersonalLinkingService:
         """Read an unexpired QR once, only while both live gates remain enabled."""
         from app.schemas.whatsapp_personal import WhatsAppPersonalQr
 
-        user_id, org_enabled = await self._owner(ctx)
+        user_id, org_enabled = await self._owner(ctx, lock=True)
         if not org_enabled or not available_for_start():
             raise AuthorizationError(message="Personal WhatsApp pairing is unavailable")
         account = await cleanup_repo.owner_account(
-            self.db, organization_id=ctx.organization_id, user_id=user_id
+            self.db, organization_id=ctx.organization_id, user_id=user_id, for_update=True
         )
         if (
             account is None
+            or account.pairing_qr_guard_ready is not True
+            or account.pairing_qr_digest is None
             or account.state != "pairing"
             or account.pairing_qr_encrypted is None
             or account.pairing_qr_expires_at is None
@@ -239,7 +245,10 @@ class WhatsAppPersonalLinkingService:
             scope=_account_scope(account),
             key_version=account.secret_key_version,
         )
-        return WhatsAppPersonalQr(qr_code=qr, expires_at=account.pairing_qr_expires_at)
+        expires_at = account.pairing_qr_expires_at
+        account.pairing_qr_encrypted = None
+        account.pairing_qr_expires_at = None
+        return WhatsAppPersonalQr(qr_code=qr, expires_at=expires_at)
 
     async def unlink(self, ctx: AuthContext):
         from app.schemas.whatsapp_personal import WhatsAppPersonalUnlinkAccepted
@@ -438,7 +447,13 @@ class WhatsAppPersonalLinkingService:
                     existing.secret_key_version = account.secret_key_version
                 existing.status = "pending"
                 existing.last_error_code = None
-                existing.next_attempt_at = datetime.now(UTC)
+                now = datetime.now(UTC)
+                existing.next_attempt_at = max(
+                    now,
+                    existing.start_lease_until + _START_QUIET
+                    if existing.start_lease_until is not None
+                    else now,
+                )
                 existing.expires_at = max(existing.expires_at, datetime.now(UTC) + _AUTH_RETENTION)
                 await self._queue_stop(existing)
                 return existing
@@ -764,7 +779,9 @@ class WhatsAppPersonalCleanupService:
                 await self._drop_account_rows(db, cleanup, account)
                 await db.delete(cleanup)
                 return
-            cleanup.status = "failed"
+            # A missing closure proof is still pending, not a completed or
+            # manually resolvable cleanup. Keep the encrypted snapshot for retry.
+            cleanup.status = "failed" if locally_closed else "pending"
             cleanup.last_error_code = error_code
 
     async def sweep(self) -> int:

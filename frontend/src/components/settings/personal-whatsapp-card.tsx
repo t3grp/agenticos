@@ -110,6 +110,7 @@ export function PersonalWhatsAppCard() {
               expired={card.qrExpired}
               loading={card.qrLoading}
               error={card.qrError}
+              codeAvailable={status.qr_expires_at !== null}
               onGetQr={() => void card.getQr()}
             />
           )}
@@ -132,6 +133,11 @@ export function PersonalWhatsAppCard() {
             <p role="alert" className="text-destructive text-sm">
               {card.actionError}
             </p>
+          )}
+          {state === "unlink_pending" && (
+            <Button variant="outline" onClick={() => void card.unlink()} disabled={personal.isUnlinking}>
+              {t("retryUnlink")}
+            </Button>
           )}
           {card.actionError &&
             state !== "unlinked" &&

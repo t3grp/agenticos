@@ -10,7 +10,7 @@
 
 # The optional Tailscale runtime is a userspace child process, with no host TUN
 # device or privileged container. Its version is pinned by go.mod/go.sum.
-FROM golang:1.27.4-bookworm AS tailscale-broker
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS tailscale-broker
 ARG TARGETOS
 ARG TARGETARCH
 ENV CGO_ENABLED=0
@@ -26,14 +26,14 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go run ./tools/... -goos ${TARGETOS} -goarch ${TARGETARCH} -tags ts_omit_webclient -output /out/licenses
 
 # Python build stage
-FROM python:3.15-slim AS builder
+FROM python:3.15-slim@sha256:41ffdbb4535cfbbf0217721cee1e491b961b3e72f2bd53b5504317a11f3ad381 AS builder
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 
 # Install uv
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+COPY --from=ghcr.io/astral-sh/uv:latest@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1
 ENV UV_LINK_MODE=copy
 
@@ -83,7 +83,7 @@ RUN python -m compileall -q -j 0 app cli alembic
 
 
 # Runtime stage
-FROM python:3.15-slim
+FROM python:3.15-slim@sha256:41ffdbb4535cfbbf0217721cee1e491b961b3e72f2bd53b5504317a11f3ad381
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -141,7 +141,7 @@ COPY frontend/licenses/texts /app/licenses/texts
 
 # CLIProxyAPI (MIT), which the `subscription-gateway` service runs once per person
 # for subscription accounts (docs/models.md). Pinned; a static Go binary.
-COPY --from=eceasy/cli-proxy-api:v8.0.80 /CLIProxyAPI/CLIProxyAPI /usr/local/bin/cliproxyapi
+COPY --from=eceasy/cli-proxy-api:v8.0.80@sha256:0695ae8721d623ed31179369fc7127d469f10a14a37a49c366e82a16383662f8 /CLIProxyAPI/CLIProxyAPI /usr/local/bin/cliproxyapi
 
 # Add venv to path
 ENV PATH="/app/.venv/bin:$PATH"

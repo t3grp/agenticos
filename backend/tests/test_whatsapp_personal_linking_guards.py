@@ -182,6 +182,32 @@ async def test_qr_route_disables_caching(monkeypatch):
     assert response.headers["Cache-Control"] == "no-store"
 
 
+async def test_qr_is_consumed_under_account_lock(monkeypatch):
+    ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner")
+    expires_at = datetime.now(UTC) + timedelta(seconds=30)
+    account = SimpleNamespace(
+        state="pairing", pairing_qr_encrypted="synthetic", pairing_qr_expires_at=expires_at,
+        secret_key_version=1, pairing_qr_guard_ready=True, pairing_qr_digest="digest",
+    )
+    service = linking.WhatsAppPersonalLinkingService(AsyncMock())
+    service._owner = AsyncMock(return_value=(ctx.user_id, True))
+    lookup = AsyncMock(return_value=account)
+    monkeypatch.setattr(linking.cleanup_repo, "owner_account", lookup)
+    monkeypatch.setattr(linking, "available_for_start", lambda: True)
+    monkeypatch.setattr(linking, "_account_scope", lambda _: "synthetic")
+    monkeypatch.setattr(linking, "unseal", lambda *args, **kwargs: "opaque-qr")
+
+    result = await service.qr(ctx)
+    assert result.qr_code == "opaque-qr"
+    assert result.expires_at == expires_at
+    assert account.pairing_qr_encrypted is None
+    assert account.pairing_qr_expires_at is None
+    service._owner.assert_awaited_with(ctx, lock=True)
+    assert lookup.await_args.kwargs["for_update"] is True
+    with pytest.raises(ConflictError):
+        await service.qr(ctx)
+
+
 async def test_sweep_filters_disconnected_accounts_before_limit():
     db = AsyncMock()
     result = SimpleNamespace(scalars=lambda: SimpleNamespace(all=list))

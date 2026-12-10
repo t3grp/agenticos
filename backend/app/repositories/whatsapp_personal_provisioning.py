@@ -63,6 +63,7 @@ async def create_pair(
         consent_version=consent_version,
         secret_key_version=secret_key_version,
         state="pairing",
+        pairing_qr_guard_ready=True,
     )
     bot = ChannelBot(
         id=account_id,

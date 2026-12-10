@@ -8,6 +8,7 @@ interface PersonalWhatsAppPairingProps {
   expired: boolean;
   loading: boolean;
   error: boolean;
+  codeAvailable: boolean;
   onGetQr: () => void;
 }
 
@@ -17,6 +18,7 @@ export function PersonalWhatsAppPairing({
   expired,
   loading,
   error,
+  codeAvailable,
   onGetQr,
 }: PersonalWhatsAppPairingProps) {
   const t = useTranslations("pages.settings.personalWhatsApp");
@@ -43,6 +45,8 @@ export function PersonalWhatsAppPairing({
             <p role="status" className="text-sm">
               {t("qrExpired")}
             </p>
+          ) : !codeAvailable ? (
+            <p role="status" className="text-sm">{t("qrWaiting")}</p>
           ) : null}
           {error && (
             <p role="alert" className="text-destructive text-sm">
@@ -50,7 +54,7 @@ export function PersonalWhatsAppPairing({
             </p>
           )}
           {!live && (
-            <Button onClick={onGetQr} disabled={loading}>
+            <Button onClick={onGetQr} disabled={loading || !codeAvailable}>
               {loading ? t("loadingQr") : expired ? t("refreshQr") : t("showQr")}
             </Button>
           )}

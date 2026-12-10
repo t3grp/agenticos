@@ -1,6 +1,6 @@
 """The internal bridge must authenticate before accessing owner-bound state."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid4
@@ -28,14 +28,23 @@ async def client(mock_db_session, monkeypatch):
     from app.api.routes.v1 import _whatsapp_personal_bridge_transport as transport
     from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeClient
     from app.db.session import get_db_session
+    from app.services import whatsapp_bridge_control as control_service
     from app.services import whatsapp_bridge_owner as owner_service
+    from app.services.whatsapp_bridge_receipt import get_receipt_session_factory
     from app.whatsapp_private import app
 
     owner = SimpleNamespace(boot_id=uuid4())
     monkeypatch.setattr(transport, "_BOOT_REGISTRY_FENCING_READY", True)
     monkeypatch.setattr(owner_service.whatsapp_bridge_owner, "lock", AsyncMock(return_value=owner))
-    monkeypatch.setattr(
-        owner_service.whatsapp_bridge_request, "reserve", AsyncMock(return_value=True)
+    # Unit routes stub receipt persistence; never enter a real database factory.
+    monkeypatch.setattr(owner_service, "reserve_receipt", AsyncMock(return_value=True))
+    monkeypatch.setattr(control_service, "reserve_receipt", AsyncMock(return_value=True))
+
+    def forbidden_receipt_factory():
+        raise AssertionError("unit fixture must not open a receipt database")
+
+    monkeypatch.setitem(
+        app.dependency_overrides, get_receipt_session_factory, lambda: forbidden_receipt_factory
     )
     monkeypatch.setitem(app.dependency_overrides, get_db_session, lambda: mock_db_session)
 
@@ -121,6 +130,8 @@ def account() -> WhatsAppPersonalAccount:
         consent_version="synthetic-test-v1",
         secret_key_version=1,
         state="pairing",
+        pairing_qr_guard_ready=True,
+        pairing_qr_sequence=0,
     )
 
 
@@ -238,10 +249,19 @@ async def test_pairing_status_requires_qr_and_seals_it_to_owner(
     with pytest.raises(BadRequestError):
         await service.status(account.id, account.authorization_generation, "pairing")
     seal.assert_not_called()
-    await service.status(account.id, account.authorization_generation, "pairing", qr="synthetic-qr")
+    expiry = int((datetime.now(UTC) + timedelta(seconds=15)).timestamp())
+    await service.status(account.id, account.authorization_generation, "pairing", qr="synthetic-qr", qr_seq=1, qr_expires_at=expiry)
     assert account.pairing_qr_encrypted == "sealed-qr"
     assert account.pairing_qr_expires_at is not None
     assert seal.call_args.kwargs["scope"] == bridge._scope(account)
+
+    # A retry cannot reissue a consumed QR; a new sequence can rotate it.
+    account.pairing_qr_encrypted = None
+    account.pairing_qr_expires_at = None
+    await service.status(account.id, account.authorization_generation, "pairing", qr="synthetic-qr", qr_seq=1, qr_expires_at=expiry)
+    assert account.pairing_qr_encrypted is None
+    await service.status(account.id, account.authorization_generation, "pairing", qr="other-qr", qr_seq=2, qr_expires_at=expiry)
+    assert account.pairing_qr_encrypted == "sealed-qr"
 
 
 async def test_sessions_require_auth_and_are_not_cacheable(
