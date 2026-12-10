@@ -34,6 +34,9 @@ _EVENTS_BEFORE = (
 # The channel-binding events joined the vocabulary after this revision (0379),
 # so a downgrade-then-upgrade of this revision alone must still restore them:
 # the test reads the schema from the models, which already carry them.
+# The same holds for the reporting and workflow-input events (0427, 0428):
+# `content_reported` and `workflow_input_requested` joined after this revision,
+# and a lone cycle of it must restore them too.
 _EVENTS_AFTER = (
     "'budget_exceeded', 'approval_requested', 'approval_expired', 'run_completed', "
     "'run_failed', 'ingestion_completed', 'ingestion_failed', 'usage_report', "
@@ -46,7 +49,8 @@ _EVENTS_AFTER = (
     "'capability_requested', 'suggestion', 'finding', 'improvement_finished', "
     "'eval_suite_reevaluated', 'eval_run_finished', 'case_generation_finished', "
     "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned', "
-    "'channel_binding_requested', 'channel_binding_decided'"
+    "'channel_binding_requested', 'channel_binding_decided', "
+    "'content_reported', 'workflow_input_requested'"
 )
 # The names the naming convention gave these two checks. The convention puts
 # the table in front of the model's own `ck_...` name and SQLAlchemy hashes a
@@ -199,9 +203,11 @@ def downgrade() -> None:
             "parent_submission_id IS NOT NULL OR dispatch <> 'explicit') OR "
             "EXISTS (SELECT 1 FROM messages WHERE room_mentions <> '[]'::jsonb) OR "
             "EXISTS (SELECT 1 FROM notifications WHERE "
-            "event_type IN ('room_mention', 'room_thread_reply')) OR "
+            "event_type IN ('room_mention', 'room_thread_reply', 'content_reported', "
+            "'workflow_input_requested')) OR "
             "EXISTS (SELECT 1 FROM notification_preferences WHERE "
-            "event_type IN ('room_mention', 'room_thread_reply'))"
+            "event_type IN ('room_mention', 'room_thread_reply', 'content_reported', "
+            "'workflow_input_requested'))"
         )
     )
     if used:
