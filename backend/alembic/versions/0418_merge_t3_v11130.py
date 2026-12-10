@@ -8,6 +8,13 @@ The models keep the union of both sides, so this merge revision rewrites both
 CHECKs to the union after the upstream revisions run, keeping the database
 and the models in agreement.
 
+The `content_reported` and `workflow_input_requested` event types joined
+after this revision (0427, 0428) and are carried in the union below, in the
+models' order: this revision runs after both in upgrade order, so without
+them a fresh upgrade to head would end with a CHECK narrower than the
+models' (the same staleness `0350_room_mention_requests` guards against
+for its own cycle).
+
 A deployment whose rows already hold a fork value still fails earlier, at
 0414_merge_native_channels, because Postgres validates a new CHECK against
 existing rows: delete or convert `room_mention`, `room_thread_reply`,
@@ -43,7 +50,8 @@ _EVENT_TYPES = (
     "'capability_requested', 'suggestion', 'finding', 'improvement_finished', "
     "'eval_suite_reevaluated', 'eval_run_finished', 'case_generation_finished', "
     "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned', "
-    "'channel_binding_requested', 'channel_binding_decided'"
+    "'channel_binding_requested', 'channel_binding_decided', "
+    "'content_reported', 'workflow_input_requested'"
 )
 
 # Upstream's 0414 list: the union above without the fork's event types.
