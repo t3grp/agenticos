@@ -21,6 +21,14 @@ interface SidebarState {
    */
   isCollapsed: boolean;
   toggleCollapsed: () => void;
+  /**
+   * Whether somebody widened the navigation on the chat in a window where the
+   * chat starts it as icons. Kept apart from `isCollapsed`: the chat's default
+   * is about room for a transcript, and widening it there says nothing about
+   * the other pages.
+   */
+  chatNavigationExpanded: boolean;
+  toggleChatNavigation: () => void;
 }
 
 export const useSidebarStore = create<SidebarState>()(
@@ -32,6 +40,9 @@ export const useSidebarStore = create<SidebarState>()(
       toggle: () => set((state) => ({ isOpen: !state.isOpen })),
       isCollapsed: false,
       toggleCollapsed: () => set((state) => ({ isCollapsed: !state.isCollapsed })),
+      chatNavigationExpanded: false,
+      toggleChatNavigation: () =>
+        set((state) => ({ chatNavigationExpanded: !state.chatNavigationExpanded })),
     }),
     {
       name: "agenticos.sidebar",
@@ -39,6 +50,7 @@ export const useSidebarStore = create<SidebarState>()(
       // open a drawer over the page somebody just loaded.
       partialize: (state) => ({
         isCollapsed: state.isCollapsed,
+        chatNavigationExpanded: state.chatNavigationExpanded,
       }),
     },
   ),

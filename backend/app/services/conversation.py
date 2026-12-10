@@ -291,10 +291,38 @@ def _tool_history_note(row: Message, replayed: Collection[str] = ()) -> str:
     )
 
 
+def _human_inputs(row: Message) -> list[str]:
+    """What the person said inside an assistant turn - steers and answers - in order."""
+    if row.guardrail_refused:
+        return []
+    answered = _answered_questions(row)
+    said: list[str] = []
+    for part in row.parts or []:
+        kind = part.get("type")
+        if kind == "steer" and isinstance(text := part.get("text"), str):
+            said.append(f"{STEER_PREFIX}\n\n{text}")
+        elif (
+            kind == "ask_user"
+            and isinstance(question := part.get("question"), str)
+            and isinstance(answer := part.get("answer"), str)
+            and answer.strip()
+        ):
+            said.append(f"Question: {question}\nAnswer: {answer}")
+        elif (
+            kind == "tool"
+            and isinstance(call_id := part.get("tool_call_id"), str)
+            and call_id in answered
+        ):
+            said.extend(answered.pop(call_id))
+    said.extend(text for lines in answered.values() for text in lines)
+    return said
+
+
 def _as_history(
     rows: Sequence[Message],
     exclude_message_id: UUID | None,
     spoken: dict[UUID, str] | None = None,
+    voices: dict[UUID, str] | None = None,
 ) -> list[HistoryMessage]:
     """Transcript rows as the replayer wants them, minus the turn being answered.
 
@@ -304,11 +332,20 @@ def _as_history(
     and what it answers - see `ConversationService._spoken`. A prompt of a turn
     a guardrail stopped reads as `REFUSED_TURN`, with nothing its files added
     (#2578). A refused assistant's text and parts are omitted entirely.
+    Another agent's answer reads as `voices` gives it - see
+    `ConversationService._voices` - and never with its tool calls.
     """
     spoken = spoken or {}
+    voices = voices or {}
     history: list[HistoryMessage] = []
     for row in rows:
         if row.id == exclude_message_id or (row.role == "assistant" and row.guardrail_refused):
+            continue
+        if (voice := voices.get(row.id)) is not None:
+            # What the person told that agent - a steer, an answer - is theirs and
+            # stays in the thread; only the agent's own calls are left out.
+            history.extend({"role": "user", "content": text} for text in _human_inputs(row))
+            history.append({"role": "user", "content": voice})
             continue
         # Rebuild the assistant's spoken sequence around human answers, instead
         # of moving every answer before the text that originally asked for it.
@@ -521,6 +558,7 @@ class ConversationService:
         room_request_id: UUID | None = None,
         thread_root_message_id: UUID | None = None,
         snapshot: bool = False,
+        answering_agent_id: UUID | None = None,
     ) -> ModelHistory:
         """The thread as the model should read it, summary included.
 
@@ -553,6 +591,10 @@ class ConversationService:
         `snapshot` captures a top-level history through its current last ordinal.
         It is for idle maintenance only: the caller can fence every model request
         and the eventual summary write against any later transcript change.
+
+        `answering_agent_id` is the agent about to answer. In a chat several
+        agents take part in, what the others said reads as theirs, by name, rather
+        than as this agent's own earlier answers - see `_voices`.
         """
         if room_request_id is not None and room_request_message_id is None:
             raise BadRequestError(message="A room request needs its original message boundary")
@@ -659,6 +701,7 @@ class ConversationService:
                 exclude_message_id,
                 conversation,
                 before_message_id,
+                answering_agent_id,
                 through_ordinal=through_ordinal,
             )
         try:
@@ -679,9 +722,10 @@ class ConversationService:
                 # the most recent `limit`, and dropping the tail keeps its prefix.
                 since = [row for row in since if row.ordinal < before_ordinal]
             spoken = await self._spoken(since, conversation)
+            voices = await self._voices(since, conversation, answering_agent_id)
             tail = await self._restore_capability_loads(
-                build_message_history(_as_history(since, exclude_message_id, spoken)),
-                since,
+                build_message_history(_as_history(since, exclude_message_id, spoken, voices)),
+                [row for row in since if row.id not in voices],
                 exclude_message_id,
             )
             # Bound stored references, not their expanded bytes. Restoring a valid
@@ -714,6 +758,7 @@ class ConversationService:
                 exclude_message_id,
                 conversation,
                 before_message_id,
+                answering_agent_id,
                 through_ordinal=through_ordinal,
             )
         return ModelHistory(
@@ -726,6 +771,7 @@ class ConversationService:
                 exclude_message_id=exclude_message_id,
                 before_message_id=before_message_id,
                 snapshot=snapshot,
+                answering_agent_id=answering_agent_id,
             ),
             frontier=HistoryCheckpointFrontier(
                 summary_ordinal=conversation.summary_ordinal,
@@ -755,6 +801,7 @@ class ConversationService:
             public_transcript_only=True,
             before_message_id=history.source.before_message_id,
             snapshot=history.source.snapshot,
+            answering_agent_id=history.source.answering_agent_id,
         )
         visible.extend_public_context(history.public_context)
         return visible
@@ -780,6 +827,7 @@ class ConversationService:
         exclude_message_id: UUID | None,
         conversation: Conversation | None,
         before_message_id: UUID | None = None,
+        answering_agent_id: UUID | None = None,
         *,
         through_ordinal: int | None = None,
     ) -> ModelHistory:
@@ -808,10 +856,13 @@ class ConversationService:
                 through_ordinal=through_ordinal,
             )
         spoken = await self._spoken(rows, conversation)
-        history = build_message_history(_as_history(rows, exclude_message_id, spoken))
+        voices = await self._voices(rows, conversation, answering_agent_id)
+        history = build_message_history(_as_history(rows, exclude_message_id, spoken, voices))
         return ModelHistory(
             bounded_model_history(
-                await self._restore_capability_loads(history, rows, exclude_message_id)
+                await self._restore_capability_loads(
+                    history, [row for row in rows if row.id not in voices], exclude_message_id
+                )
             ),
             revision=None if conversation is None else conversation.guardrail_revision,
             frontier=None
@@ -874,6 +925,48 @@ class ConversationService:
     async def model_text(self, message: Message, conversation: Conversation) -> str:
         """How one person's turn reads to the model - see :meth:`_spoken`."""
         return (await self._spoken([message], conversation)).get(message.id, message.content)
+
+    async def _voices(
+        self,
+        rows: Sequence[Message],
+        conversation: Conversation | None,
+        answering_agent_id: UUID | None,
+    ) -> dict[UUID, str]:
+        """Other agents' answers, as the agent about to answer reads them.
+
+        Several agents may take part in one chat. Replayed as the model's own
+        turns, another agent's answer is something this agent believes it said,
+        and it answers for the wrong one. So each reads as a turn in the room
+        labelled with its author's name - the words only: its tool calls and
+        their results are that agent's, and stay out of this one's history.
+        """
+        if answering_agent_id is None or conversation is None:
+            return {}
+        others = [
+            row
+            for row in rows
+            if row.role == "assistant"
+            and row.agent_id is not None
+            and row.agent_id != answering_agent_id
+        ]
+        if not others:
+            return {}
+        agents = await agent_repo.get_many(
+            self.db,
+            list({row.agent_id for row in others if row.agent_id is not None}),
+            organization_id=conversation.organization_id,
+        )
+        voices: dict[UUID, str] = {}
+        for row in others:
+            agent = agents.get(row.agent_id) if row.agent_id is not None else None
+            name = agent.name if agent is not None else "Another agent"
+            said = _said(row)
+            # Kept as a blank when it said nothing, so its tool calls are still
+            # left out rather than replayed as this agent's.
+            voices[row.id] = (
+                f"[{name}, another agent in this chat, said:]\n{said}" if said.strip() else ""
+            )
+        return voices
 
     async def _spoken(
         self,

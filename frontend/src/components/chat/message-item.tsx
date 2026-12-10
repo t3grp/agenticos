@@ -41,6 +41,7 @@ import { useChatStore, useFilePreviewStore, useWorkingStore } from "@/stores";
 import { useMcpToolServers } from "@/hooks";
 import { useInChatScope } from "@/stores/chat-scope-context";
 import { useSourcesPanelStore } from "@/stores/sources-panel-store";
+import { AnswerContext } from "./answer-context";
 import {
   Bot,
   CornerUpLeft,
@@ -457,14 +458,18 @@ export const MessageItem = memo(function MessageItem({
         {message.replyTo && !isUser && (
           <ReplyQuote reply={message.replyTo} agents={agents} align={isUser ? "end" : "start"} />
         )}
-        <MessageBody
-          message={message}
-          isUser={isUser}
-          mcpServers={mcpServers}
-          agents={agents}
-          endsTurn={endsTurn}
-          onCiteClick={onCiteClick}
-        />
+        <AnswerContext
+          value={isUser ? null : { messageId: message.id, sources, cite: onCiteClick }}
+        >
+          <MessageBody
+            message={message}
+            isUser={isUser}
+            mcpServers={mcpServers}
+            agents={agents}
+            endsTurn={endsTurn}
+            onCiteClick={onCiteClick}
+          />
+        </AnswerContext>
 
         {roomReactionsEnabled &&
           !threadRootPreview &&

@@ -444,6 +444,7 @@ async def create(
     project_id: UUID | None = None,
     conversation_mode: str = "continue",
     source_id: UUID | None = None,
+    event_prompt_template: bool = False,
 ) -> AgentTrigger:
     trigger = AgentTrigger(
         project_id=project_id,
@@ -454,6 +455,7 @@ async def create(
         agent_id=agent_id,
         created_by_user_id=created_by_user_id,
         prompt=prompt,
+        event_prompt_template=event_prompt_template,
         source_id=source_id,
         name=name,
         trigger_type=trigger_type,

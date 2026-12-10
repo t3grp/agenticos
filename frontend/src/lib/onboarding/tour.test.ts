@@ -92,6 +92,7 @@ const BUILDER_STEPS = [
   "agent-skills",
   "agent-limits",
   "agent-availability",
+  "agent-background",
   "agent-evals",
   "agent-eval-suites",
   "agent-gaps",
@@ -300,6 +301,7 @@ describe("visibleTourSteps", () => {
       "agent-skills",
       "agent-limits",
       "agent-availability",
+      "agent-background",
       "agent-history",
       "agent-failure-learning",
       "agent-publish",
@@ -328,6 +330,7 @@ describe("visibleTourSteps", () => {
       "agent-skills",
       "agent-limits",
       "agent-availability",
+      "agent-background",
       "agent-history",
       "agent-failure-learning",
       "kb-documents",
@@ -824,6 +827,7 @@ describe("the Routines page", () => {
       "routine-access",
       "routines-create",
       "routine-advanced",
+      "routine-event-prompt",
     ]);
   });
 });

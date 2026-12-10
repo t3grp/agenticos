@@ -14,7 +14,15 @@ produced.
 
 import uuid
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -57,6 +65,12 @@ class WorkflowFile(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint(
             "organization_id", "workflow_run_id", "id", name="uq_workflow_files_org_run_id"
+        ),
+        # A retention delete of the parent finds these rows through it.
+        Index(
+            "ix_workflow_files_producing_node_run_id",
+            "producing_node_run_id",
+            postgresql_where=text("producing_node_run_id IS NOT NULL"),
         ),
         CheckConstraint("byte_size >= 0", name="ck_workflow_file_byte_size"),
         # The organization's stored-bytes quota sums `byte_size` on every save, under

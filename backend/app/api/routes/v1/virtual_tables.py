@@ -88,7 +88,7 @@ from app.schemas.virtual_table import (
     TableUpdate,
 )
 from app.schemas.virtual_table_relation import BacklinkQuery
-from app.services.virtual_tables.media import MAX_IMAGE_BYTES
+from app.services.virtual_tables.media import MAX_IMAGE_BYTES, media_url
 
 router = APIRouter(dependencies=[PUBLIC])
 
@@ -613,7 +613,7 @@ async def upload_table_image(
     media = await service.upload_image(ctx, table_id, data)
     return TableImageRead(
         id=media.id,
-        url=f"/api/tables/{table_id}/media/{media.id}?organization_id={ctx.organization_id}",
+        url=media_url(organization_id=ctx.organization_id, table_id=table_id, media_id=media.id),
     )
 
 

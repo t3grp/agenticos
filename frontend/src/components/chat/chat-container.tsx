@@ -50,6 +50,7 @@ import { RoomThreadContextPanel } from "./room-thread-context-panel";
 import { useRoomRequests, useRoomSync } from "@/hooks/use-room";
 import { TypingIndicator } from "./typing-indicator";
 import { usePeopleMentions } from "@/hooks/use-people-mentions";
+import { useChatParticipants } from "@/hooks/use-chat-participants";
 import { useProjectMentions } from "@/hooks/use-project-mentions";
 import type { PageComment } from "./browser-comment";
 import {
@@ -61,6 +62,7 @@ import {
 import { ComposerStatus } from "./composer-status";
 import { OutcomeCards } from "./outcome-cards";
 import { ProjectChip } from "./project-chip";
+import { contextWindowDenominator } from "./context-window";
 import { UsageMeter, UsageReadings, UsageRing, useUsageReadings } from "./usage-meter";
 import { ComposerModel } from "./chat-layout";
 import { OpenConversationActions, useOpenConversationDialogs } from "./open-conversation-actions";
@@ -277,8 +279,8 @@ export function ChatContainer({
   const committedTranscript = useChatStore((state) => state.loadedTranscript);
   const unresolvedTranscript = loadedTranscript ?? committedTranscript;
   const chatApi = useChatStore.useApi();
-  // The model override the picker holds, mirrored here because the context gauge
-  // is a share of *its* window rather than of the agent's default.
+  // The model the picker holds (or the member-setup default). The gauge divides
+  // by the tighter of that model's window and the explicit compaction override.
   const { modelProfileId } = useSavedChatControls();
   const { can } = usePermissions();
   const { agents, isLoading: agentsLoading } = useAgents({ includeArchived: true });
@@ -295,7 +297,10 @@ export function ChatContainer({
   const contextWindow =
     effectiveProfileId === null
       ? (selectedAgent?.context_window_tokens ?? null)
-      : (profiles.find((profile) => profile.id === effectiveProfileId)?.context_length ?? null);
+      : contextWindowDenominator(
+          profiles.find((profile) => profile.id === effectiveProfileId)?.context_length ?? null,
+          selectedAgent?.compaction_window_override ?? null,
+        );
   const agentCapabilities = selectedAgent?.published_capabilities ?? null;
   // Deliberately unfiltered, which is what calling this with no arguments
   // means. The sidebar's copy of this list is narrowed by whatever is in its
@@ -585,6 +590,7 @@ export function ChatContainer({
     isProcessing,
     liveSteerAgentId,
     isStopping,
+    isFollowingOtherTurn,
     canStopParked,
     compacting,
     compactionImpossible,
@@ -996,7 +1002,8 @@ export function ChatContainer({
 
   const { commands: slashCommands } = useSlashCommands();
 
-  // A message sent while the draft is still saving goes out once it has landed.
+  // A message sent while the draft is still saving goes out once it has landed,
+  // and one that names another agent once that agent is picked.
   // A ref, not state: releasing it is a send, not something to render.
   const held = useRef<Parameters<typeof sendMessage> | null>(null);
   const send = useCallback(
@@ -1006,7 +1013,19 @@ export function ChatContainer({
       if (sendDisabled || isRoom) return;
       dismissCall();
       const submission = pageContext ? captureSubmission() : undefined;
-      if (selectedWorkflow) void workflowChat.send(selectedWorkflow, content);
+      // An agent brought in with `@` answers this message and the ones after it,
+      // as if picked: the frame is built from the picker when it goes out.
+      const named = mentions?.find((mention) => mention.kind === "participant");
+      if (named && named.id !== selectedAgentId) {
+        selectAgent(named.id);
+        // `sendMessage` checks this computer's access for the agent picked
+        // until now; the named one's check takes the message once it is picked.
+        held.current = submission
+          ? [content, fileIds, files, mentions, submission]
+          : [content, fileIds, files, mentions];
+        return;
+      }
+      if (selectedWorkflow && !named) void workflowChat.send(selectedWorkflow, content);
       else if (holdSending)
         held.current = submission
           ? [content, fileIds, files, mentions, submission]
@@ -1025,6 +1044,8 @@ export function ChatContainer({
       sendDisabled,
       isRoom,
       compactionStatus,
+      selectAgent,
+      selectedAgentId,
     ],
   );
   const sendSteer = useCallback(
@@ -1499,6 +1520,7 @@ export function ChatContainer({
         onConnectionResponse={sendConnectionResponse}
         onStop={stopGeneration}
         isStopping={isStopping}
+        isFollowingOtherTurn={isFollowingOtherTurn}
         canStopParked={canStopParked}
         voice={voice}
         onStartCall={startCall}
@@ -1708,6 +1730,7 @@ interface ChatUIProps {
   onConnectionResponse?: (connected: boolean) => void;
   onStop?: () => void;
   isStopping?: boolean;
+  isFollowingOtherTurn?: boolean;
   canStopParked?: boolean;
   /** The voice call this page holds (#54): its bar stands in for the composer while it is on. */
   voice: VoiceSession;
@@ -1858,6 +1881,7 @@ function ChatUIContent({
   onConnectionResponse,
   onStop,
   isStopping = false,
+  isFollowingOtherTurn = false,
   canStopParked = false,
   voice,
   onStartCall,
@@ -2068,6 +2092,8 @@ function ChatUIContent({
   const projectMentions = useProjectMentions(!agentFixed && conversationId === null);
   // Teammates, whom a message can be for (#3746); a Builder test is nobody's to read.
   const peopleMentions = usePeopleMentions(conversationId, !testingDraft);
+  // Other agents `@` can bring into the chat: each answers as itself when named.
+  const participants = useChatParticipants(!agentFixed && !testingDraft);
   // What the composer is handed from outside it: the caller's files, or a
   // comment pointed at the browser's page. The newer wins, and a caller's new
   // files replace a comment the way a comment replaces them.
@@ -3098,6 +3124,7 @@ function ChatUIContent({
                               }
                               onStop={onStop}
                               stopDisabled={isStopping}
+                              isFollowingOtherTurn={isFollowingOtherTurn}
                               slashContext={slashContext}
                               commands={slashCommands}
                               attachmentSlot={attachmentSlot}
@@ -3109,6 +3136,7 @@ function ChatUIContent({
                               projects={projectMentions.items}
                               onPickProject={projectMentions.pick}
                               people={peopleMentions.items}
+                              participants={participants}
                               confirmMentions={peopleMentions.confirm}
                               mic={mic}
                               onListeningChange={onListeningChange}

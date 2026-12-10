@@ -427,7 +427,7 @@ test("tall question review scrolls clear of the composer", async ({ page }) => {
 });
 
 for (const theme of ["light", "dark"] as const) {
-  test(`short phone home keeps both Inbox rows and full composer visible in ${theme}`, async ({
+  test(`short phone home keeps one Inbox row and the full composer visible in ${theme}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 725 });
@@ -487,8 +487,12 @@ for (const theme of ["light", "dark"] as const) {
     await page.goto("/chat");
     await expect(page.getByText("Short phone announcement", { exact: true })).toBeVisible();
     const inbox = page.locator(".chat-home-timeline").getByRole("region", { name: "Inbox" });
+    const firstFinding = inbox.getByText("Review useful Inbox finding 1", { exact: true });
+    const secondFinding = inbox.getByText("Review useful Inbox finding 2", { exact: true });
     await expect(inbox).toHaveAttribute("aria-busy", "false");
     await expect(inbox.locator("li")).toHaveCount(2);
+    await expect(firstFinding).toBeVisible();
+    await expect(secondFinding).toBeHidden();
     const controls = page
       .locator("[data-phone-chat-bar]")
       .getByRole("button", { name: "Chat controls", exact: true });
@@ -511,7 +515,10 @@ for (const theme of ["light", "dark"] as const) {
     const populatedAfter = await composer.boundingBox();
     const input = page.getByRole("textbox", { name: /^Message / });
     await input.focus();
-    await expect(inbox).toBeHidden();
+    await expect(input).toBeFocused();
+    await expect(firstFinding).toBeVisible();
+    await expect(secondFinding).toBeHidden();
+    expect((await composer.boundingBox())?.y).toBeCloseTo(populated?.y ?? -1, 0);
     showInbox = false;
     const suggestionsLoaded = page.waitForResponse(
       (response) => response.url().endsWith("/api/me/suggestions") && response.ok(),
