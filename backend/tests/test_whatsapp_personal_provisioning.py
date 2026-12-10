@@ -98,3 +98,28 @@ async def test_provisioning_refuses_before_creating_records(setup_provisioning, 
         )
     create.assert_not_awaited()
     expose.assert_not_awaited()
+
+
+async def test_provisioning_seals_exact_nonsecret_routing_claims(setup_provisioning, monkeypatch):
+    import json
+
+    service, ctx, _, agent, _, create, _, _ = setup_provisioning
+    markers = []
+
+    def seal(token, *, organization_id):
+        markers.append((json.loads(token), organization_id))
+        return SimpleNamespace(ciphertext="sealed", key_version=1)
+
+    monkeypatch.setattr(provisioning, "seal_bot_token", seal)
+    await service.provision(
+        ctx, agent_id=agent.id, consent_version=provisioning.CONSENT_VERSION, consent_accepted=True
+    )
+    claims, sealed_org = markers[0]
+    assert sealed_org == ctx.organization_id
+    assert claims == {
+        "version": 1,
+        "account_id": str(create.await_args.kwargs["account_id"]),
+        "generation": str(create.await_args.kwargs["generation"]),
+        "organization_id": str(ctx.organization_id),
+        "owner_user_id": str(ctx.user_id),
+    }

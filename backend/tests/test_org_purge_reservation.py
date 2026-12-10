@@ -84,6 +84,10 @@ def _patched(mocks: dict):
             "app.services.network_connections.NetworkConnectionService.prepare_organization_deletion",
             new=AsyncMock(),
         ),
+        patch(
+            "app.services.whatsapp_personal_linking.WhatsAppPersonalLinkingService.prepare_organization_removal",
+            new=AsyncMock(),
+        ),
         patch("app.core.background.spawn_after_commit"),
         patch(
             "app.services.sandbox_workspace.SandboxWorkspaceService.purge_personal_coding",

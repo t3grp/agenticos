@@ -49,8 +49,11 @@ async def create_pair(
     consent_version: str,
     token_encrypted: str,
     secret_key_version: int,
+    account_id: UUID | None = None,
+    generation: UUID | None = None,
 ) -> WhatsAppPersonalAccount:
-    account_id, generation = uuid4(), uuid4()
+    account_id = account_id or uuid4()
+    generation = generation or uuid4()
     account = WhatsAppPersonalAccount(
         id=account_id,
         organization_id=organization_id,
@@ -60,6 +63,7 @@ async def create_pair(
         consent_version=consent_version,
         secret_key_version=secret_key_version,
         state="pairing",
+        pairing_qr_guard_ready=True,
     )
     bot = ChannelBot(
         id=account_id,

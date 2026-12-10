@@ -2,6 +2,7 @@
 # ruff: noqa: I001 - Imports structured for Jinja2 template conditionals
 
 import ipaddress
+import os
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -72,11 +73,48 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    WHATSAPP_BRIDGE_SHARED_SECRET: SecretStr = SecretStr("")
-    """Private bridge credential; unset disables all bridge endpoints."""
+    WHATSAPP_BRIDGE_CONTROL_SECRET_FILE: str | None = None
+    WHATSAPP_BRIDGE_CALLBACK_SECRET_FILE: str | None = None
+
+    def whatsapp_bridge_secret(self, direction: Literal["control", "callback"]) -> str:
+        name = f"WHATSAPP_BRIDGE_{direction.upper()}_SECRET_FILE"
+        path = getattr(self, name)
+        if path is None and name in os.environ:
+            path = os.environ[name]
+        try:
+            if not path:
+                raise ValueError
+            with Path(path).open("rb") as stream:
+                raw = stream.read(4097)
+            if len(raw) < 32 or len(raw) > 4096:
+                raise ValueError
+            return raw.decode("utf-8")
+        except (OSError, UnicodeError, ValueError):
+            raise ValueError("WhatsApp bridge secret unavailable") from None
 
     WHATSAPP_PERSONAL_BRIDGE_ENABLED: bool = False
     """Deployment gate for starting personal WhatsApp sessions; off by default."""
+
+    WHATSAPP_STAGING_ENABLED: bool = False
+    """Explicitly allow the identified agenticos-demo deployment only."""
+
+    WHATSAPP_PERSONAL_STAGING_ACTIVATION: bool = False
+    """Allow the personal bridge on staging only; never enables production."""
+
+    WHATSAPP_PERSONAL_BRIDGE_URL: str | None = None
+    """HTTPS origin for the private WhatsApp bridge; never follows redirects."""
+
+    WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS: set[str] = Field(default_factory=set)
+    """Exact host allowlist for the private bridge URL; no wildcards are accepted."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CA_FILE: str | None = None
+    """Private CA bundle path for the bridge TLS endpoint."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CLIENT_CERT_FILE: str | None = None
+    """Client certificate path for the bridge TLS endpoint."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CLIENT_KEY_FILE: str | None = None
+    """Private client key path for the bridge TLS endpoint."""
 
     # Personal provider accounts and native conversation runtimes. Each person
     # answers for their own account's terms; these switches let an operator

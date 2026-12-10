@@ -806,7 +806,27 @@ class ChannelPrompts:
         )
         try:
             native_id = await adapter.send_message(token, message)
-        except Exception:
+        except Exception as exc:
+            from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeError
+            from app.services.channels.exceptions import ReplyDeferred
+            from app.services.channels.whatsapp_pacing import defer_reply
+
+            if (
+                platform == "whatsapp_personal"
+                and isinstance(exc, WhatsAppPersonalBridgeError)
+                and exc.code == "send_rate_limited"
+                and message.reply_to_message_id is not None
+                and bot.authorization_generation is not None
+                and await defer_reply(
+                    organization_id=bot.organization_id,
+                    bot_id=bot.id,
+                    generation=bot.authorization_generation,
+                    chat_id=platform_chat_id,
+                    reply_to=message.reply_to_message_id,
+                    text=message.text,
+                )
+            ):
+                raise ReplyDeferred() from None
             if picture is None:
                 raise
             logger.exception("Could not confirm resumed channel picture delivery: bot=%s", bot.id)

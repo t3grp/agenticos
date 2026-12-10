@@ -225,6 +225,39 @@ class ChannelPress(Payload):
     locale: str = "en"
 
 
+class DeferredWhatsAppReply(Payload):
+    """One definitely unsubmitted personal reply, retried without rerunning the agent."""
+
+    organization_id: UUID
+    bot_id: UUID
+    generation: UUID
+    chat_id: str
+    reply_to: str
+    text: str
+    expires_at: datetime
+
+
+class DeferredWhatsAppReplyResult(BaseModel):
+    delivery: Literal["deferred", "submitted", "expired", "refused"]
+
+
+class StartWhatsAppPersonal(Payload):
+    """Start one consented personal account generation; no credential payload."""
+
+    account_id: UUID
+    organization_id: UUID
+    generation: UUID
+
+
+class StopWhatsAppPersonal(Payload):
+    """Retry one old-generation logout from its private cleanup record."""
+
+    cleanup_id: UUID
+    account_id: UUID
+    organization_id: UUID
+    generation: UUID
+
+
 class EmailDelivery(Payload):
     organization_id: UUID
     bot_id: UUID
@@ -1440,6 +1473,31 @@ PROCESS_CHANNEL_DELIVERY = Task(
     timeout=timedelta(hours=1),
     priority=Priority.INTERACTIVE,
 )
+START_WHATSAPP_PERSONAL = Task(
+    kind="start-whatsapp-personal",
+    payload_type=StartWhatsAppPersonal,
+    pool=Pool.SYSTEM,
+    max_attempts=3,
+    timeout=timedelta(seconds=30),
+    priority=Priority.INTERACTIVE,
+)
+STOP_WHATSAPP_PERSONAL = Task(
+    kind="stop-whatsapp-personal",
+    payload_type=StopWhatsAppPersonal,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(seconds=30),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="Wait for the next cleanup sweep or remove the device in WhatsApp Linked devices",
+)
+SWEEP_WHATSAPP_PERSONAL = Task(
+    kind="sweep-whatsapp-personal",
+    payload_type=Tick,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(minutes=2),
+    priority=Priority.SCHEDULED,
+)
 
 PROCESS_EMAIL_DELIVERY = Task(
     kind="process-email-delivery",
@@ -1478,6 +1536,16 @@ DELIVER_CHANNEL_REPLY = Task(
     retry_refusal="Check whether the answer arrived before sending the saved response again",
 )
 
+DEFERRED_WHATSAPP_REPLY = Task(
+    kind="deferred-whatsapp-reply",
+    payload_type=DeferredWhatsAppReply,
+    pool=Pool.SYSTEM,
+    max_attempts=1,
+    timeout=timedelta(minutes=2),
+    priority=Priority.INTERACTIVE,
+    retry_refusal="A submitted reply may already have reached the channel",
+)
+
 DELIVER_CHANNEL_HANDBACK = Task(
     kind="deliver-channel-handback",
     payload_type=ChannelHandback,
@@ -1513,6 +1581,9 @@ TASKS: dict[str, TaskKind] = {
     task.kind: task
     for task in (
         RUN_NETWORK_CONNECTION,
+        START_WHATSAPP_PERSONAL,
+        STOP_WHATSAPP_PERSONAL,
+        SWEEP_WHATSAPP_PERSONAL,
         SEND_ADDRESS_PROOF,
         SEND_SECURITY_NOTICE,
         PROCESS_CHANNEL_CONTROL,
@@ -1523,6 +1594,7 @@ TASKS: dict[str, TaskKind] = {
         PROCESS_WHATSAPP_DELIVERY,
         PROCESS_WHATSAPP_WINDOW_REFUSAL,
         DELIVER_CHANNEL_REPLY,
+        DEFERRED_WHATSAPP_REPLY,
         DELIVER_CHANNEL_HANDBACK,
         ROUTINE_CHAT_ANSWER,
         MOVE_PROJECT_WORKSPACE,

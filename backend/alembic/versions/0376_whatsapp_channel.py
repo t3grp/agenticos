@@ -47,7 +47,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         op.f(_SURFACE_CHECK),
         "agent_exposures",
-        "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', 'whatsapp')",
+        "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', 'whatsapp', 'google_chat', 'whatsapp_personal')",
     )
 
 

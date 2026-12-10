@@ -770,14 +770,15 @@ class ChannelMessageRouter:
         # taken from them: a member in the same chat is not.
         as_agent = answers_as_agent and not await self._sender_is_active_member(db, bot, identity)
 
-        # A username vouch can follow a Matrix account across organizations.
-        # Require a manual link before executing a command or starting a turn.
+        # Matrix vouches require a manual link before commands or turns.
         relink = await vouch_requires_manual_link(db, bot.organization_id, identity)
         if not relink:
             command_reply = await self._handle_command(
                 incoming.text, incoming, bot, db, identity, admit_unlinked
             )
             if command_reply is not None:
+                if incoming.platform == "whatsapp_personal":
+                    await db.commit()
                 await self._send_reply(bot, incoming, command_reply)
                 return
 
@@ -809,6 +810,8 @@ class ChannelMessageRouter:
         try:
             await self._check_rate_limit(bot, str(identity.id))
         except BadRequestError as exc:
+            if incoming.platform == "whatsapp_personal":
+                await db.commit()
             await self._send_reply(bot, incoming, exc.message)
             return
 
@@ -1160,6 +1163,8 @@ class ChannelMessageRouter:
             WorkflowRunInputTooLargeError,
         ) as exc:
             await self._discard_files(db, files)
+            if incoming.platform == "whatsapp_personal":
+                await db.commit()
             await self._send_reply(bot, incoming, exc.message)
             return True
         if taken:
@@ -1239,6 +1244,8 @@ class ChannelMessageRouter:
                     extra={"bot_id": str(incoming.bot_id), "error": type(exc).__name__},
                 )
                 refusal = STRANGER_REFUSAL
+            if incoming.platform == "whatsapp_personal":
+                await db.commit()
             if receipt is None or await receipt.begin_submission():
                 delivered = await self._post_failure(bot, incoming, handle(), refusal, streamed)
                 if receipt is not None:
@@ -1247,6 +1254,8 @@ class ChannelMessageRouter:
         except Exception:
             logger.exception("Agent run failed for bot %s", incoming.bot_id)
             await self._discard_files(db, files)
+            if incoming.platform == "whatsapp_personal":
+                await db.commit()
             if receipt is None or await receipt.begin_submission():
                 delivered = await self._post_failure(
                     bot,
@@ -1272,6 +1281,10 @@ class ChannelMessageRouter:
             await conversation_repo.bind_channel_source(
                 db, run_id=answered.run_id, role="assistant", source_id=handle()
             )
+        if incoming.platform == "whatsapp_personal":
+            # Admission can be rechecked during the run; release its row locks
+            # before the adapter opens its independent delivery transaction.
+            await db.commit()
         if receipt is not None:
             await receipt.render(answer, native_id=handle())
             if not await receipt.begin_submission():
@@ -2234,6 +2247,8 @@ class ChannelMessageRouter:
                 return phrase("command.failed", locale)
 
         if cmd == "/unlink":
+            if incoming.platform == "whatsapp_personal":
+                return "Use Settings → Personal WhatsApp to unlink this device safely."
             admitted, _issuer = await _admission()
             if not admitted:
                 return await self._invite_to_link(incoming, db)
@@ -2678,12 +2693,37 @@ class ChannelMessageRouter:
             from app.services.channels.reply_receipts import remember_delivered_post
 
             await remember_delivered_post(native_id)
-        except Exception:
-            logger.exception(
-                "Failed to send reply for bot %s to chat %s",
-                incoming.bot_id,
-                incoming.platform_chat_id,
-            )
+        except Exception as exc:
+            from app.clients.whatsapp_personal_bridge import WhatsAppPersonalBridgeError
+
+            if (
+                incoming.platform == "whatsapp_personal"
+                and isinstance(exc, WhatsAppPersonalBridgeError)
+                and exc.code == "send_rate_limited"
+                and incoming.message_id is not None
+                and bot.authorization_generation is not None
+            ):
+                from app.services.channels.reply_receipts import remember_deferred_reply
+                from app.services.channels.whatsapp_pacing import defer_reply
+
+                if await defer_reply(
+                    organization_id=bot.organization_id,
+                    bot_id=bot.id,
+                    generation=bot.authorization_generation,
+                    chat_id=incoming.platform_chat_id,
+                    reply_to=incoming.message_id,
+                    text=text,
+                ):
+                    remember_deferred_reply()
+                    return True
+            if incoming.platform == "whatsapp_personal":
+                logger.error("Failed to send personal WhatsApp reply for bot %s", incoming.bot_id)
+            else:
+                logger.exception(
+                    "Failed to send reply for bot %s to chat %s",
+                    incoming.bot_id,
+                    incoming.platform_chat_id,
+                )
             if image_png is not None:
                 # Do not retry an ambiguous upload: report its unconfirmed
                 # outcome using a separate, text-only reply.

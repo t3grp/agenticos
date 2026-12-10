@@ -286,6 +286,9 @@ async def _post_if_admitted(
         generated_files=said.generated_files,
         outbound=said.outbound,
     )
+    if bot.platform == "whatsapp_personal":
+        # The adapter repeats admission on a separate connection before delivery.
+        await db.commit()
     return await ChannelPrompts(db).deliver(
         bot,
         platform=bot.platform if bot.platform == "whatsapp_personal" else run.surface,

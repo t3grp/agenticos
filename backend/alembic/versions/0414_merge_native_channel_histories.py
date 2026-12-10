@@ -27,7 +27,8 @@ _EVENTS = (
     "'artifact_share_requested', 'capability_requested', 'suggestion', 'finding', "
     "'improvement_finished', 'eval_suite_reevaluated', 'eval_run_finished', "
     "'case_generation_finished', 'workflow_log_alert', 'mentioned', "
-    "'channel_binding_requested', 'channel_binding_decided'"
+    "'channel_binding_requested', 'channel_binding_decided', 'approval_expired', "
+    "'room_mention', 'room_thread_reply', 'invitation_received'"
 )
 
 
@@ -37,7 +38,7 @@ def upgrade() -> None:
         op.f(_SURFACE_CHECK),
         "agent_exposures",
         "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', "
-        "'email', 'imessage', 'matrix', 'google_chat', 'whatsapp')",
+        "'email', 'imessage', 'matrix', 'google_chat', 'whatsapp', 'whatsapp_personal')",
     )
     for table, name in _EVENT_CHECKS:
         op.drop_constraint(name, table, type_="check")

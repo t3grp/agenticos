@@ -604,6 +604,11 @@ test-backend-jobs-check:
 test-whatsapp-bridge-check:
 	@test "$(BRIDGE_TESTS)" = success
 
+# The ownership proof creates a root-owned fixture on CI's disposable runner.
+.PHONY: ci-whatsapp-ownership
+ci-whatsapp-ownership:
+	bash scripts/ci-whatsapp-ownership.sh
+
 test-backend-reports-check:
 	@for shard in $$(seq 1 $(BACKEND_SHARDS)); do test -s "backend/.coverage.shard$$shard" || exit 1; done
 	@test "$$(find backend -maxdepth 1 -name ".coverage.shard*" -type f | wc -l | tr -d " ")" = $(BACKEND_SHARDS)

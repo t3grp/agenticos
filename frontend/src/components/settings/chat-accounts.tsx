@@ -10,6 +10,7 @@ import { getErrorMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { SectionCard } from "@/components/settings/settings-section";
+import { PersonalWhatsAppCard } from "@/components/settings/personal-whatsapp-card";
 import { listLinkedAccounts, unlinkAccount, type ChannelIdentity } from "@/lib/channel-link-api";
 import { useTranslations } from "next-intl";
 
@@ -77,8 +78,15 @@ export function ChatAccounts() {
     }
   }
 
+  const ordinaryAccounts = (accounts ?? []).filter(
+    (account) => account.platform !== "whatsapp_personal",
+  );
+
   return (
     <SectionCard framed title={t("chatAccounts")} description={t("chatAccountsDescription")}>
+      <div className="mb-5">
+        <PersonalWhatsAppCard />
+      </div>
       {error && (
         <ErrorState
           description={error}
@@ -93,11 +101,11 @@ export function ChatAccounts() {
         />
       )}
       {!error && accounts === null && <LoadingState variant="skeleton-list" rows={1} />}
-      {!error && accounts !== null && accounts.length === 0 && (
+      {!error && accounts !== null && ordinaryAccounts.length === 0 && (
         <p className="text-muted-foreground text-sm">{t("noChatAccountsYet")}</p>
       )}
       <div className="divide-border divide-y">
-        {(accounts ?? []).map((account) => (
+        {ordinaryAccounts.map((account) => (
           <div key={account.id} className="space-y-3 py-3 first:pt-0 last:pb-0">
             <div className="flex items-center gap-3">
               <ChannelPlatformIcon platform={account.platform} className="size-9" />

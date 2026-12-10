@@ -100,6 +100,8 @@ CI_ONLY_TARGETS = {
     # the runner's Chromium exists. A laptop installs its own of both.
     "ci-media-inspector",
     "ci-browser-runtime-check",
+    # Creates a root-owned fixture at a fixed absolute path on a disposable runner.
+    "ci-whatsapp-ownership",
     # Distribution and aggregation transport the same suite/gate as test-frontend-cov.
     "test-frontend-jobs-check",
     "test-frontend-reports-check",

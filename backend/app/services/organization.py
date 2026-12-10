@@ -1140,6 +1140,11 @@ class OrganizationService:
             held.add(collection)
 
         await organization_repo.get_by_id_for_update(self.db, org.id)
+        from app.services.whatsapp_personal_linking import WhatsAppPersonalLinkingService
+
+        await WhatsAppPersonalLinkingService(self.db).prepare_organization_removal(
+            organization_id=org.id
+        )
         await NetworkConnectionService(self.db).prepare_organization_deletion(org.id)
         from app.repositories import telephony as phone_repo
 
