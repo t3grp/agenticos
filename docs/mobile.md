@@ -18,13 +18,12 @@ Swift for iOS, Kotlin for Android - under `mobile/src-tauri/`.
 
 ## Availability and self-installation
 
-!!! info "Mobile builds are available for development, not public distribution"
+!!! info "iPhone on the App Store, Android for development"
 
-    We build the mobile app in CI, but do not currently publish it through TestFlight,
-    the App Store or Google Play, or provide a supported mobile release download.
-    To use the native app now, build and install it yourself and connect it to an
-    AgenticOS deployment operated by you or your organization. We do not provide
-    a hosted AgenticOS server or Apple signing accounts with the app.
+    The iPhone app is on the [App Store](https://apps.apple.com/app/agenticos-by-vstorm/id6841941462). It connects to an AgenticOS
+    deployment operated by you or your organization; we do not provide a hosted
+    AgenticOS server. Android is not on Google Play and has no supported release
+    download: build and install it yourself, as described below.
 
 The **Apps** workflow builds an Android debug APK and an unsigned iOS simulator
 app. These are development checks, not store releases. An iOS simulator build
@@ -208,6 +207,14 @@ while the app is locked.
   and swipe it back to close it. The menu follows the finger; let go past half
   way, or flick, and it finishes the move. The workflow canvas and anything
   scrolled sideways keep their own drag.
+- **Consent before the first message.** The phone app asks once per account
+  before anything is sent to a model. The prompt names the AI providers and
+  models configured in your organization. The composer opens after you agree,
+  and the agreement is stored with the account, so a reinstall or a second
+  phone does not ask again. See
+  [data protection](data-protection.md#what-leaves-the-deployment).
+- **Report and block.** The flag under a message
+  [reports it](governance.md#reported-messages) and can block a teammate.
 - **Round buttons and sheets.** The top bar's buttons are round and float over
   the page, and its edge shows only once the page runs under it. A sheet has its
   close button on the left and its title centred. Tap the line above an answer,

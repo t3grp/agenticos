@@ -20,6 +20,7 @@ from app.api.routes.v1 import (
 )
 from app.api.routes.v1 import admin_users, auth, mfa, users
 from app.api.routes.v1 import admin_ratings
+from app.api.routes.v1 import content_reports
 from app.api.routes.v1 import oauth
 from app.api.routes.v1 import push
 from app.api.routes.v1 import sessions
@@ -366,6 +367,10 @@ v1_router.include_router(
     whatsapp_personal_bridge.router,
     prefix="/channels/whatsapp-personal/bridge",
     tags=["channels"],
+)
+
+v1_router.include_router(
+    content_reports.router, prefix="/content-reports", tags=["content-reports"]
 )
 
 v1_router.include_router(telegram_webhook.router, prefix="/telegram", tags=["telegram"])
