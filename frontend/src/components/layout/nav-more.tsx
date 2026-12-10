@@ -153,7 +153,7 @@ export function NavMore({
         collisionPadding={12}
         aria-label={label}
         onKeyDown={moveFocus}
-        className="max-h-[min(70vh,36rem)] w-64 overflow-y-auto p-2"
+        className="max-h-[var(--radix-popover-content-available-height)] w-64 overflow-y-auto p-2"
       >
         {sections.map((section, index) => (
           <div

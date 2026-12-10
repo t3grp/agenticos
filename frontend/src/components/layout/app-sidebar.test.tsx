@@ -147,11 +147,7 @@ describe("SidebarNav", () => {
     pins.ids = ["workflows", "agents"];
     render(<SidebarNav />);
 
-    expect(navLabels()).toEqual([
-      "dashboard",
-      "workflows",
-      "agents",
-    ]);
+    expect(navLabels()).toEqual(["dashboard", "workflows", "agents"]);
     expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["build"]);
     expect(
       within(screen.getByRole("heading", { name: "build" }).parentElement!).getAllByRole("link"),

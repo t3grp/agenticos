@@ -77,7 +77,9 @@ export function useNavPins(): UseNavPinsResult {
   const save = useMutation({
     scope: { id: scopeId },
     mutationFn: async ({ key, id }: SaveRequest) => {
-      const saved = await putNavPins(storedPins(toggledPins(confirmed.get(key.join(":")) ?? [], id)));
+      const saved = await putNavPins(
+        storedPins(toggledPins(confirmed.get(key.join(":")) ?? [], id)),
+      );
       const resolved = { item_ids: effectivePins(saved.item_ids, saved.has_preferences) };
       confirmed.set(key.join(":"), resolved.item_ids);
       return resolved;

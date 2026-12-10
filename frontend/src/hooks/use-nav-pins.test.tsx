@@ -20,7 +20,10 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 async function hook(saved: string[]) {
-  vi.mocked(api.getNavPins).mockResolvedValue({ item_ids: ["navPinsFormatV2", "navPinsFormatV2", ...saved], has_preferences: true });
+  vi.mocked(api.getNavPins).mockResolvedValue({
+    item_ids: ["navPinsFormatV2", "navPinsFormatV2", ...saved],
+    has_preferences: true,
+  });
   const rendered = renderHook(() => useNavPins(), { wrapper });
   await waitFor(() => expect(rendered.result.current.ready).toBe(true));
   expect(rendered.result.current.pinnedIds).toEqual(saved);
@@ -47,13 +50,17 @@ describe("useNavPins", () => {
   });
 
   it("pins by appending and saves the whole ordered list", async () => {
-    vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["navPinsFormatV2", "agents", "skills"] });
+    vi.mocked(api.putNavPins).mockResolvedValue({
+      item_ids: ["navPinsFormatV2", "agents", "skills"],
+    });
     const result = await hook(["agents"]);
 
     act(() => result.current.toggle("skills"));
 
     await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents", "skills"]));
-    await waitFor(() => expect(api.putNavPins).toHaveBeenCalledWith(["navPinsFormatV2", "agents", "skills"]));
+    await waitFor(() =>
+      expect(api.putNavPins).toHaveBeenCalledWith(["navPinsFormatV2", "agents", "skills"]),
+    );
   });
 
   it("unpins a pinned entry", async () => {
@@ -177,7 +184,9 @@ describe("useNavPins", () => {
       await act(async () => first.reject(new Error("boom")));
 
       // The second save is built from what the server confirmed, not from the failed click.
-      await waitFor(() => expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "skills"]));
+      await waitFor(() =>
+        expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "skills"]),
+      );
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["skills"]));
     });
 
@@ -231,7 +240,9 @@ describe("useNavPins", () => {
       expect(result.current.pinnedIds).toEqual(["agents", "skills"]);
       await act(async () => first.resolve({ item_ids: ["navPinsFormatV2", "agents"] }));
 
-      await waitFor(() => expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "agents", "skills"]));
+      await waitFor(() =>
+        expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "agents", "skills"]),
+      );
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["agents", "skills"]));
     });
 
@@ -265,14 +276,20 @@ describe("useNavPins", () => {
 
         // Built from what was confirmed before the failed save: `agents` is still there.
         await waitFor(() =>
-          expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "agents", "routines"]),
+          expect(api.putNavPins).toHaveBeenLastCalledWith([
+            "navPinsFormatV2",
+            "agents",
+            "routines",
+          ]),
         );
         tab.unmount();
       });
 
       it("does not rewrite what the server confirmed when it was cancelled", async () => {
         const read = deferred<api.NavPins>();
-        vi.mocked(api.putNavPins).mockResolvedValue({ item_ids: ["navPinsFormatV2", "agents", "routines"] });
+        vi.mocked(api.putNavPins).mockResolvedValue({
+          item_ids: ["navPinsFormatV2", "agents", "routines"],
+        });
         const result = await hook(["agents"]);
 
         vi.mocked(api.getNavPins).mockReturnValueOnce(read.promise);
@@ -283,7 +300,11 @@ describe("useNavPins", () => {
         act(() => result.current.toggle("routines"));
 
         await waitFor(() =>
-          expect(api.putNavPins).toHaveBeenLastCalledWith(["navPinsFormatV2", "agents", "routines"]),
+          expect(api.putNavPins).toHaveBeenLastCalledWith([
+            "navPinsFormatV2",
+            "agents",
+            "routines",
+          ]),
         );
       });
     });
@@ -303,7 +324,9 @@ describe("useNavPins", () => {
       act(() => result.current.toggle("skills"));
       await act(async () => late.resolve({ item_ids: ["navPinsFormatV2"] }));
 
-      await waitFor(() => expect(api.putNavPins).toHaveBeenCalledWith(["navPinsFormatV2", "skills"]));
+      await waitFor(() =>
+        expect(api.putNavPins).toHaveBeenCalledWith(["navPinsFormatV2", "skills"]),
+      );
       await waitFor(() => expect(result.current.pinnedIds).toEqual(["skills"]));
     });
 

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { buildNavLayout, defaultPinIds, effectivePins, isPinnable, navItemId, storedPins, toggledPins } from "./nav-pins";
+import {
+  buildNavLayout,
+  defaultPinIds,
+  effectivePins,
+  isPinnable,
+  navItemId,
+  storedPins,
+  toggledPins,
+} from "./nav-pins";
 import { NAV_GROUPS, type NavItem } from "./nav-sections";
 
 const allVisible = () => true;
@@ -160,14 +168,19 @@ describe("isPinnable", () => {
   });
 });
 
-
 describe("preference versions", () => {
   it("defaults every known item only when no preference exists", () => {
     expect(effectivePins([], false)).toEqual(defaultPinIds());
     expect(effectivePins(storedPins([]), true)).toEqual([]);
   });
   it("keeps legacy pins and the four formerly fixed items", () => {
-    expect(effectivePins(["skills"], true)).toEqual(["dashboard", "chat", "inbox", "agentMessages", "skills"]);
+    expect(effectivePins(["skills"], true)).toEqual([
+      "dashboard",
+      "chat",
+      "inbox",
+      "agentMessages",
+      "skills",
+    ]);
   });
   it("round trips unpin and re-pin, including former fixed items", () => {
     const unpinned = toggledPins(defaultPinIds(), "chat");

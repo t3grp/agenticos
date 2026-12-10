@@ -210,9 +210,7 @@ export function SidebarNav({
           )}
         >
           {collapsed
-            ? sectionIndex > 0 && (
-                <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
-              )
+            ? sectionIndex > 0 && <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
             : section.labelKey && (
                 <div
                   role="heading"

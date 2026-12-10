@@ -23,11 +23,15 @@ export function navItemId(item: NavItem): string {
 
 // Marks lists saved by the new client. Older lists omitted the four formerly fixed items.
 const FORMAT_MARKER = "navPinsFormatV2";
-export const defaultPinIds = (): string[] => NAV_GROUPS.flatMap((group) => group.items.map(navItemId));
+export const defaultPinIds = (): string[] =>
+  NAV_GROUPS.flatMap((group) => group.items.map(navItemId));
 export function effectivePins(ids: readonly string[], hasPreferences?: boolean): string[] {
   if (hasPreferences === false) return defaultPinIds();
   if (ids.includes(FORMAT_MARKER)) return ids.filter((id) => id !== FORMAT_MARKER);
-  return [...FIXED_ITEMS.map(navItemId), ...ids.filter((id) => !FIXED_ITEMS.some((item) => navItemId(item) === id))];
+  return [
+    ...FIXED_ITEMS.map(navItemId),
+    ...ids.filter((id) => !FIXED_ITEMS.some((item) => navItemId(item) === id)),
+  ];
 }
 export function storedPins(ids: readonly string[]): string[] {
   return [FORMAT_MARKER, ...ids];
@@ -91,12 +95,7 @@ export function buildNavLayout({
   }
 
   const here = navSectionFor(pathname)?.item;
-  const current =
-    here &&
-    visibleById.has(navItemId(here)) &&
-    !pinned.includes(here)
-      ? here
-      : null;
+  const current = here && visibleById.has(navItemId(here)) && !pinned.includes(here) ? here : null;
 
   const sidebarSections = visibleSections.flatMap(({ labelKey, items: visibleItems }) => {
     const sectionIds = new Set(visibleItems.map(navItemId));
