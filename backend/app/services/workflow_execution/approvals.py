@@ -233,15 +233,10 @@ class WorkflowApprovalService:
                 its time has run out - a decision after the step stopped
                 waiting would decide nothing.
         """
-        operates_queue = ctx.has(Perm.APPROVALS_DECIDE)
-        if not operates_queue and not _is_personal_session(ctx):
-            raise AuthorizationError(message="This credential cannot decide workflow approvals")
         approval = await approval_repo.get_for_update(
             self.db, approval_id, organization_id=ctx.organization_id
         )
-        if approval is None or (
-            not operates_queue and str(ctx.user_id) not in approval.approver_user_ids
-        ):
+        if approval is None:
             raise NotFoundError(
                 message="Approval not found", details={"approval_id": str(approval_id)}
             )
