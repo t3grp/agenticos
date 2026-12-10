@@ -1,5 +1,5 @@
 ---
-source_sha: "3c1032843c28"
+source_sha: "8e36e526d53c"
 ---
 
 # MCP — narzędzia, których nikt tutaj nie musi pisać { #mcp-the-tools-nobody-here-has-to-write }
@@ -1367,6 +1367,8 @@ utwórz klienta OAuth typu web przeznaczonego dla agenta AI. Zarejestruj dokład
 adres callback z okna połączenia i podaj tam identyfikator oraz sekret klienta.
 Chat wymaga też skonfigurowanej aplikacji Chat, a Classroom klasy i ucznia testowego.
 Zobacz [instrukcję Google](https://developers.google.com/workspace/guides/configure-mcp-servers).
+
+Dopóki organizacja nie zapisze klienta Google OAuth, nowe wpisy hostowane przez Google są ukryte na listach katalogu i rejestru oraz w portalach wyzwalaczy Google. Istniejącymi połączonymi kontami nadal można zarządzać.
 
 Połączenia z hostowanymi serwerami MCP Google otwierają wymagany formularz klienta przed logowaniem, z adresem przekierowania i linkiem do instrukcji Google. Identyfikator i sekret klienta są wymagane; AgenticOS nie próbuje automatycznie rejestrować klienta w Google. Odrzucenie rejestracji przez innych dostawców zwraca instrukcję naprawy zamiast ogólnego komunikatu.
 
