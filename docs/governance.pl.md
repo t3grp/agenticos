@@ -1,5 +1,5 @@
 ---
-source_sha: "059122c3dc56"
+source_sha: "fa5b666935c5"
 ---
 
 # Governance { #governance }
@@ -1383,7 +1383,7 @@ nim, odsyła ludzi do bazy danych.
 | Pytanie | Odpowiedź |
 | --- | --- |
 | `GET /runs/export` | Historia runów, te same filtry co `GET /runs` (także `partial`) i to samo domyślne ograniczenie do najwyższego poziomu. `runs:view` |
-| `GET /approvals/export` | Zapis zatwierdzeń, te same filtry co `GET /approvals`. `approvals:decide` |
+| `GET /approvals/export` | Zapis zatwierdzeń, te same filtry co `GET /approvals`. `approvals:decide` — osoba mająca je tylko w `OWN` eksportuje wiersze własnych runów |
 | `GET /spend/export` | Rozbicie wydatków per agent, to samo okno co `GET /spend`. `runs:view` |
 | `GET /audit/export` | Ślad audytowy w oknie czasu, CSV albo JSONL (`?fmt=`). `audit:read` |
 
@@ -2096,11 +2096,10 @@ oni. Prośba, której nikt nie rozstrzygnie na czas, wygasa, a anulowany run anu
 swoje prośby.
 
 Krok, który wskazuje zatwierdzających lub [grupy akceptujące](#approval-groups),
-powiadamia te osoby i członków grup z `approvals:decide`. Jeśli obie listy są
-puste, prośbę dostaje aktywny członek, który uruchomił workflow, albo aktywny
-właściciel workflowu przy automatycznym uruchomieniu. Gdy żadna z tych osób
-nie jest dostępna, prośbę dostają członkowie z `approvals:decide`. Osoby,
-które mogą zdecydować, widzą powiadomienie i prośbę w Inboxie.
+powiadamia tych zatwierdzających i członków grup z `approvals:decide`. Krok, który
+nie wskazuje ani jednych, ani drugich, powiadamia każdego z `approvals:decide`.
+Powiadomienie przychodzi przy dzwonku, a prośba trafia na początek Inboxu
+każdego, kto może ją rozstrzygnąć.
 
 W preferencjach powiadomień każdej osoby te powiadomienia to **Zatwierdzenia i pytania
 w przepływach** (Workflow approvals and questions), osobno od **Workflow notifications**.

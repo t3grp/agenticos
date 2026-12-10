@@ -1,5 +1,5 @@
 ---
-source_sha: "059122c3dc56"
+source_sha: "fa5b666935c5"
 ---
 
 # Governance { #governance }
@@ -1388,7 +1388,7 @@ fuera de ella manda a la gente a la base de datos.
 | Pregunta | Respuesta |
 | --- | --- |
 | `GET /runs/export` | El historial de runs, los mismos filtros que `GET /runs` (también `partial`) y el mismo valor por defecto de solo nivel superior. `runs:view` |
-| `GET /approvals/export` | El registro de aprobaciones, los mismos filtros que `GET /approvals`. `approvals:decide` |
+| `GET /approvals/export` | El registro de aprobaciones, los mismos filtros que `GET /approvals`. `approvals:decide` — quien lo tiene solo en `OWN` exporta las filas de sus propios runs |
 | `GET /spend/export` | El desglose de gasto por agent, la misma ventana que `GET /spend`. `runs:view` |
 | `GET /audit/export` | El rastro de auditoría sobre una ventana, CSV o JSONL (`?fmt=`). `audit:read` |
 
@@ -2112,11 +2112,10 @@ paso que nombra a quienes aprueban solo puede decidirlo esa gente. Una solicitud
 que nadie decide a tiempo caduca, y un run cancelado cancela sus solicitudes.
 
 Un paso que nombra a quienes aprueban o [grupos de aprobación](#approval-groups)
-avisa a esas personas y a los miembros de los grupos con `approvals:decide`.
-Si ambas listas están vacías, la solicitud llega al miembro activo que inició
-el run o al propietario activo del workflow si fue automático. Si ninguno
-está disponible, la reciben los miembros con `approvals:decide`. Quien puede
-decidir ve el aviso y la solicitud en su Inbox.
+avisa a esas personas y a los miembros de los grupos que tienen
+`approvals:decide`. Un paso que no nombra ni a unos ni a otros avisa a todos los
+que tienen `approvals:decide`. El aviso llega en la campana, y la solicitud
+encabeza el Inbox de quien puede decidirla.
 
 En las preferencias de notificación de cada persona, estos avisos son **Workflow
 approvals and questions**, aparte de **Workflow notifications**. Se pueden recibir
