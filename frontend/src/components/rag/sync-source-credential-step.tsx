@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, KeyRound, Plus } from "lucide-react";
+import { CheckCircle2, ExternalLink, KeyRound, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
@@ -15,9 +15,15 @@ import {
 import { usePermissions, useSecrets } from "@/hooks";
 import { useConnectedAccounts } from "@/hooks/use-connected-accounts";
 import { saveDriveResume } from "@/lib/drive-oauth-resume";
+import { getErrorMessage } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
 import { hereForMcpOAuthReturn } from "@/lib/mcp-oauth";
-import type { ConnectorInfo, SyncSourceCreate } from "@/lib/rag-api";
+import type {
+  ConnectorInfo,
+  SyncSourceCheck,
+  SyncSourceCheckResult,
+  SyncSourceCreate,
+} from "@/lib/rag-api";
 import { Perm } from "@/types/permissions";
 
 /** The Drive scopes the backend reads with: full access, or read-only. Either lets a source list and sync. */
@@ -62,6 +68,7 @@ export function CredentialStep({
   error,
   resumeFrom = null,
   onResumed,
+  onCheck,
 }: {
   connector: ConnectorInfo;
   form: SyncSourceCreate;
@@ -75,6 +82,8 @@ export function CredentialStep({
   resumeFrom?: readonly string[] | null;
   /** Called once the resumed consent has been answered, whether or not it added an account. */
   onResumed?: () => void;
+  /** Tests the connection with the chosen credential; absent, no test is offered. */
+  onCheck?: (data: SyncSourceCheck) => Promise<SyncSourceCheckResult>;
 }) {
   const t = useTranslations("rag");
   const { secrets, isLoading, listError } = useSecrets();
@@ -126,6 +135,9 @@ export function CredentialStep({
     );
     connected.connect(returnTo);
   }
+
+  if (form.config.connection_id)
+    return <p className="text-muted-foreground text-sm">{t("usingConnectedAccount")}</p>;
 
   if (connector.secret_kind === "none") {
     return (
@@ -288,6 +300,19 @@ export function CredentialStep({
             )}
           </div>
 
+          {connector.can_check && onCheck && form.secret_id && (
+            <ConnectionTest
+              key={`${form.secret_id}:${JSON.stringify(form.config)}`}
+              onTest={() =>
+                onCheck({
+                  connector_type: connector.type,
+                  config: form.config,
+                  secret_id: form.secret_id as string,
+                })
+              }
+            />
+          )}
+
           {/* A picker with nothing in it and no way to fill it is a dead end, which
             is the state this whole step replaced - the credential was a textarea
             and every source got its own copy. Opened in a new tab so the
@@ -307,6 +332,48 @@ export function CredentialStep({
             </a>
           </p>
         </>
+      )}
+    </div>
+  );
+}
+
+/** The Test button and what it found. Remounted when the credential or config changes. */
+function ConnectionTest({ onTest }: { onTest: () => Promise<SyncSourceCheckResult> }) {
+  const t = useTranslations("rag");
+  const tErrors = useTranslations("errors");
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<SyncSourceCheckResult | string | null>(null);
+
+  const run = async () => {
+    setTesting(true);
+    setResult(null);
+    try {
+      setResult(await onTest());
+    } catch (cause) {
+      setResult(getErrorMessage(cause, tErrors, t("credentialTestFailed")));
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <Button type="button" variant="outline" size="sm" onClick={run} disabled={testing}>
+        {testing ? t("credentialTesting") : t("credentialTest")}
+      </Button>
+      {typeof result === "string" && <p className="text-destructive text-xs">{result}</p>}
+      {result !== null && typeof result !== "string" && result.ok && (
+        <p className="text-foreground/70 flex items-center gap-1.5 text-xs">
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          {t("credentialTestOk")}
+        </p>
+      )}
+      {result !== null && typeof result !== "string" && !result.ok && (
+        <ul className="text-destructive list-disc space-y-1 pl-4 text-xs">
+          {result.findings.map((finding, index) => (
+            <li key={index}>{finding}</li>
+          ))}
+        </ul>
       )}
     </div>
   );

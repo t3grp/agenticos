@@ -84,6 +84,7 @@ from app.schemas.agent import AgentDraftUpdate, ApplyShippedAgentUpdate, Shipped
 from app.schemas.agent_embed import EmbedUpdate
 from app.schemas.agent_environment import EnvironmentUpdate
 from app.schemas.agent_exposure import ExposureUpdate
+from app.schemas.agent_presence import AgentPinUpdate
 from app.schemas.agent_trigger import TriggerUpdate
 from app.schemas.artifact import (
     ArtifactAutoConsentUpdate,
@@ -128,6 +129,7 @@ from app.schemas.resource_grant import VisibilityUpdate
 from app.schemas.retention import RetentionUpdate
 from app.schemas.room_participant import RoomParticipantAutoReplyUpdate
 from app.schemas.room_thread import RoomThreadContextUpdate
+from app.schemas.routine_access import RoutineAccessUpdate
 from app.schemas.sandbox_connection import SandboxConnectionUpdate
 from app.schemas.scoring import DatasetScoringUpdate, JudgeScorerUpdate
 from app.schemas.secret import SecretUpdate
@@ -164,6 +166,8 @@ from app.schemas.workflow_log_alert import WorkflowLogAlertUpdate
 # a schema-version row from a full column list rather than patching one.
 UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     AgentDraftUpdate: None,
+    # A required flag inserts or deletes a pin row rather than patching columns.
+    AgentPinUpdate: None,
     # A diff response and a revision precondition, not partial row updates.
     ShippedAgentUpdate: None,
     ApplyShippedAgentUpdate: None,
@@ -199,9 +203,9 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     ConversationUpdate: Conversation,
     # Sets `permission` on one share (`conversation_share.change_permission`).
     ConversationShareUpdate: ConversationShare,
-    DashboardLayoutUpdate: DashboardLayout,
     # Replaces `item_ids`, the one JSONB list column on the caller's own pin row.
     NavPinsUpdate: NavPins,
+    DashboardLayoutUpdate: DashboardLayout,
     DeploymentSettingsUpdate: DeploymentSettings,
     EmbedUpdate: AgentEmbed,
     EnvironmentUpdate: AgentEnvironment,
@@ -241,6 +245,9 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     PushFocusUpdate: None,
     PushPreferencesUpdate: None,
     RetentionUpdate: Organization,
+    # Replaces a routine's whole access review, one JSONB document in
+    # AgentTrigger.approved_sources validated by the access service, not columns.
+    RoutineAccessUpdate: None,
     SandboxConnectionUpdate: SandboxConnection,
     SchemaUpdate: None,
     SecretUpdate: OrganizationSecret,
@@ -360,6 +367,7 @@ class TestEveryUpdateSchemaIsAccountedFor:
         """
         assert {schema.__name__ for schema, model in UPDATE_TARGETS.items() if model is None} == {
             "AgentDraftUpdate",
+            "AgentPinUpdate",
             "ShippedAgentUpdate",
             "ApplyShippedAgentUpdate",
             "DatasetScoringUpdate",
@@ -381,6 +389,7 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "ProjectEntrypointUpdate",
             "OrganizationDashboardUpdate",
             "RoleConsoleUpdate",
+            "RoutineAccessUpdate",
         }
 
 
@@ -463,7 +472,7 @@ class TestNothingDumpsAnUpdateItself:
         offenders = sorted(
             path.relative_to(root).as_posix()
             for path in searched.rglob("*.py")
-            if path.relative_to(root).as_posix() not in _DUMP_EXEMPT
+            if str(path.relative_to(root)) not in _DUMP_EXEMPT
             and _DUMP.search(path.read_text(encoding="utf-8"))
         )
 

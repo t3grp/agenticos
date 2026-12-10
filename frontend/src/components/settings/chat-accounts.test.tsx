@@ -76,10 +76,10 @@ describe("connected chat accounts", () => {
   });
 
   it("shows a platform it has no label for rather than nothing", async () => {
-    vi.mocked(listLinkedAccounts).mockResolvedValue([account({ platform: "whatsapp" })]);
+    vi.mocked(listLinkedAccounts).mockResolvedValue([account({ platform: "signal" })]);
     render(<ChatAccounts />);
 
-    expect(await screen.findByText("whatsapp")).toBeVisible();
+    expect(await screen.findByText("signal")).toBeVisible();
   });
 
   it("keeps personal WhatsApp out of the generic identity unlink list", async () => {

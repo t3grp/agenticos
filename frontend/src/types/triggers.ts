@@ -1,4 +1,4 @@
-import type { RoutineSourceMode } from "@/lib/routine-sources-api";
+import type { RoutineAccessMode } from "@/lib/routine-access-api";
 import type { RoutineNotificationChannel } from "@/types/routines";
 /**
  * Types for agent triggers - when an agent runs with nobody at the keyboard.
@@ -40,6 +40,11 @@ export type TriggerConversationMode = "continue" | "fresh";
 
 /** Where an event trigger's fire comes from. Mirrors the backend's `EventSource`. */
 export type EventSource =
+  | "slack"
+  | "teams"
+  | "google_sheets"
+  | "imap_mail"
+  | "odoo"
   | "github"
   | "gmail"
   | "google_calendar"
@@ -87,8 +92,9 @@ export interface Trigger {
   pinned_version_id?: string | null;
   /** The Teams channel or group chat each fire's answer is also posted to (#1985). */
   teams_conversation_id?: string | null;
+  /** `trust_agent` when the routine follows its agent without review; null before setup. */
+  access_mode?: RoutineAccessMode | null;
   /** Where each fire's answer is delivered to its person, beside the run log (#2575). */
-  action_mode?: "agent" | "manual" | "per_tool" | null;
   result_mode?: "report" | "inbox";
   chat_mode?: RoutineChatMode;
   answer_to?: TriggerAnswerTo;
@@ -123,6 +129,8 @@ export interface Trigger {
   event_source: EventSource | null;
   /** The per-source filter (which actions, which sender); `{}` on a schedule. */
   event_config: Record<string, unknown>;
+  /** Resolve inline event field references in the authored prompt on event deliveries. */
+  event_prompt_template?: boolean;
   source_id?: string | null;
   prompt: string;
   /** Null on an event trigger, which has no scheduled next fire. */
@@ -176,7 +184,6 @@ export type RoutineChatMode = "per_run" | "shared";
 export type TriggerAnswerTo = "run_log" | "primary" | "conversation";
 
 export interface TriggerCreate {
-  source_mode?: RoutineSourceMode;
   review_before_activation?: boolean;
   max_failures?: number | null;
   is_active?: boolean;
@@ -189,7 +196,6 @@ export interface TriggerCreate {
   environment_id?: string | null;
   pinned_version_id?: string | null;
   teams_conversation_id?: string | null;
-  action_mode?: "agent" | "manual" | "per_tool" | null;
   result_mode?: "report" | "inbox";
   chat_mode?: RoutineChatMode;
   answer_to?: TriggerAnswerTo;
@@ -209,6 +215,7 @@ export interface TriggerCreate {
   conversation_mode?: TriggerConversationMode;
   event_source?: EventSource | null;
   event_config?: Record<string, unknown> | null;
+  event_prompt_template?: boolean;
   event_secret?: string | null;
   /**
    * The portal preset path. `portal_key` and `preset_key` name a ready-made event;
@@ -262,7 +269,6 @@ export interface TriggerUpdate {
   environment_id?: string | null;
   pinned_version_id?: string | null;
   teams_conversation_id?: string | null;
-  action_mode?: "agent" | "manual" | "per_tool" | null;
   result_mode?: "report" | "inbox";
   chat_mode?: RoutineChatMode;
   answer_to?: TriggerAnswerTo;
@@ -272,6 +278,7 @@ export interface TriggerUpdate {
   runs_as_creator?: boolean;
   local_target?: LocalTarget | null;
   event_config?: Record<string, unknown>;
+  event_prompt_template?: boolean;
 }
 
 /** An activation that stopped before creating an agent run; no model cost. */

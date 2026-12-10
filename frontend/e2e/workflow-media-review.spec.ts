@@ -261,6 +261,8 @@ async function installReviewFixture(page: Page, editor = false) {
     [`/api/workflows/${workflowId}/versions`, { items: [], next_before: null }],
     ["/api/workflow-approvals", { items: [], total: 0 }],
     ["/api/workflow-runs", { items: [], total: 0 }],
+    // The sidebar badge polls for workflow questions waiting on the reader.
+    ["/api/workflow-runs/waiting-questions", { items: [], total: 0 }],
     [`/api/workflow-runs/${runId}`, run],
     [`/api/workflow-runs/${runId}/nodes`, { items: [node], total: 1 }],
     [`/api/workflow-runs/${runId}/graph`, { graph }],

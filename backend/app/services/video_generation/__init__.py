@@ -8,7 +8,7 @@ internals. Which providers and models exist, and what each can make, is
 from app.services.video_generation.clients import MAX_BYTES as MAX_CLIP_BYTES
 from app.services.video_generation.clients import Clip, FirstFrame
 from app.services.video_generation.exceptions import VideoFailure, VideoProviderError
-from app.services.video_generation.generation import generate_video
+from app.services.video_generation.generation import generate_video, prompt_sendable
 from app.services.video_generation.receipts import VideoReceipt
 
 __all__ = [
@@ -19,4 +19,5 @@ __all__ = [
     "VideoProviderError",
     "VideoReceipt",
     "generate_video",
+    "prompt_sendable",
 ]

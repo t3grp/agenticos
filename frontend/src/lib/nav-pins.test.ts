@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { buildNavLayout, isPinnable, navItemId, toggledPins } from "./nav-pins";
+import {
+  buildNavLayout,
+  defaultPinIds,
+  effectivePins,
+  isPinnable,
+  navItemId,
+  storedPins,
+  toggledPins,
+} from "./nav-pins";
 import { NAV_GROUPS, type NavItem } from "./nav-sections";
 
 const allVisible = () => true;
@@ -9,7 +17,7 @@ const ids = (items: NavItem[]) => items.map(navItemId);
 function layout(overrides: Partial<Parameters<typeof buildNavLayout>[0]> = {}) {
   return buildNavLayout({
     pinnedIds: [],
-    pathname: "/dashboard",
+    pathname: "/settings/profile",
     isVisible: allVisible,
     isAdmin: false,
     ...overrides,
@@ -17,9 +25,9 @@ function layout(overrides: Partial<Parameters<typeof buildNavLayout>[0]> = {}) {
 }
 
 describe("buildNavLayout", () => {
-  it("fixes Home, Chat, Inbox and Agent messages, with nothing pinned", () => {
+  it("shows no pins for an explicitly empty layout", () => {
     const result = layout();
-    expect(ids(result.fixed)).toEqual(["dashboard", "chat", "inbox", "agentMessages"]);
+    expect(result.fixed).toEqual([]);
     expect(result.pinned).toEqual([]);
     expect(result.current).toBeNull();
   });
@@ -56,12 +64,12 @@ describe("buildNavLayout", () => {
     );
   });
 
-  it("ignores unknown ids, fixed ids and entries the caller may not see", () => {
+  it("ignores unknown ids and entries the caller may not see", () => {
     const result = layout({
       pinnedIds: ["retired", "chat", "agents", "skills"],
       isVisible: (item) => item.labelKey !== "skills",
     });
-    expect(ids(result.pinned)).toEqual(["agents"]);
+    expect(ids(result.pinned)).toEqual(["chat", "agents"]);
   });
 
   it("does not create headings for stale or hidden pins", () => {
@@ -87,6 +95,7 @@ describe("buildNavLayout", () => {
   it("groups More as the navigation table does, with no Monitoring group", () => {
     const labels = layout({ isAdmin: true }).more.map((section) => section.labelKey);
     expect(labels).toEqual([
+      null,
       "apps",
       "build",
       "projects",
@@ -111,7 +120,7 @@ describe("buildNavLayout", () => {
     expect(onSkills.sidebarSections.map((section) => section.labelKey)).toEqual(["knowledge"]);
     expect(ids(onSkills.sidebarSections[0]!.items)).toEqual(["skills"]);
 
-    const afterLeaving = layout({ pathname: "/dashboard" });
+    const afterLeaving = layout({ pathname: "/settings/profile" });
     expect(afterLeaving.sidebarSections).toEqual([]);
   });
 
@@ -124,7 +133,6 @@ describe("buildNavLayout", () => {
   });
 
   it.each([
-    ["fixed", "/chat", []],
     ["pinned", "/skills", ["skills"]],
     ["owned by no entry", "/settings/profile", []],
   ])("shows no current page when it is %s", (_name, pathname, pinnedIds) => {
@@ -151,11 +159,32 @@ describe("toggledPins", () => {
 });
 
 describe("isPinnable", () => {
-  it("accepts every listed entry and none of the fixed four", () => {
+  it("accepts every navigation entry", () => {
     for (const group of NAV_GROUPS) {
       for (const item of group.items) {
-        expect(isPinnable(item.labelKey), item.labelKey).toBe(group.labelKey !== null);
+        expect(isPinnable(item.labelKey), item.labelKey).toBe(true);
       }
     }
+  });
+});
+
+describe("preference versions", () => {
+  it("defaults every known item only when no preference exists", () => {
+    expect(effectivePins([], false)).toEqual(defaultPinIds());
+    expect(effectivePins(storedPins([]), true)).toEqual([]);
+  });
+  it("keeps legacy pins and the four formerly fixed items", () => {
+    expect(effectivePins(["skills"], true)).toEqual([
+      "dashboard",
+      "chat",
+      "inbox",
+      "agentMessages",
+      "skills",
+    ]);
+  });
+  it("round trips unpin and re-pin, including former fixed items", () => {
+    const unpinned = toggledPins(defaultPinIds(), "chat");
+    expect(effectivePins(storedPins(unpinned), true)).not.toContain("chat");
+    expect(effectivePins(storedPins(toggledPins(unpinned, "chat")), true)).toContain("chat");
   });
 });

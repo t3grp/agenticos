@@ -299,6 +299,7 @@ def _delegation(owner: AuthContext) -> _Delegation:
         agent_id=uuid4(),
         user_id=str(owner.user_id),
         user_name=None,
+        runs_as_agent=False,
         personal_mcp_user_id=owner.user_id,
         personal_apps_allowed=True,
         sender_present=True,

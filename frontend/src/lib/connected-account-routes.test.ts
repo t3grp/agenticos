@@ -12,8 +12,12 @@ describe.each([
   { path: "/api/me/connected-accounts", handlers: personal },
   { path: "/api/connected-accounts", handlers: organization },
 ])("connected-account proxy $path", ({ path, handlers }) => {
-  it("exposes only listing and removal, leaving OAuth consent to its dedicated route", () => {
-    expect(Object.keys(handlers).sort()).toEqual(["DELETE", "GET"]);
+  it("exposes listing, removal and non-OAuth creation, leaving OAuth consent to its dedicated route", () => {
+    // POST is the token / IMAP / Odoo / application account creation the
+    // backend added in 1.112, which the console reaches through this proxy
+    // (see use-connected-accounts). OAuth consent still starts only on the
+    // dedicated /oauth/start route, never here.
+    expect(Object.keys(handlers).sort()).toEqual(["DELETE", "GET", "POST"]);
   });
 
   it.each(["GET", "DELETE"] as const)("requires authentication for %s", async (method) => {

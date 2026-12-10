@@ -32,7 +32,8 @@ _EVENT_TYPES = (
     "'artifact_owner_changed', 'artifact_share_requested', "
     "'capability_requested', 'suggestion', 'finding', 'improvement_finished', "
     "'eval_suite_reevaluated', 'eval_run_finished', 'case_generation_finished', "
-    "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned'"
+    "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned', "
+    "'channel_binding_requested', 'channel_binding_decided'"
 )
 
 # Upstream's 0412 list: the union above without the fork's event types.
@@ -58,7 +59,7 @@ _EVENT_CHECKS = (
 _SURFACE_CHECK = "agent_exposures_ck_exposure_surface_check"
 _SURFACES = (
     "'slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', "
-    "'whatsapp_personal', 'google_chat'"
+    "'whatsapp_personal', 'google_chat', 'whatsapp'"
 )
 # Upstream's 0401 list: the union above without the fork's surface.
 _UPSTREAM_SURFACES = (

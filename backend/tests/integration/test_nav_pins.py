@@ -51,7 +51,7 @@ async def _org(db, *, owner: User) -> Organization:
 async def test_nothing_pinned_reads_as_empty(db) -> None:
     person = await _user(db)
     org = await _org(db, owner=person)
-    assert await NavPinsService(db).get_for_user(user_id=person.id, organization_id=org.id) == []
+    assert await NavPinsService(db).get_for_user(user_id=person.id, organization_id=org.id) is None
 
 
 async def test_pins_keep_the_order_they_were_saved_in(db) -> None:
@@ -90,7 +90,7 @@ async def test_pins_are_per_organization_even_for_their_owner(db) -> None:
     await service.replace(
         user_id=person.id, organization_id=org_a.id, data=NavPinsUpdate(item_ids=["runs"])
     )
-    assert await service.get_for_user(user_id=person.id, organization_id=org_b.id) == []
+    assert await service.get_for_user(user_id=person.id, organization_id=org_b.id) is None
 
 
 async def test_pins_are_per_user_within_one_organization(db) -> None:
@@ -101,7 +101,7 @@ async def test_pins_are_per_user_within_one_organization(db) -> None:
     await service.replace(
         user_id=alice.id, organization_id=org.id, data=NavPinsUpdate(item_ids=["runs"])
     )
-    assert await service.get_for_user(user_id=bob.id, organization_id=org.id) == []
+    assert await service.get_for_user(user_id=bob.id, organization_id=org.id) is None
 
 
 async def test_only_one_row_may_exist_per_person_per_org(db) -> None:

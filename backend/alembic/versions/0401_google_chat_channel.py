@@ -27,7 +27,7 @@ depends_on: str | Sequence[str] | None = None
 _SURFACE_CHECK = "agent_exposures_ck_exposure_surface_check"
 _SURFACES = (
     "'slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', "
-    "'imessage', 'matrix', 'whatsapp_personal'"
+    "'imessage', 'matrix', 'whatsapp_personal', 'whatsapp'"
 )
 
 

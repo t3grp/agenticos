@@ -1,5 +1,5 @@
 ---
-source_sha: "635845a5ed85"
+source_sha: "927faafdcf24"
 ---
 
 # Koncepcje { #concepts }
@@ -294,8 +294,9 @@ używany_ potrafi odróżnić run bez nadzoru od runa człowieka. Każde odpalen
 osobny run w **Aktywności** (Activity), a jego odpowiedzi zbierają się w jednej rozmowie będącej
 dziennikiem runów, którą trigger otwiera raz — zawczasu, w momencie utworzenia
 triggera, więc jest klikalną pozycją, zanim jeszcze kiedykolwiek się odpali.
-Trigger może też publikować każdą odpowiedź na kanale albo w czacie grupowym Teams,
-w którym jest bot jego organizacji ([Microsoft Teams](channels.md#microsoft-teams)).
+Trigger może też zlecić botowi Teams swojego agenta publikowanie każdej odpowiedzi
+na kanale zespołu albo w czacie grupowym, w którym jest jego twórca
+([Microsoft Teams](channels.md#microsoft-teams)).
 
 ### Dwa sposoby odpalania { #two-ways-to-fire }
 
@@ -663,6 +664,19 @@ o niej nie dowiaduje.
 
 Koszt tego jest płacony w Builderze, który porównuje każde przypięcie z tym, co
 delegat publikuje teraz, i proponuje jego przesunięcie.
+
+Okno publikacji pokazuje agentów, którzy przypinają publikowanego agenta.
+Zaznacz tych, których chcesz przenieść na nową wersję. System publikuje ich
+ponownie w tej samej transakcji, przypinając nową wersję także w ich draftach.
+Agenci, których nie możesz ponownie opublikować, zachowują przypięcie.
+W przypadku agentów, których nie widzisz, okno pokazuje tylko ich liczbę.
+
+Przez API listę zwraca
+`GET /api/v1/agents/{agent_id}/callers`, a `update_callers` w
+`POST /api/v1/agents/{agent_id}/publish` wskazuje, których przesunąć. Jeśli
+jeden wywołujący odmówi, nic nie zostaje opublikowane. Wywołujący, którego
+domyślne środowisko jest przypięte, dostaje nową wersję, ale to środowisko
+zostaje tam, gdzie było, tak samo jak przy każdej innej publikacji.
 
 Zobacz [capability `subagents`](reference/capabilities.md#delegation), żeby
 poznać pułapy i narzędzia, oraz

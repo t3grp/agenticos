@@ -293,6 +293,7 @@ def delivery(monkeypatch: pytest.MonkeyPatch, account: WhatsAppPersonalAccount):
         platform="whatsapp_personal",
         is_active=True,
         webhook_mode=True,
+        access_policy={},
     )
     monkeypatch.setattr(bridge.bridge_repo, "get_admitted", AsyncMock(return_value=account))
     monkeypatch.setattr(bridge.channel_bot_repo, "get_for_inbound", AsyncMock(return_value=bot))

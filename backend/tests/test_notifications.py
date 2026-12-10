@@ -406,6 +406,71 @@ class TestBudgetExceeded:
         assert written.calls[0]["occurrence_id"] == str(run.id)
 
 
+class TestAnApprovalAskedInAWorkflow:
+    """An agent step parked on a call: the notice names the workflow waiting on it (#3938)."""
+
+    @pytest.mark.anyio
+    async def test_the_summary_and_the_email_name_the_workflow(self, written):
+        person = uuid.uuid4()
+        run = _run(user_id=person)
+        run.surface = "workflow"
+        node = MagicMock(workflow_run_id=uuid.uuid4())
+        workflow = MagicMock()
+        workflow.name = "Inbound leads"
+        with (
+            patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles()),
+            patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members(person)),
+            patch(
+                f"{MODULE}.workflow_run_repo.find_node_run_for_agent_run",
+                new=AsyncMock(return_value=node),
+            ),
+            patch(
+                f"{MODULE}.workflow_run_repo.workflows_for_runs",
+                new=AsyncMock(return_value={node.workflow_run_id: workflow}),
+            ),
+        ):
+            await NotificationService(MagicMock()).approval_requested(
+                run,
+                agent=_agent(),
+                spec=_spec(approvals=AlertSpec(to=[AlertAudience.INITIATOR])),
+                approvals=_approvals("send_email"),
+            )
+
+        call = written.calls[0]
+        assert call["recipients"] == [person]
+        assert call["summary"] == "Support is waiting on your approval in Inbound leads"
+        assert call["render_context"]["asked_by"] == "Asked in the workflow Inbound leads."
+        # The console words the notice itself, from the params the row exports.
+        assert call["render_context"]["workflow_name"] == "Inbound leads"
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("step_found", [False, True])
+    async def test_a_step_or_workflow_no_longer_found_keeps_the_plain_wording(
+        self, written, step_found
+    ):
+        person = uuid.uuid4()
+        run = _run(user_id=person)
+        run.surface = "workflow"
+        with (
+            patch(f"{MODULE}.member_repo.list_member_ids_by_role", new=_roles()),
+            patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members(person)),
+            patch(
+                f"{MODULE}.workflow_run_repo.find_node_run_for_agent_run",
+                new=AsyncMock(return_value=MagicMock() if step_found else None),
+            ),
+            patch(f"{MODULE}.workflow_run_repo.workflows_for_runs", new=AsyncMock(return_value={})),
+        ):
+            await NotificationService(MagicMock()).approval_requested(
+                run,
+                agent=_agent(),
+                spec=_spec(approvals=AlertSpec(to=[AlertAudience.INITIATOR])),
+                approvals=_approvals("send_email"),
+            )
+
+        assert written.calls[0]["summary"] == "Support is waiting on your approval"
+        assert "workflow_name" not in written.calls[0]["render_context"]
+
+
 class TestAnApprovalAskedByAChatStranger:
     """A group chat's unlinked speaker runs as the binding's publisher.
 
@@ -3064,6 +3129,68 @@ async def test_watch_terminal_results_do_not_report_an_obsolete_attempt(monkeypa
     service.watch_blocked = AsyncMock()
     await service._routine_result(run, origin_id=origin, budget_recipients=set())
     assert service.watch_blocked.await_count == (1 if change in {"current", "budget"} else 0)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("count", [1, 7])
+async def test_a_trusting_routines_growth_is_told_to_its_creator_alone(monkeypatch, written, count):
+    from app.db.models.agent_trigger import AgentTrigger
+
+    owner, org = uuid.uuid4(), uuid.uuid4()
+    members = _members(owner)
+    monkeypatch.setattr(f"{MODULE}.member_repo.list_member_ids_for", members)
+    trigger = AgentTrigger(
+        id=uuid.uuid4(), organization_id=org, created_by_user_id=owner, name="Weekly digest"
+    )
+    sources = [f"Source {index}" for index in range(count)]
+    service = NotificationService(MagicMock())
+    await service.routine_access_expanded(trigger, sources=sources)
+    await service.routine_access_expanded(trigger, sources=sources)
+    assert members.await_args.kwargs == {"organization_id": org, "user_ids": [owner]}
+    [first, second] = written.calls
+    assert first["recipients"] == [owner]
+    # Each expansion is its own notice: the ceiling moved, so it is not repeated.
+    assert first["occurrence_id"] != second["occurrence_id"]
+    named = (
+        "Source 0" if count == 1 else "Source 0, Source 1, Source 2, Source 3, Source 4 and 2 more"
+    )
+    assert first["summary"] == f"Weekly digest trusts its agent and now also reaches: {named}"
+    context = first["render_context"]
+    assert (context["wording"], context["sources"], context["routine_name"]) == (
+        "routine_access_expanded",
+        named,
+        "Weekly digest",
+    )
+    assert context["routine_origin_id"] == str(trigger.id)
+    assert first["context_url"].startswith("/routines")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("who", ["no_creator", "left"])
+async def test_a_trusting_routines_growth_is_told_to_nobody_else(monkeypatch, written, who):
+    from app.db.models.agent_trigger import AgentTrigger
+
+    monkeypatch.setattr(f"{MODULE}.member_repo.list_member_ids_for", _members())
+    trigger = AgentTrigger(
+        id=uuid.uuid4(),
+        organization_id=uuid.uuid4(),
+        created_by_user_id=None if who == "no_creator" else uuid.uuid4(),
+    )
+    await NotificationService(MagicMock()).routine_access_expanded(trigger, sources=["Linear"])
+    assert written.calls == []
+
+
+@pytest.mark.anyio
+async def test_an_unnamed_routines_growth_reads_as_your_routine(monkeypatch, written):
+    from app.db.models.agent_trigger import AgentTrigger
+
+    owner = uuid.uuid4()
+    monkeypatch.setattr(f"{MODULE}.member_repo.list_member_ids_for", _members(owner))
+    trigger = AgentTrigger(id=uuid.uuid4(), organization_id=uuid.uuid4(), created_by_user_id=owner)
+    await NotificationService(MagicMock()).routine_access_expanded(trigger, sources=["Linear"])
+    [call] = written.calls
+    assert call["summary"].startswith("Your routine trusts its agent")
+    assert "routine_name" not in call["render_context"]
 
 
 @pytest.mark.anyio

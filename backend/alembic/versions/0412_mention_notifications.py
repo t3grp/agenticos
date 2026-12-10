@@ -29,7 +29,8 @@ _BEFORE = (
     "'capability_requested', 'suggestion', 'finding', 'improvement_finished', "
     "'eval_suite_reevaluated', 'eval_run_finished', 'case_generation_finished', "
     "'workflow_log_alert', 'approval_expired', 'room_mention', "
-    "'room_thread_reply', 'invitation_received'"
+    "'room_thread_reply', 'invitation_received', 'channel_binding_requested', "
+    "'channel_binding_decided'"
 )
 _AFTER = f"{_BEFORE}, 'mentioned'"
 _CHECKS = (

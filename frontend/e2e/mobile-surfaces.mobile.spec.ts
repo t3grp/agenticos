@@ -57,6 +57,8 @@ for (const platform of ["ios", "android"] as const) {
       await page.goto("/dashboard");
       await expect(page.getByRole("dialog", { name: "We use cookies" })).toHaveCount(0);
       await expect(page).toHaveURL(/\/dashboard(?:\?.*)?$/, { timeout: 30_000 });
+      // The phone app opens the composer only after the account agreed to AI processing.
+      expect((await page.request.post("/api/users/me/ai-processing/consent")).ok()).toBe(true);
     });
 
     test("keeps notifications inside the phone from the header, not the navigation drawer", async ({
@@ -279,13 +281,14 @@ for (const platform of ["ios", "android"] as const) {
     test("fits approval summaries and touch actions on a narrow Inbox", async ({ page }) => {
       const message =
         "The renewal proposal is ready. Could the account team check the updated terms before we share it with the customer?";
+      const lastLine = "Let us also confirm the timeline before sending.";
       const approval: ToolApproval = {
         id: "00000000-0000-4000-8000-000000000003",
         run_id: "00000000-0000-4000-8000-000000000002",
         agent_id: "00000000-0000-4000-8000-000000000001",
         agent_name: "Account agent",
         tool_id: "send_chat_message",
-        tool_args: { text: message },
+        tool_args: { text: `${message.repeat(4)}\n\n${lastLine}` },
         may_approve: true,
         subagent_name: null,
         subagent_agent_id: null,
@@ -302,12 +305,16 @@ for (const platform of ["ios", "android"] as const) {
       await page.goto("/inbox");
       // t3 titles this queue "Needs you"; upstream calls it "Approval requests".
       const queue = page.getByRole("region", { name: "Needs you" });
-      const summary = queue.getByText(message, { exact: true });
-      await expect(summary).toBeVisible();
-      expect(await summary.evaluate((node) => getComputedStyle(node).webkitLineClamp)).toBe("2");
+      const details = queue.getByRole("button", { name: "Details", exact: true });
+      await expect(details).toHaveAttribute("aria-expanded", "false");
+      // A channel message keeps its text under Details now, so there is no
+      // pre-expansion summary to clamp: the message is asserted after opening.
       await expectTouchTarget(queue.getByRole("button", { name: "Approve", exact: true }));
       await expectTouchTarget(queue.getByRole("button", { name: "Reject", exact: true }));
       await expectContained(page);
+      await details.tap();
+      await expect(details).toHaveAttribute("aria-expanded", "true");
+      await expect(queue.getByText(lastLine, { exact: true })).toBeVisible();
     });
 
     test("keeps organization actions and sections reachable", async ({ page }) => {

@@ -43,7 +43,7 @@ starts, is refused at publish.
 ::: app.workflows.contracts.io.WorkflowInputPayload
 
 Its **Input fields** make the input a contract. A field has a name, a type - text, list of text,
-number, whole number, yes or no, date or choice - and whether it is required. With
+number, whole number, yes or no, date, choice, file or files - and whether it is required. With
 neither fields nor a schema, a run takes any JSON object. With fields, **Start a run** asks for each by name,
 a run whose input misses one, sends one of the wrong type or sends one not declared
 is refused before it starts with `WORKFLOW_RUN_INPUT_INVALID`, and a binding to
@@ -60,6 +60,16 @@ The form trims each line and drops blank lines, preserving order and duplicates.
 A blank required list needs an item; a blank optional list is omitted. API values
 are preserved exactly, including whitespace and empty strings. The same field type
 is available on Manual, Form and Called by a workflow triggers.
+
+**File** (`file`) and **Files** (`files`, up to 20) take files an
+[App task](../artifacts.md#app-tasks) supplies, or files uploaded as the run starts:
+**Start a run** and **Test draft** ask for them from disk, and the API takes them with
+[`POST /api/v1/workflow-runs/with-files`](../api.md#running-a-workflow). Downstream
+steps read each as a file reference - `{kind, file_id, content_type, byte_size}` -
+that file steps and agent steps open. An uploaded file becomes one of the run's own
+files, so run retention removes it. A reference written into the input by hand is
+refused with `file_not_supplied` before the run exists. A retry and a workflow the run
+calls get the same files. A Form trigger cannot declare them.
 
 ::: app.workflows.contracts.fields.InputField
 
@@ -804,8 +814,16 @@ An agent with an answer format of its own hands its object on as `structured`.
 with that schema, and an answer that breaks it is sent back to the model to be
 fixed. The object is checked once more before anything downstream runs. An
 agent that never produces one that fits fails the step with `AGENT_RUN_FAILED`,
-and an answer with no object where one was asked for fails it with
-`STRUCTURED_OUTPUT_MISMATCH`.
+and the error message names the rule the last answer broke, or says the model
+kept answering in another form. It never quotes the answer. An answer with no
+object where one was asked for fails the step with `STRUCTURED_OUTPUT_MISMATCH`.
+
+A model that cannot be forced to call a tool while it thinks, such as Claude,
+which thinks by default from the 5 family, gets the schema through its
+provider's own JSON schema output instead of an `answer` tool. A schema that a
+strict grammar cannot express, such as one with a free JSON value or numeric
+bounds, is always sent as a non-strict tool. Such a model can answer it in text
+and be sent back to try again.
 
 | Agent run ended | Step result |
 |---|---|
@@ -814,7 +832,7 @@ and an answer with no object where one was asked for fails it with
 | Awaiting answer | Waits for the person, then resumes the same conversation |
 | Budget exceeded | `AGENT_BUDGET_EXCEEDED` |
 | Guardrail blocked | `AGENT_GUARDRAIL_BLOCKED` |
-| Otherwise | `AGENT_RUN_FAILED` |
+| Otherwise | `AGENT_RUN_FAILED`, with the reason the run stored |
 
 Bound `attachments` are images from the run's files - a download, a rendered PDF
 page, a transformed photo - shown to the agent as pictures rather than as a link it
@@ -1376,8 +1394,20 @@ grants nothing. A run's files are listed and downloaded from its page.
 | `convert.csv_to_json` | A CSV file as a JSON file of rows | write |
 | `convert.json_to_csv` | A JSON list of flat objects as a CSV file | write |
 | `convert.text_to_file` | Text as a TXT file | write |
+| `convert.markdown_to_email` | Markdown as an email body, its table and document images attached inline | read |
 | `convert.pdf_to_png` | Chosen PDF pages as PNG images | write |
 | `image.transform` | Crops, resizes, rotates or converts an image | write |
+
+`convert.markdown_to_email` turns a rich text cell or an agent's answer into an
+email body. Each image the text shows from a table, or from a knowledge base
+document as `picture:<id>`, is read as the run's principal and attached inline,
+named in the HTML by `cid:`; a public `https://` image is left as written.
+
+Its
+`body` and `attachments` are in the shape Microsoft Graph takes, so they bind
+straight into the `message` of the Outlook *Send mail* or *Create draft* step. An
+image the run cannot read is `EMAIL_IMAGE_NOT_FOUND`, and images past 3 MiB in all
+are `EMAIL_IMAGES_TOO_LARGE`, under the 4 MB Graph accepts in one request.
 
 A download follows the same SSRF and credential rules as `http.request`, up to five
 redirects. Its body is counted as it arrives and refused past `max_bytes`, and its

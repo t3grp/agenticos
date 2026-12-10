@@ -40,10 +40,12 @@ import { SidebarSearch } from "@/components/layout/sidebar-search";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { useResponsiveChatShell } from "./responsive-chat-shell";
 import { useMounted } from "@/hooks/use-mounted";
+import { useMotionReady } from "@/hooks/use-motion-ready";
 import { useSuggestions } from "@/hooks/use-suggestions";
 import { usePendingApprovals } from "@/hooks/use-pending-approvals";
 import { useWaitingChatQuestions } from "@/hooks/use-waiting-chat-questions";
 import { useNavPins } from "@/hooks/use-nav-pins";
+import { useWaitingWorkflowQuestions } from "@/hooks/use-waiting-workflow-questions";
 import { usePermissions } from "@/hooks/use-permissions";
 import { buildNavLayout, navItemId } from "@/lib/nav-pins";
 import { cn, isAppAdmin } from "@/lib/utils";
@@ -104,7 +106,8 @@ function InboxCount({ collapsed }: { collapsed: boolean }) {
   const { suggestions } = useSuggestions();
   const approvals = usePendingApprovals();
   const questions = useWaitingChatQuestions();
-  const waiting = suggestions.length + approvals.count + questions.count;
+  const workflowQuestions = useWaitingWorkflowQuestions();
+  const waiting = suggestions.length + approvals.count + questions.count + workflowQuestions.count;
   if (waiting === 0) return null;
   const label = t("inboxCount", { count: waiting });
   return collapsed ? (
@@ -139,8 +142,7 @@ function NavIcon({ icon: Icon }: { icon: NavItem["icon"] }) {
  * The link list on its own, so the desktop column and the mobile slide-over
  * cannot drift into offering different destinations.
  *
- * Four fixed entries, then pins and the current page grouped by the More-panel
- * sections, then More.
+ * Pins and the current page are grouped by the More-panel sections, then More.
  */
 export function SidebarNav({
   onNavigate,
@@ -203,17 +205,15 @@ export function SidebarNav({
       ))}
       {sidebarSections.map((section, sectionIndex) => (
         <div
-          key={section.labelKey ?? "admin"}
-          data-nav-section={section.labelKey ?? "admin"}
+          key={section.labelKey ?? `unlabelled-${sectionIndex}`}
+          data-nav-section={section.labelKey ?? `unlabelled-${sectionIndex}`}
           className={cn(
             "flex flex-col gap-0.5",
-            section.labelKey === null && !collapsed && "mt-1 border-t pt-1",
+            section.labelKey === null && sectionIndex > 0 && !collapsed && "mt-1 border-t pt-1",
           )}
         >
           {collapsed
-            ? (sectionIndex > 0 || section.labelKey === null) && (
-                <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
-              )
+            ? sectionIndex > 0 && <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
             : section.labelKey && (
                 <div
                   role="heading"
@@ -274,6 +274,26 @@ export function SidebarNav({
   );
 }
 
+/**
+ * Whether the column is drawn as icons. Too narrow for it at all, it is always
+ * a rail that opens as a drawer; where the chat prefers the rail, the chat's
+ * own remembered choice decides; everywhere else the stored preference does.
+ */
+export function navigationCollapsed({
+  automatic,
+  preferRail,
+  stored,
+  chatExpanded,
+}: {
+  automatic: boolean;
+  preferRail: boolean;
+  stored: boolean;
+  chatExpanded: boolean;
+}): boolean {
+  if (automatic) return true;
+  return preferRail ? !chatExpanded : stored;
+}
+
 export function AppSidebar() {
   const responsive = useResponsiveChatShell();
   const t = useTranslations("nav");
@@ -282,18 +302,30 @@ export function AppSidebar() {
   // collapsed while the server rendered it expanded - two different trees,
   // which React reports as a hydration mismatch and repairs by rebuilding.
   // Both first renders agree on "expanded" now, and the rail arrives one
-  // render later. The width transition is held back with it, so that arrival
-  // is a jump rather than an animation somebody watches on every reload.
+  // render later. The width transition waits for the first painted frame, so
+  // that arrival is a jump rather than an animation somebody watches on every
+  // reload, while a collapse somebody makes - or the chat's own, on arriving
+  // there - slides.
   const mounted = useMounted();
+  const motionReady = useMotionReady();
   const stored = useSidebarStore((state) => state.isCollapsed);
+  const chatExpanded = useSidebarStore((state) => state.chatNavigationExpanded);
   const automatic = responsive?.collapseNavigation ?? false;
-  const collapsed = mounted && (stored || automatic);
+  const preferRail = responsive?.preferNavigationRail ?? false;
+  const collapsed = mounted && navigationCollapsed({ automatic, preferRail, stored, chatExpanded });
   const toggleCollapsed = useSidebarStore((state) => state.toggleCollapsed);
-  useMenuSidebarToggle(automatic);
+  const toggleChatNavigation = useSidebarStore((state) => state.toggleChatNavigation);
+  useMenuSidebarToggle(automatic, preferRail);
   const collapseControl = (
     <button
       type="button"
-      onClick={automatic ? useSidebarStore.getState().open : toggleCollapsed}
+      onClick={
+        automatic
+          ? useSidebarStore.getState().open
+          : preferRail
+            ? toggleChatNavigation
+            : toggleCollapsed
+      }
       aria-label={collapsed ? t("expandSidebar") : t("collapseSidebar")}
       aria-expanded={!collapsed}
       title={collapsed ? t("expandSidebar") : t("collapseSidebar")}
@@ -320,7 +352,7 @@ export function AppSidebar() {
       data-collapsed={collapsed ? "" : undefined}
       className={cn(
         "bg-sidebar hidden shrink-0 md:flex md:flex-col",
-        mounted && !automatic && "sidebar-width-motion",
+        motionReady && !automatic && "sidebar-width-motion",
         collapsed ? "w-14" : "w-[240px]",
       )}
     >
