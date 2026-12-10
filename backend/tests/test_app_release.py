@@ -783,7 +783,9 @@ fi
 
 
 def test_downloads_publish_version_free_installer_names(tmp_path: Path) -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/app-release.yml").read_text())
+    # t3: upstream reads the live workflow; the fork keeps it disabled under
+    # workflows-disabled (see the other tests in this file), byte-identical.
+    workflow = yaml.safe_load((ROOT / ".github/workflows-disabled/app-release.yml").read_text())
     job = workflow["jobs"]["downloads"]
     assert set(job["needs"]) == {"resolve", "desktop"}
     tools = tmp_path / "tools"
