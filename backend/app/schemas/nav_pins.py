@@ -37,6 +37,7 @@ class NavPinsUpdate(BaseModel):
 
 
 class NavPinsRead(BaseModel):
-    """The caller's pins; an empty list when nothing is pinned."""
+    """The caller's pins and whether a preference has been saved."""
 
     item_ids: list[str]
+    has_preferences: bool

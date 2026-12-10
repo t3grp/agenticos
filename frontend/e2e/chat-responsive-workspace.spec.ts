@@ -50,14 +50,12 @@ test("sidebars yield in order before a workspace can cover the conversation", as
       await expect
         .poll(() => nav.getAttribute("data-collapsed"))
         .toBe(navigationCollapsed ? "" : null);
-      // The fork's aside carries the layout mode in data-conversation-sidebar
-      // (compact/comfortable/workspace), never "collapsed": a collapsed list is
-      // the conversation rail (its Expand button) with the aside hidden.
+      // The collapsed list is the conversation rail, marked as such.
       if (listCollapsed) {
         await expect(
           page.getByRole("button", { name: "Expand conversations sidebar", exact: true }),
         ).toBeVisible();
-        await expect(list).toHaveCount(0);
+        await expect(list).toHaveAttribute("data-conversation-sidebar", "collapsed");
       } else await expect(list).toBeVisible();
       await expect
         .poll(async () => {

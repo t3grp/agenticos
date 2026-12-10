@@ -181,7 +181,11 @@ export function ReadableToolResult({
   return (
     <div className="@container min-w-0 space-y-3 py-1">
       {input !== null && (
-        <Section label={t("input")}>
+        <Section
+          label={t("input")}
+          copy={JSON.stringify(toolCall.args, null, 2)}
+          copyLabel={t("copyArguments")}
+        >
           <FieldList fields={input} depth={1} />
         </Section>
       )}
@@ -196,6 +200,7 @@ export function ReadableToolResult({
           label={failed ? t("errorResult") : t("result")}
           tone={failed ? "error" : undefined}
           copy={shownResult(resultText)}
+          copyLabel={t("copyResult")}
         >
           {output.kind === "text" ? (
             <LongText text={output.text} />
@@ -212,11 +217,13 @@ function Section({
   label,
   tone,
   copy,
+  copyLabel,
   children,
 }: {
   label: string;
   tone?: "error";
   copy?: string;
+  copyLabel?: string;
   children: ReactNode;
 }) {
   return (
@@ -233,6 +240,7 @@ function Section({
         {copy !== undefined && (
           <CopyButton
             text={copy}
+            label={copyLabel}
             className="touch:opacity-100 opacity-0 group-focus-within/section:opacity-100 group-hover/section:opacity-100"
           />
         )}

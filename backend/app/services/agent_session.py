@@ -2414,7 +2414,7 @@ class AgentSession:
         self, steering: SteeringInbox, finished_run_id: str | None, *, stopped: bool
     ) -> None:
         """Close the turn this socket was writing: its trace, and what it held for it."""
-        finished, self._live = self._live, None
+        self._live = None
         late: list[str] = []
         run_id = self._turn_runs[0].run_id if self._turn_runs else None
         for steer in steering.unapplied_steers():
@@ -2476,10 +2476,6 @@ class AgentSession:
         self._current_timeline = None
         self._steering = None
         self._visual_reports = None
-        if finished is not None and finished == self._room:
-            # A teammate's turn begun while this socket wrote its own was
-            # not followed then; it is now, from its start.
-            await self._follow_if_running(finished)
 
     async def _tell_the_absent(self, outcome: _Outcome | None) -> None:
         """Notify the person a turn ended without, in the inbox and by email (#2108).
@@ -3321,7 +3317,7 @@ class AgentSession:
         owns_turn = await live_turn.may_stop(conversation_id, token, self._turn_owner())
         if owns_turn:
             attached["turn_id"] = token
-        await send_event(self.websocket, "turn_attached", attached)
+        sent_attached = False
         ended = False
         recheck = time.monotonic() + RECHECK_SECONDS
         async for frame in live_turn.follow(conversation_id, token):
@@ -3335,6 +3331,22 @@ class AgentSession:
                     )
                     return False
                 recheck = time.monotonic() + RECHECK_SECONDS
+            if not sent_attached:
+                # The turn is named by its first frame: a thread's answer
+                # attaches to its thread, and a turn that never sent one
+                # attaches to the conversation alone.
+                data = frame["data"]
+                await send_event(
+                    self.websocket,
+                    "turn_attached",
+                    {
+                        **attached,
+                        "thread_root_message_id": (
+                            data.get("thread_root_message_id") if isinstance(data, dict) else None
+                        ),
+                    },
+                )
+                sent_attached = True
             data = frame["data"]
             if ended and owns_turn and data.get("stopped") is True:
                 data = {**data, "turn_id": token}
@@ -3343,6 +3355,12 @@ class AgentSession:
         if not ended:
             # The turn ended between the check and the subscription: the
             # follower still needs to hear it is over.
+            if not sent_attached:
+                await send_event(
+                    self.websocket,
+                    "turn_attached",
+                    {**attached, "thread_root_message_id": None},
+                )
             return await send_event(
                 self.websocket, live_turn.END, {"conversation_id": conversation_id}
             )
