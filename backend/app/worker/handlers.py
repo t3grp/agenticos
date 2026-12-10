@@ -109,6 +109,7 @@ def production() -> Handlers:
         teardown_tasks,
         trigger_tasks,
         voice_tasks,
+        whatsapp_personal_tasks,
         workflow_tasks,
     )
     from app.worker.tasks.background_tasks import sweep_background_jobs
@@ -117,6 +118,9 @@ def production() -> Handlers:
         [
             *ingest().values(),
             Handler(jobs.SWEEP_NETWORK_CONNECTIONS, _each_tick(network_tasks.sweep_connections)),
+            Handler(jobs.START_WHATSAPP_PERSONAL, whatsapp_personal_tasks.start),
+            Handler(jobs.STOP_WHATSAPP_PERSONAL, whatsapp_personal_tasks.stop),
+            Handler(jobs.SWEEP_WHATSAPP_PERSONAL, _each_tick(whatsapp_personal_tasks.sweep)),
             Handler(jobs.PROCESS_CHANNEL_CONTROL, channel_tasks.process_channel_message),
             Handler(jobs.PROCESS_CHANNEL_MESSAGE, channel_tasks.process_channel_message),
             Handler(jobs.PROCESS_CHANNEL_PRESS, channel_tasks.process_channel_press),
@@ -127,6 +131,7 @@ def production() -> Handlers:
                 jobs.PROCESS_WHATSAPP_WINDOW_REFUSAL, channel_tasks.process_whatsapp_window_refusal
             ),
             Handler(jobs.DELIVER_CHANNEL_REPLY, channel_tasks.deliver_initial_reply),
+            Handler(jobs.DEFERRED_WHATSAPP_REPLY, channel_tasks.deliver_deferred_whatsapp_reply),
             Handler(jobs.DELIVER_CHANNEL_HANDBACK, channel_tasks.deliver_handback),
             Handler(jobs.ROUTINE_CHAT_ANSWER, channel_tasks.deliver_routine_answer),
             Handler(jobs.FIRE_TRIGGER, trigger_tasks.fire_trigger),

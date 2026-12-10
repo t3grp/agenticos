@@ -39,7 +39,8 @@ _BEFORE = (
     "'shared_change_applied', 'workflow_notification', 'artifact_owner_changed', "
     "'artifact_share_requested', 'capability_requested', 'suggestion', 'finding', "
     "'improvement_finished', 'eval_suite_reevaluated', 'eval_run_finished', "
-    "'case_generation_finished', 'workflow_log_alert'"
+    "'case_generation_finished', 'workflow_log_alert', 'approval_expired', "
+    "'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned'"
 )
 _NEW_TYPES = ("channel_binding_requested", "channel_binding_decided")
 _AFTER = f"{_BEFORE}, " + ", ".join(f"'{event}'" for event in _NEW_TYPES)

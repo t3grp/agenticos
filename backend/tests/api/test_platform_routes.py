@@ -2353,11 +2353,6 @@ V1 = settings.API_V1_STR
 # in the diff of this list is a route a reviewer will look at.
 UNAUTHENTICATED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
-        # The private bridge uses its own configured bearer credential, not a user session.
-        ("GET", f"{V1}/channels/whatsapp-personal/bridge/sessions"),
-        ("POST", f"{V1}/channels/whatsapp-personal/bridge/auth-state"),
-        ("POST", f"{V1}/channels/whatsapp-personal/bridge/message"),
-        ("POST", f"{V1}/channels/whatsapp-personal/bridge/status"),
         # Sandbox supervisors use an exact workspace binding token, never session JWTs.
         # Every file RPC additionally reauthorizes the live run and Project lease.
         ("GET", f"{V1}/project-filesystem/bindings/{{binding_id}}"),

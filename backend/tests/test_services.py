@@ -36,6 +36,12 @@ def _lock_phase(
             new=AsyncMock(),
         )
     )
+    stack.enter_context(
+        patch(
+            "app.services.whatsapp_personal_linking.WhatsAppPersonalLinkingService.prepare_user_removal",
+            new=AsyncMock(),
+        )
+    )
     return stack
 
 
