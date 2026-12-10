@@ -19,6 +19,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useAgents, useConversations } from "@/hooks";
 import { ConversationSearchDialog } from "@/components/chat/conversation-search-dialog";
 import type { ConversationMessageSearchTarget } from "@/lib/conversation-message-search-api";
+import { AgentPresenceRail, AgentPresenceSection } from "@/components/chat/agent-presence-section";
 import {
   Button,
   Dialog,
@@ -301,14 +302,15 @@ function ConversationItem({
   const finishedAt = useWorkingStore((state) => state.finishedAt[conversation.id]);
   const finishedRuns = useWorkingStore((state) => state.finishedRuns[conversation.id]);
   const serverSince = conversation.running_since;
-  const listedSince =
-    serverSince &&
-    (conversation.running_run_ids !== undefined
+  const listedWorking =
+    !!serverSince &&
+    (conversation.running_run_ids
       ? conversation.running_run_ids.some((id) => !finishedRuns?.[id])
-      : !finishedAt || Date.parse(serverSince) > Date.parse(finishedAt))
-      ? serverSince
-      : null;
-  const runningSince = workingHere ?? listedSince;
+      : !finishedAt || Date.parse(serverSince) > Date.parse(finishedAt));
+  const hasFinishedRun = conversation.running_run_ids?.some((id) => finishedRuns?.[id]);
+  // The listed start may belong to a finished run in a mixed, stale response.
+  const runningSince = workingHere ?? (hasFinishedRun ? undefined : (serverSince ?? undefined));
+  const running = !!workingHere || listedWorking;
   // The server's word, the same way: a run parked on a question in another tab
   // or on another device waits here too. This tab's own mark wins while it has
   // one; a park older than a turn this tab finished is a stale word for a run
@@ -453,7 +455,7 @@ function ConversationItem({
           >
             {waitingStatus ? (
               tTools("toolState", { status: waitingStatus })
-            ) : runningSince ? (
+            ) : running ? (
               <RunningFor key={runningSince} since={runningSince} />
             ) : (
               <>
@@ -474,9 +476,10 @@ function ConversationItem({
             aria-label={t("conversationActions")}
             aria-describedby={`${rowId}-title`}
             className={cn(
-              // Reserve the action slot so revealing it never reflows the title,
-              // and stack it over the row's own button.
-              "text-muted-foreground hover:text-foreground relative h-7 w-7 shrink-0 p-0 opacity-0 transition-opacity duration-[var(--duration-fast)]",
+              // Over the row's end rather than in a slot of its own, so the
+              // title has the width whenever the actions are not wanted, and
+              // stacked over the row's own button.
+              "text-muted-foreground hover:text-foreground absolute top-1/2 right-1.5 h-7 w-7 -translate-y-1/2 p-0 opacity-0 transition-opacity duration-[var(--duration-fast)]",
               "touch:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100",
               "data-[state=open]:opacity-100",
               inSheet && "size-11",
@@ -620,15 +623,17 @@ interface ConversationListProps {
   onLeaveShared?: (id: string) => void;
   /** Laid out by the chats' bands, or gathered under the agent that answered. */
   mode: ChatListMode;
+  /** A new chat with this agent answering, from the Agents section above the list. */
+  onStartWith?: (agentId: string) => void;
 }
 
 /**
  * A thread at work, in place of when it last moved: a spinner and how long the
  * run has been going, counted here between the listing's reads.
  */
-export function RunningFor({ since }: { since: string }) {
+export function RunningFor({ since }: { since: string | undefined }) {
   const t = useTranslations("chat.steps");
-  const started = useMemo(() => new Date(since), [since]);
+  const started = useMemo(() => (since === undefined ? undefined : new Date(since)), [since]);
   const elapsed = useTurnElapsed(started, true);
   return (
     <span className="text-foreground/80 inline-flex items-center gap-1">
@@ -966,6 +971,7 @@ function ConversationList({
   shared,
   onLeaveShared,
   mode,
+  onStartWith,
   flat = false,
   layout = "workspace",
 }: ConversationListProps) {
@@ -1059,6 +1065,20 @@ function ConversationList({
           }
         }}
       >
+        {/* Who works for the reader, above what they talked about: the active,
+            grouped list only - an agent waiting on you is not archive or a
+            filter match, and a reader who wants one plain list of chats asked
+            for no sections above it. */}
+        {onStartWith && !isArchivedView && !isFiltered && !flat && (
+          <AgentPresenceSection
+            currentConversationId={currentConversationId}
+            onOpenConversation={handleSelect}
+            onStartWith={(agentId) => {
+              onStartWith(agentId);
+              onNavigate?.();
+            }}
+          />
+        )}
         {isLoading && conversations.length === 0 ? (
           <div className="space-y-1 py-2">
             {[1, 2, 3, 4].map((i) => (
@@ -1150,8 +1170,8 @@ function ConversationList({
                 {!(heading !== null && isFolded(key)) &&
                   rows.map((conversation) => (
                     <ConversationItem
-                      key={conversation.id}
                       layout={layout}
+                      key={conversation.id}
                       conversation={conversation}
                       isActive={conversation.id === currentConversationId}
                       onSelect={() => handleSelect(conversation.id)}
@@ -1295,9 +1315,20 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
   const [roomDirectoryOpen, setRoomDirectoryOpen] = useState(false);
   const [createdRoom, setCreatedRoom] = useState<Conversation | null>(null);
   const [createdRoomParticipantsOpen, setCreatedRoomParticipantsOpen] = useState(false);
-  const collapse = () => setExpanded(reader, false);
   const mobileSearch = useRef<HTMLButtonElement>(null);
+  // Which way the column last moved by somebody's hand. Only that animates: a
+  // list restored folded or open on load arrives as it was left.
+  const [moved, setMoved] = useState<"folded" | "opened" | null>(null);
+  const collapse = () => {
+    setMoved("folded");
+    setExpanded(reader, false);
+  };
+  const expand = () => {
+    setMoved("opened");
+    setExpanded(reader, true);
+  };
   const { isOpen, close } = useChatSidebarStore();
+  const selectionApi = useAgentSelectionStore.useApi();
   // Seeded from the URL and written back to it, so a reload lands on the list
   // somebody was reading rather than on the default one. Written with
   // `setUrlParam` - a `replaceState`, like `?id=` beside it - because a router
@@ -1457,6 +1488,9 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
     shared,
     onLeaveShared: (id: string) => void leave(id),
     mode,
+    onStartWith: (agentId: string) => {
+      void startNewChat().then(() => selectionApi.getState().select(agentId));
+    },
   };
 
   const filters = (beside = false, onBoardNavigate?: () => void) => (
@@ -1529,17 +1563,6 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
           <SquareKanban />
         </Link>
       </IconButton>
-      {column && sharedState.failed && (
-        <IconButton
-          size="icon"
-          aria-label={ts("retryShared")}
-          title={ts("sharedFailed")}
-          onClick={sharedState.retry}
-          className={HEADER_ICON}
-        >
-          <RefreshCw />
-        </IconButton>
-      )}
       {!column && (
         <IconButton
           size="icon"
@@ -1550,6 +1573,17 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
           className={HEADER_ICON}
         >
           <SquarePen />
+        </IconButton>
+      )}
+      {column && sharedState.failed && (
+        <IconButton
+          size="icon"
+          aria-label={ts("retryShared")}
+          title={ts("sharedFailed")}
+          onClick={sharedState.retry}
+          className={HEADER_ICON}
+        >
+          <RefreshCw />
         </IconButton>
       )}
     </div>
@@ -1589,11 +1623,11 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
             if (automatic) {
               useChatSidebarStore.getState().open();
             } else {
-              setExpanded(reader, true);
+              expand();
               setSourcesOverride(true);
             }
           }}
-          className={className}
+          className={cn(moved === "folded" && !automatic && "chat-list-fold", className)}
         />
       )}
       {!isCollapsed && (
@@ -1604,7 +1638,11 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
           inert={automatic}
           style={{ display: automatic ? "none" : undefined }}
           className={cn(
-            "bg-sidebar-secondary hidden min-h-0 w-64 min-w-0 shrink-0 flex-col lg:flex",
+            "bg-sidebar-secondary hidden min-h-0 w-64 shrink-0 flex-col md:flex xl:w-72",
+            layout === "compact" && "xl:w-64",
+            layout === "comfortable" && "w-72 xl:w-80",
+            layout === "workspace" && "w-72",
+            moved === "opened" && "chat-list-open",
             className,
           )}
         >
@@ -1726,7 +1764,10 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
   );
 }
 
-/** The narrow rail keeps the loaded chats and reveals each title on focus or hover. */
+/**
+ * The narrow rail: the agents in their presence rings, then the loaded chats,
+ * each revealing its name on focus or hover.
+ */
 function CollapsedSidebar({
   conversations,
   shared = [],
@@ -1736,7 +1777,10 @@ function CollapsedSidebar({
   datedOrder,
   mode,
   onSelect,
+  onStartWith,
   view,
+  isFiltered,
+  flat = false,
   toolbar,
   onExpand,
   className,
@@ -1751,6 +1795,9 @@ function CollapsedSidebar({
   | "datedOrder"
   | "shared"
   | "mode"
+  | "onStartWith"
+  | "isFiltered"
+  | "flat"
 > & {
   toolbar: ReactNode;
   onExpand: () => void;
@@ -1771,6 +1818,7 @@ function CollapsedSidebar({
 
   return (
     <div
+      data-conversation-sidebar="collapsed"
       className={cn(
         "bg-sidebar-secondary hidden min-h-0 w-12 min-w-0 shrink-0 flex-col lg:flex",
         className,
@@ -1799,6 +1847,14 @@ function CollapsedSidebar({
           }
         }}
       >
+        {/* The same Agents section the open list leads with, as faces. */}
+        {onStartWith && view !== "archived" && !isFiltered && !flat && (
+          <AgentPresenceRail
+            currentConversationId={currentConversationId}
+            onOpenConversation={onSelect}
+            onStartWith={onStartWith}
+          />
+        )}
         {isArchivedView && (
           <span
             title={ts("archived")}

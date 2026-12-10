@@ -21,7 +21,13 @@ from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AppException, AuthorizationError, BadRequestError, NotFoundError
+from app.core.exceptions import (
+    AppException,
+    AuthorizationError,
+    BadRequestError,
+    DatabaseError,
+    NotFoundError,
+)
 from app.core.permissions import AuthContext
 from app.db.models.agent_run import RunStatus
 from app.db.models.conversation import Conversation
@@ -39,6 +45,7 @@ from app.schemas.conversation import (
 )
 from app.schemas.mention import Mentionable
 from app.services.accepted_queued_message import AcceptedQueuedMessageService
+from app.services.chat_participants import ChatParticipantService
 from app.services.conversation import ConversationService
 from app.services.project import ProjectService
 from app.services.transcript import STOPPED_TOOL_RESULT, what_arrived
@@ -217,6 +224,7 @@ async def persist_user_turn(
     client_message_id: str | None = None,
     accepted_queue_id: UUID | None = None,
     queue_context: AuthContext | None = None,
+    participant_agent_ids: Sequence[UUID] = (),
 ) -> PersistedPrompt:
     """Resolve the conversation, persist the user message, and link any uploaded files.
 
@@ -236,6 +244,9 @@ async def persist_user_turn(
     its own placeholder before sending, so only a raw client reaches this - and
     used to leave the one blank user turn left in the product (#750). A typed
     message is never replaced.
+
+    Console participants reserve their seats in the same transaction as the
+    prompt. A failed reservation refuses the turn before any agent can answer.
 
     Raises:
         BadRequestError: If `requested_conversation_id` is not a UUID, or a
@@ -355,6 +366,12 @@ async def persist_user_turn(
                     organization_id=organization_id,
                     user_id=user.id,
                 )
+            if participant_agent_ids:
+                await ChatParticipantService(db).reserve(
+                    conversation_id=UUID(current_conversation_id),
+                    organization_id=organization_id,
+                    agent_ids=participant_agent_ids,
+                )
             message_id = user_msg.id
             replied = user_msg.reply_to_message_id
             if replied is not None:
@@ -382,6 +399,8 @@ async def persist_user_turn(
         # not something to log and carry on from.
         raise
     except SQLAlchemyError as e:
+        if participant_agent_ids:
+            raise DatabaseError(message="The chat could not reserve its agents. Try again.") from e
         # The only thing swallowed here, and the only thing the promise above
         # was ever about: the database was briefly unavailable. Everything else
         # - a signature that no longer binds, an attribute that moved - is a

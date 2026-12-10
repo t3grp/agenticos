@@ -22,7 +22,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -101,6 +101,10 @@ class Conversation(Base, TimestampMixin):
         nullable=False,
         index=True,
     )
+    admitted_agent_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), nullable=False, server_default=text("'{}'::uuid[]")
+    )
+    """Agents reserved when their console prompt is committed, before the first answer."""
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     room_visibility: Mapped[str | None] = mapped_column(String(16), nullable=True)
     """Whether this is a private or public first-class room; null on legacy chats."""

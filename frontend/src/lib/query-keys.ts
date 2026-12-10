@@ -345,6 +345,12 @@ export const qk = {
       ["agents", "card", organizationId, subjectId, id] as const,
     /** Every agent the caller sees, all pages read - the eval start dialog's picker. */
     every: () => ["agents", "every"] as const,
+    /**
+     * What the caller's agents are doing for them - the chat sidebar's Agents.
+     * Per person and organization: it is their runs, and nobody else's.
+     */
+    presence: (organizationId: string | null, subjectId: string | null) =>
+      ["agents", "presence", organizationId, subjectId] as const,
     // What `@` offers in the composer for one agent - under `agents`, so a
     // republish that changes its servers or knowledge refreshes the menu.
     mentionables: (agentId: string, draft: boolean) =>
@@ -443,6 +449,7 @@ export const qk = {
     runLogs: (runId: string) => ["workflows", "run", runId, "logs"] as const,
     run: (runId: string) => ["workflows", "run", runId] as const,
     runQuestions: (runId: string) => ["workflows", "run", runId, "questions"] as const,
+    waitingQuestions: () => ["workflows", "waiting-questions"] as const,
     runNodes: (runId: string) => ["workflows", "run", runId, "nodes"] as const,
     runGraph: (runId: string) => ["workflows", "run", runId, "graph"] as const,
     runFiles: (runId: string) => ["workflows", "run", runId, "files"] as const,
@@ -471,6 +478,8 @@ export const qk = {
     approvals: (skip = 0) => ["workflows", "approvals", skip] as const,
     // The requests the reader may decide, under the queue's key so a decision refreshes it.
     approvalsWaitingOnMe: () => ["workflows", "approvals", "waiting-on-me"] as const,
+    // One run's waiting steps, for its run page; under the queue's key for the same reason.
+    runApprovals: (runId: string) => ["workflows", "approvals", "run", runId] as const,
     // The record of what was decided over a window: its own question, so its own key.
     approvalHistory: (from: string, to: string) =>
       ["workflows", "approvals", "history", from, to] as const,
@@ -485,7 +494,9 @@ export const qk = {
     // has open too - its "inherit" hint reads the bot's agent.
     detail: (botId: string) => ["channel-bots", botId] as const,
     /** The Teams channels and group chats a trigger can post into (#1985). */
-    teamsConversations: () => ["channel-bots", "teams-conversations"] as const,
+    // Per agent: a routine posts only through its own agent's bot (#3854).
+    teamsConversations: (agentId: string | null = null) =>
+      ["channel-bots", "teams-conversations", agentId] as const,
     // Outside the list's prefix on purpose: the servers are read from Discord on
     // every fetch, and renaming a bot is no reason to ask Discord again (#2569).
     discordRoleMappings: (botId: string) => ["discord-role-mappings", botId] as const,
@@ -695,6 +706,8 @@ export const qk = {
     approvals: (skip = 0) => ["runs", "approvals", skip] as const,
     // The calls the console may decide, without those a live voice call is deciding.
     approvalsWaitingOnMe: () => ["runs", "approvals", "waiting-on-me"] as const,
+    // The calls some runs are parked on - a workflow run's agent steps.
+    approvalsOf: (runIds: readonly string[]) => ["runs", "approvals", "of", ...runIds] as const,
     // The decided record over a window - a different question from the queue,
     // so a different key: the queue must refresh on a decision, the record on
     // a window change.
@@ -732,6 +745,14 @@ export const qk = {
   nav: {
     /** The caller's pinned sidebar items, keyed on the organization: pins are per user and per org. */
     pins: (orgId: string) => ["nav", "pins", orgId] as const,
+  },
+  moderation: {
+    /** Keyed on the organization: reports and blocks belong to one. */
+    reports: (org: string | null, status: string) =>
+      ["moderation", org, "reports", status] as const,
+    allReports: (org: string | null) => ["moderation", org, "reports"] as const,
+    blocks: (org: string | null) => ["moderation", org, "blocks"] as const,
+    aiProcessing: (org: string | null) => ["moderation", org, "ai-processing"] as const,
   },
   dashboard: {
     /** One card, one query: the three shared_with_me counts travel together. */
@@ -1080,6 +1101,19 @@ export const qk = {
     // stored parse does not change, so the second tab must not fetch it again.
     documentParsed: (id: string, documentId: string) =>
       ["kb", id, "documents", documentId, "parsed"] as const,
+    // A PDF original's pages and each page drawn, for the upload preview. A
+    // stored original does not change, so neither do these.
+    documentPages: (id: string, documentId: string) =>
+      ["kb", id, "documents", documentId, "pages"] as const,
+    documentPage: (id: string, documentId: string, pageNum: number) =>
+      ["kb", id, "documents", documentId, "pages", pageNum] as const,
+    // A picture an indexed description names; stored once, so it does not change.
+    documentPicture: (id: string, documentId: string, pictureId: string) =>
+      ["kb", id, "documents", documentId, "pictures", pictureId] as const,
+    // One document's row, polled by the upload preview while its parse runs:
+    // the listing pages, and the file just added may not be on the loaded one.
+    documentRow: (id: string, documentId: string) =>
+      ["kb", id, "documents", documentId, "row"] as const,
     // A document found by the name a citation gave it, under the base's
     // documents so an upload or a delete there refreshes what it resolves to.
     documentNamed: (id: string, filename: string) =>

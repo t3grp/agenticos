@@ -1091,6 +1091,7 @@ def get_model_profile_service(db: DBSession) -> ModelProfileService:
 
 ModelProfileSvc = Annotated[ModelProfileService, Depends(get_model_profile_service)]
 
+from app.services.agent_presence import AgentPresenceService
 from app.services.agent_registry import AgentRegistryService
 
 
@@ -1100,6 +1101,14 @@ def get_agent_registry_service(db: DBSession) -> AgentRegistryService:
 
 
 AgentRegistrySvc = Annotated[AgentRegistryService, Depends(get_agent_registry_service)]
+
+
+def get_agent_presence_service(db: DBSession) -> AgentPresenceService:
+    """Create AgentPresenceService instance with database session."""
+    return AgentPresenceService(db)
+
+
+AgentPresenceSvc = Annotated[AgentPresenceService, Depends(get_agent_presence_service)]
 
 from app.services.portability import PortabilityService, PortableTransferService
 
@@ -1159,6 +1168,16 @@ def get_channel_binding_request_service(db: DBSession) -> ChannelBindingRequestS
 ChannelBindingRequestSvc = Annotated[
     ChannelBindingRequestService, Depends(get_channel_binding_request_service)
 ]
+
+from app.services.content_reports import ContentReportService
+
+
+def get_content_report_service(db: DBSession) -> ContentReportService:
+    """Create ContentReportService instance with database session."""
+    return ContentReportService(db)
+
+
+ContentReportSvc = Annotated[ContentReportService, Depends(get_content_report_service)]
 
 from app.services.agent_trigger import AgentTriggerService
 

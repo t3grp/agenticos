@@ -1,5 +1,5 @@
 ---
-source_sha: "0077257bec52"
+source_sha: "56ce69639f41"
 ---
 
 ---
@@ -1036,11 +1036,32 @@ Un run en curso se actualiza cada par de segundos, y **Cancel run** lo
 detiene y retira los temporizadores que sus pasos en espera habían puesto en cola. Sus **Files** listan lo que guardaron sus pasos - una descarga, una página
 renderizada, la salida de un script -, cada uno descargable.
 
+Cuando un agente de workflow te haga una pregunta, elige **Answer** en
+**Todo** o **Urgente** en la [bandeja de entrada](console.md#the-inbox). El
+enlace abre el run y pone el foco en el formulario del paso que espera. Si
+varios pasos esperan una respuesta, cada uno tiene su propia fila. También se te
+avisa: la persona a la que se dirige la pregunta recibe una notificación
+**Workflow approvals and questions** que nombra al agente y el workflow y abre el run.
+
 Un run que espera un paso [**Ask for approval**](reference/workflow-nodes.md#human-approval)
-aparece en la pestaña **Approvals** de Activity. Cuando el paso tiene activado
-**Let the approver edit** y una propuesta vinculada, como una respuesta redactada,
-quien aprueba la cambia allí en un editor, con **Restore original** y **Show changes**, y aprueba su versión. El paso
-pasa entonces `final`, `original` y `edited`, de modo que un paso posterior envía
+aparece en la bandeja de entrada de quien aprueba y en la pestaña **Approvals**
+de Activity. Selecciona **Review proposal** para abrir el documento y decidir
+desde el cuadro de revisión. Markdown se abre como texto con formato. Si el paso
+permite editar, selecciona **Edit** para modificar el Markdown o cambia directamente
+una propuesta de texto sin formato. Usa **Restore original** o **Show changes**
+antes de aprobar tu versión.
+
+Mientras un run espera a una persona, su página lo indica. En la lista de pasos,
+un paso en espera muestra **Waiting for a decision** o **Waiting for an answer**
+bajo su tiempo. **Waiting on your decision**, sobre el lienzo, lista lo que puedes
+decidir allí: la solicitud de un paso **Ask for approval** o de una escritura con
+[**Call an MCP tool**](reference/workflow-nodes.md#mcp-call), y una llamada a
+herramienta en la que se detuvo el agente de un paso de agente. Esta última es la
+aprobación del propio agente, decidida por las personas que permite su
+configuración de aprobaciones, así que también está en la pestaña **Approvals**.
+Las preguntas conservan su formulario de respuesta debajo.
+
+El paso pasa entonces `final`, `original` y `edited`, de modo que un paso posterior envía
 lo que la persona aprobó. Quien puede decidir pero no está nombrado en el paso ve la propuesta de solo
 lectura, y una solicitud decidida con una versión cambiada lleva la insignia
 **Edited** en **Decided**.

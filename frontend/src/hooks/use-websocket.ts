@@ -342,11 +342,17 @@ export function useWebSocket({
   }, []);
 
   const sendMessage = useCallback((data: string | object): boolean => {
-    const live = wsRef.current;
-    if (live?.readyState !== WebSocket.OPEN) return false;
+    const socket = wsRef.current;
+    if (
+      socket?.readyState !== WebSocket.OPEN ||
+      wsSigRef.current !== wantedSigRef.current ||
+      !shouldReconnectRef.current
+    ) {
+      return false;
+    }
     const message = typeof data === "string" ? data : JSON.stringify(data);
     try {
-      live.send(message);
+      socket.send(message);
       return true;
     } catch (error) {
       // A socket can close between readyState and send. Report that race to the

@@ -774,6 +774,15 @@ export const TOUR_STEPS: readonly TourStep[] = [
     inTour: true,
     agentKind: "ordinary",
   },
+  {
+    id: "agent-background",
+    page: AGENT_BUILDER,
+    target: "agent-background",
+    activate: "agent-tab-background",
+    permission: Perm.agentsView,
+    inTour: true,
+    agentKind: "ordinary",
+  },
   // The Evals tab reads the agent's eval runs, which `runs:view` gates.
   {
     id: "agent-evals",
@@ -1255,6 +1264,12 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { id: "workflow-run-history", page: WORKFLOW_RUNS_DETAIL, target: "workflow-run-history" },
   { id: "workflow-run-id", page: WORKFLOW_RUN_DETAIL, target: "workflow-run-id" },
   {
+    id: "workflow-run-approvals",
+    page: WORKFLOW_RUN_DETAIL,
+    target: "workflow-run-approvals",
+    optional: true,
+  },
+  {
     id: "workflow-run-questions",
     page: WORKFLOW_RUN_DETAIL,
     target: "workflow-run-questions",
@@ -1486,9 +1501,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: "kb-ingestion",
     page: KB_DETAIL,
-    target: "kb-ingestion",
-    activate: "kb-tab-ingestion",
-    permission: Perm.collectionsView,
+    target: "kb-edit",
+    permission: Perm.collectionsEdit,
   },
   {
     id: "kb-sync",
@@ -1663,6 +1677,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
     activate: "org-tab-assistant",
     permission: Perm.budgetsManage,
     optional: true,
+  },
+  // Reported messages: the tab and its list exist only for `members:manage`.
+  {
+    id: "org-reports",
+    page: ORG_MEMBERS,
+    target: "org-reports",
+    activate: "org-tab-reports",
+    permission: Perm.membersManage,
   },
   { id: "org-members", page: ORG_MEMBERS, target: "org-members", activate: "org-tab-members" },
   { id: "org-role-navigation", page: ORG_ROLES, target: "org-role-navigation" },
@@ -1981,10 +2003,24 @@ export const TOUR_STEPS: readonly TourStep[] = [
     optional: true,
   },
 
+  {
+    id: "routine-event-prompt",
+    page: ROUTES.ROUTINES,
+    target: "routine-event-prompt",
+    permission: Perm.agentsRun,
+    optional: true,
+  },
+
   // What the platform brought the reader on its own (#2301). "?"-only, like the
   // routines stop: the launch walk does not take a first login here.
   { id: "inbox-filters", page: ROUTES.INBOX, target: "inbox-filters" },
   { id: "inbox-questions", page: ROUTES.INBOX, target: "inbox-questions", optional: true },
+  {
+    id: "inbox-workflow-questions",
+    page: ROUTES.INBOX,
+    target: "inbox-workflow-questions",
+    optional: true,
+  },
 
   // The threads between the reader's agents. "?"-only, gated on running agents:
   // the walk does not take a first login here either.

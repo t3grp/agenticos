@@ -48,6 +48,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.system_agents import refuse_system_agent
+from app.core import event_prompt
 from app.core.audit import current_impersonator, record_audit, set_acting_trigger
 from app.core.background import spawn_after_commit, spawn_after_rollback
 from app.core.cron import cron_has_next
@@ -111,6 +112,8 @@ from app.schemas.agent_trigger import (
     TriggerCreate,
     TriggerFilteredEventRead,
     TriggerFireResult,
+    TriggerPromptPreview,
+    TriggerPromptPreviewRequest,
     TriggerRead,
     TriggerUpdate,
     webhook_url,
@@ -135,7 +138,7 @@ from app.services import (
 from app.services.access import AGENT, resolve_access, visible_resource_ids
 from app.services.agent_registry import AgentRegistryService
 from app.services.background_jobs import enqueue
-from app.services.channels.teams_post import post_to_teams
+from app.services.channels.teams_post import in_group_chat, post_to_teams
 from app.services.conversation import ConversationService
 from app.services.mcp_connection import McpConnectionService
 from app.services.monetary import MonetaryService
@@ -165,6 +168,7 @@ from app.services.routine_sources import (
 from app.services.spend import month_start
 from app.services.trigger_dedupe import poll_receipt
 from app.worker.jobs import FIRE_TRIGGER, ROUTINE_CHAT_ANSWER, FireTrigger, RoutineChatAnswer
+from app.workflows.graph.model import MAX_PINNED_BYTES, pinned_output_fits
 
 logger = logging.getLogger(__name__)
 
@@ -249,6 +253,7 @@ class EventFireDecision:
     trigger_id: UUID
     source_policy_id: UUID
     event_context: str
+    """Standard event context, or the complete rendered prompt for inline mode."""
     organization_id: UUID
     """The trigger's own organization, which the queued job carries: a job without
     one is deployment-wide, so a fire that kept killing its worker would pause
@@ -263,6 +268,33 @@ class EventFireDecision:
 
     `None` for polled events, whose provider ids still use the short-lived claim.
     """
+    event_prompt_key: str | None = None
+
+    @classmethod
+    def from_payload(
+        cls,
+        trigger: AgentTrigger,
+        *,
+        payload: Mapping[str, object],
+        source_policy_id: UUID,
+        event_payload: dict[str, Any] | None = None,
+        signed_digest: str | None = None,
+    ) -> EventFireDecision:
+        assert trigger.event_source is not None
+        template = trigger.event_prompt_template
+        return cls(
+            trigger_id=trigger.id,
+            source_policy_id=source_policy_id,
+            event_context=(
+                event_prompt.render(trigger.prompt, payload)
+                if template
+                else trigger_events.render_context(trigger.event_source, payload=payload)
+            ),
+            organization_id=trigger.organization_id,
+            event_payload=event_payload,
+            signed_digest=signed_digest,
+            event_prompt_key=event_prompt.fingerprint(trigger.prompt, enabled=template),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,6 +403,7 @@ def _acts_as_themselves(ctx: AuthContext, person: UUID | None) -> bool:
 
 _WHAT_IT_DOES = (
     "prompt",
+    "event_prompt_template",
     "source_id",
     "environment_id",
     "pinned_version_id",
@@ -382,6 +415,10 @@ _WHAT_IT_DOES = (
     "delivery_conversation_id",
 )
 """The edits that change what a fire does or who reads its answer, and so end its acting as the creator."""
+
+
+_KEEPS_A_GROUP_CHAT = ("is_active",)
+"""The only edit by somebody else that leaves a routine posting into its creator's group chat."""
 
 
 def _later(new: Any, old: Any) -> bool:
@@ -1034,6 +1071,26 @@ class AgentTriggerService:
             return []
         return await adapter.list_preset_targets(access_token=token)
 
+    async def preview_event_prompt(
+        self, ctx: AuthContext, agent_id: UUID, data: TriggerPromptPreviewRequest
+    ) -> TriggerPromptPreview:
+        """Render a supplied sample without reading a source or starting an activation."""
+        await self.agents.get(ctx, agent_id, perm=Perm.AGENTS_RUN)
+        try:
+            pinned_output_fits(data.sample)
+        except (ValueError, RecursionError) as exc:
+            message = f"Provide a valid event sample of at most {MAX_PINNED_BYTES} bytes"
+            raise ValidationError(
+                message=message, details=field_details("sample", message)
+            ) from exc
+        try:
+            rendered = event_prompt.render(data.prompt, data.sample)
+        except ValueError as exc:
+            raise ValidationError(
+                message=str(exc), details=field_details("prompt", str(exc))
+            ) from exc
+        return TriggerPromptPreview(rendered_prompt=rendered)
+
     async def create(
         self,
         ctx: AuthContext,
@@ -1097,7 +1154,9 @@ class AgentTriggerService:
                 update={"chat_mode": "shared" if data.answer_to == "run_log" else "per_run"}
             )
         if data.teams_conversation_id is not None:
-            await self._teams_target(ctx, data.teams_conversation_id)
+            await self._teams_target(
+                ctx, data.teams_conversation_id, agent_id=agent.id, creator_id=ctx.user_id
+            )
         await self._delivery_target(ctx, data.answer_to, data.delivery_conversation_id)
         _refuse_past_end(data.ends_at)
         if data.runs_as_creator and not _acts_as_themselves(ctx, ctx.user_id):
@@ -1250,6 +1309,7 @@ class AgentTriggerService:
             project_id=data.project_id,
             created_by_user_id=ctx.subject_id,
             prompt=data.prompt,
+            event_prompt_template=data.event_prompt_template,
             source_id=data.source_id,
             name=data.name,
             trigger_type=data.trigger_type,
@@ -1582,6 +1642,29 @@ class AgentTriggerService:
         """
         trigger = await self._owned(ctx, agent_id, trigger_id, for_update=True)
         changes = writable(data, over=AgentTrigger)
+        template = changes.get("event_prompt_template", trigger.event_prompt_template)
+        if changes.get("event_prompt_template") == trigger.event_prompt_template:
+            changes.pop("event_prompt_template", None)
+        if template and trigger.trigger_type != TriggerType.EVENT.value:
+            raise refused_field(
+                "event_prompt_template", "Use inline event fields with an event routine"
+            )
+        selection_changed = "event_prompt_template" in changes
+        if template and (selection_changed or "prompt" in changes):
+            try:
+                references = event_prompt.parse_references(changes.get("prompt", trigger.prompt))
+            except ValueError as exc:
+                raise ValidationError(
+                    message=str(exc), details=field_details("prompt", str(exc))
+                ) from exc
+            selection_changed = selection_changed or (
+                {ref.path for ref in references}
+                != {ref.path for ref in event_prompt.parse_references(trigger.prompt)}
+            )
+        if selection_changed and "source_id" not in changes and trigger.source_id is not None:
+            from app.services.event_sources import EventSourceService
+
+            await EventSourceService(self.db).require_use(ctx, trigger.source_id, lock=True)
         if "monthly_budget_usd" in data.model_fields_set or data.monetary_inputs:
             terms = await MonetaryService(self.db).terms(
                 ctx.organization_id,
@@ -1694,7 +1777,24 @@ class AgentTriggerService:
         if changes.get("environment_id") is not None:
             await self._environment_of(ctx, agent_id, changes["environment_id"])
         if changes.get("teams_conversation_id") is not None:
-            await self._teams_target(ctx, changes["teams_conversation_id"])
+            await self._teams_target(
+                ctx,
+                changes["teams_conversation_id"],
+                agent_id=agent_id,
+                creator_id=trigger.created_by_user_id,
+            )
+        elif (
+            "teams_conversation_id" not in changes
+            and trigger.teams_conversation_id is not None
+            and not _acts_as_themselves(ctx, trigger.created_by_user_id)
+            # What the caller sent, not the bookkeeping a resume adds to `changes`.
+            and any(field not in _KEEPS_A_GROUP_CHAT for field in data.model_fields_set)
+            and await self._posts_to_group_chat(trigger.teams_conversation_id)
+        ):
+            # The creator chose a group chat they are in; nobody else changes what is
+            # posted there or how often - the name heads every post - so another
+            # member's edit to anything but its pause stops the post.
+            changes["teams_conversation_id"] = None
         if "answer_to" in changes or "delivery_conversation_id" in changes:
             answer_to = changes.get("answer_to", trigger.answer_to)
             target = changes.get("delivery_conversation_id", trigger.delivery_conversation_id)
@@ -2400,17 +2500,15 @@ class AgentTriggerService:
                 message="This trigger has fired too often this minute",
                 details={"retry_after_seconds": allowance.retry_after_seconds},
             )
-        context = trigger_events.render_context(source, payload=payload)
-        return EventFireDecision(
-            trigger_id=trigger.id,
+        return EventFireDecision.from_payload(
+            trigger,
             source_policy_id=read_policy(trigger.approved_sources).id,
-            event_context=context,
+            payload=payload,
             event_payload=(
                 github_event_input(headers=headers, payload=payload, delivery_id=delivery)
                 if source == EventSource.GITHUB.value
                 else None
             ),
-            organization_id=trigger.organization_id,
             signed_digest=signed_digest,
         )
 
@@ -2514,16 +2612,13 @@ class AgentTriggerService:
                 )
                 continue
             decisions.append(
-                EventFireDecision(
-                    trigger_id=trigger.id,
+                EventFireDecision.from_payload(
+                    trigger,
                     source_policy_id=read_policy(trigger.approved_sources).id,
-                    event_context=trigger_events.render_context(
-                        EventSource.GITHUB.value, payload=payload
-                    ),
+                    payload=payload,
                     event_payload=github_event_input(
                         headers=headers, payload=payload, delivery_id=delivery
                     ),
-                    organization_id=trigger.organization_id,
                     signed_digest=signed_digest,
                 )
             )
@@ -2710,13 +2805,10 @@ class AgentTriggerService:
                 if file_key is not None and announced is not None:
                     announced[file_key] = datetime.now(UTC).isoformat()
                 decisions.append(
-                    EventFireDecision(
-                        trigger_id=trigger.id,
+                    EventFireDecision.from_payload(
+                        trigger,
                         source_policy_id=read_policy(trigger.approved_sources).id,
-                        event_context=trigger_events.render_context(
-                            event_source, payload=event.payload
-                        ),
-                        organization_id=trigger.organization_id,
+                        payload=event.payload,
                     )
                 )
                 seen.add(receipt)
@@ -2907,6 +2999,7 @@ class AgentTriggerService:
         event_context: str | None = None,
         event_payload: dict[str, Any] | None = None,
         event_source_id: UUID | None = None,
+        event_prompt_key: str | None = None,
         claimed_at: datetime | None = None,
         activation_id: UUID | None = None,
         source_policy_id: UUID | None = None,
@@ -2959,6 +3052,14 @@ class AgentTriggerService:
                     self.db, trigger_id=trigger_id, claimed_at=claimed_at
                 )
             return None
+        if event_context is not None and (
+            event_prompt_key
+            != event_prompt.fingerprint(trigger.prompt, enabled=trigger.event_prompt_template)
+        ):
+            await self._record_attempt(
+                trigger, activation_id, stage="source_review", reason="source_review_required"
+            )
+            return None
         native: LocalTarget | None = None
         if trigger is not None and trigger.local_target is not None:
             try:
@@ -3003,6 +3104,7 @@ class AgentTriggerService:
             event_context = None  # The owner-bound wait, not a second job copy, holds it.
             event_payload = None  # Parked with the context, for the same reason.
             event_source_id = None
+            event_prompt_key = None
         job_id = await enqueue(
             self.db,
             FIRE_TRIGGER,
@@ -3013,6 +3115,7 @@ class AgentTriggerService:
                 event_context=event_context,
                 event_payload=event_payload,
                 event_source_id=event_source_id,
+                event_prompt_key=event_prompt_key,
                 claimed_at=claimed_at,
             ),
             organization_id=organization_id,
@@ -3027,6 +3130,24 @@ class AgentTriggerService:
             if wait is not None:
                 await device_wait_repo.record_job(self.db, wait=wait, job_id=job_id)
         return job_id
+
+    async def queue_matched_event(
+        self,
+        decision: EventFireDecision,
+        *,
+        event_source_id: UUID | None = None,
+        activation_id: UUID | None = None,
+    ) -> UUID | None:
+        """Queue already matched event data using its receipt's authority and field selection."""
+        return await self.queue_fire(
+            decision.trigger_id,
+            organization_id=decision.organization_id,
+            event_context=decision.event_context,
+            event_source_id=event_source_id,
+            event_prompt_key=decision.event_prompt_key,
+            activation_id=activation_id,
+            source_policy_id=decision.source_policy_id,
+        )
 
     async def queue_event_fire(
         self, source: str, trigger_id: UUID, *, body: bytes, headers: Mapping[str, str]
@@ -3045,6 +3166,7 @@ class AgentTriggerService:
             organization_id=decision.organization_id,
             event_context=decision.event_context,
             event_payload=decision.event_payload,
+            event_prompt_key=decision.event_prompt_key,
             source_policy_id=decision.source_policy_id,
         )
         if job_id is None and decision.signed_digest is not None:
@@ -3106,13 +3228,12 @@ class AgentTriggerService:
                 message="This trigger has fired too often this minute",
                 details={"retry_after_seconds": allowance.retry_after_seconds},
             )
-        return await self.queue_fire(
-            trigger.id,
-            organization_id=organization_id,
-            event_context=trigger_events.render_context(trigger.event_source, payload=body),
+        return await self.queue_matched_event(
+            EventFireDecision.from_payload(
+                trigger, payload=body, source_policy_id=source_policy_id
+            ),
             event_source_id=source_id,
             activation_id=activation_id,
-            source_policy_id=source_policy_id,
         )
 
     async def queue_app_fires(self, *, body: bytes, headers: Mapping[str, str]) -> int:
@@ -3125,6 +3246,7 @@ class AgentTriggerService:
                 organization_id=decision.organization_id,
                 event_context=decision.event_context,
                 event_payload=decision.event_payload,
+                event_prompt_key=decision.event_prompt_key,
                 source_policy_id=decision.source_policy_id,
             )
             if job_id is None:
@@ -3247,6 +3369,7 @@ class AgentTriggerService:
             event_context=payload.event_context,
             event_payload=payload.event_payload,
             event_source_id=payload.event_source_id,
+            event_prompt_key=payload.event_prompt_key,
             claimed_at=payload.claimed_at,
             activation_id=activation_id,
             source_policy_id=payload.source_policy_id,
@@ -3270,6 +3393,7 @@ class AgentTriggerService:
         event_context: str | None = None,
         event_payload: dict[str, Any] | None = None,
         event_source_id: UUID | None = None,
+        event_prompt_key: str | None = None,
         claimed_at: datetime | None = None,
         activation_id: UUID | None = None,
         source_policy_id: UUID | None = None,
@@ -3353,6 +3477,7 @@ class AgentTriggerService:
                 event_context=event_context,
                 event_payload=event_payload,
                 event_source_id=event_source_id,
+                event_prompt_key=event_prompt_key,
                 activation_id=activation_id or uuid4(),
                 source_policy_id=expected_source_policy,
             )
@@ -3371,6 +3496,7 @@ class AgentTriggerService:
                 event_context=event_context,
                 event_payload=event_payload,
                 event_source_id=event_source_id,
+                event_prompt_key=event_prompt_key,
                 activation_id=activation_id or uuid4(),
                 source_policy_id=expected_source_policy,
             )
@@ -3455,6 +3581,7 @@ class AgentTriggerService:
         event_context: str | None = None,
         event_payload: dict[str, Any] | None = None,
         event_source_id: UUID | None = None,
+        event_prompt_key: str | None = None,
         source_policy_id: UUID | None = None,
     ) -> None:
         """The fire itself, once the row is loaded - split out so `fire` can clear the
@@ -3466,6 +3593,14 @@ class AgentTriggerService:
             # "Until Friday" was said when it was set up: the first fire after it stops
             # the routine, the way a creator who left does, with the reason on record.
             await self._disable(trigger, reason="ended")
+            return
+        if event_context is not None and (
+            event_prompt_key
+            != event_prompt.fingerprint(trigger.prompt, enabled=trigger.event_prompt_template)
+        ):
+            await self._record_attempt(
+                trigger, activation_id, stage="source_review", reason="source_review_required"
+            )
             return
         if await self._stop_for_monthly_budget(trigger):
             logger.info("trigger_fire_skipped_budget", extra={"trigger_id": str(trigger.id)})
@@ -3576,6 +3711,7 @@ class AgentTriggerService:
                         organization_id=trigger.organization_id,
                         event_context=event_context,
                         event_source_id=event_source_id,
+                        event_prompt_key=event_prompt_key,
                     )
                     return
                 await local_device_ready(self.db, ctx, local)
@@ -3651,9 +3787,13 @@ class AgentTriggerService:
 
         from app.services.agent_runner import AgentRunnerService
 
-        message = (
-            trigger.prompt if event_context is None else _with_event(trigger.prompt, event_context)
-        )
+        message = trigger.prompt
+        if event_context is not None:
+            message = (
+                event_context
+                if trigger.event_prompt_template
+                else _with_event(trigger.prompt, event_context)
+            )
         # The full event payload beside the prompt, fenced as untrusted
         # external content - the rendered text above stays the prompt, and the
         # run reads the whole delivery as one structured part.
@@ -3871,6 +4011,7 @@ class AgentTriggerService:
                 self.db,
                 trigger.teams_conversation_id,
                 f"**{trigger.name or agent.name}**\n\n{answer}",
+                poster_user_id=trigger.created_by_user_id,
             )
 
         delivery = AnswerDelivery(TriggerDeliveryStatus.NOT_COMPLETED)
@@ -4535,21 +4676,57 @@ class AgentTriggerService:
         )
         return True
 
-    async def _teams_target(self, ctx: AuthContext, conversation_id: UUID) -> None:
-        """Refuse a Teams conversation that is not one of this organization's to post into.
+    async def _teams_target(
+        self,
+        ctx: AuthContext,
+        conversation_id: UUID,
+        *,
+        agent_id: UUID,
+        creator_id: UUID | None,
+    ) -> None:
+        """Refuse a Teams conversation this routine may not post into (#1985, #3854).
 
-        A team channel one of its bots is in. Another organization's, a group
-        chat - private to its participants, who need not include whoever sets up
-        the routine - or somebody's personal chat with a bot, is not found.
+        A team channel the agent's own bot is in, or a group chat the bot is in
+        and Teams says the creator is in. Another organization's conversation,
+        another agent's bot's, a group chat the creator is not in, or somebody's
+        personal chat with a bot, is not found. A group chat is private to its
+        participants, so only the routine's creator, signed in as themselves, may
+        point the routine at one.
+
+        Raises:
+            NotFoundError: The conversation is not one this caller may choose.
+            AuthorizationError: A group chat chosen by anyone but the creator.
         """
         target = await teams_conversation_repo.get_postable(
-            self.db, conversation_id, organization_id=ctx.organization_id
+            self.db,
+            conversation_id,
+            organization_id=ctx.organization_id,
+            agent_id=agent_id,
+            poster_user_id=ctx.user_id,
         )
         if target is None:
             raise NotFoundError(
                 message="Teams conversation not found",
                 details={"teams_conversation_id": str(conversation_id)},
             )
+        if target.conversation_type != teams_conversation_repo.GROUP_CHAT:
+            return
+        if creator_id is None or not _acts_as_themselves(ctx, creator_id):
+            raise AuthorizationError(
+                message="Only the person who made this routine can have it post into a group chat",
+                details={"teams_conversation_id": str(conversation_id)},
+            )
+        bots = await channel_bot_repo.get_by_ids(self.db, {target.bot_id})
+        bot = bots.get(target.bot_id)
+        if bot is None or not await in_group_chat(self.db, target, bot, creator_id):
+            raise NotFoundError(
+                message="Teams conversation not found",
+                details={"teams_conversation_id": str(conversation_id)},
+            )
+
+    async def _posts_to_group_chat(self, conversation_id: UUID) -> bool:
+        target = await teams_conversation_repo.get_by_id(self.db, conversation_id)
+        return target is not None and target.conversation_type == teams_conversation_repo.GROUP_CHAT
 
     async def _owned(
         self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID, *, for_update: bool = False

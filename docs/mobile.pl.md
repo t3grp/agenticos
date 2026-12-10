@@ -1,5 +1,5 @@
 ---
-source_sha: "8459f94d64cb"
+source_sha: "0c73d8ecf331"
 ---
 
 # Aplikacja na telefon { #the-phone-app }
@@ -22,14 +22,12 @@ dla iOS, Kotlin dla Androida - w `mobile/src-tauri/`.
 
 ## Dostępność i samodzielna instalacja { #availability-and-self-installation }
 
-!!! info "Buildy mobilne służą do rozwoju, nie do publicznej dystrybucji"
+!!! info "iPhone w App Store, Android do rozwoju"
 
-    Budujemy aplikację mobilną w CI, ale obecnie nie publikujemy jej w TestFlight,
-    App Store ani Google Play i nie udostępniamy wspieranego wydania mobilnego do
-    pobrania. Aby korzystać z natywnej aplikacji już teraz, zbuduj i zainstaluj ją
-    samodzielnie, a następnie połącz z wdrożeniem AgenticOS prowadzonym przez Ciebie
-    lub Twoją organizację. Nie zapewniamy hostowanego serwera AgenticOS ani kont
-    Apple do podpisywania aplikacji.
+    Aplikacja na iPhone jest w [App Store](https://apps.apple.com/app/agenticos-by-vstorm/id6841941462). Łączy się z wdrożeniem
+    AgenticOS prowadzonym przez Ciebie lub Twoją organizację; nie zapewniamy
+    hostowanego serwera AgenticOS. Androida nie ma w Google Play ani we wspieranym
+    wydaniu do pobrania: zbuduj i zainstaluj go samodzielnie, jak opisano niżej.
 
 Workflow **Apps** buduje debugowy APK Androida i niepodpisaną aplikację symulatora
 iOS. Są to kontrole deweloperskie, nie wydania sklepowe. Buildu symulatora iOS nie
@@ -213,8 +211,18 @@ nie jest dołączane, gdy aplikacja jest zablokowana.
 - **Tytuł zawsze widoczny.** Gdy tytuł strony zjedzie pod górny pasek, pasek go
   pokazuje. Przełącznik daje wibrację pod palcem, gdy się przestawia.
 - **Menu przesunięciem palca.** Przesuń palcem od lewej krawędzi, żeby otworzyć
-  nawigację, i z powrotem, żeby ją zamknąć. Kanwa workflow i wszystko, co jest
-  przewinięte w bok, zachowują własne przeciąganie.
+  nawigację, i z powrotem, żeby ją zamknąć. Menu idzie za palcem; puść je za
+  połową drogi albo szybko machnij, a dokończy ruch. Kanwa workflow i wszystko,
+  co jest przewinięte w bok, zachowują własne przeciąganie.
+- **Zgoda przed pierwszą wiadomością.** Aplikacja na telefon pyta raz na
+  konto, zanim cokolwiek trafi do modelu. Pytanie wymienia dostawców AI i modele
+  skonfigurowane w organizacji. Pole wiadomości otwiera się po wyrażeniu zgody,
+  a zgoda jest zapisana przy koncie, więc ponowna instalacja albo drugi telefon
+  nie pytają znowu. Zobacz
+  [ochronę danych](data-protection.md#what-leaves-the-deployment).
+- **Zgłaszanie i blokowanie.** Flaga pod wiadomością
+  [zgłasza ją](governance.md#reported-messages) i może zablokować członka
+  zespołu.
 - **Okrągłe przyciski i arkusze.** Przyciski górnego paska są okrągłe i unoszą się
   nad stroną, a krawędź paska pojawia się dopiero, gdy strona pod niego wjedzie.
   Arkusz ma przycisk zamknięcia po lewej i tytuł na środku. Stuknij linię nad

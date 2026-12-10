@@ -700,6 +700,8 @@ export interface WorkflowNodeRunRead {
   ended_at: string | null;
   /** The decision an approval step asked for; null for every other step. */
   approval?: WorkflowStepDecision | null;
+  /** The agent run a parked agent step waits on; null otherwise and once it moved on. */
+  waiting_agent_run_id?: Uuid | null;
 }
 
 /** Unparsed editor settings: the estimate route validates the complete provider-specific config. */
@@ -784,6 +786,16 @@ export interface WorkflowQuestionRead {
   node_run_id: Uuid;
   agent_run_id: Uuid;
   questions: ParkedQuestion[];
+}
+
+/** Personal Inbox summary for a workflow step waiting for the reader's answer. */
+export interface WaitingWorkflowQuestion {
+  workflow_id: Uuid;
+  workflow_run_id: Uuid;
+  node_run_id: Uuid;
+  workflow_name: string;
+  node_name: string | null;
+  asked_at: string;
 }
 
 export type WorkflowQuestionResponses = Record<string, AskUserAnswer[]>;

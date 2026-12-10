@@ -10,6 +10,7 @@ import { ErrorState } from "@/components/states";
 import {
   InviteLinkDialog,
   InviteMemberDialog,
+  OrgAgentsPerChat,
   OrgApprovalWaiver,
   OrgRoutineTrust,
   OrgAssistant,
@@ -60,6 +61,7 @@ import { BrowserTeachingPolicy } from "@/components/browser/browser-teaching-pol
 import { MfaStatusBadge } from "@/components/settings/mfa-status-badge";
 import { OrgMfaPolicy } from "@/components/teams/org-mfa-policy";
 import { MemberAccountActivitySection } from "@/components/settings/account-activity";
+import { ContentReportsSection } from "@/components/orgs/content-reports-section";
 import { SectionCard } from "@/components/settings/settings-section";
 import { SettingsDrafts } from "@/components/settings/settings-drafts";
 
@@ -421,6 +423,7 @@ export default function OrgMembersPage({ params }: PageProps) {
           {org && <OrgCurrency org={org} />}
           {org && <OrgSpendingLimit org={org} />}
           {org && <OrgApprovalWaiver org={org} />}
+          {org && <OrgAgentsPerChat org={org} />}
           {org && <OrgRoutineTrust org={org} />}
           {org && <OrgPublicAttribution org={org} />}
           {org && <OrgPublicLiveData org={org} />}
@@ -428,6 +431,7 @@ export default function OrgMembersPage({ params }: PageProps) {
         </SettingsDrafts>
       </section>
       {tab === "security" && org && canSettings && <OrgMfaPolicy org={org} />}
+      {tab === "reports" && <ContentReportsSection key={id} />}
       {tab === "account-activity" && <MemberAccountActivitySection key={id} organizationId={id} />}
       <section
         hidden={tab !== "assistant"}

@@ -1,5 +1,5 @@
 ---
-source_sha: "0077257bec52"
+source_sha: "56ce69639f41"
 ---
 
 ---
@@ -1004,11 +1004,33 @@ widoczne, nawet jeśli krok zawiódł przed startem. Pozostałe kroki, które si
 zaczęły, widać tylko na kanwie; pominięte są wyszarzone. Kliknięcie wiersza kroku
 w pętli pokazuje jego wejście i wyjście w tej iteracji. Trwający run odświeża się co kilka sekund, a **Cancel run** go zatrzymuje i wycofuje liczniki, które ustawiły jego czekające kroki. Jego **Files** wymieniają to, co zapisały jego kroki - pobrany plik, wyrenderowaną stronę, wynik skryptu - każde do pobrania.
 
+Gdy agent w workflow zada Ci pytanie, wybierz **Odpowiedz** w
+[Inbox](console.md#the-inbox) w widoku **Wszystkie** lub **Pilne**. Link otwiera
+run i przenosi fokus do formularza odpowiedzi dla oczekującego kroku. Jeśli
+czeka kilka kroków, każdy ma osobny wpis. Dostajesz też powiadomienie: osoba,
+której zadano pytanie, otrzymuje powiadomienie **Zatwierdzenia i pytania w przepływach**
+(Workflow approvals and questions), które podaje agenta i workflow i otwiera run.
+
 Run czekający na krok [**Ask for approval**](reference/workflow-nodes.md#human-approval)
-widać w zakładce **Zatwierdzenia (Approvals)** w Activity. Gdy krok ma ustawione **Let the approver
-edit** i powiązaną propozycję, na przykład przygotowaną odpowiedź, zatwierdzający
-zmienia ją tam w edytorze, z przyciskami **Przywróć oryginał (Restore original)** i
-**Pokaż zmiany (Show changes)**, i zatwierdza swoją wersję. Krok przekazuje wtedy
+widać w skrzynce odbiorczej osoby zatwierdzającej oraz w zakładce **Zatwierdzenia (Approvals)**
+w Activity. Wybierz **Sprawdź propozycję**, aby otworzyć dokument i podjąć decyzję
+w oknie przeglądu. Markdown otwiera się jako sformatowany tekst. Jeśli krok
+zezwala na edycję, wybierz **Edytuj**, aby zmienić Markdown, lub edytuj propozycję
+w zwykłym tekście bezpośrednio. Przed zatwierdzeniem swojej wersji możesz użyć
+**Przywróć oryginał (Restore original)** lub **Pokaż zmiany (Show changes)**.
+
+Gdy run czeka na człowieka, jego strona to pokazuje. Na liście kroków czekający
+krok ma pod swoim czasem napis **Czeka na decyzję** (Waiting for a decision) lub
+**Czeka na odpowiedź** (Waiting for an answer). Panel **Czeka na Twoją decyzję**
+(Waiting on your decision) nad kanwą wymienia to, o czym możesz tam zdecydować:
+prośbę kroku **Ask for approval** albo zapisu przez
+[**Call an MCP tool**](reference/workflow-nodes.md#mcp-call) oraz wywołanie
+narzędzia, na którym zatrzymał się agent w kroku agenta. To ostatnie jest
+zatwierdzeniem samego agenta, o którym decydują osoby dopuszczone przez ustawienia
+zatwierdzeń agenta, więc jest też w zakładce **Zatwierdzenia (Approvals)**.
+Pytania zachowują swój formularz odpowiedzi poniżej.
+
+Krok przekazuje wtedy
 dalej `final`, `original` i `edited`, więc kolejny krok wysyła to, co osoba
 zatwierdziła. Decydujący, którego krok nie wskazuje, widzi propozycję tylko do odczytu, a
 prośba rozstrzygnięta ze zmienioną wersją ma pod **Zdecydowane (Decided)** znacznik
