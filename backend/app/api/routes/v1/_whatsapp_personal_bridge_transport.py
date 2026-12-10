@@ -67,7 +67,7 @@ async def _authenticate(
                 _invalid_request()
         elif envelope.account_id != _ZERO or envelope.generation != _ZERO:
             _invalid_request()
-        secret = settings.whatsapp_bridge_secret()
+        secret = settings.whatsapp_bridge_secret("callback")
         verify_signature(
             envelope=envelope,
             method=request.method,

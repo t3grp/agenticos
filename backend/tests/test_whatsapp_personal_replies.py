@@ -128,9 +128,7 @@ async def test_uncertain_send_is_submitted_once_and_never_retried(monkeypatch):
     monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(client_module, "_DURABLE_START_FENCING_IMPLEMENTED", True)
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(
-        client_module.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr("x" * 32)
-    )
+    monkeypatch.setattr(type(client_module.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(
         client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"}
@@ -163,9 +161,7 @@ async def test_pacing_defers_only_definitely_unsubmitted_same_reply(monkeypatch,
     monkeypatch.setattr(client_module.asyncio, "sleep", AsyncMock())
     monkeypatch.setattr(client_module, "_DURABLE_START_FENCING_IMPLEMENTED", True)
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(
-        client_module.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr("x" * 32)
-    )
+    monkeypatch.setattr(type(client_module.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(
         client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"}

@@ -4,6 +4,7 @@ This is a staging deployment component, not a general secret manager. The CA
 key is never written. Partial or unsafe state stops startup instead of repair.
 """
 
+import fcntl
 import ipaddress
 import os
 import secrets
@@ -22,10 +23,10 @@ STATE = Path('/run/wa-state')
 CONSUMERS = {'api': 1000, 'worker': 1000, 'private': 1000, 'bridge': 10001,
              'control-proxy': 99, 'callback-proxy': 99}
 FILES = {
-    'api': ('ca', 'client.crt', 'client.key', 'secret'),
-    'worker': ('ca', 'client.crt', 'client.key', 'secret'),
-    'private': ('secret',),
-    'bridge': ('ca', 'client.crt', 'client.key', 'secret'),
+    'api': ('ca', 'client.crt', 'client.key', 'control-secret'),
+    'worker': ('ca', 'client.crt', 'client.key', 'control-secret'),
+    'private': ('control-secret', 'callback-secret'),
+    'bridge': ('ca', 'client.crt', 'client.key', 'control-secret', 'callback-secret'),
     'control-proxy': ('ca', 'cert', 'key', 'haproxy.cfg'),
     'callback-proxy': ('ca', 'cert', 'key', 'haproxy.cfg'),
 }
@@ -98,8 +99,10 @@ def state_file(name, mode):
         os.close(fd)
 
 
-def healthy():
-    """Check presence and permissions without changing any credential."""
+def healthy(*, minimum_days=7, check_restart=True):
+    """Check credential files; renewed credentials require a coordinated restart."""
+    if check_restart and ((STATE / 'restart-required').exists() or (STATE / 'rotation-in-progress').exists()):
+        return False
     for directory, uid in CONSUMERS.items():
         info = os.lstat(ROOT / directory)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
@@ -110,12 +113,12 @@ def healthy():
                 return False
             if filename in {'ca', 'client.crt', 'cert'}:
                 certificate = x509.load_pem_x509_certificate((ROOT / directory / filename).read_bytes())
-                if certificate.not_valid_after_utc <= datetime.now(UTC) + timedelta(days=7):
+                if certificate.not_valid_after_utc <= datetime.now(UTC) + timedelta(days=minimum_days):
                     return False
     return True
 
 
-def main():
+def main(*, renew=False):
     if os.geteuid() != 0:
         raise RuntimeError('root required')
     info = os.lstat(STATE)
@@ -123,14 +126,22 @@ def main():
         raise RuntimeError('unsafe state directory')
     state_file('lock', 0o640)
     state_file('journal', 0o660)
+    if (STATE / 'rotation-in-progress').exists():
+        raise RuntimeError('interrupted credential rotation')
     expected = [ROOT / directory / name for directory, names in FILES.items() for name in names]
     present = [p.exists() for p in expected]
     if any(present):
-        if not all(present):
-            raise RuntimeError('incomplete credential set')
-        if not healthy():
+        if not all(present) or not healthy(minimum_days=0, check_restart=False):
             raise RuntimeError('unsafe credential set')
-        return
+        if not renew:
+            (STATE / 'restart-required').unlink(missing_ok=True)
+            return
+    elif renew:
+        raise RuntimeError('no credential set to renew')
+    if renew:
+        marker = STATE / 'rotation-in-progress'
+        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
     now = datetime.now(UTC)
     ca_key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'WhatsApp staging CA')])
@@ -145,12 +156,13 @@ def main():
     callback_key, callback = leaf(ca, ca_key, 'backend-proxy', '10.77.19.2')
     pem = lambda cert: cert.public_bytes(serialization.Encoding.PEM)
     pin = lambda cert: cert.fingerprint(hashes.SHA256()).hex()
-    secret = secrets.token_hex(32).encode()
+    control_secret = secrets.token_hex(32).encode()
+    callback_secret = secrets.token_hex(32).encode()
     values = {
-        'api': (pem(ca), pem(api), key_bytes(api_key), secret),
-        'worker': (pem(ca), pem(worker), key_bytes(worker_key), secret),
-        'private': (secret,),
-        'bridge': (pem(ca), pem(bridge), key_bytes(bridge_key), secret),
+        'api': (pem(ca), pem(api), key_bytes(api_key), control_secret),
+        'worker': (pem(ca), pem(worker), key_bytes(worker_key), control_secret),
+        'private': (control_secret, callback_secret),
+        'bridge': (pem(ca), pem(bridge), key_bytes(bridge_key), control_secret, callback_secret),
         'control-proxy': (pem(ca), pem(control), key_bytes(control_key), proxy_config('10.77.19.3', 8443, 8098, [pin(api), pin(worker)])),
         'callback-proxy': (pem(ca), pem(callback), key_bytes(callback_key), proxy_config('10.77.19.2', 8443, 8001, [pin(bridge)])),
     }
@@ -159,13 +171,43 @@ def main():
         os.chown(base, uid, uid)
         os.chmod(base, 0o700)
         for filename, contents in zip(FILES[directory], values[directory], strict=True):
-            write_new(base / filename, contents, uid, uid)
+            destination = base / filename
+            if renew:
+                temporary = base / ('.' + filename + '.renew-' + secrets.token_hex(8))
+                write_new(temporary, contents, uid, uid)
+                os.replace(temporary, destination)
+            else:
+                write_new(destination, contents, uid, uid)
+    if renew:
+        os.replace(STATE / 'rotation-in-progress', STATE / 'restart-required')
+
+
+def check_and_renew():
+    """Renew once near expiry; hold unhealthy until a coordinated stack restart."""
+    if healthy():
+        return True
+    marker = STATE / 'restart-required'
+    if marker.exists() or (STATE / 'rotation-in-progress').exists():
+        return False
+    if not healthy(minimum_days=0):
+        return False
+    lock_fd = os.open(STATE / 'renewal.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        if healthy():
+            return True
+        if marker.exists() or not healthy(minimum_days=0):
+            return False
+        main(renew=True)
+        return False
+    finally:
+        os.close(lock_fd)
 
 
 if __name__ == '__main__':
     try:
         if sys.argv[1:] == ['--healthcheck']:
-            sys.exit(0 if healthy() else 1)
+            sys.exit(0 if check_and_renew() else 1)
         if sys.argv[1:]:
             raise RuntimeError('invalid argument')
         main()

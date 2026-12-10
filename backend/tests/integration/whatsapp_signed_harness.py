@@ -257,7 +257,7 @@ class SignedMtlsHarness:
                 insert(WhatsAppBridgeOwner).values(id=1, epoch=0).on_conflict_do_nothing()
             )
         self.monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-        self.monkeypatch.setattr(settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr(self.secret))
+        self.monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda _settings, direction, secret=self.secret: secret)
         self.monkeypatch.setattr(transport, "_BOOT_REGISTRATION_READY", True)
         self.monkeypatch.setattr(transport, "_BOOT_REGISTRY_FENCING_READY", True)
 

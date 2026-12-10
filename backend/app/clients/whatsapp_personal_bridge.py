@@ -43,7 +43,7 @@ def _origin(*, starting: bool) -> str:
     ):
         raise WhatsAppPersonalBridgeError("bridge_unavailable")
     try:
-        secret = settings.whatsapp_bridge_secret()
+        secret = settings.whatsapp_bridge_secret("control")
     except ValueError:
         raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
     raw_url = settings.WHATSAPP_PERSONAL_BRIDGE_URL
@@ -120,7 +120,7 @@ class WhatsAppPersonalBridgeClient:
     def _headers(
         method: str, path: str, body: bytes, boot: UUID, account: UUID, generation: UUID
     ) -> dict[str, str]:
-        secret = settings.whatsapp_bridge_secret().encode()
+        secret = settings.whatsapp_bridge_secret("control").encode()
         request_id = uuid4()
         expires = int(datetime.now(UTC).timestamp()) + 30
         canonical = "\n".join(

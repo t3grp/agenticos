@@ -11,13 +11,15 @@ async function main() {
       process.env.WHATSAPP_PERSONAL_STAGING_ACTIVATION !== 'true')
     throw new Error('invalid_configuration');
   verifyOwnership();
-  const secretFile = process.env.WHATSAPP_BRIDGE_SHARED_SECRET_FILE;
-  const secret = secretFile !== undefined
-    ? readFileSync(secretFile, 'utf8')
-    : process.env.WHATSAPP_BRIDGE_SHARED_SECRET;
+  const controlFile = process.env.WHATSAPP_BRIDGE_CONTROL_SECRET_FILE;
+  const callbackFile = process.env.WHATSAPP_BRIDGE_CALLBACK_SECRET_FILE;
+  if (!controlFile || !callbackFile) throw new Error('invalid_configuration');
+  const controlSecret = readFileSync(controlFile, 'utf8');
+  const callbackSecret = readFileSync(callbackFile, 'utf8');
   const origin = process.env.BACKEND_URL;
   const port = Number(process.env.WHATSAPP_BRIDGE_PORT ?? 8098);
-  if (!secret || Buffer.byteLength(secret) < 32 || !origin ||
+  if (Buffer.byteLength(controlSecret) < 32 || Buffer.byteLength(callbackSecret) < 32 ||
+      controlSecret === callbackSecret || !origin ||
       !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid_configuration');
   if (new URL(origin).protocol !== 'https:') throw new Error('invalid_configuration');
   const path = process.env.WHATSAPP_BRIDGE_JOURNAL_PATH;
@@ -26,10 +28,10 @@ async function main() {
   try { verifyJournal(fd); }
   catch (error) { closeSync(fd); throw error; }
   const journal = new CommandJournal(fd);
-  const backend = backendClient(origin,secret,journal.boot);
+  const backend = backendClient(origin,callbackSecret,journal.boot);
   await backend.registerOwner();
-  const bridge = new Bridge(secret,backend.callback,undefined,undefined,journal,backend.recovery,undefined,backend.recheckGeneration);
-  const server = controlServer(bridge,secret,journal,true,true,backend.authorizeControl,backend.recheckGeneration);
+  const bridge = new Bridge(callbackSecret,backend.callback,undefined,undefined,journal,backend.recovery,undefined,backend.recheckGeneration);
+  const server = controlServer(bridge,controlSecret,journal,true,true,backend.authorizeControl,backend.recheckGeneration);
   // A private proxy must terminate TLS on the same host; never expose control directly.
   const bind = process.env.WHATSAPP_BRIDGE_BIND ?? '127.0.0.1';
   if (bind !== '127.0.0.1' && bind !== '::1') throw new Error('invalid_configuration');

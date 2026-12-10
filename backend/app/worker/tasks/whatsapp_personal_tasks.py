@@ -13,4 +13,6 @@ async def stop(job: StopWhatsAppPersonal) -> None:
 
 
 async def sweep() -> int:
-    return await WhatsAppPersonalCleanupService().sweep()
+    service = WhatsAppPersonalCleanupService()
+    await service.expire_auth_retention()
+    return await service.sweep()

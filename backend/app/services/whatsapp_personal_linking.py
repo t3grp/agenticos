@@ -784,15 +784,43 @@ class WhatsAppPersonalCleanupService:
             cleanup.status = "failed" if locally_closed else "pending"
             cleanup.last_error_code = error_code
 
+    async def expire_auth_retention(self) -> None:
+        """Erase expired snapshots without claiming the remote logout succeeded."""
+        now = datetime.now(UTC)
+        async with _worker_db_context() as db:
+            for candidate in await cleanup_repo.auth_retention_due(
+                db, cutoff=now - _AUTH_RETENTION
+            ):
+                account = await cleanup_repo.account_for_update(
+                    db, organization_id=candidate.organization_id, account_id=candidate.account_id
+                )
+                current = await cleanup_repo.cleanup_by_id(db, cleanup_id=candidate.id, for_update=True)
+                if (
+                    current is None
+                    or current.created_at > now - _AUTH_RETENTION
+                    or current.status not in {"pending", "failed"}
+                    or current.auth_state_encrypted is None
+                ):
+                    continue
+                current.auth_state_encrypted = None
+                if (
+                    account is not None
+                    and account.state == "disconnected"
+                    and (account.cleanup_generation or account.authorization_generation) == current.generation
+                ):
+                    account.auth_state_encrypted = None
+                current.status = "manual_removal_required"
+                current.last_error_code = "logout_unconfirmed"
+                current.next_attempt_at = None
+
     async def sweep(self) -> int:
         """Revoke accounts after opt-out and dispatch due stop jobs with backoff."""
+        if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
+            return 0
         now = datetime.now(UTC)
         enqueued = 0
         async with _worker_db_context() as db:
-            if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED:
-                accounts = await cleanup_repo.accounts_for_sweep(db, disabled_orgs_only=False)
-            else:
-                accounts = await cleanup_repo.accounts_for_sweep(db, disabled_orgs_only=True)
+            accounts = await cleanup_repo.accounts_for_sweep(db, disabled_orgs_only=True)
             linking = WhatsAppPersonalLinkingService(db)
             for account in accounts:
                 await linking._begin_unlink(account)

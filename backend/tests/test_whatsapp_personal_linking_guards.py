@@ -68,7 +68,7 @@ def test_start_availability_stays_false_until_bridge_fencing_is_implemented():
 
 def test_bridge_stop_rejects_dns_names_even_when_allowlisted(monkeypatch):
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(bridge.settings, "WHATSAPP_BRIDGE_SHARED_SECRET", SecretStr("s" * 32))
+    monkeypatch.setattr(type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "s" * 32)
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://bridge.internal")
     monkeypatch.setattr(
         bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"bridge.internal"}
