@@ -339,13 +339,17 @@ def _as_history(
     voices = voices or {}
     history: list[HistoryMessage] = []
     for row in rows:
-        if row.id == exclude_message_id or (row.role == "assistant" and row.guardrail_refused):
+        if row.id == exclude_message_id:
             continue
         if (voice := voices.get(row.id)) is not None:
             # What the person told that agent - a steer, an answer - is theirs and
-            # stays in the thread; only the agent's own calls are left out.
+            # stays in the thread; only the agent's own calls are left out. A
+            # guardrail-refused row still reads here: its voice is the person's
+            # own words, and its human inputs are empty for a refused row.
             history.extend({"role": "user", "content": text} for text in _human_inputs(row))
             history.append({"role": "user", "content": voice})
+            continue
+        if row.role == "assistant" and row.guardrail_refused:
             continue
         # Rebuild the assistant's spoken sequence around human answers, instead
         # of moving every answer before the text that originally asked for it.
