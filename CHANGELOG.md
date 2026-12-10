@@ -19,6 +19,10 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- Hide the three Google trigger portals and the Google-hosted MCP servers from curated and registry browse lists until the organization stores its Google OAuth client (`google_oauth_app` secret). Existing accounts and trigger subscriptions are unchanged, and the entries reappear once the client is stored.
+
 ## [1.118.1] - 2026-12-09
 
 ### Changed
