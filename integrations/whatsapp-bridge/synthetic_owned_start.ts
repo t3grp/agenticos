@@ -13,6 +13,9 @@ const fd = openSync(process.env.WHATSAPP_BRIDGE_JOURNAL_PATH!, constants.O_RDWR 
 try { verifyJournal(fd); } catch (error) { closeSync(fd); throw error; }
 const journal = new CommandJournal(fd);
 const secret = process.env.WHATSAPP_BRIDGE_SHARED_SECRET!;
+// The shared secret is the callback direction; control requests are signed
+// with the distinct control secret when the harness provides one.
+const controlSecret = process.env.WHATSAPP_BRIDGE_CONTROL_SECRET ?? secret;
 const backend = backendClient(process.env.BACKEND_URL!,secret,journal.boot);
 await backend.registerOwner();
 const bridge = new Bridge(secret,async (route,body) => {
@@ -50,6 +53,6 @@ const bridge = new Bridge(secret,async (route,body) => {
     ws.isClosed = true; writeSync(1,'socket-closed\n'); ws.emit('close');
   },async sendMessage() { writeSync(1,'socket-write\n'); return {}; }} as unknown as ReturnType<typeof defaultSocket>;
 },10,journal,process.env.WHATSAPP_TEST_RECOVERY === '1' ? backend.recovery : undefined,undefined,backend.recheckGeneration);
-controlServer(bridge,secret,journal,true,process.env.WHATSAPP_TEST_RECOVERY === '1',backend.authorizeControl,backend.recheckGeneration).listen(Number(process.env.WHATSAPP_BRIDGE_PORT),'127.0.0.1',() => {
+controlServer(bridge,controlSecret,journal,true,process.env.WHATSAPP_TEST_RECOVERY === '1',backend.authorizeControl,backend.recheckGeneration).listen(Number(process.env.WHATSAPP_BRIDGE_PORT),'127.0.0.1',() => {
   writeSync(1,`ready:${process.pid}\n`);
 });

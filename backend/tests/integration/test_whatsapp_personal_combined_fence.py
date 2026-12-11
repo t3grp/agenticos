@@ -615,7 +615,9 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         monkeypatch.setattr(bridge_client, "_tls_context", harness.client_context)
         monkeypatch.setattr(bridge_client.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
         monkeypatch.setattr(
-            type(bridge_client.settings), "whatsapp_bridge_secret", lambda self, direction: secret
+            type(bridge_client.settings),
+            "whatsapp_bridge_secret",
+            lambda self, direction: harness.control_secret if direction == "control" else secret,
         )
         message = OutgoingMessage(
             platform_chat_id="1@s.whatsapp.net",
