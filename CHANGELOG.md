@@ -19,10 +19,6 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
-### Fixed
-
-- Hide the three Google trigger portals and the Google-hosted MCP servers from curated and registry browse lists until the organization stores its Google OAuth client (`google_oauth_app` secret). Existing accounts and trigger subscriptions are unchanged, and the entries reappear once the client is stored.
-
 ## [1.120.0] - 2026-12-10
 
 ### Added
@@ -93,6 +89,7 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- Hide the three Google trigger portals and the Google-hosted MCP servers from curated and registry browse lists until the organization stores its Google OAuth client (`google_oauth_app` secret). Existing accounts and trigger subscriptions are unchanged, and the entries reappear once the client is stored.
 - **The Mac disk images are notarized too.** The app inside was notarized, but the
   `.dmg` around it was only signed, so Gatekeeper rejected the download itself as
   "Unnotarized Developer ID". Releases now notarize and staple each disk image before
@@ -24606,7 +24603,7 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.111.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.120.0-t3.1...HEAD
 [1.120.0]: https://github.com/vstorm-co/agenticos/compare/v1.119.0...v1.120.0
 [1.119.0]: https://github.com/vstorm-co/agenticos/compare/v1.118.1...v1.119.0
 [1.118.1]: https://github.com/vstorm-co/agenticos/compare/v1.118.0...v1.118.1
