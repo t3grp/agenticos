@@ -318,6 +318,53 @@ describe("the More panel", () => {
     expect(within(panel()).getByRole("link", { name: "chat" })).toBeInTheDocument();
   });
 
+  it("caps the panel height so its bottom rows stay reachable when the trigger sits low", () => {
+    render(<SidebarNav />);
+    openMore();
+
+    // The Radix available-height is measured from the viewport top, so the
+    // panel must also carry a fixed cap: without it the panel runs past the
+    // viewport bottom and its lowest rows can never scroll into view.
+    expect(panel().className).toContain(
+      "max-h-[min(20rem,var(--radix-popover-content-available-height))]",
+    );
+  });
+
+  it("brings the trigger back into view when the navigation loads while the panel is open", () => {
+    navigation.isLoaded = false;
+    const { rerender } = render(<SidebarNav />);
+    // The open panel hides the trigger from the accessibility tree, so hold
+    // the element before opening.
+    const trigger = screen.getByRole("button", { name: "more" });
+    openMore();
+    vi.mocked(scrollWithin).mockClear();
+
+    // The entries above the trigger arrive after the panel opens; the trigger
+    // slides down the column with them, and the open panel follows it — so
+    // without this the panel ends up below the viewport, stranded.
+    navigation.isLoaded = true;
+    rerender(<SidebarNav />);
+
+    expect(scrollWithin).toHaveBeenCalledWith(trigger, "nearest", "instant");
+  });
+
+  it("brings the trigger back into view when the saved pins load while the panel is open", () => {
+    pins.ready = false;
+    pins.ids = [];
+    const { rerender } = render(<SidebarNav />);
+    const trigger = screen.getByRole("button", { name: "more" });
+    openMore();
+    vi.mocked(scrollWithin).mockClear();
+
+    // The column shows only pinned entries, so the trigger slides down it
+    // when the saved pins arrive, even though the panel's list never changed.
+    pins.ready = true;
+    pins.ids = ["agents", "workflows", "skills"];
+    rerender(<SidebarNav />);
+
+    expect(scrollWithin).toHaveBeenCalledWith(trigger, "nearest", "instant");
+  });
+
   it("leaves out what permissions or the role's navigation choices hide", () => {
     can.mockImplementation((permission) => permission !== "skills:view");
     navigation.hiddenItems = ["datasets"];
