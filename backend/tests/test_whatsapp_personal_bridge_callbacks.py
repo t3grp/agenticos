@@ -739,12 +739,8 @@ async def test_recovery_admission_is_gated_and_boot_bound(client, account, monke
         webhook_mode=True,
     )
     monkeypatch.setattr(bridge.channel_bot_repo, "get_for_inbound", AsyncMock(return_value=bot))
-    monkeypatch.setattr(
-        bridge.cleanup_repo, "cleanup_for_generation", AsyncMock(return_value=None)
-    )
-    monkeypatch.setattr(
-        bridge.operation_repo, "has_unsettled_stop", AsyncMock(return_value=False)
-    )
+    monkeypatch.setattr(bridge.cleanup_repo, "cleanup_for_generation", AsyncMock(return_value=None))
+    monkeypatch.setattr(bridge.operation_repo, "has_unsettled_stop", AsyncMock(return_value=False))
     assert (await client.post(f"{ROOT}/recovery-admission", json=body)).status_code == 401
     malformed = await client.post(
         f"{ROOT}/recovery-admission", headers=HEADERS, json={**body, "admission_id": "invalid"}
