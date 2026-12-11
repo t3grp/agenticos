@@ -4587,6 +4587,26 @@ def test_native_channel_merge_preserves_rows_from_both_histories(
 
         check = _alembic("check")
         assert check.returncode == 0, check.stderr + check.stdout
+        # The 0401 downgrade guard refuses while Google Chat rows exist, and
+        # the migration tests share one database per worker: remove the rows
+        # this test seeded before downgrading through it.
+        with engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM agent_exposures WHERE organization_id = :org"),
+                {"org": org_id},
+            )
+            conn.execute(
+                text("DELETE FROM channel_bots WHERE organization_id = :org"),
+                {"org": org_id},
+            )
+            conn.execute(
+                text("DELETE FROM notifications WHERE organization_id = :org"),
+                {"org": org_id},
+            )
+            conn.execute(
+                text("DELETE FROM notification_preferences WHERE user_id = :user"),
+                {"user": user_id},
+            )
         downgraded = _alembic("downgrade", "base")
         assert downgraded.returncode == 0, downgraded.stderr
         restored = _alembic("upgrade", "head")
