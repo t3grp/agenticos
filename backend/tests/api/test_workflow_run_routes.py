@@ -975,6 +975,10 @@ class TestNodesRoute:
                 f"{FACADE_PATH}.workflow_approval_repo.step_decisions",
                 new=AsyncMock(return_value=[]),
             ),
+            patch(
+                f"{FACADE_PATH}.WorkflowMediaReadService.for_nodes",
+                new=AsyncMock(return_value={}),
+            ),
             patch(f"{FACADE_PATH}.agent_run_repo.version_numbers_of", new=versions),
         ):
             async with owner_client() as http:
