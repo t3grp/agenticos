@@ -1247,6 +1247,32 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
             )
             assert accepted.status_code == 200
             assert await asyncio.wait_for(restarted.stdout.readline(), 10) == b"socket-created\n"
+            # socket-created only proves the factory ran. The socket-open
+            # handler then rechecks the generation (authorize-control),
+            # persists auth state and posts the authenticated status, which
+            # is what records self_jid. Wait for that terminal callback and
+            # drain the proxy before cleanup kills the child: killing it
+            # mid-recheck leaves the backend response undeliverable, and
+            # the harness drain then fails on the reset downstream.
+            from sqlalchemy import select
+
+            from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+
+            async with asyncio.timeout(10):
+                while True:
+                    async with factory() as session:
+                        self_jid = await session.scalar(
+                            select(WhatsAppPersonalAccount.self_jid).where(
+                                WhatsAppPersonalAccount.id == fresh_id
+                            )
+                        )
+                    if self_jid is not None:
+                        break
+                    await asyncio.sleep(0.05)
+            assert self_jid == "1@s.whatsapp.net"
+            await client.aclose()
+            harness.events.add("client-close")
+            await harness.connections.drain()
     finally:
         original = sys.exception()
         harness.phase = "cleanup"
