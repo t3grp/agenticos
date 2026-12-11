@@ -33,10 +33,7 @@ class WhatsAppPersonalBridgeError(Exception):
 
 def _origin(*, starting: bool) -> str:
     """Require explicit HTTPS and exact private-host attestation before connecting."""
-    if (
-        not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
-        or not whatsapp_staging_allowed()
-    ):
+    if not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED or not whatsapp_staging_allowed():
         raise WhatsAppPersonalBridgeError("bridge_unavailable")
     if starting and (
         not _DURABLE_START_FENCING_IMPLEMENTED or not settings.WHATSAPP_PERSONAL_BRIDGE_ENABLED
@@ -87,7 +84,11 @@ def _tls_context() -> ssl.SSLContext:
     try:
         context = ssl.create_default_context(cafile=ca)
         context.load_cert_chain(certfile=certificate, keyfile=key)
-    except OSError, ssl.SSLError, ValueError:
+    except (
+        OSError,
+        ssl.SSLError,
+        ValueError,
+    ):
         raise WhatsAppPersonalBridgeError("bridge_unavailable") from None
     return context
 
@@ -109,7 +110,11 @@ def _boot_id(response: httpx.Response) -> str | None:
         if not isinstance(raw, str):
             return None
         return str(UUID(raw))
-    except ValueError, KeyError, TypeError:
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+    ):
         return None
 
 

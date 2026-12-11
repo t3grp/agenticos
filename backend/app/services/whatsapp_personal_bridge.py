@@ -23,9 +23,9 @@ from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
 from app.repositories import channel_bot as channel_bot_repo
 from app.repositories import channel_identity as identity_repo
 from app.repositories import member as member_repo
+from app.repositories import whatsapp_cleanup_operation as operation_repo
 from app.repositories import whatsapp_personal_bridge as bridge_repo
 from app.repositories import whatsapp_personal_cleanup as cleanup_repo
-from app.repositories import whatsapp_cleanup_operation as operation_repo
 from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter, direct_jid
 
 _JID = re.compile(r"[0-9]{1,20}@(s\.whatsapp\.net|lid)\Z")
@@ -155,9 +155,15 @@ class WhatsAppPersonalBridgeService:
         if state not in {"pairing", "authenticated", "disconnected", "error"}:
             raise BadRequestError(message="Invalid bridge status")
         if state == "pairing":
-            if (not qr or len(qr.encode()) > 8192 or self_jid is not None or error_code is not None
-                    or type(qr_seq) is not int or not 1 <= qr_seq <= 9007199254740991
-                    or type(qr_expires_at) is not int):
+            if (
+                not qr
+                or len(qr.encode()) > 8192
+                or self_jid is not None
+                or error_code is not None
+                or type(qr_seq) is not int
+                or not 1 <= qr_seq <= 9007199254740991
+                or type(qr_expires_at) is not int
+            ):
                 raise BadRequestError(message="Invalid bridge status")
             if account.state != "pairing" or account.pairing_qr_guard_ready is not True:
                 raise AuthorizationError(message="Bridge account is not authorized")
@@ -165,12 +171,18 @@ class WhatsAppPersonalBridgeService:
             if qr_seq < account.pairing_qr_sequence:
                 return
             if qr_seq == account.pairing_qr_sequence:
-                if account.pairing_qr_digest and hmac.compare_digest(account.pairing_qr_digest, digest):
+                if account.pairing_qr_digest and hmac.compare_digest(
+                    account.pairing_qr_digest, digest
+                ):
                     return
                 raise AuthorizationError(message="Bridge pairing sequence conflict")
             try:
                 expiry = datetime.fromtimestamp(qr_expires_at, UTC)
-            except (OverflowError, OSError, ValueError):
+            except (
+                OverflowError,
+                OSError,
+                ValueError,
+            ):
                 raise BadRequestError(message="Invalid bridge status") from None
             now = datetime.now(UTC)
             if expiry > now + timedelta(seconds=20):
@@ -186,8 +198,12 @@ class WhatsAppPersonalBridgeService:
                 ).ciphertext
                 account.pairing_qr_expires_at = expiry
         else:
-            if (qr is not None or qr_seq is not None or qr_expires_at is not None
-                    or (state != "authenticated" and self_jid is not None)):
+            if (
+                qr is not None
+                or qr_seq is not None
+                or qr_expires_at is not None
+                or (state != "authenticated" and self_jid is not None)
+            ):
                 raise BadRequestError(message="Invalid bridge status")
             if state == "authenticated" and (not self_jid or not _JID.fullmatch(self_jid)):
                 raise BadRequestError(message="Invalid bridge status")
@@ -241,27 +257,31 @@ class WhatsAppPersonalBridgeService:
         if account is None or account.auth_state_encrypted is None:
             raise AuthorizationError(message="Bridge recovery is unavailable")
         await self._bot(account)
-        if (
-            await cleanup_repo.cleanup_for_generation(
-                self.db, account_id=account_id, generation=generation, for_update=True
-            )
-            is not None
-            or await operation_repo.has_unsettled_stop(
-                self.db, account_id=account_id, generation=generation
-            )
+        if await cleanup_repo.cleanup_for_generation(
+            self.db, account_id=account_id, generation=generation, for_update=True
+        ) is not None or await operation_repo.has_unsettled_stop(
+            self.db, account_id=account_id, generation=generation
         ):
             raise AuthorizationError(message="Bridge recovery is unavailable")
         try:
             auth = json.loads(_open(account, account.auth_state_encrypted))
             allowed = self._allowed(account)
-        except BadRequestError, ConfigurationError, ValueError, TypeError:
+        except (
+            BadRequestError,
+            ConfigurationError,
+            ValueError,
+            TypeError,
+        ):
             raise AuthorizationError(message="Bridge recovery is unavailable") from None
         if not isinstance(auth, dict):
             raise AuthorizationError(message="Bridge recovery is unavailable")
         # Unlink copies this bound into cleanup and waits an additional quiet
         # period before stopping. Never shorten an already outstanding lease.
         lease_until = datetime.now(UTC) + timedelta(seconds=30)
-        if account.bridge_start_lease_until is None or account.bridge_start_lease_until < lease_until:
+        if (
+            account.bridge_start_lease_until is None
+            or account.bridge_start_lease_until < lease_until
+        ):
             account.bridge_start_lease_until = lease_until
         await self.db.flush()
         return {

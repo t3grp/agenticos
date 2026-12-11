@@ -81,7 +81,8 @@ class Settings(BaseSettings):
         path = getattr(self, name)
         if path is None and name in os.environ:
             path = os.environ[name]
-        try:
+
+        def _read_secret() -> str:
             if not path:
                 raise ValueError
             with Path(path).open("rb") as stream:
@@ -89,7 +90,14 @@ class Settings(BaseSettings):
             if len(raw) < 32 or len(raw) > 4096:
                 raise ValueError
             return raw.decode("utf-8")
-        except (OSError, UnicodeError, ValueError):
+
+        try:
+            return _read_secret()
+        except (
+            OSError,
+            UnicodeError,
+            ValueError,
+        ):
             raise ValueError("WhatsApp bridge secret unavailable") from None
 
     WHATSAPP_PERSONAL_BRIDGE_ENABLED: bool = False

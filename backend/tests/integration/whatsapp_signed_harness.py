@@ -17,7 +17,6 @@ from uuid import UUID
 
 import httpx
 import uvicorn
-from pydantic import SecretStr
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -257,7 +256,11 @@ class SignedMtlsHarness:
                 insert(WhatsAppBridgeOwner).values(id=1, epoch=0).on_conflict_do_nothing()
             )
         self.monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-        self.monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda _settings, direction, secret=self.secret: secret)
+        self.monkeypatch.setattr(
+            type(settings),
+            "whatsapp_bridge_secret",
+            lambda _settings, direction, secret=self.secret: secret,
+        )
         self.monkeypatch.setattr(transport, "_BOOT_REGISTRATION_READY", True)
         self.monkeypatch.setattr(transport, "_BOOT_REGISTRY_FENCING_READY", True)
 

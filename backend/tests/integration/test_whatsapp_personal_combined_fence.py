@@ -453,8 +453,6 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
     import json
     from uuid import uuid4
 
-    from pydantic import SecretStr
-
     from app.clients import whatsapp_personal_bridge as bridge_client
     from app.db import session as sessions
     from app.db.models.channel_bot import ChannelBot
@@ -616,7 +614,9 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         monkeypatch.setattr(bridge_client, "_origin", lambda **_: origin)
         monkeypatch.setattr(bridge_client, "_tls_context", harness.client_context)
         monkeypatch.setattr(bridge_client.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-        monkeypatch.setattr(type(bridge_client.settings), "whatsapp_bridge_secret", lambda self, direction: secret)
+        monkeypatch.setattr(
+            type(bridge_client.settings), "whatsapp_bridge_secret", lambda self, direction: secret
+        )
         message = OutgoingMessage(
             platform_chat_id="1@s.whatsapp.net",
             text="synthetic reply",
@@ -1117,6 +1117,7 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
         first, first_pid = await launch()
         harness.phase = "owner-ready"
         async with AsyncExitStack() as clients:
+
             async def client_scope_exit():
                 harness.events.add("client-scope-exit")
 
