@@ -526,6 +526,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: make test-backend-partition-check
 
+      - name: Get the recorded backend file times this run split on
+        # Merged under the new record below, so a shard cancelled at its job
+        # limit keeps its files' seconds instead of dropping them from the
+        # record and unbalancing the next run's split.
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: backend-shard-times
+          path: backend/.shard-times
+
       - name: Record the seconds each backend test file took
         if: ${{ !cancelled() }}
         run: make backend-file-times
