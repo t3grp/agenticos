@@ -6,11 +6,14 @@ import { CommandJournal } from './command_journal.ts';
 import { backendClient, controlServer } from './http.ts';
 
 async function main() {
+  // Ownership is the outermost fence: a rival process must be refused here,
+  // before any other check, so it can never proceed past the lock while a
+  // configuration error is being reported instead.
+  verifyOwnership();
   // Both independent checks are required; missing or misspelled values stay off.
   if (process.env.ENVIRONMENT !== 'staging' ||
       process.env.WHATSAPP_PERSONAL_STAGING_ACTIVATION !== 'true')
     throw new Error('invalid_configuration');
-  verifyOwnership();
   const controlFile = process.env.WHATSAPP_BRIDGE_CONTROL_SECRET_FILE;
   const callbackFile = process.env.WHATSAPP_BRIDGE_CALLBACK_SECRET_FILE;
   if (!controlFile || !callbackFile) throw new Error('invalid_configuration');
@@ -28,7 +31,7 @@ async function main() {
   try { verifyJournal(fd); }
   catch (error) { closeSync(fd); throw error; }
   const journal = new CommandJournal(fd);
-  const backend = backendClient(origin,callbackSecret,journal.boot);
+  const backend = backendClient(origin,callbackSecret,journal.boot,controlSecret);
   await backend.registerOwner();
   const bridge = new Bridge(callbackSecret,backend.callback,undefined,undefined,journal,backend.recovery,undefined,backend.recheckGeneration);
   const server = controlServer(bridge,controlSecret,journal,true,true,backend.authorizeControl,backend.recheckGeneration);

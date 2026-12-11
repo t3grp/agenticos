@@ -10305,7 +10305,6 @@
       "memberSince": "Member since {date}",
       "newPassword": "New password",
       "newPasswordMustBe": "New password must be at least 8 characters",
-      "noBillingEmail": "No billing email.",
       "noChatAccountsYet": "No other chat accounts are connected. Message one of your organization's bots and it will send you a link.",
       "personalWhatsApp": {
         "title": "Personal WhatsApp",
@@ -10364,8 +10363,6 @@
         "cancel": "Cancel",
         "retry": "Retry"
       },
-      "noMarketingEmail": "No marketing email.",
-      "notOptional": "Not optional -",
       "notificationPreferences": "Notification preferences",
       "notificationPreferencesDescription": "Choose which events reach each channel. The chat selector changes the additional column below; a private destination must also be enabled above. An unset event switch defaults to on.",
       "nothingChanged": "Nothing changed",

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -135,7 +135,6 @@ describe("a stale organization does not permanently empty the navigation", () =>
     );
 
     await waitFor(() => expect(screen.getByText("dashboard")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: "more" }));
     expect(screen.queryByText("agents")).not.toBeInTheDocument();
 
     // What the fix adds: the refusal is recognised, the selection moves to an

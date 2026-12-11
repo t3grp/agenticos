@@ -4,7 +4,7 @@ Run only behind the independently verified internal TLS proxy. Never mount this
 application on the public router or enable proxy-header rewriting at the listener.
 """
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 
@@ -16,13 +16,16 @@ from app.api.routes.v1.whatsapp_personal_bridge import router
 from app.core.config import settings
 from app.whatsapp_bridge_target_guard import require_matching_bridge_targets
 
+
 @asynccontextmanager
-async def private_lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def private_lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.target_preflight_passed = False
     migration_url = settings.POSTGRES_MIGRATION_URL
     require_matching_bridge_targets(
         settings.DATABASE_URL_SYNC,
-        migration_url.get_secret_value() if migration_url is not None else settings.DATABASE_URL_SYNC,
+        migration_url.get_secret_value()
+        if migration_url is not None
+        else settings.DATABASE_URL_SYNC,
     )
     app.state.target_preflight_passed = True
     try:

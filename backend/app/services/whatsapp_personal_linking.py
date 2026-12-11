@@ -127,7 +127,9 @@ class WhatsAppPersonalLinkingService:
                 if account.pairing_qr_guard_ready is not True:
                     state = "failed"
                 else:
-                    state = "pairing" if available and account.pairing_qr_sequence > 0 else "starting"
+                    state = (
+                        "pairing" if available and account.pairing_qr_sequence > 0 else "starting"
+                    )
             elif account.state == "authenticated":
                 state = "linked"
             else:
@@ -794,7 +796,9 @@ class WhatsAppPersonalCleanupService:
                 account = await cleanup_repo.account_for_update(
                     db, organization_id=candidate.organization_id, account_id=candidate.account_id
                 )
-                current = await cleanup_repo.cleanup_by_id(db, cleanup_id=candidate.id, for_update=True)
+                current = await cleanup_repo.cleanup_by_id(
+                    db, cleanup_id=candidate.id, for_update=True
+                )
                 if (
                     current is None
                     or current.created_at > now - _AUTH_RETENTION
@@ -806,7 +810,8 @@ class WhatsAppPersonalCleanupService:
                 if (
                     account is not None
                     and account.state == "disconnected"
-                    and (account.cleanup_generation or account.authorization_generation) == current.generation
+                    and (account.cleanup_generation or account.authorization_generation)
+                    == current.generation
                 ):
                     account.auth_state_encrypted = None
                 current.status = "manual_removal_required"

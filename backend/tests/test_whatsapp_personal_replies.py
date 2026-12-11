@@ -9,7 +9,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from pydantic import SecretStr
 
 from app.clients import whatsapp_personal_bridge as client_module
 from app.core.exceptions import AuthorizationError
@@ -19,6 +18,17 @@ from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
 from app.services.whatsapp_personal_bridge import WhatsAppPersonalBridgeService
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
+
+
+@pytest.fixture(autouse=True)
+def staging_gate_enabled(monkeypatch):
+    # The bridge client refuses to originate unless the staging pilot gate
+    # passes; these synthetic protocol tests run behind that gate, not
+    # around it. The gate itself is covered by the config tests.
+    monkeypatch.setattr(client_module.settings, "WHATSAPP_STAGING_ENABLED", True)
+    monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_STAGING_ACTIVATION", True)
+    monkeypatch.setattr(client_module.settings, "FRONTEND_URL", "https://agenticos.t3.group")
+    monkeypatch.setattr(client_module.settings, "PUBLIC_BASE_URL", "https://agenticos-api.t3.group")
 
 
 def marker(account, generation, org, owner):
@@ -128,7 +138,9 @@ async def test_uncertain_send_is_submitted_once_and_never_retried(monkeypatch):
     monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(client_module, "_DURABLE_START_FENCING_IMPLEMENTED", True)
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(type(client_module.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
+    monkeypatch.setattr(
+        type(client_module.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32
+    )
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(
         client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"}
@@ -161,7 +173,9 @@ async def test_pacing_defers_only_definitely_unsubmitted_same_reply(monkeypatch,
     monkeypatch.setattr(client_module.asyncio, "sleep", AsyncMock())
     monkeypatch.setattr(client_module, "_DURABLE_START_FENCING_IMPLEMENTED", True)
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(type(client_module.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
+    monkeypatch.setattr(
+        type(client_module.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32
+    )
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(
         client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"}
@@ -303,6 +317,80 @@ async def test_deferred_worker_requeues_only_known_prewrite_pacing(monkeypatch, 
         defer.assert_not_awaited()
 
 
+@pytest.mark.parametrize("outcome", ["expired", "refused", "submitted", "rate_limited_undeferred"])
+async def test_deferred_worker_reports_each_terminal_outcome(monkeypatch, outcome):
+    from datetime import UTC, datetime, timedelta
+
+    from app.repositories import channel_bot_repo
+    from app.services import channel_bot
+    from app.services.channels import whatsapp_pacing
+    from app.worker.jobs import DeferredWhatsAppReply
+    from app.worker.tasks import channel_tasks
+
+    account, org, generation = uuid4(), uuid4(), uuid4()
+    job = DeferredWhatsAppReply(
+        organization_id=org,
+        bot_id=account,
+        generation=generation,
+        chat_id="1@s.whatsapp.net",
+        reply_to="in-1",
+        text="answer",
+        expires_at=datetime.now(UTC)
+        + (timedelta(minutes=-1) if outcome == "expired" else timedelta(minutes=5)),
+    )
+    bot = SimpleNamespace(
+        id=account,
+        organization_id=org,
+        authorization_generation=generation,
+        is_active=outcome != "refused",
+        platform="whatsapp_personal",
+    )
+
+    @asynccontextmanager
+    async def db():
+        yield object()
+
+    get_bot = AsyncMock(return_value=bot)
+    # A successor could not be saved, so the pacing refusal must surface
+    # rather than the reply being reported as safely deferred.
+    defer = AsyncMock(return_value=False)
+    send = AsyncMock(
+        return_value="synthetic-outbound",
+        side_effect=(
+            client_module.WhatsAppPersonalBridgeError("send_rate_limited")
+            if outcome == "rate_limited_undeferred"
+            else None
+        ),
+    )
+    monkeypatch.setattr(channel_tasks, "get_db_context", db)
+    monkeypatch.setattr(channel_bot_repo, "get_for_inbound", get_bot)
+    monkeypatch.setattr(channel_bot, "unseal_bot_token", lambda _: "synthetic")
+    monkeypatch.setattr(whatsapp_pacing, "defer_reply", defer)
+    monkeypatch.setattr(WhatsAppPersonalAdapter, "send_message", send)
+
+    if outcome == "rate_limited_undeferred":
+        with pytest.raises(client_module.WhatsAppPersonalBridgeError, match="send_rate_limited"):
+            await channel_tasks.deliver_deferred_whatsapp_reply(job)
+        defer.assert_awaited_once()
+        return
+
+    result = await channel_tasks.deliver_deferred_whatsapp_reply(job)
+    assert result.delivery == outcome
+    if outcome == "expired":
+        get_bot.assert_not_awaited()
+        send.assert_not_awaited()
+    elif outcome == "refused":
+        send.assert_not_awaited()
+    else:
+        sent_token, message = send.await_args.args
+        assert sent_token == "synthetic"
+        assert (message.platform_chat_id, message.text, message.reply_to_message_id) == (
+            job.chat_id,
+            job.text,
+            job.reply_to,
+        )
+
+
 async def test_continuation_pacing_preserves_exact_reply_for_deferred_delivery(monkeypatch):
     from app.services.channels import prompts, whatsapp_pacing
     from app.services.channels.exceptions import ReplyDeferred
@@ -311,7 +399,9 @@ async def test_continuation_pacing_preserves_exact_reply_for_deferred_delivery(m
     bot = SimpleNamespace(
         id=account, organization_id=org, authorization_generation=generation, api_base_url=None
     )
-    run = SimpleNamespace(id=uuid4(), conversation_id=uuid4())
+    run = SimpleNamespace(
+        id=uuid4(), conversation_id=uuid4(), runs_as_agent=False, status="completed"
+    )
     segment = SimpleNamespace(
         tool_calls=[],
         generated_files=[],

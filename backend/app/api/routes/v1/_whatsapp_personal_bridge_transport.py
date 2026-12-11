@@ -11,8 +11,8 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.whatsapp_staging import whatsapp_staging_allowed
 from app.core.exceptions import AuthenticationError, BadRequestError
+from app.core.whatsapp_staging import whatsapp_staging_allowed
 from app.services.whatsapp_bridge_owner import WhatsAppBridgeOwnerService
 from app.services.whatsapp_bridge_receipt import ReceiptSession
 from app.services.whatsapp_bridge_signed_request import SignedRequest, verify_signature

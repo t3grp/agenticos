@@ -28,10 +28,18 @@ test.describe("Sidebar pins", () => {
     const pin = () => more.getByRole("button", { name: /^(Pin|Unpin) Skills$/ });
 
     await openMore();
+    // The pin buttons stay disabled until the saved pins have loaded; read
+    // the state only once it is the saved state, not the pre-load placeholder
+    // (which reports every entry unpinned).
+    await expect(pin()).toBeEnabled();
     if ((await pin().getAttribute("aria-pressed")) === "true") await pin().click();
     await closeMore();
     await expect(sidebar.getByRole("link", { name: "Skills" })).toHaveCount(0);
-    await expect(sidebar.getByRole("heading", { name: "Knowledge" })).toHaveCount(0);
+    // The other Knowledge entries stay pinned: since configurable pins landed,
+    // a fresh reader has every entry pinned, so unpinning Skills alone leaves
+    // the section — and its heading — in place. (The heading going away with
+    // its last pin is covered by the nav-pins unit tests.)
+    await expect(sidebar.getByRole("heading", { name: "Knowledge" })).toHaveCount(1);
     await page.screenshot({ path: testInfo.outputPath("sidebar-pins-desktop-before.png") });
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -64,7 +72,9 @@ test.describe("Sidebar pins", () => {
     await more.getByRole("button", { name: "Unpin Skills" }).click();
     await closeMore();
     await expect(sidebar.getByRole("link", { name: "Skills" })).toHaveCount(0);
-    await expect(sidebar.getByRole("heading", { name: "Knowledge" })).toHaveCount(0);
+    // As in the cleanup: the other Knowledge entries stay pinned, so the
+    // heading remains.
+    await expect(sidebar.getByRole("heading", { name: "Knowledge" })).toHaveCount(1);
 
     await page.reload();
     await expect(sidebar.getByRole("link", { name: "Chat" })).toBeVisible();

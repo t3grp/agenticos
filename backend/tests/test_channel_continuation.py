@@ -549,6 +549,18 @@ class TestDeliveringAManualContinuation:
         assert [c.tool_call_id for c in segment.tool_calls] == ["t1"]
         assert segment.generated_files == frozenset({"a.png"})
 
+    async def test_a_whatsapp_personal_continuation_commits_before_delivery(self) -> None:
+        """The adapter re-checks admission on its own connection, so the
+        caller's transaction must be committed before delivery starts."""
+        with _Patched() as p:
+            p.bot.platform = "whatsapp_personal"
+            p.db.commit = AsyncMock()
+            p.deliver.return_value = True
+            await self._deliver()
+        p.db.commit.assert_awaited_once_with()
+        p.deliver.assert_awaited_once()
+        assert p.deliver.await_args.kwargs["platform"] == "whatsapp_personal"
+
     async def test_a_manual_continuation_is_not_posted_into_a_room_that_refuses_the_asker(
         self,
     ) -> None:

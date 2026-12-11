@@ -170,8 +170,14 @@ async def status(request: Request, db: DBSession, receipt: ReceiptFactory) -> An
     data = await _body(request, Status, db, receipt)
     assert isinstance(data, Status)
     await WhatsAppPersonalBridgeService(db).status(
-        data.account_id, data.generation, data.state, data.qr, data.self_jid, data.error_code,
-        qr_seq=data.qr_seq, qr_expires_at=data.qr_expires_at,
+        data.account_id,
+        data.generation,
+        data.state,
+        data.qr,
+        data.self_jid,
+        data.error_code,
+        qr_seq=data.qr_seq,
+        qr_expires_at=data.qr_expires_at,
     )
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 

@@ -16,7 +16,9 @@ def upgrade() -> None:
         sa.Column("pairing_qr_sequence", sa.BigInteger(), nullable=False, server_default="0"),
     )
     # Existing pairing attempts lack a journal sequence and cannot safely resume.
-    op.execute("UPDATE whatsapp_personal_accounts SET pairing_qr_guard_ready = false WHERE state = 'pairing'")
+    op.execute(
+        "UPDATE whatsapp_personal_accounts SET pairing_qr_guard_ready = false WHERE state = 'pairing'"
+    )
 
 
 def downgrade() -> None:
