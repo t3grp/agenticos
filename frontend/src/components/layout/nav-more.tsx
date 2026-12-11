@@ -121,14 +121,16 @@ export function NavMore({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const itemCount = sections.reduce((count, section) => count + section.items.length, 0);
   // The trigger slides down the column as the navigation loads: the entries
-  // above it arrive after the panel opens, so the trigger — and the panel
-  // following it — can end up below the viewport, stranded. While the panel
-  // is open, bring the trigger back into view whenever the list changes size.
+  // above it arrive after the panel opens — both when the sections land and
+  // when the saved pins do (the column shows only pinned entries) — so the
+  // trigger, and the panel following it, can end up below the viewport,
+  // stranded. While the panel is open, bring the trigger back into view
+  // whenever either list changes size.
   useEffect(() => {
     if (!open) return;
     const trigger = triggerRef.current;
     if (trigger) scrollWithin(trigger, "nearest", "instant");
-  }, [open, itemCount]);
+  }, [open, itemCount, pinnedIds.length]);
   // A broken connection must stay visible when its row is not in the column:
   // neither pinned nor the page on screen, the More trigger carries the badge.
   const holdsHiddenHealth = sections.some((section) =>

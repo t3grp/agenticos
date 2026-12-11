@@ -348,6 +348,23 @@ describe("the More panel", () => {
     expect(scrollWithin).toHaveBeenCalledWith(trigger, "nearest", "instant");
   });
 
+  it("brings the trigger back into view when the saved pins load while the panel is open", () => {
+    pins.ready = false;
+    pins.ids = [];
+    const { rerender } = render(<SidebarNav />);
+    const trigger = screen.getByRole("button", { name: "more" });
+    openMore();
+    vi.mocked(scrollWithin).mockClear();
+
+    // The column shows only pinned entries, so the trigger slides down it
+    // when the saved pins arrive, even though the panel's list never changed.
+    pins.ready = true;
+    pins.ids = ["agents", "workflows", "skills"];
+    rerender(<SidebarNav />);
+
+    expect(scrollWithin).toHaveBeenCalledWith(trigger, "nearest", "instant");
+  });
+
   it("leaves out what permissions or the role's navigation choices hide", () => {
     can.mockImplementation((permission) => permission !== "skills:view");
     navigation.hiddenItems = ["datasets"];
