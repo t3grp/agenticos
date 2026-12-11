@@ -115,7 +115,7 @@ beforeEach(() => {
 it("opens the real renamed starter and opens Architect without submitting a prompt", async () => {
   render(<StartLaunch data={data} />);
   expect(screen.getByRole("heading", { name: "Renamed AgenticOS" })).toBeVisible();
-  expect(screen.getByRole("link", { name: /Start with AgenticOS/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Start with T3OS/ })).toHaveAttribute(
     "href",
     "/chat?with=real-agent",
   );
@@ -144,7 +144,7 @@ it("offers the server-authorized starter setup chat before publication", () => {
       }}
     />,
   );
-  expect(screen.getByRole("link", { name: /Set up AgenticOS/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Set up T3OS/ })).toHaveAttribute(
     "href",
     "/chat?with=real-agent",
   );
@@ -155,7 +155,7 @@ it("offers no setup to someone who may not publish the starter", () => {
       data={{ ...data, agents: [], setup_agent: { id: "real-agent", name: "AgenticOS" } }}
     />,
   );
-  expect(screen.queryByRole("link", { name: /Set up AgenticOS/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /Set up T3OS/ })).not.toBeInTheDocument();
   expect(screen.getByText(/not made this agent available/)).toBeVisible();
 });
 it("reports failed reads explicitly and lets the user retry", async () => {
@@ -181,7 +181,7 @@ it("offers configuration only to an authorized Architect editor", () => {
 it("recognizes a published legacy starter only when the server allows it to run", () => {
   env.legacy = true;
   render(<StartLaunch data={data} />);
-  expect(screen.getByRole("link", { name: /Start with AgenticOS/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /Start with T3OS/ })).toHaveAttribute(
     "href",
     "/chat?with=real-agent",
   );
@@ -203,15 +203,15 @@ it("lets an authorized owner explicitly prepare a missing starter with a shared 
 
 it("keeps unavailable-starter configuration behind its resource edit grant", () => {
   const { rerender } = render(<StartLaunch data={{ ...data, agents: [] }} />);
-  expect(screen.queryByRole("link", { name: "Configure AgenticOS" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Configure T3OS" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Connect a model" })).not.toBeInTheDocument();
   env.canEdit = true;
   rerender(<StartLaunch data={{ ...data, agents: [] }} />);
-  expect(screen.getByRole("link", { name: "Configure AgenticOS" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Configure T3OS" })).toHaveAttribute(
     "href",
     "/agents/real-agent",
   );
   expect(
-    screen.queryByRole("link", { name: /Start with AgenticOS|Set up AgenticOS/ }),
+    screen.queryByRole("link", { name: /Start with T3OS|Set up T3OS/ }),
   ).not.toBeInTheDocument();
 });
