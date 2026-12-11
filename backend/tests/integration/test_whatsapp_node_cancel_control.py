@@ -29,10 +29,14 @@ async def close_bound_writer(state, writer, armed_identity, records):
         failures.append(("wait_closed", error))
     identity = state.get("identity")
     if (
-        original is None and len(failures) == 1 and failures[0][0] == "wait_closed"
+        original is None
+        and len(failures) == 1
+        and failures[0][0] == "wait_closed"
         and type(failures[0][1]) is ConnectionResetError
-        and armed_identity is not None and identity == armed_identity
-        and identity.operation in {"node-cancel", "node-kill"} and not records
+        and armed_identity is not None
+        and identity == armed_identity
+        and identity.operation in {"node-cancel", "node-kill"}
+        and not records
     ):
         records.append((identity, "wait_closed", failures[0][1]))
         return
@@ -94,8 +98,13 @@ async def test_close_bound_writer_rejects_unrelated_or_combined_errors(kind):
     from tests.integration.whatsapp_signed_harness import OneShotIdentity
 
     armed = OneShotIdentity("node-cancel", "owned")
-    current = (OneShotIdentity("node-cancel", "other") if kind == "other_connection"
-               else OneShotIdentity("node-read", "owned") if kind == "other_operation" else armed)
+    current = (
+        OneShotIdentity("node-cancel", "other")
+        if kind == "other_connection"
+        else OneShotIdentity("node-read", "owned")
+        if kind == "other_operation"
+        else armed
+    )
     reset = ConnectionResetError("synthetic close reset")
 
     class Writer:
@@ -153,7 +162,10 @@ async def test_real_node_backend_client_mtls_controls(monkeypatch, mode, record_
             await release.wait()
             writer.write(payload)
             await writer.drain()
-        except (ConnectionResetError, BrokenPipeError):
+        except (
+            ConnectionResetError,
+            BrokenPipeError,
+        ):
             events.add("drain-error", 1)
             raise
 
@@ -172,9 +184,16 @@ async def test_real_node_backend_client_mtls_controls(monkeypatch, mode, record_
         env = {"PATH": "/usr/bin:/bin", "WHATSAPP_TEST_ORIGIN": origin}
         env.update(dict(item.split("=", 1) for item in harness.node_environment()))
         process = await asyncio.create_subprocess_exec(
-            node, "--import", "./quiet.ts", "synthetic_mtls_cancel_probe.ts", mode,
-            cwd=str(fixture), env=env, stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            node,
+            "--import",
+            "./quiet.ts",
+            "synthetic_mtls_cancel_probe.ts",
+            mode,
+            cwd=str(fixture),
+            env=env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
         )
         if mode == "reset":
             assert await line() == b"call-failed\n"
