@@ -72,6 +72,57 @@ beforeEach(() => {
   });
 });
 
+describe("usePersonalWhatsAppCard agent and QR guards", () => {
+  it("surfaces the agents query error and blocks starting pairing", () => {
+    mockHooks();
+    vi.mocked(useAgents).mockReturnValue({
+      agents: [],
+      isLoading: false,
+      error: new Error("agents exploded"),
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useAgents>);
+    const { result } = renderHook(() => usePersonalWhatsAppCard());
+
+    expect(result.current.agentsError).toBe("agents exploded");
+    expect(result.current.agents).toEqual([]);
+    expect(result.current.canStart).toBe(false);
+  });
+
+  it("does not request a pairing code when not pairing", async () => {
+    mockHooks({ ...STATUS, state: "unlinked" });
+    const { result } = renderHook(() => usePersonalWhatsAppCard());
+
+    await act(async () => {
+      await result.current.getQr();
+    });
+
+    expect(getPersonalWhatsAppQr).not.toHaveBeenCalled();
+    expect(result.current.qrPayload).toBeNull();
+    expect(result.current.qrLoading).toBe(false);
+    expect(result.current.qrExpired).toBe(false);
+    expect(result.current.qrError).toBe(false);
+  });
+
+  it("discards an already-expired pairing code", async () => {
+    mockHooks({ ...STATUS, state: "pairing" });
+    vi.mocked(getPersonalWhatsAppQr).mockResolvedValue({
+      qr_code: "synthetic-expired-payload",
+      expires_at: new Date(Date.now() - 60_000).toISOString(),
+    });
+    const { result } = renderHook(() => usePersonalWhatsAppCard());
+
+    await act(async () => {
+      await result.current.getQr();
+    });
+
+    expect(getPersonalWhatsAppQr).toHaveBeenCalledTimes(1);
+    expect(result.current.qrExpired).toBe(true);
+    expect(result.current.qrPayload).toBeNull();
+    expect(result.current.qrLoading).toBe(false);
+    expect(result.current.qrError).toBe(false);
+  });
+});
+
 describe("usePersonalWhatsAppCard action failures", () => {
   it("reports a failed pairing-code request and stops loading", async () => {
     mockHooks({ ...STATUS, state: "pairing" });
