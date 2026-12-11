@@ -14,7 +14,9 @@ def upgrade() -> None:
     # Existing attempts have no trustworthy record of previously served codes.
     op.add_column(
         "whatsapp_personal_accounts",
-        sa.Column("pairing_qr_guard_ready", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column(
+            "pairing_qr_guard_ready", sa.Boolean(), nullable=False, server_default=sa.false()
+        ),
     )
     op.add_column(
         "whatsapp_personal_accounts",

@@ -23,8 +23,10 @@ async def register(db: AsyncSession, *, boot_id: UUID, expected_epoch: int) -> b
     # The owner lock serializes registration; the unique history is committed
     # atomically with the new epoch so an earlier boot cannot become owner again.
     inserted = await db.execute(
-        text("INSERT INTO whatsapp_bridge_boot_history (boot_id) VALUES (:boot_id) "
-             "ON CONFLICT (boot_id) DO NOTHING RETURNING boot_id"),
+        text(
+            "INSERT INTO whatsapp_bridge_boot_history (boot_id) VALUES (:boot_id) "
+            "ON CONFLICT (boot_id) DO NOTHING RETURNING boot_id"
+        ),
         {"boot_id": boot_id},
     )
     if inserted.scalar_one_or_none() is None:

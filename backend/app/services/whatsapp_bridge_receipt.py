@@ -6,7 +6,7 @@ from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from app.db.session import get_independent_db_context
 from app.repositories import whatsapp_bridge_request
@@ -16,6 +16,11 @@ ReceiptSession = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 # Per process/event loop only; fleet capacity and connection headroom are gates.
 _receipt_slots = asyncio.BoundedSemaphore(4)
+
+
+def _engine(bind: AsyncEngine | AsyncConnection) -> AsyncEngine:
+    """The engine behind a bind; a connection's engine, an engine itself."""
+    return bind.engine if isinstance(bind, AsyncConnection) else bind
 
 
 def get_receipt_session_factory() -> ReceiptSession:
@@ -44,8 +49,8 @@ async def reserve_receipt(
                     or (parent_bind is child_bind and isinstance(child_bind, AsyncConnection))
                 ):
                     raise RuntimeError("bridge_receipt_database_mismatch")
-                parent_engine = getattr(parent_bind, "engine", parent_bind)
-                child_engine = getattr(child_bind, "engine", child_bind)
+                parent_engine = _engine(parent_bind)
+                child_engine = _engine(child_bind)
                 if parent_engine.url != child_engine.url:
                     raise RuntimeError("bridge_receipt_database_mismatch")
                 await db.execute(text("SET LOCAL lock_timeout = '2s'"))

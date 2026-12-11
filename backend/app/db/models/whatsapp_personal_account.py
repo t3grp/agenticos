@@ -10,8 +10,8 @@ from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import (
-    Boolean,
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
