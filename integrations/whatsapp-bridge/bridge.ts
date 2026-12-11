@@ -340,6 +340,7 @@ export class Bridge {
         return {operation:Promise.reject(error)};
       }
       let operation: Promise<string>;
+      let unknownAcceptance = false;
       try {
         operation = (async () => {
           if (this.journal) await recheck!(account,generation);
@@ -348,9 +349,19 @@ export class Bridge {
           if (this.sessions.get(account) !== s || !s.open || !s.socket || this.socketIsClosed(s.socket) ||
               (expires !== undefined && Date.now() >= expires * 1000) ||
               (!this.self(s,chat) && !s.allowed.has(chat))) throw new Refused(409);
-          await s.socket.sendMessage(chat,{text},{messageId:id});
+          let write: Promise<unknown>;
+          try {
+            write = s.socket.sendMessage(chat,{text},{messageId:id});
+          } catch (error) {
+            // A vendor can begin a write and then throw without returning a
+            // handle, so its acceptance is unknown. Keep this process fenced;
+            // closure alone cannot settle that operation.
+            unknownAcceptance = true;
+            throw error;
+          }
+          await write;
           return id;
-        })().finally(() => { s.busy = false; });
+        })().finally(() => { if (!unknownAcceptance) s.busy = false; });
       } catch (error) {
         // A vendor can begin a write and then throw without returning a handle.
         // Keep this process fenced; closure alone cannot settle that operation.
