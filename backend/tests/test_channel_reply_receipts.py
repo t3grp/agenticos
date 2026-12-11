@@ -89,7 +89,20 @@ async def test_submission_claim_uses_its_own_committing_context(monkeypatch, per
     assert claim.await_count == settle.await_count == int(persisted)
 
 
-@pytest.mark.parametrize("state", ["missing", "claimed", "delivered", "refused", "failed"])
+async def test_a_deferred_reply_is_remembered_only_inside_a_required_reply():
+    reply = receipt()
+    # Outside a required-reply context there is nothing to mark: a no-op,
+    # not an error, so pacing code can call it unconditionally.
+    module.remember_deferred_reply()
+    assert reply.deferred is False
+    with module.required_reply(reply):
+        module.remember_deferred_reply()
+    assert reply.deferred is True
+
+
+@pytest.mark.parametrize(
+    "state", ["missing", "claimed", "delivered", "deferred", "refused", "failed"]
+)
 async def test_recovery_only_delivers_a_saved_unattempted_answer(monkeypatch, state):
     job = ChannelHandback(
         initial_reply_id=uuid4(),
@@ -116,7 +129,7 @@ async def test_recovery_only_delivers_a_saved_unattempted_answer(monkeypatch, st
     )
     settle = AsyncMock()
     deliver = AsyncMock(
-        return_value=state != "refused",
+        return_value="deferred" if state == "deferred" else state != "refused",
         side_effect=RuntimeError("transport") if state == "failed" else None,
     )
     monkeypatch.setattr(module.job_repo, "settle_channel_reply", settle)
@@ -124,6 +137,9 @@ async def test_recovery_only_delivers_a_saved_unattempted_answer(monkeypatch, st
     if state in {"claimed", "failed", "refused"}:
         with pytest.raises(BadRequestError if state in {"claimed", "refused"} else RuntimeError):
             await channel_tasks.deliver_initial_reply(job)
+    elif state == "deferred":
+        result = await channel_tasks.deliver_initial_reply(job)
+        assert result is not None and result.delivery == "deferred"
     else:
         await channel_tasks.deliver_initial_reply(job)
     if state in {"missing", "claimed"}:

@@ -169,6 +169,21 @@ async def test_a_notice_that_arrived_in_part_is_not_retried() -> None:
         await deliver_handback(_job(notice=True))
 
 
+async def test_a_deferred_answer_reports_deferred_for_its_successor_job() -> None:
+    """A definite pre-write pacing refusal was saved for a later attempt, so
+    the handback reports "deferred" instead of failing or retrying inline."""
+    from app.services.channels.exceptions import ReplyDeferred
+
+    with (
+        patch("app.worker.tasks.channel_tasks.ensure_channel_adapters"),
+        patch(
+            "app.worker.tasks.channel_tasks.deliver_in_chat",
+            new=AsyncMock(side_effect=ReplyDeferred()),
+        ),
+    ):
+        assert await deliver_handback(_job(notice=False)) == "deferred"
+
+
 async def test_a_resumed_answer_that_arrived_in_part_is_not_retried() -> None:
     """A retry would post the pieces already in the chat a second time."""
     from app.services.channels.exceptions import PartlyDelivered

@@ -317,6 +317,80 @@ async def test_deferred_worker_requeues_only_known_prewrite_pacing(monkeypatch, 
         defer.assert_not_awaited()
 
 
+@pytest.mark.parametrize("outcome", ["expired", "refused", "submitted", "rate_limited_undeferred"])
+async def test_deferred_worker_reports_each_terminal_outcome(monkeypatch, outcome):
+    from datetime import UTC, datetime, timedelta
+
+    from app.repositories import channel_bot_repo
+    from app.services import channel_bot
+    from app.services.channels import whatsapp_pacing
+    from app.worker.jobs import DeferredWhatsAppReply
+    from app.worker.tasks import channel_tasks
+
+    account, org, generation = uuid4(), uuid4(), uuid4()
+    job = DeferredWhatsAppReply(
+        organization_id=org,
+        bot_id=account,
+        generation=generation,
+        chat_id="1@s.whatsapp.net",
+        reply_to="in-1",
+        text="answer",
+        expires_at=datetime.now(UTC)
+        + (timedelta(minutes=-1) if outcome == "expired" else timedelta(minutes=5)),
+    )
+    bot = SimpleNamespace(
+        id=account,
+        organization_id=org,
+        authorization_generation=generation,
+        is_active=outcome != "refused",
+        platform="whatsapp_personal",
+    )
+
+    @asynccontextmanager
+    async def db():
+        yield object()
+
+    get_bot = AsyncMock(return_value=bot)
+    # A successor could not be saved, so the pacing refusal must surface
+    # rather than the reply being reported as safely deferred.
+    defer = AsyncMock(return_value=False)
+    send = AsyncMock(
+        return_value="synthetic-outbound",
+        side_effect=(
+            client_module.WhatsAppPersonalBridgeError("send_rate_limited")
+            if outcome == "rate_limited_undeferred"
+            else None
+        ),
+    )
+    monkeypatch.setattr(channel_tasks, "get_db_context", db)
+    monkeypatch.setattr(channel_bot_repo, "get_for_inbound", get_bot)
+    monkeypatch.setattr(channel_bot, "unseal_bot_token", lambda _: "synthetic")
+    monkeypatch.setattr(whatsapp_pacing, "defer_reply", defer)
+    monkeypatch.setattr(WhatsAppPersonalAdapter, "send_message", send)
+
+    if outcome == "rate_limited_undeferred":
+        with pytest.raises(client_module.WhatsAppPersonalBridgeError, match="send_rate_limited"):
+            await channel_tasks.deliver_deferred_whatsapp_reply(job)
+        defer.assert_awaited_once()
+        return
+
+    result = await channel_tasks.deliver_deferred_whatsapp_reply(job)
+    assert result.delivery == outcome
+    if outcome == "expired":
+        get_bot.assert_not_awaited()
+        send.assert_not_awaited()
+    elif outcome == "refused":
+        send.assert_not_awaited()
+    else:
+        sent_token, message = send.await_args.args
+        assert sent_token == "synthetic"
+        assert (message.platform_chat_id, message.text, message.reply_to_message_id) == (
+            job.chat_id,
+            job.text,
+            job.reply_to,
+        )
+
+
 async def test_continuation_pacing_preserves_exact_reply_for_deferred_delivery(monkeypatch):
     from app.services.channels import prompts, whatsapp_pacing
     from app.services.channels.exceptions import ReplyDeferred
