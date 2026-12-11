@@ -34,7 +34,15 @@ split is still one deterministic function of the tree plus that one input, and
 `verify` (run by the aggregate `test` job) proves the shards together ran every
 file exactly once.
 
-    python ../scripts/ci_backend_shard.py times junit-shard*.xml > file-times.json
+Recording merges the previous record (`--previous`): a file this run produced no
+JUnit for - its shard was cancelled at the job limit - keeps the seconds the last
+record held instead of dropping out. Without the merge, one timed-out shard
+poisoned the next split: its heaviest files weighed test-count estimates, landed
+together again, and timed out again (runs 48813998211 -> 48824162262, the record
+shrinking 23,512 -> 16,588 bytes between them). A file that left the tree drops
+out either way.
+
+    python ../scripts/ci_backend_shard.py times [--previous prev.json] junit-shard*.xml > file-times.json
     python ../scripts/ci_backend_shard.py verify tests shard1.txt shard2.txt shard3.txt
 """
 
@@ -105,10 +113,15 @@ def load_times(path: str | None) -> dict[str, float]:
     }
 
 
-def file_times(reports: list[str], files: list[str]) -> dict[str, float]:
+def file_times(
+    reports: list[str], files: list[str], previous: Mapping[str, float] | None = None
+) -> dict[str, float]:
     """Seconds per test file, summed from JUnit reports' test cases.
 
     A file with any failed or errored case (a timeout is a failure) is left out.
+    A file the reports never mention - its shard was cancelled before it could
+    upload - keeps its previous recorded seconds when `previous` holds them,
+    rather than dropping out of the record and unbalancing the next split.
     """
     modules = {path.removesuffix(".py").replace("/", "."): path for path in files}
     totals: dict[str, float] = {}
@@ -125,9 +138,13 @@ def file_times(reports: list[str], files: list[str]) -> dict[str, float]:
                     if case.find("failure") is not None or case.find("error") is not None:
                         broken.add(path)
                     break
-    return {
+    recorded = {
         path: round(seconds, 3) for path, seconds in sorted(totals.items()) if path not in broken
     }
+    for path, seconds in (previous or {}).items():
+        if path in files and path not in totals:
+            recorded[path] = round(float(seconds), 3)
+    return dict(sorted(recorded.items()))
 
 
 def verify(files: list[str], shards: list[list[str]]) -> list[str]:
@@ -153,8 +170,13 @@ def parse(spec: str) -> tuple[int, int]:
 
 def main(argv: list[str]) -> int:
     if argv[:1] == ["times"] and len(argv) > 1:
+        args = argv[1:]
+        previous: dict[str, float] = {}
+        if args[:1] == ["--previous"] and len(args) > 2:
+            previous = load_times(args[1])
+            args = args[2:]
         root = Path(os.environ.get("BACKEND_TESTS_DIR", "tests"))
-        print(json.dumps(file_times(argv[1:], test_files(root)), indent=1, sort_keys=True))
+        print(json.dumps(file_times(args, test_files(root), previous), indent=1, sort_keys=True))
         return 0
     if argv[:1] == ["verify"] and len(argv) > 2:
         lists = [Path(path).read_text(encoding="utf-8").split() for path in argv[2:]]

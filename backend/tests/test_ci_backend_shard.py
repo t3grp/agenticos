@@ -248,3 +248,35 @@ def test_a_file_with_a_failed_or_errored_test_is_left_out_of_the_times(tmp_path:
     assert ci_backend_shard.file_times(
         [str(report)], ["tests/test_ok.py", "tests/test_hang.py", "tests/test_boom.py"]
     ) == {"tests/test_ok.py": 2.0}
+
+
+def test_a_cancelled_shard_keeps_its_files_previous_seconds(tmp_path: Path) -> None:
+    """A shard cancelled at its job limit uploads no JUnit; its files must not
+    drop out of the record, or the next split weighs them as estimates and
+    deals the heaviest of them together again."""
+    report = tmp_path / "junit.xml"
+    report.write_text(
+        "<testsuites><testsuite>"
+        '<testcase classname="tests.test_ok" name="test_one" time="2"/>'
+        '<testcase classname="tests.test_hang" name="test_one" time="300">'
+        '<failure message="Timeout"/></testcase>'
+        "</testsuite></testsuites>"
+    )
+    previous = {
+        "tests/test_ok.py": 9.0,
+        "tests/test_hang.py": 7.0,
+        "tests/test_cancelled.py": 1900.0,
+        "tests/test_deleted.py": 5.0,
+    }
+
+    assert ci_backend_shard.file_times(
+        [str(report)],
+        ["tests/test_ok.py", "tests/test_hang.py", "tests/test_cancelled.py"],
+        previous,
+    ) == {
+        # This run's seconds win where the run produced them; a broken file
+        # stays out even with a previous record; a file no report mentions
+        # keeps its previous seconds; a deleted file drops out.
+        "tests/test_ok.py": 2.0,
+        "tests/test_cancelled.py": 1900.0,
+    }

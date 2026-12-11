@@ -586,11 +586,22 @@ ci-browser-runtime-check:
 # is slower than serial, all of it worker startup. pytest-cov combines the
 # per-worker data, so the 100% gate holds unchanged. A scoped `pytest <file>`
 # stays serial: worker startup is not worth paying for one file.
+#
+# `--dist=worksteal`, not the default `load`: load chunk-assigns tests to
+# workers up front and never moves them, so the shard holding
+# `tests/test_migrations.py` - 110 cases, ~1,900 s of case time, half a
+# shard's weight - ran that file effectively serially on one worker while the
+# other three idled: 95% of the shard done in minutes, then a ~17-minute tail
+# with no test over 32 s, and the job at or past its 45-minute limit three
+# runs in a row (48803802047, 48813998211, 48824162262). Work stealing lets an
+# idle worker take pending tests from a busy one's queue, so a heavy file
+# spreads over every worker. Workers are already isolated per process (the
+# test database name carries the pid), so stealing changes scheduling only.
 test:
 	$(TEST_DB_START)
 	@status=0; paths=tests/; \
 	$(if $(BACKEND_SHARD),paths=$$(uv run --quiet --directory backend python ../scripts/ci_backend_shard.py $(BACKEND_SHARD) tests) || exit 1; printf '%s\n' $$paths > backend/.shard$(BACKEND_SHARD_INDEX)-files.txt;) \
-	$(TEST_DB_ENV) $(if $(BACKEND_SHARD),COVERAGE_FILE=.coverage.shard$(BACKEND_SHARD_INDEX)) uv run --directory backend pytest $$paths -v --cov=app --cov-report= --cov-fail-under=0 -n auto --maxprocesses 4 $(if $(BACKEND_SHARD),--junitxml=junit-shard$(BACKEND_SHARD_INDEX).xml) || status=$$?; \
+	$(TEST_DB_ENV) $(if $(BACKEND_SHARD),COVERAGE_FILE=.coverage.shard$(BACKEND_SHARD_INDEX)) uv run --directory backend pytest $$paths -v --cov=app --cov-report= --cov-fail-under=0 -n auto --maxprocesses 4 --dist=worksteal $(if $(BACKEND_SHARD),--junitxml=junit-shard$(BACKEND_SHARD_INDEX).xml) || status=$$?; \
 	$(if $(BACKEND_SHARD),test -s backend/.coverage.shard$(BACKEND_SHARD_INDEX) || status=1;,$(TEST_GATE)) \
 	exit $$status
 
@@ -624,8 +635,13 @@ test-backend-partition-check:
 
 # Seconds per backend test file from the shards' JUnit reports. The next run's
 # `changes` job fetches this from the last green full run to balance the shards.
+# The record this run split on (`.shard-times/`, downloaded by the aggregate
+# job) is merged under the new one, so a shard cancelled at its job limit does
+# not drop its files out of the record and unbalance the next split.
 backend-file-times:
-	cd backend && uv run --quiet python ../scripts/ci_backend_shard.py times junit-shard*.xml > backend-file-times.json
+	cd backend && uv run --quiet python ../scripts/ci_backend_shard.py times \
+		$(if $(wildcard backend/.shard-times/backend-file-times.json),--previous .shard-times/backend-file-times.json) \
+		junit-shard*.xml > backend-file-times.json
 
 test-backend-merge:
 	@status=0; unset COVERAGE_FILE; \
@@ -636,16 +652,16 @@ test-backend-merge:
 # Fast loop while writing code — no coverage, no gate.
 test-fast:
 	$(TEST_DB_START)
-	$(TEST_DB_ENV) uv run --directory backend pytest tests/ -q --no-cov -n auto --maxprocesses 4
+	$(TEST_DB_ENV) uv run --directory backend pytest tests/ -q --no-cov -n auto --maxprocesses 4 --dist=worksteal
 
 # Integration tests only. These talk to a real database: the throwaway one above.
 test-integration:
 	$(TEST_DB_START)
-	$(TEST_DB_ENV) uv run --directory backend pytest tests/integration -v --no-cov -n auto --maxprocesses 4
+	$(TEST_DB_ENV) uv run --directory backend pytest tests/integration -v --no-cov -n auto --maxprocesses 4 --dist=worksteal
 
 test-cov:
 	$(TEST_DB_START)
-	$(TEST_DB_ENV) uv run --directory backend pytest tests/ --cov --cov-report=html --cov-report=term-missing -n auto --maxprocesses 4
+	$(TEST_DB_ENV) uv run --directory backend pytest tests/ --cov --cov-report=html --cov-report=term-missing -n auto --maxprocesses 4 --dist=worksteal
 	@echo "Open backend/htmlcov/index.html"
 
 # Just the refusal tests, by the `security` marker. This is a report, not a gate:
@@ -684,7 +700,7 @@ security-report:
 # the suite again, which is what CI does: two full runs no longer fit its job.
 coverage-all:
 	$(TEST_DB_START)
-	$(if $(REUSE_COVERAGE),,$(TEST_DB_ENV) uv run --directory backend pytest tests/ -q --cov=app --cov-report= --cov-fail-under=0 -n auto --maxprocesses 4)
+	$(if $(REUSE_COVERAGE),,$(TEST_DB_ENV) uv run --directory backend pytest tests/ -q --cov=app --cov-report= --cov-fail-under=0 -n auto --maxprocesses 4 --dist=worksteal)
 	uv run --directory backend coverage report --fail-under=0
 
 test-frontend:
