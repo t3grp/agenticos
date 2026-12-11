@@ -41,25 +41,16 @@ async def test_page_budget_is_checked_before_any_page_text_is_scanned(tmp_path: 
 async def test_extracted_content_stops_before_an_over_budget_page_is_retained(
     tmp_path: Path,
 ) -> None:
+    # A real one-page PDF: the mock-page version of this test predated upstream
+    # 1.119.0's rewrite of the PyMuPDF pipeline (`_page_lines`, `_page_marks`),
+    # whose page reads a bare mock cannot satisfy.
     path = tmp_path / "dense.pdf"
-    path.write_bytes(b"pdf")
-    page = SimpleNamespace(
-        number=0,
-        get_text=lambda _format: [(0, 0, 10, 10, "too much text", 0, 0)],
-        find_tables=lambda: None,
-    )
-    document = MagicMock()
-    document.__enter__.return_value = document
-    document.__exit__.return_value = None
-    document.__len__.return_value = 1
-    document.__iter__.return_value = iter([page])
-    document.metadata = {}
-    document.get_toc.return_value = []
+    with pymupdf.open() as document:
+        page = document.new_page()
+        page.insert_text((72, 72), "too much text")
+        document.save(path)
 
-    with (
-        patch("pymupdf.open", return_value=document),
-        pytest.raises(DocumentLimitExceeded) as caught,
-    ):
+    with pytest.raises(DocumentLimitExceeded) as caught:
         await PyMuPDFParser(max_content_chars=4).parse(path)
 
     assert caught.value.budget == "extracted characters"
