@@ -10,10 +10,6 @@ import { NAV_GROUPS, navSectionFor, type NavGroup, type NavItem } from "@/lib/na
  * `isVisible` (permissions plus the role's navigation choices) on each render.
  */
 
-/** The group with no heading is the fixed one: Home, Chat, Inbox and Agent messages. */
-const FIXED_ITEMS: readonly NavItem[] = NAV_GROUPS.filter(
-  (group) => group.labelKey === null,
-).flatMap((group) => group.items);
 const LISTED_GROUPS: readonly NavGroup[] = NAV_GROUPS;
 
 /** A stable id for an entry. The label key is what role navigation choices already store. */
@@ -21,17 +17,14 @@ export function navItemId(item: NavItem): string {
   return item.labelKey;
 }
 
-// Marks lists saved by the new client. Older lists omitted the four formerly fixed items.
+// Marks lists saved by the new client. Lists saved before the marker came from the old pin-to-show model, so they reset to showing every section.
 const FORMAT_MARKER = "navPinsFormatV2";
 export const defaultPinIds = (): string[] =>
   NAV_GROUPS.flatMap((group) => group.items.map(navItemId));
 export function effectivePins(ids: readonly string[], hasPreferences?: boolean): string[] {
   if (hasPreferences === false) return defaultPinIds();
   if (ids.includes(FORMAT_MARKER)) return ids.filter((id) => id !== FORMAT_MARKER);
-  return [
-    ...FIXED_ITEMS.map(navItemId),
-    ...ids.filter((id) => !FIXED_ITEMS.some((item) => navItemId(item) === id)),
-  ];
+  return defaultPinIds();
 }
 export function storedPins(ids: readonly string[]): string[] {
   return [FORMAT_MARKER, ...ids];
