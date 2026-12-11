@@ -9,7 +9,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from pydantic import SecretStr
 
 from app.clients import whatsapp_personal_bridge as client_module
 from app.core.exceptions import AuthorizationError
@@ -19,6 +18,17 @@ from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
 from app.services.whatsapp_personal_bridge import WhatsAppPersonalBridgeService
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
+
+
+@pytest.fixture(autouse=True)
+def staging_gate_enabled(monkeypatch):
+    # The bridge client refuses to originate unless the staging pilot gate
+    # passes; these synthetic protocol tests run behind that gate, not
+    # around it. The gate itself is covered by the config tests.
+    monkeypatch.setattr(client_module.settings, "WHATSAPP_STAGING_ENABLED", True)
+    monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_STAGING_ACTIVATION", True)
+    monkeypatch.setattr(client_module.settings, "FRONTEND_URL", "https://agenticos.t3.group")
+    monkeypatch.setattr(client_module.settings, "PUBLIC_BASE_URL", "https://agenticos-api.t3.group")
 
 
 def marker(account, generation, org, owner):
@@ -128,7 +138,9 @@ async def test_uncertain_send_is_submitted_once_and_never_retried(monkeypatch):
     monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(client_module, "_DURABLE_START_FENCING_IMPLEMENTED", True)
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(type(client_module.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
+    monkeypatch.setattr(
+        type(client_module.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32
+    )
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(
         client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"}
@@ -161,7 +173,9 @@ async def test_pacing_defers_only_definitely_unsubmitted_same_reply(monkeypatch,
     monkeypatch.setattr(client_module.asyncio, "sleep", AsyncMock())
     monkeypatch.setattr(client_module, "_DURABLE_START_FENCING_IMPLEMENTED", True)
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(type(client_module.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
+    monkeypatch.setattr(
+        type(client_module.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32
+    )
     monkeypatch.setattr(client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(
         client_module.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"}
@@ -311,7 +325,9 @@ async def test_continuation_pacing_preserves_exact_reply_for_deferred_delivery(m
     bot = SimpleNamespace(
         id=account, organization_id=org, authorization_generation=generation, api_base_url=None
     )
-    run = SimpleNamespace(id=uuid4(), conversation_id=uuid4())
+    run = SimpleNamespace(
+        id=uuid4(), conversation_id=uuid4(), runs_as_agent=False, status="completed"
+    )
     segment = SimpleNamespace(
         tool_calls=[],
         generated_files=[],

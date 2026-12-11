@@ -46,7 +46,9 @@ export function PersonalWhatsAppPairing({
               {t("qrExpired")}
             </p>
           ) : !codeAvailable ? (
-            <p role="status" className="text-sm">{t("qrWaiting")}</p>
+            <p role="status" className="text-sm">
+              {t("qrWaiting")}
+            </p>
           ) : null}
           {error && (
             <p role="alert" className="text-destructive text-sm">

@@ -135,6 +135,8 @@ async def test_paused_owned_start_unlink_closure_death_restart(
             f"WHATSAPP_BRIDGE_LOCK_PATH={lock}",
             f"WHATSAPP_BRIDGE_JOURNAL_PATH={lock}.journal",
             f"WHATSAPP_BRIDGE_SHARED_SECRET={secret}",
+            "ENVIRONMENT=staging",
+            "WHATSAPP_PERSONAL_STAGING_ACTIVATION=true",
             *harness.node_environment(),
             f"WHATSAPP_BRIDGE_PORT={port}",
             f"WHATSAPP_TEST_PAUSE_FACTORY={int(pause)}",
@@ -241,7 +243,11 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                         )
                     try:
                         probe_origin, probe = await harness.start_one_shot("boot-probe", boot_probe)
-                        async with harness.client(timeout=0.5) as client:
+                        # The boot handler authorizes against the backend
+                        # before replying, so a forwarded probe can take
+                        # longer than a refused one; budget for that round
+                        # trip instead of treating it as a refusal.
+                        async with harness.client(timeout=2.0) as client:
                             response = await client.get(f"{probe_origin}/internal/v1/boot")
                             await client.aclose()
                             await harness.connections.drain()
@@ -254,11 +260,20 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                                 baseline_boot = response.json()["boot_id"]
                             else:
                                 await asyncio.sleep(0.05)
-                    except httpx.HTTPError:
+                    except httpx.HTTPError as error:
                         await harness.connections.drain()
                         assert (
                             probe["accepted"] == 1 and probe["identity"].operation == "boot-probe"
                         )
+                        if probe["outcome"] == "forwarded":
+                            # Listening but not yet answering within the
+                            # probe budget (the authorize-control round
+                            # trip under load): retry with a fresh signed
+                            # request, as for a non-200 reply. Any other
+                            # forwarded failure is a real defect.
+                            assert isinstance(error, httpx.TimeoutException)
+                            await asyncio.sleep(0.05)
+                            continue
                         assert probe["outcome"] == "refused"
                         identity, stage, error = probe["expected_error"]
                         assert identity == probe["identity"] and stage == "connect"
@@ -412,6 +427,32 @@ async def test_paused_owned_start_unlink_closure_death_restart(
             assert fresh.status_code == 200
             assert restarted.stdout is not None
             assert await asyncio.wait_for(restarted.stdout.readline(), 10) == b"socket-created\n"
+            # socket-created only proves the factory ran. The socket-open
+            # handler then rechecks the generation (authorize-control),
+            # persists auth state and posts the authenticated status, which
+            # is what records self_jid. Wait for that terminal callback and
+            # drain the proxy before killing the restarted child: killing it
+            # mid-recheck leaves the backend response undeliverable, and
+            # the harness drain then fails on the reset downstream.
+            from sqlalchemy import select
+
+            from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+
+            async with asyncio.timeout(10):
+                while True:
+                    async with factory() as session:
+                        status = (
+                            await session.execute(
+                                select(
+                                    WhatsAppPersonalAccount.state,
+                                    WhatsAppPersonalAccount.self_jid,
+                                ).where(WhatsAppPersonalAccount.id == fresh_account)
+                            )
+                        ).one()
+                    if status.self_jid is not None:
+                        break
+                    await asyncio.sleep(0.05)
+            assert (status.state, status.self_jid) == ("authenticated", "1@s.whatsapp.net")
             await client.aclose()
             await harness.connections.drain()
             await signal(restarted_pid, "KILL")
@@ -450,8 +491,6 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
 ):
     import json
     from uuid import uuid4
-
-    from pydantic import SecretStr
 
     from app.clients import whatsapp_personal_bridge as bridge_client
     from app.db import session as sessions
@@ -614,7 +653,11 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
         monkeypatch.setattr(bridge_client, "_origin", lambda **_: origin)
         monkeypatch.setattr(bridge_client, "_tls_context", harness.client_context)
         monkeypatch.setattr(bridge_client.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-        monkeypatch.setattr(type(bridge_client.settings), "whatsapp_bridge_secret", lambda self, direction: secret)
+        monkeypatch.setattr(
+            type(bridge_client.settings),
+            "whatsapp_bridge_secret",
+            lambda self, direction: harness.control_secret if direction == "control" else secret,
+        )
         message = OutgoingMessage(
             platform_chat_id="1@s.whatsapp.net",
             text="synthetic reply",
@@ -1115,6 +1158,7 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
         first, first_pid = await launch()
         harness.phase = "owner-ready"
         async with AsyncExitStack() as clients:
+
             async def client_scope_exit():
                 harness.events.add("client-scope-exit")
 
@@ -1229,6 +1273,32 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
             )
             assert accepted.status_code == 200
             assert await asyncio.wait_for(restarted.stdout.readline(), 10) == b"socket-created\n"
+            # socket-created only proves the factory ran. The socket-open
+            # handler then rechecks the generation (authorize-control),
+            # persists auth state and posts the authenticated status, which
+            # is what records self_jid. Wait for that terminal callback and
+            # drain the proxy before cleanup kills the child: killing it
+            # mid-recheck leaves the backend response undeliverable, and
+            # the harness drain then fails on the reset downstream.
+            from sqlalchemy import select
+
+            from app.db.models.whatsapp_personal_account import WhatsAppPersonalAccount
+
+            async with asyncio.timeout(10):
+                while True:
+                    async with factory() as session:
+                        self_jid = await session.scalar(
+                            select(WhatsAppPersonalAccount.self_jid).where(
+                                WhatsAppPersonalAccount.id == fresh_id
+                            )
+                        )
+                    if self_jid is not None:
+                        break
+                    await asyncio.sleep(0.05)
+            assert self_jid == "1@s.whatsapp.net"
+            await client.aclose()
+            harness.events.add("client-close")
+            await harness.connections.drain()
     finally:
         original = sys.exception()
         harness.phase = "cleanup"

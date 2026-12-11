@@ -8,7 +8,6 @@ from uuid import uuid4
 
 import pytest
 from fastapi import Response
-from pydantic import SecretStr
 
 from app.api.routes.v1 import me_whatsapp_personal
 from app.clients import whatsapp_personal_bridge as bridge
@@ -68,7 +67,9 @@ def test_start_availability_stays_false_until_bridge_fencing_is_implemented():
 
 def test_bridge_stop_rejects_dns_names_even_when_allowlisted(monkeypatch):
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "s" * 32)
+    monkeypatch.setattr(
+        type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "s" * 32
+    )
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://bridge.internal")
     monkeypatch.setattr(
         bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"bridge.internal"}
@@ -186,8 +187,12 @@ async def test_qr_is_consumed_under_account_lock(monkeypatch):
     ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner")
     expires_at = datetime.now(UTC) + timedelta(seconds=30)
     account = SimpleNamespace(
-        state="pairing", pairing_qr_encrypted="synthetic", pairing_qr_expires_at=expires_at,
-        secret_key_version=1, pairing_qr_guard_ready=True, pairing_qr_digest="digest",
+        state="pairing",
+        pairing_qr_encrypted="synthetic",
+        pairing_qr_expires_at=expires_at,
+        secret_key_version=1,
+        pairing_qr_guard_ready=True,
+        pairing_qr_digest="digest",
     )
     service = linking.WhatsAppPersonalLinkingService(AsyncMock())
     service._owner = AsyncMock(return_value=(ctx.user_id, True))

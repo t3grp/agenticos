@@ -62,7 +62,7 @@ describe("ConversationFrame", () => {
     // The options used to replace the composer in the dock, and the dock
     // changed shape on every question.
     render(<Setup />);
-    expect(screen.getByText("AgenticOS is typing…")).toBeInTheDocument();
+    expect(screen.getByText("T3OS is typing…")).toBeInTheDocument();
 
     const option = await screen.findByRole("button", { name: "Northwind" }, { timeout: 4000 });
     expect(within(screen.getByRole("log")).getByRole("button", { name: "Northwind" })).toBe(option);

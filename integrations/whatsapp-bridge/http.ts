@@ -129,13 +129,13 @@ export function controlServer(bridge: Bridge, secret: string, journal?: CommandJ
   });
 }
 
-export function backendClient(origin: string, secret: string, boot?: string) {
+export function backendClient(origin: string, secret: string, boot?: string, controlSecret?: string) {
   const url = new URL(origin);
   if (!['http:','https:'].includes(url.protocol) || url.username || url.password ||
       url.search || url.hash) throw new Error('invalid_backend_url');
   const root = new URL('/api/v1/channels/whatsapp-personal/bridge/',url);
   const privateFetch = privateTransport(url);
-  const signedHeaders = (method: string, target: URL, body: string, account: string, generation: string) => {
+  const signedHeaders = (method: string, target: URL, body: string, account: string, generation: string, signingSecret: string = secret) => {
     const currentBoot = uuid(boot); const requestId = randomUUID();
     const expires = String(Math.floor(Date.now() / 1000) + 30);
     const canonical = ['whatsapp-bridge-v1', method, target.pathname,
@@ -144,16 +144,20 @@ export function backendClient(origin: string, secret: string, boot?: string) {
     return {'content-type':'application/json', 'x-bridge-request-id':requestId,
       'x-bridge-boot-id':currentBoot, 'x-bridge-account-id':account,
       'x-bridge-generation':generation, 'x-bridge-expires':expires,
-      'x-bridge-signature':createHmac('sha256',secret).update(canonical).digest('hex')};
+      'x-bridge-signature':createHmac('sha256',signingSecret).update(canonical).digest('hex')};
   };
   return {
     async recheckGeneration(account: string, generation: string) {
       // Use a fresh one-use signed control envelope: replaying the original
       // request would be refused by the backend's durable receipt fence.
+      // The inner envelope is a control-direction request, so it is signed
+      // with the control secret; only the outer authorize-control call is a
+      // callback. Without the control secret this cannot be synthesized.
+      if (!controlSecret) throw new Refused(503);
       const path = `/internal/v1/accounts/${uuid(account)}/send`;
       const body = '{}';
       const innerUrl = new URL(path,url);
-      const inner = signedHeaders('POST',innerUrl,body,account,generation);
+      const inner = signedHeaders('POST',innerUrl,body,account,generation,controlSecret);
       const target = new URL('authorize-control',root);
       const encoded = JSON.stringify({account_id:account,generation,boot_id:uuid(boot),method:'POST',
         path,body_digest:createHash('sha256').update(body).digest('hex'),
