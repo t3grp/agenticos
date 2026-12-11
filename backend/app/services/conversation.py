@@ -337,7 +337,7 @@ def _as_history(
     Another agent's answer reads as `voices` gives it - see
     `ConversationService._voices` - and never with its tool calls. A prompt whose
     files a parser read after its turn carries that text too, as `late` gives it -
-    see `ConversationService._read_since`.    """
+    see `ConversationService._read_since`."""
     spoken = spoken or {}
     voices = voices or {}
     late = late or {}

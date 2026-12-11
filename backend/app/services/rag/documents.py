@@ -1312,7 +1312,6 @@ class PyMuPDFParser(BaseDocumentParser):
         )
         return rendered, len(tables)
 
-
     def _markdown_page(
         self,
         page: PDFPage,

@@ -270,6 +270,7 @@ class ApiRunService:
                     self.db, job.organization_id, job.app_task_id, run.status, job.app_submission_id
                 )
             return result
+
     @staticmethod
     @asynccontextmanager
     async def _steering(

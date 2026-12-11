@@ -2077,6 +2077,7 @@ async def limit_agent_eval_run(ctx: Auth) -> None:
     )
     _refuse_if_over(decision, "Too many agent eval runs in the last minute. Wait and try again.")
 
+
 async def limit_connection_test(ctx: Auth) -> None:
     """Refuse a member testing service connections faster than the ML services allow.
 
@@ -2093,6 +2094,7 @@ async def limit_connection_test(ctx: Auth) -> None:
         limit=rate_limit.ml_limit(),
     )
     _refuse_if_over(decision, "Too many connection tests in the last minute. Wait and try again.")
+
 
 async def limit_ml_call(ctx: Auth) -> None:
     """Refuse a caller asking the ML services for more than their share.

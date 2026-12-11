@@ -774,6 +774,7 @@ class TestDownloads:
         assert caught.value.details == {"size_bytes": 3 * 1024 * 1024, "limit_bytes": 1024 * 1024}
         assert not [r for r in tenant.requests if r.url.host == "contoso.sharepoint.com"]
         assert not tenant.graph_requests(f"/v1.0/drives/{DRIVE}/items/i-hr/contentStream")
+
     @pytest.mark.security
     async def test_a_file_that_grows_since_listing_is_refused_before_download(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
