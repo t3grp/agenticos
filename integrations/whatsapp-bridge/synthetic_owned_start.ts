@@ -16,7 +16,7 @@ const secret = process.env.WHATSAPP_BRIDGE_SHARED_SECRET!;
 // The shared secret is the callback direction; control requests are signed
 // with the distinct control secret when the harness provides one.
 const controlSecret = process.env.WHATSAPP_BRIDGE_CONTROL_SECRET ?? secret;
-const backend = backendClient(process.env.BACKEND_URL!,secret,journal.boot);
+const backend = backendClient(process.env.BACKEND_URL!,secret,journal.boot,controlSecret);
 await backend.registerOwner();
 const bridge = new Bridge(secret,async (route,body) => {
   await backend.callback(route,body);

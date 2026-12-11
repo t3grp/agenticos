@@ -1174,6 +1174,56 @@ test('synthetic reconciliation treats snapshots as candidates and rechecks admis
   assert.equal(requests,2); assert.equal(opens,2);
 });
 
+test('generation recheck signs the inner envelope with the control secret', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-recheck-secrets-'));
+  const tls = syntheticTls(dir);
+  const config: Record<string,string> = {
+    WHATSAPP_BACKEND_PRIVATE_IP:'127.0.0.1', WHATSAPP_BACKEND_CA_FILE:tls.file('ca.crt'),
+    WHATSAPP_BACKEND_CLIENT_CERT_FILE:tls.file('client.crt'), WHATSAPP_BACKEND_CLIENT_KEY_FILE:tls.file('client.key')
+  };
+  const previous = Object.fromEntries(Object.keys(config).map(key => [key,process.env[key]]));
+  Object.assign(process.env,config);
+  const callbackSecret = 'synthetic-callback-secret-0123456789';
+  const controlSecret = 'synthetic-control-secret-0123456789';
+  const boot = randomUUID();
+  let captured: {headers: IncomingMessage['headers']; body: Record<string,unknown>} | undefined;
+  const backend = createTlsServer({key:readFileSync(tls.file('server.key')),cert:readFileSync(tls.file('server.crt')),
+    ca:readFileSync(tls.file('ca.crt')),requestCert:true,rejectUnauthorized:true},(req,res) => {
+    const chunks: Buffer[]=[]; req.on('data',chunk => chunks.push(chunk)); req.on('end',() => {
+      captured = {headers:req.headers, body:JSON.parse(Buffer.concat(chunks).toString())};
+      res.writeHead(204); res.end();
+    });
+  }).listen(0,'127.0.0.1');
+  await once(backend,'listening');
+  t.after(() => {
+    backend.close();
+    for (const [key,value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    rmSync(dir,{recursive:true,force:true});
+  });
+  const address=backend.address(); assert.ok(address && typeof address !== 'string');
+  const client=backendClient(`https://127.0.0.1:${address.port}`,callbackSecret,boot,controlSecret);
+  await client.recheckGeneration(account,generation);
+  assert.ok(captured);
+  const {headers,body} = captured;
+  const sign = (secret:string, method:string, path:string, digest:string, expires:string, envelopeBoot:string, id:string) =>
+    createHmac('sha256',secret).update(['whatsapp-bridge-v1',method,path,digest,expires,envelopeBoot,account,generation,id].join('\n')).digest('hex');
+  // The outer authorize-control call is a callback; the inner envelope it
+  // carries is a control request and must not verify under the callback secret.
+  assert.equal(headers['x-bridge-signature'], sign(callbackSecret,'POST',
+    '/api/v1/channels/whatsapp-personal/bridge/authorize-control',
+    createHash('sha256').update(JSON.stringify(body)).digest('hex'),
+    String(headers['x-bridge-expires']),boot,String(headers['x-bridge-request-id'])));
+  assert.equal(body.signature, sign(controlSecret,'POST',String(body.path),String(body.body_digest),
+    String(body.expires),boot,String(body.request_id)));
+  assert.notEqual(body.signature, sign(callbackSecret,'POST',String(body.path),String(body.body_digest),
+    String(body.expires),boot,String(body.request_id)));
+  // Without the control secret the envelope cannot be synthesized at all.
+  await assert.rejects(backendClient(`https://127.0.0.1:${address.port}`,callbackSecret,boot)
+    .recheckGeneration(account,generation), Refused);
+});
+
 test('synthetic recovery refuses mismatched or malformed admission bindings', async t => {
   const dir = mkdtempSync(join(tmpdir(),'synthetic-wa-recovery-binding-'));
   const path = join(dir,'journal'); writeFileSync(path,'');
