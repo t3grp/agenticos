@@ -318,6 +318,18 @@ describe("the More panel", () => {
     expect(within(panel()).getByRole("link", { name: "chat" })).toBeInTheDocument();
   });
 
+  it("caps the panel height so its bottom rows stay reachable when the trigger sits low", () => {
+    render(<SidebarNav />);
+    openMore();
+
+    // The Radix available-height is measured from the viewport top, so the
+    // panel must also carry a fixed cap: without it the panel runs past the
+    // viewport bottom and its lowest rows can never scroll into view.
+    expect(panel().className).toContain(
+      "max-h-[min(20rem,var(--radix-popover-content-available-height))]",
+    );
+  });
+
   it("leaves out what permissions or the role's navigation choices hide", () => {
     can.mockImplementation((permission) => permission !== "skills:view");
     navigation.hiddenItems = ["datasets"];

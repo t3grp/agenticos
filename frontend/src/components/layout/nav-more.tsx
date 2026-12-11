@@ -153,7 +153,12 @@ export function NavMore({
         collisionPadding={12}
         aria-label={label}
         onKeyDown={moveFocus}
-        className="max-h-[var(--radix-popover-content-available-height)] w-64 overflow-y-auto p-2"
+        // The Radix available-height measures from the viewport top, not from
+        // where this popover lands: the More trigger sits low in the column,
+        // so the bare variable made the panel taller than the space below it
+        // and its bottom rows could never scroll into view. The fixed cap
+        // keeps the scroll range long enough to reach every row.
+        className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-64 overflow-y-auto p-2"
       >
         {sections.map((section, index) => (
           <div
