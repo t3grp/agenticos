@@ -31,7 +31,7 @@ async function main() {
   try { verifyJournal(fd); }
   catch (error) { closeSync(fd); throw error; }
   const journal = new CommandJournal(fd);
-  const backend = backendClient(origin,callbackSecret,journal.boot);
+  const backend = backendClient(origin,callbackSecret,journal.boot,controlSecret);
   await backend.registerOwner();
   const bridge = new Bridge(callbackSecret,backend.callback,undefined,undefined,journal,backend.recovery,undefined,backend.recheckGeneration);
   const server = controlServer(bridge,controlSecret,journal,true,true,backend.authorizeControl,backend.recheckGeneration);

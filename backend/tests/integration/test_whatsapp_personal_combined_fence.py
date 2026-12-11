@@ -243,7 +243,11 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                         )
                     try:
                         probe_origin, probe = await harness.start_one_shot("boot-probe", boot_probe)
-                        async with harness.client(timeout=0.5) as client:
+                        # The boot handler authorizes against the backend
+                        # before replying, so a forwarded probe can take
+                        # longer than a refused one; budget for that round
+                        # trip instead of treating it as a refusal.
+                        async with harness.client(timeout=2.0) as client:
                             response = await client.get(f"{probe_origin}/internal/v1/boot")
                             await client.aclose()
                             await harness.connections.drain()
@@ -256,11 +260,20 @@ async def test_paused_owned_start_unlink_closure_death_restart(
                                 baseline_boot = response.json()["boot_id"]
                             else:
                                 await asyncio.sleep(0.05)
-                    except httpx.HTTPError:
+                    except httpx.HTTPError as error:
                         await harness.connections.drain()
                         assert (
                             probe["accepted"] == 1 and probe["identity"].operation == "boot-probe"
                         )
+                        if probe["outcome"] == "forwarded":
+                            # Listening but not yet answering within the
+                            # probe budget (the authorize-control round
+                            # trip under load): retry with a fresh signed
+                            # request, as for a non-200 reply. Any other
+                            # forwarded failure is a real defect.
+                            assert isinstance(error, httpx.TimeoutException)
+                            await asyncio.sleep(0.05)
+                            continue
                         assert probe["outcome"] == "refused"
                         identity, stage, error = probe["expected_error"]
                         assert identity == probe["identity"] and stage == "connect"
