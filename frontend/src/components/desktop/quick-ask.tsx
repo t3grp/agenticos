@@ -407,7 +407,8 @@ export function QuickAsk({
     for (const [index, file] of accepted.entries()) {
       if (generation !== uploadGeneration.current) break;
       try {
-        const result = await uploadFile(file);
+        // Read the way the agent that answers reads (Codex on #3991).
+        const result = await uploadFile(file, selectedAgentId);
         if (generation === uploadGeneration.current) setFiles((current) => [...current, result]);
       } catch (error) {
         if (generation === uploadGeneration.current)
@@ -491,7 +492,9 @@ export function QuickAsk({
       try {
         attached = [
           ...attached,
-          ...(await Promise.all((await takeContextFiles()).map(uploadFile))),
+          ...(await Promise.all(
+            (await takeContextFiles()).map((file) => uploadFile(file, selectedAgentId)),
+          )),
         ];
       } catch (error) {
         // Asked without the files it was meant to carry is a different question.

@@ -12,11 +12,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from pydantic import JsonValue
+from pydantic import JsonValue, TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,7 @@ from app.db.models.workflow_run import (
     WorkflowRunStatus,
     WorkflowRunTrigger,
 )
+from app.repositories import agent_run as agent_run_repo
 from app.repositories import app_task as app_task_repo
 from app.repositories import project as project_repo
 from app.repositories import workflow as workflow_repo
@@ -144,6 +145,12 @@ logger = logging.getLogger(__name__)
 
 type QuestionResponses = Mapping[str, list[dict[str, JsonValue]]]
 type WorkflowQuestions = list[WorkflowQuestionRead]
+
+
+_STAND_IN: TypeAdapter[Literal["reused", "pinned"] | None] = TypeAdapter(
+    Literal["reused", "pinned"] | None
+)
+"""Checks a stored `node_attempts.stand_in` against the values the read model allows."""
 
 
 @dataclass(frozen=True)
@@ -291,6 +298,7 @@ def _tested_step(run: WorkflowRun) -> WorkflowTestedStep | None:
         node_id=run.tested_step_node_id,
         label=node.get("label"),
         definition_id=node.get("definition_id"),
+        continued=run.reused_node_ids is not None,
     )
 
 
@@ -342,7 +350,9 @@ class WorkflowExecutionService:
 
         `step` narrows a test run to one step of the draft: the snapshot keeps
         the step and what leads to it, with the known outputs pinned
-        (`app.workflows.graph.step.step_subgraph`), so nothing after it runs.
+        (`app.workflows.graph.step.step_subgraph`), so nothing after it runs. With
+        `step.onward` the steps after it run too, and the run records which steps
+        were handed known data.
 
         `impersonated` says the caller's run started under impersonation, which the run
         stores when the request that started it cannot say so itself (an agent run).
@@ -455,8 +465,16 @@ class WorkflowExecutionService:
             graph = entry_graph(graph, selected.id)
             if mode is WorkflowRunMode.TEST:
                 draft_snapshot = graph.model_dump(mode="json")
+        reused: frozenset[UUID] = frozenset()
         if step is not None:
-            graph = step_subgraph(graph, step.node_id, step.outputs)
+            # A resume link names the run that made it, so a new run makes its own.
+            known = {
+                node_id: output
+                for node_id, output in step.outputs.items()
+                if (node := graph.node_by_id.get(node_id)) is None
+                or not script_calls.produces_resume_link(node)
+            }
+            graph, reused = step_subgraph(graph, step.node_id, known, onward=step.onward)
             draft_snapshot = graph.model_dump(mode="json")
         if (
             mode is WorkflowRunMode.TEST
@@ -493,6 +511,11 @@ class WorkflowExecutionService:
             source_version_number=source_version_number,
             impersonated=impersonated,
             tested_step_node_id=None if step is None else step.node_id,
+            reused_node_ids=(
+                sorted(str(node_id) for node_id in reused)
+                if step is not None and step.onward
+                else None
+            ),
             project_id=project_id,
             app_task_id=app_task_id,
         )
@@ -675,6 +698,7 @@ class WorkflowExecutionService:
         source_artifact_id: UUID | None = None,
         source_version_number: int | None = None,
         tested_step_node_id: UUID | None = None,
+        reused_node_ids: Sequence[str] | None = None,
         project_id: UUID | None = None,
         app_task_id: UUID | None = None,
         for_app_task: bool = False,
@@ -747,6 +771,7 @@ class WorkflowExecutionService:
             draft_graph_snapshot=draft_snapshot,
             entry_node_id=graph.entry_node_id,
             tested_step_node_id=tested_step_node_id,
+            reused_node_ids=reused_node_ids,
             mode=mode.value,
             triggered_by=triggered_by.value,
             source_artifact_id=source_artifact_id,
@@ -1317,6 +1342,7 @@ class WorkflowExecutionService:
             source_artifact_id=original.source_artifact_id,
             source_version_number=original.source_version_number,
             tested_step_node_id=original.tested_step_node_id,
+            reused_node_ids=original.reused_node_ids,
             project_id=original.project_id,
             app_task_id=original.app_task_id,
             for_app_task=original.for_app_task,
@@ -1407,10 +1433,19 @@ class WorkflowExecutionService:
             workflow_run_id=run.id,
             node_run_ids=[row.id for row in rows],
         )
+        versions = await agent_run_repo.version_numbers_of(
+            self.db,
+            organization_id=ctx.organization_id,
+            run_ids={
+                attempt.agent_run_id for attempt in attempts if attempt.agent_run_id is not None
+            },
+        )
         items = []
         for row in rows:
             read = node_run_read(row, by_run.get(row.id, []))
             read.media_operation = media.get(row.id)
+            if read.agent_run_id is not None:
+                read.agent_version_number = versions.get(read.agent_run_id)
             if row.id in awaited and row.resume_payload is not None:
                 read.reply_expectation = ReplyExpectation.model_validate(row.resume_payload)
             decision = decisions.get(row.id)
@@ -1469,7 +1504,8 @@ class WorkflowExecutionService:
     ) -> WorkflowLogSummary:
         """A workflow's log counted per day of time zone `tz` (an IANA name) and outcome over
         the last `days` days, today included, for a caller who may view the workflow.
-        `filters` narrows it as it narrows the listing; its time window is left to `days`.
+        `filters` narrows it as it narrows the listing, the App task runs the caller may
+        not read left out alike; its time window is left to `days`.
 
         Raises:
             NotFoundError: No such workflow, or this caller may not see it.
@@ -1487,6 +1523,7 @@ class WorkflowExecutionService:
             # Local midnight ending today: a row dated ahead of the clock is outside the window.
             until=datetime.combine(today + timedelta(days=1), time.min, tzinfo=zone),
             tz=tz,
+            task_reader=await self._task_reader(ctx),
             public_only=ctx.api_key_id is not None,
         )
         by_day = {
@@ -1810,6 +1847,11 @@ def node_run_read(row: NodeRun, attempts: list[NodeAttempt]) -> WorkflowNodeRunR
         waiting_agent_run_id=row.waiting_agent_run_id
         if row.status == NodeRunStatus.WAITING.value
         else None,
+        stand_in=_STAND_IN.validate_python(last.stand_in) if last is not None else None,
+        agent_run_id=next(
+            (attempt.agent_run_id for attempt in reversed(attempts) if attempt.agent_run_id),
+            None,
+        ),
         attempts=len(tries),
         cost=float(sum((attempt.cost for attempt in attempts), Decimal(0))),
         error=latest_error,

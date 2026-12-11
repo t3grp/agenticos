@@ -55,6 +55,7 @@ import {
 import { Perm } from "@/types/permissions";
 import type { OrganizationMember } from "@/types";
 import { formatDate } from "@/lib/utils";
+import { OrgAttachmentReader } from "@/components/teams/org-attachment-reader";
 import { OrgChatHomeSettings } from "@/components/teams/org-chat-home-settings";
 import { OrgCurrency } from "@/components/teams/org-currency";
 import { BrowserTeachingPolicy } from "@/components/browser/browser-teaching-policy";
@@ -424,6 +425,7 @@ export default function OrgMembersPage({ params }: PageProps) {
           {org && <OrgSpendingLimit org={org} />}
           {org && <OrgApprovalWaiver org={org} />}
           {org && <OrgAgentsPerChat org={org} />}
+          {org && <OrgAttachmentReader org={org} />}
           {org && <OrgRoutineTrust org={org} />}
           {org && <OrgPublicAttribution org={org} />}
           {org && <OrgPublicLiveData org={org} />}
