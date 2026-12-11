@@ -16,7 +16,7 @@ it("shows the canonical AgenticOS mark and lets the user change the connection m
     />,
   );
   expect(screen.getByAltText("")).toHaveAttribute("src", LOGO_DATA_URI);
-  const managed = screen.getByRole("radio", { name: /Continue with AgenticOS/ });
+  const managed = screen.getByRole("radio", { name: /Continue with T3OS/ });
   await userEvent.click(managed);
   expect(onChange).toHaveBeenCalledWith("agenticos");
   expect(managed).toHaveClass("sr-only");
@@ -32,7 +32,7 @@ it("explains where tokens go when the shared application is selected", () => {
     />,
   );
   expect(screen.getByText(/Tokens are exchanged through our bridge/)).toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: /Continue with AgenticOS/ })).toBeChecked();
+  expect(screen.getByRole("radio", { name: /Continue with T3OS/ })).toBeChecked();
 });
 
 it("keeps an unavailable managed account locked during repair", () => {
@@ -61,7 +61,7 @@ it.each(["disabled", "unconfigured"] as const)(
         onChange={onChange}
       />,
     );
-    const agenticos = screen.getByRole("radio", { name: /Continue with AgenticOS/ });
+    const agenticos = screen.getByRole("radio", { name: /Continue with T3OS/ });
     expect(agenticos).toBeEnabled();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     await userEvent.click(agenticos);
