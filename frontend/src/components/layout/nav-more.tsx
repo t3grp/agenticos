@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { stripLocale } from "@/lib/active-route";
 import { navItemId, type MoreSection } from "@/lib/nav-pins";
 import { isActive, type NavItem } from "@/lib/nav-sections";
+import { scrollWithin } from "@/lib/scroll-within";
 import { cn } from "@/lib/utils";
 
 const LINK = "[data-more-link]";
@@ -117,6 +118,19 @@ export function NavMore({
   const t = useTranslations("nav");
   const [open, setOpen] = useState(false);
   const label = t("more");
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const itemCount = sections.reduce((count, section) => count + section.items.length, 0);
+  // The trigger slides down the column as the navigation loads: the entries
+  // above it arrive after the panel opens — both when the sections land and
+  // when the saved pins do (the column shows only pinned entries) — so the
+  // trigger, and the panel following it, can end up below the viewport,
+  // stranded. While the panel is open, bring the trigger back into view
+  // whenever either list changes size.
+  useEffect(() => {
+    if (!open) return;
+    const trigger = triggerRef.current;
+    if (trigger) scrollWithin(trigger, "nearest", "instant");
+  }, [open, itemCount, pinnedIds.length]);
   // A broken connection must stay visible when its row is not in the column:
   // neither pinned nor the page on screen, the More trigger carries the badge.
   const holdsHiddenHealth = sections.some((section) =>
@@ -133,6 +147,7 @@ export function NavMore({
       <PopoverTrigger asChild>
         <button
           type="button"
+          ref={triggerRef}
           data-tour="nav-more"
           // On the rail the word is gone, so it moves to the tooltip and the name.
           title={collapsed ? label : undefined}
@@ -153,7 +168,12 @@ export function NavMore({
         collisionPadding={12}
         aria-label={label}
         onKeyDown={moveFocus}
-        className="max-h-[var(--radix-popover-content-available-height)] w-64 overflow-y-auto p-2"
+        // The Radix available-height measures from the viewport top, not from
+        // where this popover lands: the More trigger sits low in the column,
+        // so the bare variable made the panel taller than the space below it
+        // and its bottom rows could never scroll into view. The fixed cap
+        // keeps the scroll range long enough to reach every row.
+        className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-64 overflow-y-auto p-2"
       >
         {sections.map((section, index) => (
           <div
