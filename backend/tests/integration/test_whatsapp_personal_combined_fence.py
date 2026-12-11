@@ -135,6 +135,8 @@ async def test_paused_owned_start_unlink_closure_death_restart(
             f"WHATSAPP_BRIDGE_LOCK_PATH={lock}",
             f"WHATSAPP_BRIDGE_JOURNAL_PATH={lock}.journal",
             f"WHATSAPP_BRIDGE_SHARED_SECRET={secret}",
+            "ENVIRONMENT=staging",
+            "WHATSAPP_PERSONAL_STAGING_ACTIVATION=true",
             *harness.node_environment(),
             f"WHATSAPP_BRIDGE_PORT={port}",
             f"WHATSAPP_TEST_PAUSE_FACTORY={int(pause)}",

@@ -326,11 +326,13 @@ async def test_corrupt_vault_state_stays_encrypted_when_bridge_unavailable(db, m
             generation=cleanup.generation,
         )
     )
-    assert cleanup.status == "failed"
+    # d3154d62ac: an uncertain closure stays pending, not manually
+    # resolvable, until a closure proof arrives.
+    assert cleanup.status == "pending"
     assert cleanup.last_error_code == "bridge_unavailable"
     assert cleanup.next_attempt_at is not None
     assert cleanup.auth_state_encrypted == "malformed"
-    assert (await service.status(ctx)).manual_removal_required
+    assert not (await service.status(ctx)).manual_removal_required
 
 
 async def test_expired_unconfirmed_logout_remains_visible(db: AsyncSession):
@@ -689,7 +691,9 @@ async def test_local_erasure_waits_for_stop_and_survives_its_failed_result(
         await erase_db.commit()
         stored = await cleanup_repo.cleanup_by_id(erase_db, cleanup_id=cleanup.id)
         assert stored is not None
-        assert stored.status == "failed"
+        # d3154d62ac: the unconfirmed stop leaves no closure proof, so the
+        # cleanup stays pending rather than failed.
+        assert stored.status == "pending"
         assert stored.auth_state_encrypted == "synthetic-sealed-state"
 
 
@@ -844,14 +848,16 @@ async def test_missing_vault_key_does_not_expose_snapshot_during_stop(db, monkey
             generation=cleanup.generation,
         )
     )
-    assert cleanup.status == "failed"
+    # d3154d62ac: an uncertain closure stays pending, not manually
+    # resolvable, until a closure proof arrives.
+    assert cleanup.status == "pending"
     assert cleanup.auth_state_encrypted == "synthetic-ciphertext"
     assert cleanup.next_attempt_at is not None
     assert cleanup.last_error_code == "bridge_unavailable"
     status = await service.status(
         AuthContext(user_id=owner.id, organization_id=org.id, role="owner")
     )
-    assert status.manual_removal_required
+    assert not status.manual_removal_required
 
 
 async def test_expired_cleanup_keeps_snapshot_and_retries_without_closure_proof(db, monkeypatch):
@@ -893,7 +899,9 @@ async def test_expired_cleanup_keeps_snapshot_and_retries_without_closure_proof(
         )
     )
     assert cleanup.auth_state_encrypted == "synthetic-envelope"
-    assert cleanup.status == "failed"
+    # d3154d62ac: without a closure proof the cleanup stays pending and
+    # retries; it is not failed or manually resolvable.
+    assert cleanup.status == "pending"
     assert cleanup.expires_at > datetime.now(UTC)
     assert cleanup.next_attempt_at > datetime.now(UTC)
 
@@ -927,6 +935,7 @@ async def test_sweep_retains_expired_unconfirmed_cleanup(db, monkeypatch):
 
     monkeypatch.setattr(linking, "_worker_db_context", worker_db)
     monkeypatch.setattr(linking.WhatsAppPersonalLinkingService, "_queue_stop", queue)
+    monkeypatch.setattr(linking.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
     await WhatsAppPersonalCleanupService().sweep()
     assert cleanup.auth_state_encrypted == "synthetic-envelope"
     assert cleanup.status == "failed"

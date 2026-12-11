@@ -49,7 +49,7 @@ const bridge = new Bridge(secret,async (route,body) => {
   return {ev,ws,user:{id:'1@s.whatsapp.net'},async logout() {},end() {
     ws.isClosed = true; writeSync(1,'socket-closed\n'); ws.emit('close');
   },async sendMessage() { writeSync(1,'socket-write\n'); return {}; }} as unknown as ReturnType<typeof defaultSocket>;
-},10,journal,process.env.WHATSAPP_TEST_RECOVERY === '1' ? backend.recovery : undefined);
-controlServer(bridge,secret,journal,true,process.env.WHATSAPP_TEST_RECOVERY === '1',backend.authorizeControl).listen(Number(process.env.WHATSAPP_BRIDGE_PORT),'127.0.0.1',() => {
+},10,journal,process.env.WHATSAPP_TEST_RECOVERY === '1' ? backend.recovery : undefined,undefined,backend.recheckGeneration);
+controlServer(bridge,secret,journal,true,process.env.WHATSAPP_TEST_RECOVERY === '1',backend.authorizeControl,backend.recheckGeneration).listen(Number(process.env.WHATSAPP_BRIDGE_PORT),'127.0.0.1',() => {
   writeSync(1,`ready:${process.pid}\n`);
 });
