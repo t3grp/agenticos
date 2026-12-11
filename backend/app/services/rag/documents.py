@@ -1082,7 +1082,7 @@ class PyMuPDFParser(BaseDocumentParser):
         if time.monotonic() >= deadline:
             raise DocumentLimitExceeded("elapsed seconds", self.timeout_seconds)
 
-    def _page_lines(self, doc: PDFDocument) -> list[_PageLines]:
+    def _page_lines(self, doc: PDFDocument, *, deadline: float) -> list[_PageLines]:
         """For each page, its text lines and the running header and footer lines among them.
 
         Each page's text is read once here, and the drawn-figure rule reads the same
@@ -1093,24 +1093,27 @@ class PyMuPDFParser(BaseDocumentParser):
 
         pages: list[PageText] = []
         lines: list[list[_figures.Line]] = []
+        scanned_chars = 0
         for page in doc:
-            found = [
-                _figures.Line(
-                    box,
-                    "".join(
+            self._check_deadline(deadline)
+            blocks = page.get_text("dict", flags=_text_flags(pymupdf.TEXTFLAGS_BLOCKS))["blocks"]
+            self._check_deadline(deadline)
+            found: list[_figures.Line] = []
+            for number, block in enumerate(blocks):
+                self._check_deadline(deadline)
+                if block["type"] != 0:
+                    continue
+                for line in block["lines"]:
+                    self._check_deadline(deadline)
+                    text = "".join(
                         _text_layer.symbol_text(span["font"], span["text"])
                         for span in line["spans"]
-                    ),
-                    box[3] - box[1],
-                    number,
-                )
-                for number, block in enumerate(
-                    page.get_text("dict", flags=_text_flags(pymupdf.TEXTFLAGS_BLOCKS))["blocks"]
-                )
-                if block["type"] == 0
-                for line in block["lines"]
-                for box in (_box(line["bbox"]),)
-            ]
+                    )
+                    scanned_chars += len(text)
+                    if scanned_chars > self.max_content_chars:
+                        raise DocumentLimitExceeded("extracted characters", self.max_content_chars)
+                    box = _box(line["bbox"])
+                    found.append(_figures.Line(box, text, box[3] - box[1], number))
             lines.append(found)
             label = page.get_label()
             pages.append(
@@ -1685,7 +1688,7 @@ class PyMuPDFParser(BaseDocumentParser):
             meta = doc.metadata or {}
             toc = doc.get_toc(simple=False)
 
-            all_lines = self._page_lines(doc)
+            all_lines = self._page_lines(doc, deadline=deadline)
 
             image_cache: _picture_regions.RawCache = {}
             pages: list[DocumentPage] = []
