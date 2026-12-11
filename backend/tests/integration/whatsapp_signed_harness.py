@@ -33,6 +33,7 @@ from app.repositories import (
     whatsapp_personal_cleanup,
 )
 from app.services.whatsapp_bridge_receipt import get_receipt_session_factory
+from app.whatsapp_bridge_target_guard import require_matching_bridge_targets
 from app.whatsapp_private import app
 from tests.integration.proxy_task_ownership import (
     ProxyTasks,
@@ -139,7 +140,10 @@ class SignedMtlsHarness:
     def __init__(self, monkeypatch, session_factory, secret: str):
         self.monkeypatch = monkeypatch
         self.session_factory = session_factory
+        # The shared secret is the callback direction (bridge to backend);
+        # production requires a distinct control secret (backend to bridge).
         self.secret = secret
+        self.control_secret = f"{secret}-control"
         self.directory = Path(tempfile.mkdtemp(prefix="wa-synthetic-tls-"))
         self.directory.chmod(0o755)  # Synthetic certs are read by the nobody fixture.
         self.server = None
@@ -257,7 +261,32 @@ class SignedMtlsHarness:
                 insert(WhatsAppBridgeOwner).values(id=1, epoch=0).on_conflict_do_nothing()
             )
         self.monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-        self.monkeypatch.setattr(type(settings), "whatsapp_bridge_secret", lambda _settings, direction, secret=self.secret: secret)
+        # The intake gate refuses callbacks unless the staging pilot gate
+        # passes; these synthetic children run behind that gate, not around
+        # it. The gate itself is covered by the config tests.
+        self.monkeypatch.setattr(settings, "WHATSAPP_STAGING_ENABLED", True)
+        self.monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_STAGING_ACTIVATION", True)
+        self.monkeypatch.setattr(settings, "FRONTEND_URL", "https://agenticos.t3.group")
+        self.monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://agenticos-api.t3.group")
+        self.monkeypatch.setattr(
+            type(settings),
+            "whatsapp_bridge_secret",
+            lambda _settings, direction, secret=self.secret, control=self.control_secret: (
+                control if direction == "control" else secret
+            ),
+        )
+        # uvicorn runs with lifespan="off" below, so the private app's
+        # startup preflight never executes. Run the same guard and set the
+        # same flag the lifespan sets, so the middleware sees the
+        # deployment it is written for instead of answering 503.
+        migration_url = settings.POSTGRES_MIGRATION_URL
+        require_matching_bridge_targets(
+            settings.DATABASE_URL_SYNC,
+            migration_url.get_secret_value()
+            if migration_url is not None
+            else settings.DATABASE_URL_SYNC,
+        )
+        self.monkeypatch.setattr(app.state, "target_preflight_passed", True, raising=False)
         self.monkeypatch.setattr(transport, "_BOOT_REGISTRATION_READY", True)
         self.monkeypatch.setattr(transport, "_BOOT_REGISTRY_FENCING_READY", True)
 
@@ -305,14 +334,34 @@ class SignedMtlsHarness:
                     raise RuntimeError("synthetic backend stopped before startup")
                 await asyncio.sleep(0.01)
 
+    def _secret_files(self):
+        # Production server.ts reads distinct control/callback secret files
+        # (each at least 32 bytes); the synthetic child takes the control
+        # secret from the environment. The nobody fixture must read both
+        # files, like the synthetic certificates.
+        files = {}
+        for name, value in (
+            ("control-secret", self.control_secret),
+            ("callback-secret", self.secret),
+        ):
+            path = self.directory / name
+            path.write_text(value)
+            path.chmod(0o644)
+            files[name] = path
+        return files
+
     def node_environment(self):
         p = self.directory
+        secrets = self._secret_files()
         return [
             f"BACKEND_URL=https://127.0.0.1:{self.backend_port}",
             "WHATSAPP_BACKEND_PRIVATE_IP=127.0.0.1",
             f"WHATSAPP_BACKEND_CA_FILE={p / 'ca.crt'}",
             f"WHATSAPP_BACKEND_CLIENT_CERT_FILE={p / 'client.crt'}",
             f"WHATSAPP_BACKEND_CLIENT_KEY_FILE={p / 'client.key'}",
+            f"WHATSAPP_BRIDGE_CONTROL_SECRET={self.control_secret}",
+            f"WHATSAPP_BRIDGE_CONTROL_SECRET_FILE={secrets['control-secret']}",
+            f"WHATSAPP_BRIDGE_CALLBACK_SECRET_FILE={secrets['callback-secret']}",
         ]
 
     def client_context(self):
