@@ -174,7 +174,11 @@ describe("personal WhatsApp settings", () => {
 
   it("never renders an expired raw pairing payload", async () => {
     const user = userEvent.setup();
-    mockHooks({ ...STATUS, state: "pairing", qr_expires_at: new Date(Date.now() + 60_000).toISOString() });
+    mockHooks({
+      ...STATUS,
+      state: "pairing",
+      qr_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    });
     vi.mocked(getPersonalWhatsAppQr).mockResolvedValue({
       qr_code: "synthetic-pairing-payload",
       expires_at: new Date(Date.now() - 1_000).toISOString(),
@@ -190,7 +194,11 @@ describe("personal WhatsApp settings", () => {
 
   it("clears a displayed QR when it expires", async () => {
     vi.useFakeTimers({ now: 1_700_000_000_000 });
-    mockHooks({ ...STATUS, state: "pairing", qr_expires_at: new Date(Date.now() + 60_000).toISOString() });
+    mockHooks({
+      ...STATUS,
+      state: "pairing",
+      qr_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    });
     vi.mocked(getPersonalWhatsAppQr).mockResolvedValue({
       qr_code: "synthetic-pairing-payload",
       expires_at: new Date(Date.now() + 1_500).toISOString(),
@@ -219,7 +227,11 @@ describe("personal WhatsApp settings", () => {
         resolveQr = resolve;
       });
     });
-    const personal = mockHooks({ ...STATUS, state: "pairing", qr_expires_at: new Date(Date.now() + 60_000).toISOString() });
+    const personal = mockHooks({
+      ...STATUS,
+      state: "pairing",
+      qr_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    });
     const view = render(<PersonalWhatsAppCard />);
     await user.click(screen.getByRole("button", { name: "Show pairing code" }));
     expect(signal?.aborted).toBe(false);
@@ -249,7 +261,11 @@ describe("personal WhatsApp settings", () => {
           resolveQr = resolve;
         }),
     );
-    const personal = mockHooks({ ...STATUS, state: "pairing", qr_expires_at: new Date(Date.now() + 60_000).toISOString() });
+    const personal = mockHooks({
+      ...STATUS,
+      state: "pairing",
+      qr_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    });
     const view = render(<PersonalWhatsAppCard />);
     await user.click(screen.getByRole("button", { name: "Show pairing code" }));
 
@@ -276,7 +292,11 @@ describe("personal WhatsApp settings", () => {
       signal = requestSignal;
       return new Promise(() => {});
     });
-    const personal = mockHooks({ ...STATUS, state: "pairing", qr_expires_at: new Date(Date.now() + 60_000).toISOString() });
+    const personal = mockHooks({
+      ...STATUS,
+      state: "pairing",
+      qr_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    });
     const view = render(<PersonalWhatsAppCard />);
     await user.click(screen.getByRole("button", { name: "Show pairing code" }));
     view.unmount();
