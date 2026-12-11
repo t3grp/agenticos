@@ -135,7 +135,11 @@ export function PersonalWhatsAppCard() {
             </p>
           )}
           {state === "unlink_pending" && (
-            <Button variant="outline" onClick={() => void card.unlink()} disabled={personal.isUnlinking}>
+            <Button
+              variant="outline"
+              onClick={() => void card.unlink()}
+              disabled={personal.isUnlinking}
+            >
               {t("retryUnlink")}
             </Button>
           )}
