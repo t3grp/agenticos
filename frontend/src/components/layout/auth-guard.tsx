@@ -54,21 +54,22 @@ export function AuthGuard({
   // stage it, so the page asks for a new one instead of offering a retry (#3730).
   const [refusedLink, setRefusedLink] = useState(false);
 
-  // Exchange the token for an httpOnly-cookie handle before the sign-in detour, so
+  // Exchange the token for an httpOnly-cookie handle before the registration detour, so
   // it never rides `returnTo`, browser history or `sessionStorage` (#1414). The
   // landing carries only the flow id. A link the server refused is said to be dead
   // here, with sign-in offered for someone who already joined; a server that did not
   // answer - unreachable, or rate limiting - keeps the invitee here to try again
-  // rather than sending them to sign in with nothing staged to come back to.
+  // rather than sending them onward with nothing staged to come back to.
   //
-  // The sign-in page offers registration with the same staged return address.
+  // The register page carries the staged return address into onboarding and offers
+  // sign-in with the same address for invitees who already have an account.
   const stageAndGo = useCallback(
     async (token: string) => {
       const staging = await stageInvitation(token);
       if (staging.status === "staged") {
         setUnstagedToken(null);
         router.replace(
-          `${ROUTES.LOGIN}?returnTo=${encodeURIComponent(pendingLandingFor(staging.flow))}`,
+          `${ROUTES.REGISTER}?returnTo=${encodeURIComponent(pendingLandingFor(staging.flow))}`,
         );
       } else if (staging.status === "refused") {
         setUnstagedToken(null);

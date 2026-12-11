@@ -149,7 +149,7 @@ describe("the dashboard guard, refusing", () => {
     );
   });
 
-  it("exchanges an invitation token before login and returns a landing bound to its flow (#1414)", async () => {
+  it("exchanges an invitation token before registration and returns a landing bound to its flow (#1414)", async () => {
     // A signed-out invitee's token must not ride the round trip. The guard stages it
     // - into an httpOnly cookie the exchange sets - and sends them to the pending
     // landing naming the flow, so `returnTo` carries no credential into history or
@@ -164,7 +164,7 @@ describe("the dashboard guard, refusing", () => {
       expect(apiClient.post).toHaveBeenCalledWith("/invitations/stage", { token: "a-live-token" }),
     );
     expect(replace).toHaveBeenCalledWith(
-      `${ROUTES.LOGIN}?returnTo=${encodeURIComponent(PENDING_FOR_FLOW)}`,
+      `${ROUTES.REGISTER}?returnTo=${encodeURIComponent(PENDING_FOR_FLOW)}`,
     );
   });
 
@@ -213,7 +213,7 @@ describe("the dashboard guard, refusing", () => {
 
     await waitFor(() =>
       expect(replace).toHaveBeenCalledWith(
-        `${ROUTES.LOGIN}?returnTo=${encodeURIComponent(PENDING_FOR_FLOW)}`,
+        `${ROUTES.REGISTER}?returnTo=${encodeURIComponent(PENDING_FOR_FLOW)}`,
       ),
     );
     expect(apiClient.post).toHaveBeenCalledTimes(2);
