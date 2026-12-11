@@ -173,14 +173,8 @@ describe("preference versions", () => {
     expect(effectivePins([], false)).toEqual(defaultPinIds());
     expect(effectivePins(storedPins([]), true)).toEqual([]);
   });
-  it("keeps legacy pins and the four formerly fixed items", () => {
-    expect(effectivePins(["skills"], true)).toEqual([
-      "dashboard",
-      "chat",
-      "inbox",
-      "agentMessages",
-      "skills",
-    ]);
+  it("resets legacy pin lists to every section", () => {
+    expect(effectivePins(["skills"], true)).toEqual(defaultPinIds());
   });
   it("round trips unpin and re-pin, including former fixed items", () => {
     const unpinned = toggledPins(defaultPinIds(), "chat");
