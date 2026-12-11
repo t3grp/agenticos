@@ -590,6 +590,10 @@ class TestAccessChangeAudit:
             ),
             patch("app.services.member.member_repo.delete", new=AsyncMock()),
             patch("app.services.member.resource_grant_repo.lower_edit_data", new=AsyncMock()),
+            patch(
+                "app.services.whatsapp_personal_linking.WhatsAppPersonalLinkingService.prepare_owner_removal",
+                new=AsyncMock(return_value=0),
+            ),
         )
 
     @staticmethod
