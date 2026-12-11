@@ -453,8 +453,6 @@ async def test_real_admission_http_lost_response_writes_fake_socket_once(
     import json
     from uuid import uuid4
 
-    from pydantic import SecretStr
-
     from app.clients import whatsapp_personal_bridge as bridge_client
     from app.db import session as sessions
     from app.db.models.channel_bot import ChannelBot
@@ -1121,6 +1119,7 @@ async def test_recovery_admission_unlink_restart_and_fresh_generation(
         first, first_pid = await launch()
         harness.phase = "owner-ready"
         async with AsyncExitStack() as clients:
+
             async def client_scope_exit():
                 harness.events.add("client-scope-exit")
 

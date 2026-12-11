@@ -7,7 +7,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Auth
-from pydantic import SecretStr
 
 from app.core.config import settings
 from app.core.exceptions import AuthorizationError
@@ -250,7 +249,14 @@ async def test_pairing_status_requires_qr_and_seals_it_to_owner(
         await service.status(account.id, account.authorization_generation, "pairing")
     seal.assert_not_called()
     expiry = int((datetime.now(UTC) + timedelta(seconds=15)).timestamp())
-    await service.status(account.id, account.authorization_generation, "pairing", qr="synthetic-qr", qr_seq=1, qr_expires_at=expiry)
+    await service.status(
+        account.id,
+        account.authorization_generation,
+        "pairing",
+        qr="synthetic-qr",
+        qr_seq=1,
+        qr_expires_at=expiry,
+    )
     assert account.pairing_qr_encrypted == "sealed-qr"
     assert account.pairing_qr_expires_at is not None
     assert seal.call_args.kwargs["scope"] == bridge._scope(account)
@@ -258,9 +264,23 @@ async def test_pairing_status_requires_qr_and_seals_it_to_owner(
     # A retry cannot reissue a consumed QR; a new sequence can rotate it.
     account.pairing_qr_encrypted = None
     account.pairing_qr_expires_at = None
-    await service.status(account.id, account.authorization_generation, "pairing", qr="synthetic-qr", qr_seq=1, qr_expires_at=expiry)
+    await service.status(
+        account.id,
+        account.authorization_generation,
+        "pairing",
+        qr="synthetic-qr",
+        qr_seq=1,
+        qr_expires_at=expiry,
+    )
     assert account.pairing_qr_encrypted is None
-    await service.status(account.id, account.authorization_generation, "pairing", qr="other-qr", qr_seq=2, qr_expires_at=expiry)
+    await service.status(
+        account.id,
+        account.authorization_generation,
+        "pairing",
+        qr="other-qr",
+        qr_seq=2,
+        qr_expires_at=expiry,
+    )
     assert account.pairing_qr_encrypted == "sealed-qr"
 
 

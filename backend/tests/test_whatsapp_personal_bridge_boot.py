@@ -5,7 +5,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from pydantic import SecretStr
 
 from app.clients import whatsapp_personal_bridge as bridge
 
@@ -31,7 +30,9 @@ async def test_stop_attaches_current_boot_and_preserves_pending(monkeypatch):
     client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
     monkeypatch.setattr(bridge.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
+    monkeypatch.setattr(
+        type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32
+    )
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
     assert not await bridge.WhatsAppPersonalBridgeClient().stop(
@@ -62,7 +63,9 @@ async def test_unbound_logged_out_response_does_not_confirm_cleanup(monkeypatch)
     client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
     monkeypatch.setattr(bridge.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
+    monkeypatch.setattr(
+        type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32
+    )
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
     assert not await bridge.WhatsAppPersonalBridgeClient().stop(uuid4(), uuid4(), None, uuid4(), 1)
@@ -92,7 +95,9 @@ async def test_local_proof_requires_exact_binding(monkeypatch, bad_field):
     client = new_client(transport=httpx.MockTransport(reply))
     monkeypatch.setattr(bridge.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
+    monkeypatch.setattr(
+        type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32
+    )
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
     # Only the synthetic test asserts a verified ownership boundary.
@@ -126,7 +131,9 @@ async def test_start_attaches_current_boot_and_refuses_a_stale_response(monkeypa
     monkeypatch.setattr(bridge.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(bridge, "_DURABLE_START_FENCING_IMPLEMENTED", True)
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
+    monkeypatch.setattr(
+        type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32
+    )
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
     with pytest.raises(bridge.WhatsAppPersonalBridgeError):
@@ -149,7 +156,9 @@ async def test_malformed_boot_never_escapes_safe_failure(monkeypatch, raw_boot, 
     monkeypatch.setattr(bridge.httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(bridge, "_DURABLE_START_FENCING_IMPLEMENTED", True)
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
-    monkeypatch.setattr(type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32)
+    monkeypatch.setattr(
+        type(bridge.settings), "whatsapp_bridge_secret", lambda self, direction: "x" * 32
+    )
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_URL", "https://127.0.0.1")
     monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS", {"127.0.0.1"})
     service = bridge.WhatsAppPersonalBridgeClient()

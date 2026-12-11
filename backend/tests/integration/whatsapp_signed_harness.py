@@ -17,7 +17,6 @@ from uuid import UUID
 
 import httpx
 import uvicorn
-from pydantic import SecretStr
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
