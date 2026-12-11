@@ -141,6 +141,14 @@ class WorkflowTestedStep(BaseSchema):
     )
 
 
+class WorkflowCausingRun(BaseSchema):
+    """The immediate source of this run, when the caller can view it."""
+
+    run_id: UUID
+    workflow_id: UUID
+    workflow_name: str
+
+
 class WorkflowRunRead(BaseSchema, TimestampSchema):
     id: UUID
     workflow_id: UUID
@@ -161,6 +169,10 @@ class WorkflowRunRead(BaseSchema, TimestampSchema):
     )
     root_run_id: UUID
     causation_run_id: UUID | None
+    causing_run: WorkflowCausingRun | None = Field(
+        default=None,
+        description="The run that caused this one and its workflow, when the caller can view it.",
+    )
     retry_of_run_id: UUID | None = Field(
         default=None,
         description="The run this one retries; its succeeded steps were not run again.",
@@ -198,6 +210,22 @@ class WorkflowQuestionRead(BaseSchema):
     node_run_id: UUID
     agent_run_id: UUID
     questions: list[ParkedQuestion]
+
+
+class WaitingWorkflowQuestion(BaseSchema):
+    """Navigation metadata for one step the caller can answer on its run page."""
+
+    workflow_id: UUID
+    workflow_run_id: UUID
+    node_run_id: UUID
+    workflow_name: str
+    node_name: str | None
+    asked_at: datetime
+
+
+class WaitingWorkflowQuestionList(BaseSchema):
+    items: list[WaitingWorkflowQuestion]
+    total: int
 
 
 class WorkflowStepDecision(BaseSchema):
@@ -260,6 +288,11 @@ class WorkflowNodeRunRead(BaseSchema):
         default=None,
         description="The current media operation's durable phase and cost holds, including "
         "the total unresolved cost of earlier superseded operations. This grants no retry permission",
+    )
+    waiting_agent_run_id: UUID | None = Field(
+        default=None,
+        description="The agent run an agent step waits on while it is parked on an approval "
+        "or a question. Null for every other step and once the step moved on",
     )
 
 

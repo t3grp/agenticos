@@ -1,5 +1,5 @@
 ---
-source_sha: "ab045cc83023"
+source_sha: "8f73f3742ace"
 ---
 
 # API HTTP { #the-http-api }
@@ -84,13 +84,13 @@ Zatwierdzanie osobistych routines i watchy wymaga jawnego scope’u `personal:co
 **Pracę, która działa jako ty, ustawiasz też kluczem, który sam wydałeś.** Klucz,
 który utworzyłeś, albo token klienta MCP, który autoryzowałeś, może tworzyć i
 zmieniać twoje [routines](triggers.md) działające jako ty (`runs_as_creator`) i
-twoje [watche](console.md), przeglądać źródła routine oraz publikować agenta bez
+twoje [watche](console.md), przeglądać dostęp routine oraz publikować agenta bez
 cofania zgody routines, które działają jako ty. Przebieg takiej routine nadal
-podlega wybranej polityce źródeł, aktualnym uprawnieniom i budżetowi. Nie może tego zrobić credential
+podlega jej przeglądowi dostępu, aktualnym uprawnieniom i budżetowi. Nie może tego zrobić credential
 uruchomionego agenta poza twoim prywatnym czatem ani administrator, który się pod
 ciebie podszywa.
 
-Dla rutyn `source_mode=follow_agent` automatyzuje początkową konfigurację w granicach uprawnień twórcy; nie zatwierdza późniejszych rozszerzeń źródeł lub zmian zachowania. Właściciel może jawnie zatwierdzić bieżącą konfigurację przez endpoint źródeł chroniony tokenem przeglądu. Metadane rozdzielają wymagane braki `required_unavailable_sources` od opcjonalnych braków MCP w `unavailable_sources`. Starsza polityka podążania bez dowodu zachowania wymaga przeglądu; istniejące polityki ograniczone zachowują swoje zasady.
+Utworzenie rutyny przegląda jej dostęp w granicach uprawnień twórcy; nie zatwierdza późniejszego przyrostu źródeł. `GET /agents/{agent_id}/triggers/{trigger_id}/access` zwraca [przegląd dostępu](governance.md#routine-access) rutyny: jej źródła, ustawienie każdego narzędzia i `review_token`. `PUT` na tę samą ścieżkę z tym tokenem zapisuje nowy przegląd i jest odrzucany kodem 409, jeśli od tego czasu zmieniły się źródła, narzędzia lub rutyna. Klucz wydany przez Ciebie z `personal:consent` może ustawiać `ask`, `off` i `allow` dla odczytów. `allow` dla narzędzia, które coś zmienia, `delegates: allow` i `mode: trust_agent` wymagają sesji konsoli, więc rutyna utworzona kluczem zaczyna z takimi narzędziami ustawionymi na pytanie. Przegląd oddziela `required_unavailable_sources` od opcjonalnych braków MCP w `unavailable_sources`.
 
 Rozmowy też są publiczne: `GET /api/v1/conversations` wypisuje czaty wydawcy
 klucza (`runs:view`), a `POST /api/v1/conversations` z `title` i
@@ -263,6 +263,15 @@ sparowane z innej sesji i impersonacja dostają odmowę, dopóki nie potwierdzą
 Klucz API nie może potwierdzić, więc też dostaje odmowę, z wyjątkiem zapraszania
 ludzi.
 
+### Niepotwierdzony adres { #an-unconfirmed-address }
+
+Tam, gdzie wdrożenie [wymaga potwierdzonych adresów
+e-mail](deployment.md#confirmed-email-addresses), konto z niepotwierdzonym adresem
+dostaje odmowę z `403` i `EMAIL_CONFIRMATION_REQUIRED` — przy logowaniu, przy
+odświeżeniu, z tokenem dostępu i z kluczem API, który wydało. Otwarcie linku
+logowania wysłanego na adres potwierdza go; te same żądania wtedy się udają.
+Administratorzy aplikacji nigdy nie dostają takiej odmowy.
+
 ### Praca, która działa po żądaniu { #work-that-runs-after-the-request }
 
 [Eval run](evals.md) ani żądanie do [asystenta tworzenia](authoring.md) nie mogą zostać
@@ -364,6 +373,13 @@ urządzeniu, a `PATCH /api/v1/users/me/agent-context` zapisuje jego rolę
 (`job_title`) i to, czym się zajmuje (`about`), co słyszy każdy agent. Każda
 wymaga klucza wydanego na `agents:run`.
 
+Klucz może też zapisać odpowiedź agenta w datasecie:
+`POST /api/v1/datasets/{dataset_id}/cases/from-message` z `message_id` odpowiedzi,
+tak jak **Add to dataset** w Activity - na przykład zaplanowany workflow, który
+zbiera odpowiedzi ocenione negatywnie. Wymaga `datasets:edit` na datasecie oraz
+`runs:view` albo dostępu do rozmowy, aby odczytać odpowiedź. Ta sama odpowiedź po
+raz drugi jest odrzucana z `409`. Pozostałe trasy datasetów zostają tylko dla sesji.
+
 `POST /api/v1/agents` tworzy agenta ze speca w treści i zostawia puste pole
 puste. Z `"from_starter": true` uzupełnia to, czego spec nie podaje -
 instrukcje, skille, własne narzędzia platformy i budżet - z agenta startowego
@@ -387,9 +403,16 @@ serwer kontynuuje run jako ona i wysyła odpowiedź na czat. Decyzja klucza nie
 kontynuuje niczego: osoba musi wznowić ten run z konsoli w ciągu około godziny od
 ostatniej decyzji, inaczej zostanie zakończony.
 
+Run zadany na czacie webowym konsoli również kontynuuje serwer, gdy osoba
+rozstrzygnie jego ostatnie oczekujące zatwierdzenie, a jego postęp dociera na czat
+jako bieżąca tura. Gdy decyzja została zapisana, worker kontynuuje wykonanie
+również po przekroczeniu limitu czasu proxy. Osoba, która uruchomiła czat, może zatrzymać wznowione wykonanie podczas podglądu. Pozostali mogą zamknąć swój podgląd. Wywołanie, o które poprosiła aplikacja MCP, nadal zostaje dla aplikacji.
+
 Mówi o tym `continues_in_chat`: jest na `ApprovalRead`, na `AgentRunRead` (pojedynczy odczyt)
 i w wyniku wznowienia oraz odpowiedzi. Na `POST /agents/{id}/run` zawsze jest false,
-podobnie dla klucza API. Gdy jest true, nie wołaj `/resume`. `/resume`, które
+podobnie dla klucza API. Przy decyzji osoby w sprawie runa z czatu webowego jest true,
+a `AgentRunRead` tego runa nadal ma false: nie ma innego czatu, na który można by
+wysłać odpowiedź. Gdy jest true, nie wołaj `/resume`. `/resume`, które
 przyjdzie jako drugie, dostaje istniejące `400` ze `status` runa. Zob.
 [Rozstrzygnięte poza czatem](channels.md#decided-outside-the-chat).
 
@@ -553,6 +576,26 @@ wywołujących `error.details.problems` zachowuje też `field`, `message` i `typ
 ze ścieżkami względem obiektu wejścia. Kontrakt pochodzi z bieżącej opublikowanej
 wersji albo ze szkicu dla `"mode": "test"`. Obowiązuje tak samo przez WebSocket
 i MCP oraz gdy wywołuje inny workflow.
+
+Pola **file** i **files** wyzwalacza przyjmują pliki wgrane razem ze startem.
+`POST /api/v1/workflow-runs/with-files` to multipart: `start` to powyższe ciało JSON
+jako tekst, a każda część `files` ma część `fields` z nazwą swojego pola, w tej samej
+kolejności.
+
+Pole `file` przyjmuje jeden plik, pole `files` do 20. Każdy plik to
+dokument, arkusz, tekst albo obraz do `MAX_UPLOAD_SIZE_MB`, razem najwyżej
+`WORKFLOW_RUN_MAX_FILE_BYTES` (`413 FILE_QUOTA_EXCEEDED`), i staje się jednym z
+własnych plików runa, usuwanym razem z nimi przez retencję runów. Plik dla pola, które
+nie przyjmuje plików, albo o jeden za dużo daje `422 WORKFLOW_RUN_INPUT_INVALID`;
+referencja wpisana w `input` dla pola plikowego jest odrzucana z `file_not_supplied`.
+
+```bash
+curl -X POST "$BASE/api/v1/workflow-runs/with-files" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "X-Organization-Id: $ORG_ID" \
+  -F "start={\"workflow_id\": \"$WORKFLOW_ID\", \"input\": {\"brief\": \"Quote it\"}}" \
+  -F "fields=contract" -F "files=@contract.pdf"
+```
 
 `deadline_seconds` (do trzydziestu dni) ustawia termin
 sprawdzany za każdym razem, gdy węzeł ma zostać wysłany: pierwszy węzeł gotowy

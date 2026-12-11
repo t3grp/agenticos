@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { mayApproveCall, useCallLine } from "@/components/runs/approval-cards";
 import { Button } from "@/components/ui";
+import { visibleHandle } from "@/lib/asked-in-chat";
 import { browserCredentialApproval } from "@/lib/browser-credential-approval";
 import { ROUTES } from "@/lib/constants";
 import { toolLabel } from "@/lib/tool-catalog";
@@ -21,7 +22,16 @@ function useWhoWhen(approval: ToolApproval): string | null {
   if (!approval.created_at) return null;
   const ago = timeAgo(approval.created_at, tTime, locale);
   if (approval.asked_in_chat) {
-    return t("forChatAccount", { name: approval.asked_in_chat.name, ago });
+    // The message names the masked handle beside the unverified name when
+    // the account is known by one; without both variables next-intl renders
+    // the key instead of the line.
+    const chat = approval.asked_in_chat;
+    return t("forChatAccount", {
+      name: chat.name,
+      hasHandle: visibleHandle(chat) ? "yes" : "no",
+      handle: visibleHandle(chat) ?? "",
+      ago,
+    });
   }
   return approval.triggered_by_email
     ? t("forPerson", { email: approval.triggered_by_email, ago })

@@ -77,6 +77,11 @@ async def end_membership(
     at = datetime.now(UTC)
     organization_id, user_id = membership.organization_id, membership.user_id
     role = membership.role
+    from app.services.whatsapp_personal_linking import WhatsAppPersonalLinkingService
+
+    await WhatsAppPersonalLinkingService(db).prepare_owner_removal(
+        organization_id=organization_id, user_id=user_id
+    )
     networks_revoked = await NetworkConnectionService(db).revoke_member(
         organization_id=organization_id, user_id=user_id
     )
@@ -326,6 +331,10 @@ class MemberService:
         - ADMIN cannot remove another ADMIN or OWNER.
         - Last OWNER cannot be removed.
         """
+        # Account deletion locks this user before relying on the other owners.
+        # Read the requester's membership under that same fence so they cannot
+        # delete their account and remove its last peer in parallel.
+        await user_repo.hold_key_share(self.db, [requester_id])
         requester = await member_repo.get(
             self.db, organization_id=organization_id, user_id=requester_id
         )

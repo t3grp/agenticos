@@ -10,3 +10,7 @@ Session type: Impersonation
 If this access was unexpected, contact your administrator.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

@@ -5,7 +5,7 @@ import { NativeDisclosure } from "@/components/ui/native-disclosure";
 import { toolLookupName } from "@/lib/tool-identity";
 
 import { memo, useMemo } from "react";
-import { Bot, Lightbulb, UserRound } from "lucide-react";
+import { Bot, ChartNoAxesColumn, Lightbulb, UserRound } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { useLinger, useSmoothText } from "@/hooks/use-smooth-text";
@@ -156,7 +156,7 @@ export function TurnParts({
       : undefined;
   // A browse is shown in the turn whether or not the steps around it fold:
   // inside a folded run it would be a live browser nobody can see is running.
-  const render = (run: PartRun, visuals = true, afterWork = false) =>
+  const render = (run: PartRun, visuals = true, afterWork = false, bareThinking = false) =>
     isQuestionRun(run) && run.kind === "tools" ? (
       <QuestionTurnCard
         key={run.parts[0].toolCall!.id}
@@ -192,7 +192,7 @@ export function TurnParts({
       <ThinkingBlock
         key={run.part.id}
         text={run.content}
-        open={false}
+        bare={bareThinking}
         // The block still taking deltas, not every block in a streaming
         // turn: the orb marks where the thinking is arriving, and a turn
         // that thought twice would otherwise show two of them.
@@ -293,6 +293,11 @@ export function TurnParts({
                 run,
                 false,
                 previous?.kind === "tools" || previous?.part.type === "thinking",
+                // A fold of thoughts alone is already labelled "Thought about
+                // it": opening it shows them, not a second row saying the
+                // same (#3730). The fork's TurnTrace call dropped this
+                // argument in the 1.110.0 merge.
+                steps === 0,
               );
             }}
           />
@@ -308,6 +313,7 @@ export function TurnParts({
               : [],
           )}
           fileSource={fileSource}
+          live={live && isStreaming}
         />
         <TurnVisuals calls={visualCalls(group.runs)} />
         <TurnDrafts calls={draftCalls(group.runs)} />
@@ -323,6 +329,7 @@ export function TurnParts({
       calls={mcpAppCalls(runs)}
       messageId={messageId}
       saved={messageSaved && !isStreaming}
+      mcpServers={mcpServers}
     />,
   );
   if (
@@ -365,16 +372,24 @@ export function TurnParts({
 
 export const ThinkingBlock = memo(function ThinkingBlock({
   text,
-  open,
+  bare,
   isStreaming,
 }: {
   text: string;
-  open: boolean;
+  /** Only the reasoning, for a fold whose own label already names it. */
+  bare: boolean;
   isStreaming: boolean;
 }) {
   const t = useTranslations("chat");
+  if (bare) {
+    return (
+      <div className="text-muted-foreground border-border/70 ml-4 max-h-72 overflow-y-auto border-l pl-5 text-[13px] leading-relaxed">
+        <MarkdownContent content={text} />
+      </div>
+    );
+  }
   return (
-    <NativeDisclosure className="group" open={open}>
+    <NativeDisclosure className="group" open={false}>
       {/* A line, not a box. The reasoning is an aside on the way to an answer, and a
           bordered panel around it gives it more weight on the page than the answer
           itself - which is backwards, and was the loudest thing in every turn. */}
@@ -627,8 +642,14 @@ function TurnCharts({ calls }: { calls: ToolCall[] }) {
 }
 
 const TurnChart = memo(function TurnChart({ call }: { call: ToolCall }) {
+  const t = useTranslations("chat.tools");
   const spec = useMemo(() => parseChartResult(call.result), [call.result]);
-  return spec === null ? null : (
+  return spec === null ? (
+    <p className="text-muted-foreground border-border my-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+      <ChartNoAxesColumn className="size-4 shrink-0" aria-hidden />
+      {t("chartPreviewUnavailable")}
+    </p>
+  ) : (
     <div className="my-4">
       <ChartMessage spec={spec} />
     </div>

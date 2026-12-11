@@ -41,6 +41,7 @@ import {
 } from "@/components/workflows/canvas";
 import { ApprovalVerdict } from "@/components/workflows/node-editor/approval-verdict";
 import { NodeEditorDialog } from "@/components/workflows/node-editor";
+import { WorkflowRunApprovals } from "@/components/workflows/runs/run-approvals";
 import { WorkflowRunQuestions } from "@/components/workflows/runs/run-questions";
 import { RunAnswer } from "@/components/workflows/runs/run-answer";
 import { outcomeLabels } from "@/components/workflows/logs/outcome-labels";
@@ -48,6 +49,12 @@ import { StepLogs } from "@/components/workflows/logs/step-logs";
 import { SetAsideSteps } from "@/components/workflows/runs/set-aside-steps";
 import { RunFiles } from "@/components/workflows/runs/run-files";
 import { MediaOperationStatus } from "@/components/workflows/runs/media-operation-status";
+import {
+  RunIdentity,
+  RunRetryReference,
+  RunSource,
+  shortRunId,
+} from "@/components/workflows/runs/run-reference";
 import { RunRetryButton } from "@/components/workflows/runs/run-retry-button";
 import { ReplyExpectationControl } from "@/components/workflows/runs/reply-expectation-control";
 import { StepAttentionDialog } from "@/components/workflows/runs/step-attention-dialog";
@@ -81,7 +88,6 @@ import {
   type NodeInstance,
   nodeDisplayName,
   type WorkflowNodeRunRead,
-  shortNodeId,
 } from "@/lib/workflows/types";
 import { Perm } from "@/types/permissions";
 import { useWorkflowEditorStore } from "@/stores";
@@ -128,6 +134,9 @@ export default function WorkflowRunPage({ params }: PageProps) {
     retry,
     resolveStep,
   } = useWorkflowRun(runId);
+  const { causing: legacyCause } = useCausingRun(
+    run?.causing_run === undefined ? (run?.causation_run_id ?? null) : null,
+  );
   const [resolving, setResolving] = useState<string | null>(null);
   const { can } = usePermissions();
   const inspectNode = useWorkflowEditorStore((state) => state.editNode);
@@ -218,7 +227,11 @@ export default function WorkflowRunPage({ params }: PageProps) {
 
   // The typed `WorkflowError` the run recorded - its own words, never an exception's.
   const problem = run.error;
-  const title = t("runTitle", { id: shortNodeId(run.id) });
+  const title = t("runTitle", { id: shortRunId(run.id) });
+  const source =
+    run.causing_run === undefined && legacyCause !== null
+      ? { run_id: legacyCause.id, workflow_id: legacyCause.workflow_id }
+      : run.causing_run;
   // An action call is inspected under its script in that loop iteration. It is not a canvas step.
   const stepKey = (row: WorkflowNodeRunRead) =>
     [row.node_instance_id, ...iterationOf(row)].join("/");
@@ -283,6 +296,9 @@ export default function WorkflowRunPage({ params }: PageProps) {
         badges={
           <>
             <WorkflowRunStatusBadge status={run.status} />
+            <span data-tour="workflow-run-id" className="inline-flex">
+              <RunIdentity runId={run.id} />
+            </span>
             {run.started_at && (
               <span className="text-muted-foreground text-xs">
                 {formatDateTime(run.started_at, locale)}
@@ -343,11 +359,19 @@ export default function WorkflowRunPage({ params }: PageProps) {
         }
       />
 
+      <div className="text-muted-foreground flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
+        <p>
+          <RunSource run={run} reference={source} describeTrigger />
+        </p>
+        {run.retry_of_run_id !== null && run.causation_run_id !== null && (
+          <p>
+            <RunRetryReference workflowId={id} runId={run.retry_of_run_id} />
+          </p>
+        )}
+      </div>
+
       {run.mode === "test" && (
-        <p
-          className="bg-muted/40 text-muted-foreground shrink-0 rounded-lg border px-4 py-3 text-sm"
-          role="note"
-        >
+        <p className="text-muted-foreground shrink-0 text-sm" role="note">
           {t(
             run.status === "succeeded" &&
               graph !== null &&
@@ -405,22 +429,6 @@ export default function WorkflowRunPage({ params }: PageProps) {
         ))}
       </dl>
 
-      {run.retry_of_run_id !== null && (
-        <p className="text-muted-foreground text-sm">
-          {t("runRetryOf")}{" "}
-          <Link
-            className="text-foreground underline underline-offset-4"
-            href={ROUTES.WORKFLOW_RUN_DETAIL(id, run.retry_of_run_id)}
-          >
-            {t("runTitle", { id: shortNodeId(run.retry_of_run_id) })}
-          </Link>
-        </p>
-      )}
-
-      {run.causation_run_id !== null && (
-        <CausedBy runId={run.causation_run_id} triggeredBy={run.triggered_by} />
-      )}
-
       {problem && (
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
@@ -430,11 +438,14 @@ export default function WorkflowRunPage({ params }: PageProps) {
       )}
 
       {live && nodes.some((node) => node.status === "waiting") && (
-        <WorkflowRunQuestions runId={run.id} />
+        <>
+          <WorkflowRunApprovals runId={run.id} nodes={nodes} />
+          <WorkflowRunQuestions runId={run.id} linkable />
+        </>
       )}
 
       <div className={WORKFLOW_RUN_PANELS}>
-        <div className="border-border bg-card min-h-[28rem] overflow-hidden rounded-xl border lg:min-h-0">
+        <div className="border-border bg-card min-h-72 overflow-hidden rounded-xl border sm:min-h-[28rem] lg:min-h-0">
           {graph === null ? (
             <Skeleton className="h-full w-full" />
           ) : (
@@ -448,9 +459,11 @@ export default function WorkflowRunPage({ params }: PageProps) {
         </div>
         {/* Size containment: a long step list scrolls in its tab rather than
             growing the row, and the canvas beside it with it. */}
+        {/* On a phone the whole flow fits the canvas as small chips, so the steps,
+            their times and states come first and the graph is the overview below. */}
         <Tabs
           defaultValue="steps"
-          className="bg-card flex min-h-0 flex-col overflow-hidden rounded-xl border lg:[contain:size]"
+          className="bg-card flex min-h-0 flex-col overflow-hidden rounded-xl border max-sm:order-first lg:[contain:size]"
         >
           <div className="shrink-0 border-b px-3 pt-3">
             <TabsList>
@@ -494,6 +507,15 @@ export default function WorkflowRunPage({ params }: PageProps) {
                       <span className="text-muted-foreground mt-1 block text-xs tabular-nums">
                         {formatRunDuration(node.started_at, node.ended_at, locale)}
                       </span>
+                      {node.status === "waiting" &&
+                        (node.waiting_reason === "approval" ||
+                          node.waiting_reason === "question") && (
+                          <span className="text-warning mt-1 block text-xs">
+                            {node.waiting_reason === "approval"
+                              ? t("runStepWaitingApproval")
+                              : t("runStepWaitingQuestion")}
+                          </span>
+                        )}
                     </span>
                     <NodeRunStatusLabel
                       status={
@@ -619,29 +641,6 @@ export default function WorkflowRunPage({ params }: PageProps) {
   );
 }
 
-/** What started this run, linked where the viewer may open it. */
-function CausedBy({ runId, triggeredBy }: { runId: string; triggeredBy: string }) {
-  const t = useTranslations("pages.workflows");
-  const { causing, refused } = useCausingRun(runId);
-  const cause =
-    triggeredBy === "workflow_call" || triggeredBy === "workflow_failed" ? triggeredBy : "other";
-  return (
-    <p className="text-muted-foreground text-sm">
-      {t(`runCausedBy.${cause}`)}{" "}
-      {causing !== null ? (
-        <Link
-          className="text-foreground underline underline-offset-4"
-          href={ROUTES.WORKFLOW_RUN_DETAIL(causing.workflow_id, causing.id)}
-        >
-          {t("runTitle", { id: shortNodeId(causing.id) })}
-        </Link>
-      ) : (
-        refused && t("runCausedByHidden")
-      )}
-    </p>
-  );
-}
-
 /** For a child call, use the action and resource pins from this run's graph, not today's draft. */
 function runStepInstance(
   parent: NodeInstance | undefined,
@@ -683,7 +682,7 @@ function CalledRun({
       className="text-xs underline underline-offset-4"
       href={ROUTES.WORKFLOW_RUN_DETAIL(workflowId, called)}
     >
-      {t("runOpenCalled", { id: shortNodeId(called) })}
+      {t("runOpenCalled", { id: shortRunId(called) })}
     </Link>
   );
 }

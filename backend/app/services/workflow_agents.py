@@ -13,6 +13,7 @@ against the access of whoever the run acts as. An unchanged spec reuses its
 version, so a step that runs a thousand times publishes once.
 """
 
+from hashlib import sha256
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -99,9 +100,8 @@ class WorkflowAgentService:
         return await agent_repo.create(
             self.db,
             organization_id=ctx.organization_id,
-            # Unique per workflow and step, and never a catalog agent's: no catalog
-            # slug starts with a workflow's id.
-            slug=f"wf-{workflow_id.hex[:12]}-{node_id.hex[:12]}",
+            # Derive from both full IDs; the prefix keeps it out of the catalog.
+            slug=f"wf-{sha256(workflow_id.bytes + node_id.bytes).hexdigest()[:48]}",
             name=spec.name,
             description=spec.description,
             draft_spec=_frozen(spec),

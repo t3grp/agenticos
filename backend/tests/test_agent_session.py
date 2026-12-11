@@ -95,6 +95,7 @@ from app.agents.computer_on_use import ComputerAccessRequest
 from app.agents.connect_on_use import ConnectionRequest
 from app.agents.deps import AgentDeps
 from app.agents.loop_guard import ToolLoopStopped
+from app.agents.pass_turn import MAX_HANDOVERS, Participant, PassTurn
 from app.agents.spec import AgentSpec
 from app.agents.steering import SteeringInbox
 from app.agents.subagent_events import (
@@ -135,6 +136,7 @@ from app.services.agent_runner import (
 )
 from app.services.agent_session import AgentSession, _wire_text
 from app.services.chat_timeline import TurnTimeline
+from app.services.conversation_mentions import MentionDelivery
 from app.services.mentions import ResolvedMentions
 from app.services.message_history import build_message_history
 from app.services.run_stream import RunFrames
@@ -153,6 +155,34 @@ def public_cost_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         "app.services.agent_session.ChatCostVisibilityService.visible_for_user",
         AsyncMock(return_value=True),
     )
+
+
+@pytest.fixture(autouse=True)
+def one_agent_per_chat(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """These tests are about one agent's turn; who else takes part is tested apart.
+
+    Every named agent is admitted, and nobody else takes part, so no turn is
+    offered `pass_turn` unless a test says otherwise.
+    """
+    service = MagicMock()
+    service.admit = AsyncMock(
+        side_effect=lambda **kwargs: [
+            SimpleNamespace(
+                id=agent_id,
+                name=f"Agent {str(agent_id)[:4]}",
+                slug=f"agent-{str(agent_id)[:4]}",
+                description=None,
+                has_avatar=False,
+                avatar_color=None,
+            )
+            for agent_id in dict.fromkeys(kwargs["agent_ids"])
+        ]
+    )
+    service.others = AsyncMock(return_value=[])
+    monkeypatch.setattr(
+        "app.services.agent_session.ChatParticipantService", MagicMock(return_value=service)
+    )
+    return service
 
 
 def _session() -> AgentSession:
@@ -286,7 +316,7 @@ def _chat(
     # service rather than the repository under it.
     conversations = MagicMock()
     conversations.model_history = AsyncMock(
-        side_effect=lambda conversation_id, *, limit, exclude_message_id=None: (
+        side_effect=lambda conversation_id, *, limit, exclude_message_id=None, **_: (
             build_message_history(
                 [
                     {
@@ -373,20 +403,90 @@ async def _wait(event: asyncio.Event) -> None:
         await event.wait()
 
 
+@contextmanager
+def _membership(role: str | None) -> Iterator[AsyncMock]:
+    """The socket's membership as `_chat_context` reads it; `None` is one that was removed."""
+
+    @asynccontextmanager
+    async def db_context() -> AsyncIterator[MagicMock]:
+        yield MagicMock()
+
+    member = AsyncMock(return_value=None if role is None else SimpleNamespace(role=role))
+    with (
+        patch("app.services.agent_session.get_db_context", db_context),
+        patch("app.services.agent_session.member_repo.get", member),
+    ):
+        yield member
+
+
 class TestFramesWithoutAnAgent:
-    async def test_a_frame_naming_no_agent_is_refused_before_anything_is_persisted(self):
+    @pytest.mark.parametrize(
+        "role, advice",
+        [
+            # Whoever can publish is sent to Agents - never to "the Builder", a
+            # word the console does not use for a place.
+            (OrgRoleName.OWNER, "publish one under Agents first"),
+            (OrgRoleName.BUILDER, "publish one under Agents first"),
+            # Whoever cannot is sent to somebody who can, not to a page that
+            # refuses them.
+            (OrgRoleName.MEMBER, "ask your administrator to share one with you"),
+            (OrgRoleName.OPERATOR, "ask your administrator to share one with you"),
+        ],
+    )
+    async def test_a_frame_naming_no_agent_is_refused_before_anything_is_persisted(
+        self, role, advice
+    ):
         """There is no assistant to fall back to, and a message nothing will
         answer does not belong in the transcript."""
         session = _session()
 
-        with patch("app.services.agent_session.persist_user_turn", new=AsyncMock()) as persist:
+        with (
+            _membership(role),
+            patch("app.services.agent_session.persist_user_turn", new=AsyncMock()) as persist,
+        ):
             await session.process_message({"message": "hello"})
 
         events = _sent_events(session)
         assert len(events) == 1
         event_type, data = events[0]
         assert event_type == "error"
-        assert "Pick an agent" in data["message"]
+        assert data["message"].startswith("Pick an agent to chat with.")
+        assert advice in data["message"]
+        assert "Builder" not in data["message"]
+        persist.assert_not_called()
+
+    async def test_a_removed_member_is_told_that_rather_than_which_agent_to_pick(self):
+        session = _session()
+
+        with (
+            _membership(None),
+            patch("app.services.agent_session.persist_user_turn", new=AsyncMock()) as persist,
+        ):
+            await session.process_message({"message": "hello"})
+
+        assert _sent_events(session) == [
+            ("error", {"message": "You are no longer a member of this organization"})
+        ]
+        persist.assert_not_called()
+
+    async def test_the_membership_the_setup_path_read_words_the_refusal(self):
+        """No setup candidate and no agent: the membership is not read twice."""
+        session = _session()
+
+        with (
+            _membership(OrgRoleName.MEMBER) as member,
+            patch(
+                "app.services.agent_session.ShippedAgentService.setup_candidate",
+                AsyncMock(return_value=None),
+            ),
+            patch("app.services.agent_session.persist_user_turn", new=AsyncMock()) as persist,
+        ):
+            await session.process_message({"message": "hello", "allow_setup_reply": True})
+
+        assert member.await_count == 1
+        [(event_type, data)] = _sent_events(session)
+        assert event_type == "error"
+        assert "ask your administrator" in data["message"]
         persist.assert_not_called()
 
     async def test_a_frame_naming_something_that_is_not_an_agent_id_is_refused(self):
@@ -1030,13 +1130,15 @@ class TestATurnThatFinished:
             budget_usd=Decimal("20.00"),
         )
 
-        with _chat(AsyncMock(return_value=_finished_turn(usage=report))):
+        turn = _finished_turn(usage=report)
+        with _chat(AsyncMock(return_value=turn)):
             await session.process_message(_message())
 
         assert _sent_events(session)[-1] == (
             "complete",
             {
                 "conversation_id": _CONVERSATION,
+                "run_id": str(turn.run_id),
                 "usage": {
                     "input_tokens": 1200,
                     "output_tokens": 340,
@@ -1046,6 +1148,7 @@ class TestATurnThatFinished:
                     # Beside the figure, because without it the figure lies on a
                     # run that reached an unpriced model (#772).
                     "cost_is_partial": False,
+                    "partial_reason": None,
                     "budget_percent": 25,
                     "agent_budget_percent": None,
                     "sandbox": None,
@@ -1062,12 +1165,13 @@ class TestATurnThatFinished:
         draw, and the strip leaves the previous turn's number alone for `None`."""
         session = _session()
 
-        with _chat(AsyncMock(return_value=_finished_turn(usage=None))):
+        turn = _finished_turn(usage=None)
+        with _chat(AsyncMock(return_value=turn)):
             await session.process_message(_message())
 
         assert _sent_events(session)[-1] == (
             "complete",
-            {"conversation_id": _CONVERSATION, "usage": None},
+            {"conversation_id": _CONVERSATION, "run_id": str(turn.run_id), "usage": None},
         )
 
     async def test_a_turn_whose_conversation_was_never_persisted_still_ends(self):
@@ -1081,11 +1185,15 @@ class TestATurnThatFinished:
         up here as a `message_saved` pointing at `null`."""
         session = _session()
 
-        with _chat(AsyncMock(return_value=_finished_turn()), conversation=None):
+        turn = _finished_turn()
+        with _chat(AsyncMock(return_value=turn), conversation=None):
             await session.process_message(_message())
 
         assert _frame_types(session) == ["user_prompt", "complete"]
-        assert _sent_events(session)[-1] == ("complete", {"conversation_id": None, "usage": None})
+        assert _sent_events(session)[-1] == (
+            "complete",
+            {"conversation_id": None, "run_id": str(turn.run_id), "usage": None},
+        )
 
     @pytest.mark.parametrize("parked", [False, True])
     async def test_an_unsaved_answer_warns_the_reader_before_the_turn_completes(
@@ -1270,6 +1378,7 @@ class TestATurnThatFinished:
             "tool_approval_required",
             "complete",
         ]
+        assert _sent_events(session)[-1][1]["run_id"] is None
         assert _sent_events(session)[2] == (
             "tool_approval_required",
             {
@@ -1414,7 +1523,7 @@ class TestATurnThatFinished:
             ) as agent_run:
                 await kwargs["stream"](agent_run)
             assert agent_run.result is not None
-            status, _, _, paused = _classify_output(agent_run.result, parked={})
+            status, _, _, paused = _classify_output(agent_run.result, parked={}, live=None)
             assert status is RunStatus.AWAITING_ANSWER
             assert paused is not None and tuple(paused.questions) == turn.questions
             return turn
@@ -1584,7 +1693,8 @@ class TestATurnThatDidNotFinish:
         session = _session()
         order: list[str] = []
 
-        async def ended(_turn: Any) -> None:
+        async def ended(_turn: Any, *, run_id: str | None) -> None:
+            assert run_id is None
             order.append("end")
 
         async def kept(*_args: Any, **_kwargs: Any) -> None:
@@ -2259,6 +2369,25 @@ class TestAskingTheUser:
 class TestAskingForTheComputer:
     """The pause `request_computer_access` puts in a run while the person picks a folder."""
 
+    async def test_leaving_a_chat_skips_an_unanswered_computer_request(self) -> None:
+        session = _session()
+        session._live = _CONVERSATION
+        asked = _next_frame(session)
+        waiting = asyncio.create_task(session._request_computer_access(self._ASK))
+
+        try:
+            await _wait(asked)
+            with patch.object(session, "_leave_room", new=AsyncMock()):
+                await session._attach(None)
+
+            assert await asyncio.wait_for(waiting, timeout=1) is False
+            assert session._computer_future is None
+        finally:
+            if not waiting.done():
+                waiting.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await waiting
+
     _ASK = ComputerAccessRequest(reason="Read the project's README")
 
     async def test_granting_releases_the_run_that_asked(self):
@@ -2407,6 +2536,60 @@ class TestConnectingAnAccount:
         await session.handle_frame({"type": "connect_account_response", "connected": True})
 
         assert await waiting is False
+
+    async def test_leaving_a_chat_skips_an_unanswered_connection(self) -> None:
+        session = _session()
+        session._live = _CONVERSATION
+        asked = _next_frame(session)
+        waiting = asyncio.create_task(session._request_connection(self._NOTION))
+
+        try:
+            await _wait(asked)
+            future = session._connect_future
+            assert future is not None
+
+            session._detach_questions_when_leaving(_CONVERSATION)
+            assert not future.done()
+            with patch.object(session, "_leave_room", new=AsyncMock()):
+                await session._attach(None)
+
+            assert future.done()
+            assert await waiting is False
+            assert session._connect_future is None
+        finally:
+            if not waiting.done():
+                waiting.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await waiting
+
+    @pytest.mark.parametrize("closed", [True, False], ids=["closed", "detached"])
+    async def test_an_unavailable_writer_is_not_asked_to_connect(self, closed: bool) -> None:
+        session = _session()
+        session._live = _CONVERSATION
+        if closed:
+            session._closed = True
+        else:
+            session._detach_questions_when_leaving(None)
+
+        with patch.object(session, "_emit", wraps=session._emit) as emit:
+            connected = await asyncio.wait_for(session._request_connection(self._NOTION), timeout=1)
+
+        assert connected is False
+        emit.assert_not_awaited()
+        assert session._connect_future is None
+
+    async def test_a_connection_card_that_cannot_be_delivered_is_skipped(self) -> None:
+        session = _session()
+        session._live = _CONVERSATION
+
+        with patch.object(session, "_emit", new=AsyncMock(return_value=False)) as emit:
+            connected = await asyncio.wait_for(session._request_connection(self._NOTION), timeout=1)
+
+        assert connected is False
+        emit.assert_awaited_once_with(
+            "connect_account", {"catalog_key": "notion", "name": "Notion", "gap": "not_connected"}
+        )
+        assert session._connect_future is None
 
     async def test_a_revoked_session_cannot_release_the_run(self):
         websocket = MagicMock()
@@ -3581,6 +3764,7 @@ class _Turn:
         self.finished.append(
             (kwargs["status"], ledger.total_usd, ledger.input_tokens, ledger.output_tokens)
         )
+        prepared.run.status = kwargs["status"].value
         return MagicMock()
 
     def _prepared(self, agent: PydanticAgent[Any, Any]) -> PreparedRun:
@@ -3606,6 +3790,11 @@ class _Turn:
         """Everything between the frame and the agent that needs a database."""
         with (
             patch("app.services.agent_session.persist_user_turn", new=AsyncMock()) as persist,
+            patch("app.services.agent_session.persist_assistant_turn", new=AsyncMock()),
+            patch(
+                "app.services.agent_session.agent_run_repo.get_run",
+                new=AsyncMock(return_value=self.prepared.run),
+            ),
             patch("app.services.agent_session.get_db_context") as db_context,
             patch("app.services.agent_chat.member_repo") as members,
             patch("app.services.agent_chat.AgentRunnerService") as runner_cls,
@@ -3631,6 +3820,7 @@ class _Turn:
             )
             runner_cls.return_value.prepare = AsyncMock(return_value=self.prepared)
             runner_cls.return_value.finish = self._finish
+            runner_cls.return_value.keep_plan = AsyncMock()
             conversations.return_value.model_history = AsyncMock(return_value=[])
             conversations.return_value.keep_summary = AsyncMock()
             conversations.return_value.keep_overhead = AsyncMock()
@@ -3693,7 +3883,14 @@ class TestStoppingATurnMidDelegation:
         assert session._turn_task is None
 
         assert _sent_events(session)[-2:] == [
-            ("complete", {"conversation_id": _CONVERSATION, "stopped": True}),
+            (
+                "complete",
+                {
+                    "conversation_id": _CONVERSATION,
+                    "run_id": str(turn.prepared.run.id),
+                    "stopped": True,
+                },
+            ),
             ("session_ready", {"conversation_id": _CONVERSATION}),
         ]
         assert [
@@ -3726,7 +3923,14 @@ class TestStoppingATurnMidDelegation:
 
         # The client is told the turn is over, or its composer never comes back.
         assert _sent_events(session)[-2:] == [
-            ("complete", {"conversation_id": _CONVERSATION, "stopped": True}),
+            (
+                "complete",
+                {
+                    "conversation_id": _CONVERSATION,
+                    "run_id": str(turn.prepared.run.id),
+                    "stopped": True,
+                },
+            ),
             ("session_ready", {"conversation_id": _CONVERSATION}),
         ]
 
@@ -4577,6 +4781,471 @@ class TestMentions:
         assert run.await_args.kwargs["user_input"] == "hi"
 
 
+class TestSeveralAgentsInOneChat:
+    """Agents brought into a chat with `@`, and the turn passed between them."""
+
+    async def test_an_agent_named_with_at_answers_instead_of_the_picked_one(
+        self, one_agent_per_chat: MagicMock
+    ):
+        session = _session()
+        finance = uuid4()
+        run = AsyncMock(return_value=_finished_turn())
+        frame = _message(
+            "what does Q4 look like?",
+            conversation_id=_CONVERSATION,
+            mentions=[{"kind": "participant", "id": str(finance)}],
+        )
+
+        with _chat(run) as chat:
+            await session.process_message(frame)
+
+        run.assert_awaited_once()
+        assert run.await_args.kwargs["agent_id"] == finance
+        assert one_agent_per_chat.admit.await_args.kwargs["agent_ids"] == [finance, finance]
+        assert chat.prompt.await_args.kwargs["participant_agent_ids"] == [finance]
+        (chip,) = chat.prompt.await_args.kwargs["mentions"]
+        assert (chip.kind, chip.id) == ("participant", str(finance))
+        # Bringing an agent in is not something the agent is told to use.
+        assert run.await_args.kwargs["user_input"] == "what does Q4 look like?"
+
+    async def test_participant_mentions_stay_with_tool_mentions(self) -> None:
+        session = _session()
+        finance = uuid4()
+        drive = Mentionable(kind="mcp", id="gdrive", name="Google Drive", detail="gdrive_*")
+        run = AsyncMock(return_value=_finished_turn())
+        frame = _message(
+            "find the brief",
+            mentions=[
+                {"kind": "participant", "id": str(finance)},
+                {"kind": "mcp", "id": "gdrive"},
+            ],
+        )
+
+        with _chat(run) as chat:
+            chat.runner.mentions = AsyncMock(
+                return_value=ResolvedMentions(mentions=[drive], note="Use Google Drive.")
+            )
+            await session.process_message(frame)
+
+        participant, tool = chat.prompt.await_args.kwargs["mentions"]
+        assert (participant.kind, participant.id) == ("participant", str(finance))
+        assert tool == drive
+        assert run.await_args.kwargs["agent_id"] == finance
+
+    async def test_explicit_recipients_all_answer_after_the_first_agent(self) -> None:
+        session = _session()
+        recipients = [uuid4() for _ in range(MAX_HANDOVERS + 2)]
+        run = AsyncMock(return_value=_finished_turn())
+        with _chat(run):
+            await session.process_message(
+                _message(
+                    mentions=[{"kind": "participant", "id": str(agent)} for agent in recipients],
+                )
+            )
+
+        assert [call.kwargs["agent_id"] for call in run.await_args_list] == recipients
+
+    async def test_every_agent_named_answers_in_turn(self):
+        session = _session()
+        finance, legal = uuid4(), uuid4()
+        run = AsyncMock(return_value=_finished_turn())
+        frame = _message(
+            "check the renewal",
+            mentions=[
+                {"kind": "participant", "id": str(finance)},
+                {"kind": "participant", "id": str(legal)},
+            ],
+            model_profile_id=str(uuid4()),
+        )
+
+        publish = AsyncMock()
+        with (
+            _chat(run, prompt_message_id=uuid4()),
+            patch(
+                "app.services.agent_session.live_turn.begin", AsyncMock(return_value=MagicMock())
+            ),
+            patch("app.services.agent_session.live_turn.publish", publish),
+            patch("app.services.agent_session.live_turn.end", AsyncMock()),
+        ):
+            await session.process_message(frame)
+
+        # Whoever else has the chat open sees the second answer announced too.
+        traced = [call.args[1] for call in publish.await_args_list]
+        assert traced.index("turn_prompt") < traced.index("turn_passed")
+        first, second = run.await_args_list
+        assert [first.kwargs["agent_id"], second.kwargs["agent_id"]] == [finance, legal]
+        # The second answers the thread as it stands, on its own model, with no
+        # prompt row of its own to link.
+        assert second.kwargs["user_input"].startswith("[The person's last message names you")
+        assert second.kwargs["prompt_message_id"] is None
+        assert second.kwargs["said"] is None
+        assert second.kwargs["model_profile_id"] is None
+        assert first.kwargs["model_profile_id"] is not None
+        passed = [data for kind, data in _sent_events(session) if kind == "turn_passed"]
+        assert passed == [
+            {
+                "conversation_id": _CONVERSATION,
+                "agent_id": str(legal),
+                "from_agent_id": None,
+                "note": "",
+            }
+        ]
+        assert _frame_types(session).count("complete") == 2
+
+    async def test_every_agent_named_is_given_the_files_of_the_message(self):
+        session = _session()
+        finance, legal = uuid4(), uuid4()
+        rows = [MagicMock()]
+        run = AsyncMock(return_value=_finished_turn())
+        frame = _message(
+            "what is wrong in this screenshot?",
+            mentions=[
+                {"kind": "participant", "id": str(finance)},
+                {"kind": "participant", "id": str(legal)},
+            ],
+            file_ids=["f1"],
+        )
+
+        with (
+            _chat(run, prompt_message_id=uuid4()),
+            patch(
+                "app.services.agent_session.load_turn_attachments",
+                new=AsyncMock(return_value=rows),
+            ),
+        ):
+            await session.process_message(frame)
+
+        first, second = run.await_args_list
+        assert second.kwargs["agent_id"] == legal
+        assert [first.kwargs["attachments"], second.kwargs["attachments"]] == [rows, rows]
+
+    async def test_an_agent_that_passes_the_turn_is_followed_by_the_one_it_named(
+        self, one_agent_per_chat: MagicMock
+    ):
+        session = _session()
+        legal = Participant(agent_id=uuid4(), name="Legal Reviewer", slug="legal-reviewer")
+        one_agent_per_chat.others.return_value = [legal]
+
+        async def answer(**kwargs: Any) -> ChatTurn:
+            passing: PassTurn | None = kwargs["pass_turn"]
+            if kwargs["agent_id"] != legal.agent_id:
+                assert passing is not None
+                await passing._pass("@legal-reviewer", "Check clause 4.")
+            return _finished_turn()
+
+        run = AsyncMock(side_effect=answer)
+        frame = _message("is this contract fine?")
+
+        with (
+            _chat(run),
+            patch(
+                "app.services.agent_session.agent_repo.get",
+                AsyncMock(return_value=SimpleNamespace(name="Finance Analyst")),
+            ),
+        ):
+            await session.process_message(frame)
+
+        first, second = run.await_args_list
+        assert second.kwargs["agent_id"] == legal.agent_id
+        assert second.kwargs["user_input"].startswith(
+            "[Finance Analyst passed the turn to you.]\nCheck clause 4."
+        )
+        passed = [data for kind, data in _sent_events(session) if kind == "turn_passed"]
+        assert passed[0]["from_agent_id"] == frame["agent_id"]
+        assert passed[0]["note"] == "Check clause 4."
+
+    async def test_a_named_agent_handed_the_turn_answers_the_message_once(
+        self, one_agent_per_chat: MagicMock
+    ):
+        session = _session()
+        finance, legal, writer = uuid4(), uuid4(), uuid4()
+        slug = f"agent-{str(legal)[:4]}"
+        one_agent_per_chat.others.return_value = [
+            Participant(agent_id=legal, name="Legal Reviewer", slug=slug)
+        ]
+
+        async def answer(**kwargs: Any) -> ChatTurn:
+            if kwargs["agent_id"] == finance:
+                await kwargs["pass_turn"]._pass(f"@{slug}", "Check clause 4.")
+            return _finished_turn()
+
+        run = AsyncMock(side_effect=answer)
+        frame = _message(
+            "check the renewal",
+            mentions=[
+                {"kind": "participant", "id": str(finance)},
+                {"kind": "participant", "id": str(legal)},
+                {"kind": "participant", "id": str(writer)},
+            ],
+        )
+
+        with (
+            _chat(run),
+            patch(
+                "app.services.agent_session.agent_repo.get",
+                AsyncMock(return_value=SimpleNamespace(name="Finance Analyst")),
+            ),
+        ):
+            await session.process_message(frame)
+
+        # Legal's turn came by the hand-over, so the queue of named agents moves
+        # on to the writer instead of running Legal again.
+        assert [call.kwargs["agent_id"] for call in run.await_args_list] == [
+            finance,
+            legal,
+            writer,
+        ]
+
+    async def test_each_answering_agent_clears_answers_by_its_own_guardrail(self):
+        session = _session()
+        finance, legal = uuid4(), uuid4()
+        seen: list[bool] = []
+
+        async def answer(**_kwargs: Any) -> ChatTurn:
+            seen.append(session._turn_redacts)
+            return _finished_turn()
+
+        run = AsyncMock(side_effect=answer)
+        frame = _message(
+            mentions=[
+                {"kind": "participant", "id": str(finance)},
+                {"kind": "participant", "id": str(legal)},
+            ]
+        )
+
+        with _chat(run) as chat:
+            chat.runner.turn_redacts_question_secrets.side_effect = lambda *, agent_id, **_: (
+                agent_id == legal
+            )
+            await session.process_message(frame)
+
+        assert seen == [False, True]
+
+    async def test_handovers_stop_after_the_limit(self, one_agent_per_chat: MagicMock):
+        session = _session()
+        one = Participant(agent_id=uuid4(), name="One", slug="one")
+        one_agent_per_chat.others.return_value = [one]
+
+        async def answer(**kwargs: Any) -> ChatTurn:
+            if kwargs["pass_turn"] is not None:
+                await kwargs["pass_turn"]._pass("One", "Again.")
+            return _finished_turn()
+
+        run = AsyncMock(side_effect=answer)
+
+        with (
+            _chat(run),
+            patch(
+                "app.services.agent_session.agent_repo.get",
+                AsyncMock(return_value=SimpleNamespace(name="Lead")),
+            ),
+        ):
+            await session.process_message(_message())
+
+        assert run.await_count == MAX_HANDOVERS + 1
+        # The last answer is not offered the tool at all.
+        assert run.await_args_list[-1].kwargs["pass_turn"] is None
+
+    async def test_a_turn_waiting_on_the_person_hands_nothing_on(self):
+        session = _session()
+        run = AsyncMock(return_value=_finished_turn(output="", parked=_parked_call()))
+        frame = _message(
+            mentions=[
+                {"kind": "participant", "id": str(uuid4())},
+                {"kind": "participant", "id": str(uuid4())},
+            ]
+        )
+
+        with _chat(run):
+            await session.process_message(frame)
+
+        run.assert_awaited_once()
+        assert "turn_passed" not in _frame_types(session)
+
+    async def test_a_failed_answer_hands_nothing_on(self):
+        session = _session()
+        run = AsyncMock(side_effect=RuntimeError("boom"))
+        frame = _message(
+            mentions=[
+                {"kind": "participant", "id": str(uuid4())},
+                {"kind": "participant", "id": str(uuid4())},
+            ]
+        )
+
+        with _chat(run):
+            await session.process_message(frame)
+
+        run.assert_awaited_once()
+
+    async def test_no_agent_is_offered_a_pass_when_it_is_alone_in_the_chat(self):
+        session = _session()
+        run = AsyncMock(return_value=_finished_turn())
+
+        with _chat(run):
+            await session.process_message(_message())
+
+        assert run.await_args.kwargs["pass_turn"] is None
+
+    async def test_a_test_run_cannot_bring_in_agents(self, one_agent_per_chat: MagicMock):
+        session = _session()
+        run = AsyncMock()
+        frame = _message(test=True, mentions=[{"kind": "participant", "id": str(uuid4())}])
+
+        with _chat(run) as chat:
+            await session.process_message(frame)
+
+        assert _frame_types(session) == ["error"]
+        chat.prompt.assert_not_awaited()
+        run.assert_not_awaited()
+        one_agent_per_chat.admit.assert_not_awaited()
+
+    async def test_a_test_run_is_not_offered_a_pass(self, one_agent_per_chat: MagicMock):
+        session = _session()
+        run = AsyncMock(return_value=_finished_turn())
+
+        with _chat(run):
+            await session.process_message(_message(test=True))
+
+        assert run.await_args.kwargs["pass_turn"] is None
+        one_agent_per_chat.admit.assert_not_awaited()
+        one_agent_per_chat.others.assert_not_awaited()
+
+    async def test_a_participant_that_is_not_an_agent_id_is_refused(self):
+        session = _session()
+        run = AsyncMock()
+
+        with _chat(run) as chat:
+            await session.process_message(
+                _message(mentions=[{"kind": "participant", "id": "finance"}])
+            )
+
+        assert _sent_events(session) == [("error", {"message": "That agent could not be found"})]
+        chat.prompt.assert_not_awaited()
+
+    async def test_a_prompt_without_participant_seats_starts_no_run(self) -> None:
+        session = _session()
+        run = AsyncMock()
+        chosen = uuid4()
+
+        with _chat(run) as chat:
+            chat.prompt.side_effect = BadRequestError(
+                message="This chat can have 6 agents at most."
+            )
+            await session.process_message(
+                _message(mentions=[{"kind": "participant", "id": str(chosen)}])
+            )
+
+        assert _frame_types(session) == ["error"]
+        assert chat.prompt.await_args.kwargs["participant_agent_ids"] == [chosen]
+        run.assert_not_awaited()
+
+
+class TestPeopleMentions:
+    """Teammates named with `@` (#3746): a note for them, told once the turn is written."""
+
+    def _people(self, delivery: MentionDelivery) -> tuple[MagicMock, Mentionable]:
+        tom = Mentionable(kind="member", id=str(uuid4()), name="Tom Teammate")
+        service = MagicMock()
+        service.people = AsyncMock(return_value=[tom])
+        service.deliver = AsyncMock(return_value=delivery)
+        return service, tom
+
+    @pytest.mark.security
+    @pytest.mark.parametrize("verified", [True, False, None], ids=["mfa", "password", "revoked"])
+    async def test_share_uses_the_sockets_verified_session(self, verified: bool | None) -> None:
+        session = _session()
+        session._auth_token = "test-session"
+        service, tom = self._people(MentionDelivery(told=[], unreached=[]))
+        auth = AsyncMock(return_value=(session.user, verified))
+        if verified is None:
+            auth.side_effect = AuthenticationError(message="Session ended")
+        with (
+            _chat(AsyncMock(return_value=_finished_turn()), prompt_message_id=uuid4()),
+            patch("app.services.agent_session.authenticate_socket_session", auth),
+            patch("app.services.agent_session.ConversationMentionService", return_value=service),
+        ):
+            await session.process_message(
+                _message(
+                    "@Tom Teammate", mentions=[{"kind": "member", "id": tom.id, "share": "view"}]
+                )
+            )
+
+        assert auth.await_args.args[1] == "test-session"
+        assert auth.await_args.kwargs == {"allow_expired": True}
+        if verified is None:
+            service.deliver.assert_not_awaited()
+        else:
+            assert service.deliver.await_args.kwargs["mfa_verified"] is verified
+
+    async def test_a_person_is_shown_told_and_kept_from_the_model(self):
+        session = _session()
+        service, tom = self._people(MentionDelivery(told=[uuid4()], unreached=[]))
+        drive = Mentionable(kind="mcp", id="gdrive", name="Google Drive")
+        run = AsyncMock(return_value=_finished_turn())
+        saved = uuid4()
+        frame = _message(
+            "@Tom Teammate check the brief",
+            mentions=[
+                {"kind": "member", "id": tom.id, "share": "view"},
+                {"kind": "mcp", "id": "gdrive"},
+            ],
+        )
+
+        with (
+            _chat(run, prompt_message_id=saved) as chat,
+            patch("app.services.agent_session.ConversationMentionService", return_value=service),
+        ):
+            chat.runner.mentions = AsyncMock(
+                return_value=ResolvedMentions(mentions=[drive], note=None)
+            )
+            await session.process_message(frame)
+
+        # Only the agent's own mentions are resolved against the agent.
+        assert [ref.kind for ref in chat.runner.mentions.await_args.kwargs["refs"]] == ["mcp"]
+        assert chat.prompt.await_args.kwargs["mentions"] == [drive, tom]
+        delivered = service.deliver.await_args.kwargs
+        assert delivered["message_id"] == saved
+        assert delivered["conversation_id"] == UUID(_CONVERSATION)
+        assert [(ref.id, ref.share) for ref in delivered["refs"]] == [(tom.id, "view")]
+        assert run.await_args.kwargs["user_input"] == "@Tom Teammate check the brief"
+        assert "mentions_unreached" not in _frame_types(session)
+
+    async def test_the_author_hears_who_could_not_be_told(self):
+        session = _session()
+        session._auth_token = "test-session"
+        service, tom = self._people(MentionDelivery(told=[], unreached=["Tom Teammate"]))
+        run = AsyncMock(return_value=_finished_turn())
+
+        with (
+            _chat(run, prompt_message_id=uuid4()),
+            patch(
+                "app.services.agent_session.authenticate_socket_session", new_callable=AsyncMock
+            ) as auth,
+            patch("app.services.agent_session.ConversationMentionService", return_value=service),
+        ):
+            await session.process_message(
+                _message("@Tom Teammate", mentions=[{"kind": "member", "id": tom.id}])
+            )
+
+        assert ("mentions_unreached", {"names": ["Tom Teammate"]}) in _sent_events(session)
+        auth.assert_not_awaited()
+        run.assert_awaited_once()
+
+    async def test_a_turn_that_was_not_saved_tells_nobody(self):
+        session = _session()
+        service, tom = self._people(MentionDelivery(told=[], unreached=[]))
+
+        with (
+            _chat(AsyncMock(return_value=_finished_turn()), prompt_message_id=None),
+            patch("app.services.agent_session.ConversationMentionService", return_value=service),
+        ):
+            await session.process_message(
+                _message("@Tom Teammate", mentions=[{"kind": "member", "id": tom.id}])
+            )
+
+        service.deliver.assert_not_awaited()
+
+
 class TestVisualReports:
     """How a drawing rendered in this tab reaches the `draw` call waiting on it (#2171)."""
 
@@ -4810,7 +5479,7 @@ class TestStarterSetupReply:
             patch("app.services.agent_session.persist_assistant_turn", AsyncMock()) as persist,
             pytest.raises(RuntimeError, match="requires a persisted conversation"),
         ):
-            await session._reply_with_model_setup(uuid4(), "Architect")
+            await session._reply_with_model_setup(uuid4(), "Architect", connects=False)
         persist.assert_not_awaited()
         assert [kind for kind, _ in _sent_events(session)] == ["model_setup_required"]
 
@@ -4848,6 +5517,7 @@ class TestStarterSetupReply:
             ("nl", "Hallo"),
             ("pt", "Olá"),
             ("uk", "Вітаю!"),
+            ("vi", "Chào bạn"),
             ("es", "Hi"),
         ],
     )
@@ -4878,7 +5548,13 @@ class TestStarterSetupReply:
             patch.object(session, "_chat_context", AsyncMock(return_value=ctx)),
             patch(
                 "app.services.agent_session.ShippedAgentService.setup_candidate",
-                AsyncMock(return_value=SimpleNamespace(id=agent_id, name="Architect")),
+                AsyncMock(
+                    return_value=SimpleNamespace(
+                        id=agent_id,
+                        name="Architect",
+                        shipped_template={"key": "general/platform-assistant"},
+                    )
+                ),
             ),
             patch(
                 "app.services.agent_session.persist_user_turn", AsyncMock(return_value=prompt)
@@ -4914,6 +5590,79 @@ class TestStarterSetupReply:
         assert "Architect" in events[2][1]["text"]
         if saved is None:
             assert events[3][1]["code"] == "message_save_failed"
+
+    @pytest.mark.parametrize(
+        "role, template, connects",
+        [
+            (OrgRoleName.OWNER, "general/agenticos", True),
+            (OrgRoleName.OWNER, "general/platform-assistant", True),
+            (OrgRoleName.BUILDER, "general/agenticos", True),
+            # The Architect's model is the organization's assistant's: a Builder
+            # cannot change it, so is sent to an administrator like a Member.
+            (OrgRoleName.BUILDER, "general/platform-assistant", False),
+            (OrgRoleName.MEMBER, "general/agenticos", False),
+            (OrgRoleName.OPERATOR, "general/agenticos", False),
+        ],
+    )
+    async def test_the_setup_reply_is_worded_by_what_the_person_can_connect(
+        self, role, template, connects
+    ):
+        """The card under the reply offers the same: the ways to connect, or the administrator."""
+        session = _session()
+        session.user.locale = "en"
+        session.organization_id = uuid4()
+        ctx = AuthContext(
+            user_id=session.user.id, organization_id=session.organization_id, role=role
+        )
+        agent = SimpleNamespace(id=uuid4(), name="AgenticOS", shipped_template={"key": template})
+        prompt = SimpleNamespace(conversation_id=str(uuid4()), newly_created=False, message_id=None)
+
+        @contextlib.asynccontextmanager
+        async def db_context():
+            yield MagicMock()
+
+        with (
+            patch("app.services.agent_session.get_db_context", db_context),
+            patch.object(session, "_chat_context", AsyncMock(return_value=ctx)),
+            patch(
+                "app.services.onboarding.organization_repo.get_by_id",
+                AsyncMock(return_value=None),
+            ),
+            patch(
+                "app.services.agent_session.ShippedAgentService.setup_candidate",
+                AsyncMock(return_value=agent),
+            ),
+            patch("app.services.agent_session.persist_user_turn", AsyncMock(return_value=prompt)),
+            patch(
+                "app.services.agent_session.persist_assistant_turn", AsyncMock(return_value="m1")
+            ) as reply,
+            patch("app.services.agent_session.ChatAgentRunner.refuse_system_agent", AsyncMock()),
+        ):
+            await session.process_message({"message": "hello", "allow_setup_reply": True})
+
+        text = reply.await_args.args[1]
+        if connects:
+            assert "Connect one in one of the ways below" in text
+            assert "administrator" not in text
+        else:
+            assert "Your workspace administrator can connect one for the team" in text
+            assert "Connect one" not in text
+        # Neither asks for a provider key or to publish, nor names the Builder.
+        for word in ("provider key", "publish", "Builder"):
+            assert word not in text
+
+    @pytest.mark.parametrize("connects", [True, False])
+    async def test_every_language_has_both_setup_replies_naming_the_agent(self, connects):
+        replies = (
+            agent_session_module._SETUP_REPLY_CONNECT
+            if connects
+            else agent_session_module._SETUP_REPLY_ASK_ADMIN
+        )
+        assert set(agent_session_module._SETUP_REPLY_CONNECT) == set(
+            agent_session_module._SETUP_REPLY_ASK_ADMIN
+        )
+        for text in replies.values():
+            assert "Ada" in text.format(name="Ada")
 
 
 @pytest.mark.security
@@ -4967,10 +5716,14 @@ async def test_a_live_prompt_rechecks_write_access_before_applying_the_answer():
 
 
 @pytest.mark.parametrize("accepted", [True, False])
-async def test_explicit_model_bypasses_setup_only_for_trusted_starter(accepted: bool) -> None:
+@pytest.mark.parametrize("has_default", [True, False])
+async def test_explicit_model_bypasses_setup_only_for_trusted_starter(
+    accepted: bool, has_default: bool
+) -> None:
     session = _session()
     session.organization_id = uuid4()
     agent_id, profile_id = uuid4(), uuid4()
+    default_profile_id = uuid4() if has_default else None
     ctx = AuthContext(
         user_id=session.user.id, organization_id=session.organization_id, role=OrgRoleName.MEMBER
     )
@@ -4983,6 +5736,10 @@ async def test_explicit_model_bypasses_setup_only_for_trusted_starter(accepted: 
             AsyncMock(return_value=SimpleNamespace(id=agent_id, name="AgenticOS")),
         ),
         patch(
+            "app.services.agent_session.OnboardingService.member_chat_model",
+            AsyncMock(return_value=default_profile_id),
+        ),
+        patch(
             "app.services.agent_session.AgentRegistryService.publish_starter_for_model",
             AsyncMock(return_value=accepted),
         ) as bootstrap,
@@ -4992,10 +5749,10 @@ async def test_explicit_model_bypasses_setup_only_for_trusted_starter(accepted: 
                 agent_id=str(agent_id), model_profile_id=str(profile_id), allow_setup_reply=True
             )
         )
-    bootstrap.assert_awaited_once_with(ctx, agent_id, profile_id)
+    bootstrap.assert_awaited_once_with(ctx, agent_id, default_profile_id or profile_id)
     if accepted:
         run.assert_awaited_once()
-        assert run.call_args.kwargs["model_profile_id"] == profile_id
+        assert run.call_args.kwargs["model_profile_id"] == (default_profile_id or profile_id)
         assert "model_setup_required" not in _frame_types(session)
         assert "complete" in _frame_types(session)
     else:

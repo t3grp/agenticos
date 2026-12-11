@@ -51,6 +51,7 @@ from app.agents.ephemeral_media import dump_messages
 from app.agents.factory import AgentOutput, answer_text, redacts_question_secrets
 from app.agents.failures import first_leaf, run_failure_summary
 from app.agents.loop_guard import ToolLoopStopped
+from app.agents.pass_turn import PassTurn
 from app.agents.runtime_questions import RuntimeQuestionsCallback
 from app.agents.steering import SteeringInbox
 from app.agents.subagent_events import SubagentEventSink
@@ -61,13 +62,13 @@ from app.core.exceptions import AuthorizationError, BadRequestError, RunFailedEr
 from app.core.field_errors import field_problems
 from app.core.permissions import AuthContext, Perm
 from app.core.redaction import scrubbed
-from app.db.models.agent_run import RunStatus, RunSurface
+from app.db.models.agent_run import PartialReason, RunStatus, RunSurface
 from app.db.models.chat_file import ChatFile
 from app.db.models.organization import Organization
 from app.db.models.user import User
 from app.repositories import conversation_repo, member_repo
 from app.schemas.conversation import ChatPageContext, HistoryCheckpointFrontier, HistoryProvenance
-from app.schemas.mention import MentionRef
+from app.schemas.mention import MentionRef, MentionRequest
 from app.schemas.project_context import ProjectExecutionTarget
 from app.services import change_feed
 from app.services.agent_runner import (
@@ -78,6 +79,7 @@ from app.services.agent_runner import (
     PreparedRun,
     _classify_output,
     _outcome,
+    _partial_reason,
     input_screen_for,
 )
 from app.services.attachments import AttachmentRouter
@@ -235,10 +237,10 @@ def requested_local(frame: Mapping[str, Any]) -> LocalTarget | None:
 MAX_MENTIONS = 10
 """More than a person points at in one message; a frame past it is malformed."""
 
-_MENTIONS = TypeAdapter(list[MentionRef])
+_MENTIONS = TypeAdapter(list[MentionRequest])
 
 
-def requested_mentions(frame: Mapping[str, Any]) -> list[MentionRef]:
+def requested_mentions(frame: Mapping[str, Any]) -> list[MentionRequest]:
     """What the person pointed the agent at with `@`, as the frame names it (#2189).
 
     Only the shape is checked here; whether each one could have been picked is
@@ -262,6 +264,11 @@ def requested_mentions(frame: Mapping[str, Any]) -> list[MentionRef]:
         raise BadRequestError(
             message=f"A message can point at {MAX_MENTIONS} things at most",
             details={"mentions": len(mentions)},
+        )
+    if any(mention.share is not None and mention.kind != "member" for mention in mentions):
+        raise BadRequestError(
+            message="Only a mentioned person can be given a share",
+            details={"mentions": "share"},
         )
     return mentions
 
@@ -581,6 +588,7 @@ class ChatAgentRunner:
         testing: Testing = Testing(test=False, draft=False),
         steering: SteeringInbox | None = None,
         visual_reports: VisualReports | None = None,
+        pass_turn: PassTurn | None = None,
     ) -> ChatTurn:
         """Run the named agent for this turn and record what it consumed.
 
@@ -642,6 +650,8 @@ class ChatAgentRunner:
                 model at its next request (#2087).
             visual_reports: Where the console reports how each drawing rendered,
                 so `draw` can tell the model what broke (#2171).
+            pass_turn: `pass_turn`, where other agents take part in the chat; it
+                records who answers next for the surface to run.
 
         Returns:
             The answer to show and persist, and the model that produced it. A
@@ -694,6 +704,7 @@ class ChatAgentRunner:
             person_time_zone=person_time_zone,
             draft=testing.draft,
             test=testing.test,
+            extra_toolsets=None if pass_turn is None else [pass_turn.toolset()],
         )
         # The approval channel was wired by `prepare`; these are the halves only a
         # live surface can provide. Without `ask_user`, an agent whose instructions
@@ -784,6 +795,7 @@ class ChatAgentRunner:
         status = RunStatus.FAILED
         error: str | None = None
         paused: PausedRunState | None = None
+        partial_reason: PartialReason | None = None
         budget_scope: BudgetScope | None = None
         budget: BudgetExceeded | None = None
         output = ""
@@ -852,7 +864,10 @@ class ChatAgentRunner:
                 if isinstance(message_history, ModelHistory)
                 else None,
                 history_provenance=prepared.history_provenance,
+                live=prepared.stash.live,
             )
+            if status is RunStatus.COMPLETED:
+                partial_reason = _partial_reason(result, prepared.stash.live)
             if paused is not None:
                 paused.tool_identities = dict(prepared.built.deps.tool_identities)
             finished_cleanly = True
@@ -917,6 +932,7 @@ class ChatAgentRunner:
                     paused_state=paused,
                     budget_scope=budget_scope,
                     budget=budget,
+                    partial_reason=partial_reason,
                 )
                 if prepared.run.status == RunStatus.FAILED.value:
                     status = RunStatus.FAILED
@@ -1012,7 +1028,7 @@ class ChatAgentRunner:
         user: User,
         organization_id: UUID,
         agent_id: UUID,
-        refs: list[MentionRef],
+        refs: Sequence[MentionRef],
         draft: bool = False,
     ) -> ResolvedMentions:
         """A turn's `@`-mentions, checked as the person typing - see `MentionService.resolve`."""

@@ -5,10 +5,10 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api-client";
-import { getErrorMessage } from "@/lib/api-error";
+import { fieldProblems, getErrorMessage } from "@/lib/api-error";
 import { qk } from "@/lib/query-keys";
 import { createRecord, deleteRecord, getRecord, updateRecord } from "@/lib/tables-api";
-import type { RecordCreate, RecordRead, RecordUpdate } from "@/types/tables";
+import type { RecordCreate, RecordLinkChange, RecordRead, RecordUpdate } from "@/types/tables";
 
 /** Whether a failed write lost to a stale `expected_revision` (409). */
 export function isRevisionConflict(error: unknown): boolean {
@@ -18,6 +18,15 @@ export function isRevisionConflict(error: unknown): boolean {
 /** Whether a failed read or write found no record: deleted meanwhile, or no longer reachable. */
 export function isRecordGone(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
+}
+
+/**
+ * What the server said about one column's value in a refused write, or null
+ * when it named no problem with that value.
+ */
+export function cellProblem(error: unknown, columnId: string): string | null {
+  const field = `values.${columnId}`;
+  return fieldProblems(error).find((problem) => problem.field === field)?.message ?? null;
 }
 
 /** Per record: the tail of its write chain, and the newest revision a write has been answered with. */
@@ -73,13 +82,12 @@ export function useRecordMutation(tableId: string) {
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),
   });
 
+  // A failed update is toasted by `commit`, which knows whether its caller
+  // shows a refused value beside the cell instead.
   const update = useMutation({
     mutationFn: ({ recordId, data }: { recordId: string; data: RecordUpdate }) =>
       updateRecord(tableId, recordId, data),
     onSuccess: () => invalidate(),
-    onError: (error) => {
-      if (!isRevisionConflict(error)) toast.error(getErrorMessage(error, tErrors));
-    },
   });
 
   const remove = useMutation({
@@ -105,13 +113,29 @@ export function useRecordMutation(tableId: string) {
    * promise is this call's own result: a caller handles success and conflict on
    * it, never through `mutate` callbacks, which TanStack drops for every call a
    * later one on the same observer supersedes.
+   *
+   * Every refusal but a conflict is toasted, unless `inline` says the caller
+   * shows a problem the server named with one of the written values beside its
+   * field - see `cellProblem`.
    */
   const commit = useCallback(
     (
       record: Pick<RecordRead, "id" | "revision">,
       values: NonNullable<RecordUpdate["values"]>,
-      linkChanges?: RecordUpdate["link_changes"],
+      linkChangesOrOptions?: RecordUpdate["link_changes"] | { inline?: boolean },
+      options: { inline?: boolean } = {},
     ) => {
+      // The third argument is either the link changes (record-detail sheet,
+      // grid) or the inline flag (upstream's refused-value reopen): a column
+      // named "inline" would confuse the two, and there is none.
+      const linkChanges: Record<string, RecordLinkChange> | undefined =
+        linkChangesOrOptions !== undefined && !("inline" in linkChangesOrOptions)
+          ? (linkChangesOrOptions as Record<string, RecordLinkChange>)
+          : undefined;
+      const inline =
+        (linkChangesOrOptions !== undefined && "inline" in linkChangesOrOptions
+          ? linkChangesOrOptions.inline
+          : undefined) ?? options.inline;
       const { tails, revisions } = chainsFor(queryClient);
       const previous = tails.get(record.id) ?? Promise.resolve();
       const result = previous.then(async () => {
@@ -129,6 +153,13 @@ export function useRecordMutation(tableId: string) {
         revisions.set(record.id, updated.revision);
         return updated;
       });
+      result.catch((error: unknown) => {
+        if (isRevisionConflict(error)) return;
+        const shown =
+          inline === true &&
+          Object.keys(values).some((columnId) => cellProblem(error, columnId) !== null);
+        if (!shown) toast.error(getErrorMessage(error, tErrors));
+      });
       // A refused write must not wedge every later write to the same record.
       const tail = result.then(
         () => undefined,
@@ -140,7 +171,7 @@ export function useRecordMutation(tableId: string) {
       });
       return result;
     },
-    [mutateAsync, queryClient],
+    [mutateAsync, queryClient, tErrors],
   );
 
   /** One record as the server holds it now, through the query cache rather than around it. */

@@ -598,6 +598,13 @@ type NodeAttemptStatus = "in_flight" | "completed" | "failed" | "uncertain";
 /** What a person decides for a step that needs attention. Mirrors `StepChoice`. */
 export type StepChoice = "run_again" | "use_error_route" | "fail_run" | "use_late_result";
 
+/** An originating run the viewer can open. */
+export interface WorkflowRunReference {
+  run_id: Uuid;
+  workflow_id: Uuid;
+  workflow_name: string;
+}
+
 /** One run of a workflow. Mirrors `WorkflowRunRead`. */
 export interface WorkflowRunRead {
   id: Uuid;
@@ -617,6 +624,8 @@ export interface WorkflowRunRead {
   output: Record<string, unknown> | null;
   root_run_id: Uuid;
   causation_run_id: Uuid | null;
+  /** Null when unavailable to the viewer. Older APIs omit this summary. */
+  causing_run?: WorkflowRunReference | null;
   /** The run this one retries; its succeeded steps were not run again. */
   retry_of_run_id: Uuid | null;
   depth: number;
@@ -691,6 +700,8 @@ export interface WorkflowNodeRunRead {
   ended_at: string | null;
   /** The decision an approval step asked for; null for every other step. */
   approval?: WorkflowStepDecision | null;
+  /** The agent run a parked agent step waits on; null otherwise and once it moved on. */
+  waiting_agent_run_id?: Uuid | null;
 }
 
 /** Unparsed editor settings: the estimate route validates the complete provider-specific config. */
@@ -775,6 +786,16 @@ export interface WorkflowQuestionRead {
   node_run_id: Uuid;
   agent_run_id: Uuid;
   questions: ParkedQuestion[];
+}
+
+/** Personal Inbox summary for a workflow step waiting for the reader's answer. */
+export interface WaitingWorkflowQuestion {
+  workflow_id: Uuid;
+  workflow_run_id: Uuid;
+  node_run_id: Uuid;
+  workflow_name: string;
+  node_name: string | null;
+  asked_at: string;
 }
 
 export type WorkflowQuestionResponses = Record<string, AskUserAnswer[]>;

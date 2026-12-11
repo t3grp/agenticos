@@ -7,7 +7,7 @@
     "panel": "invitation",
     "cta": "Accept invitation",
     "url": "accept_url",
-    "note": "If you were not expecting this invitation, you can ignore this email.",
+    "note": "Accepting will create an account with this email address. If you were not expecting this invitation, you can ignore this email.",
     "preview": "[[inviter_name]] invited you to join [[org_name]]",
     "subject": "Your invitation to [[org_name]]"
   },
@@ -107,9 +107,9 @@
     "id": "approval_requested",
     "family": "Agent activity",
     "headline": "[[agent_name]] needs approval",
-    "intro": "Review the requested tool use before this run continues.",
+    "intro": "[[#wants_to]][[agent_name]] wants to [[wants_to]][[#on_behalf_of]] on behalf of [[on_behalf_of]][[/on_behalf_of]] and is paused until somebody decides.[[/wants_to]][[^wants_to]][[agent_name]] parked a tool call and cannot go on until somebody decides.[[/wants_to]]",
     "panel": "approval",
-    "cta": "Review approval request",
+    "cta": "Review and approve",
     "url": "approvals_url",
     "note": "The run stays on hold until an authorized approver makes a decision.",
     "preview": "Review the tool use requested by [[agent_name]]",
@@ -119,8 +119,8 @@
     "id": "approval_pending",
     "family": "Agent activity",
     "headline": "[[agent_name]] is awaiting approval",
-    "intro": "An authorized approver needs to review the tool use requested for this run.",
-    "panel": "approval",
+    "intro": "[[#wants_to]][[agent_name]] wants to [[wants_to]] and is paused until somebody decides.[[/wants_to]][[^wants_to]][[agent_name]] parked a tool call and cannot go on until somebody decides.[[/wants_to]]",
+    "panel": "approval_pending",
     "note": "This is a status update. There is no approval action to take from this email.",
     "preview": "[[agent_name]] is waiting for an approval decision",
     "subject": "[[agent_name]] is awaiting approval"
@@ -274,5 +274,17 @@
     "note": "",
     "preview": "Your subscription to [[app_name]] updates is confirmed",
     "subject": "You are subscribed to [[app_name]] updates"
+  },
+  {
+    "id": "security_notice",
+    "family": "Account security",
+    "headline": "[[headline]]",
+    "intro": "Hi [[name]], [[what_happened]]",
+    "panel": "plain",
+    "cta": "Open account settings",
+    "url": "settings_url",
+    "note": "If this was not you, open your account settings, choose Revoke all and change your password.",
+    "preview": "[[headline]]",
+    "subject": "[[headline]] - [[app_name]]"
   }
 ]

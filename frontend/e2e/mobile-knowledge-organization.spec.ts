@@ -1,7 +1,8 @@
 import { test, expect } from "./fixtures";
 import { AUTH_STATE, confirmItIsYou, nowMatching, submitDialog } from "./helpers";
+import { expectTouchTarget } from "./touch-hit";
 import { readFile } from "node:fs/promises";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 test.use({
   storageState: AUTH_STATE,
@@ -49,9 +50,12 @@ test("phone knowledge forms preserve a refused save, then index and search a fil
   });
   const kb = await nowMatching(page.request, "/api/kb", (row) => row.name === name, name);
   const kbId = String(kb.id);
-  await page.goto(`/rag/${kbId}?tab=ingestion`);
+  await page.goto(`/rag/${kbId}`);
+  // On a phone the header's secondary actions, Edit among them, fold under ⋯.
+  await page.getByRole("button", { name: "More page actions", exact: true }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const ingestion = page.getByRole("dialog");
+  await ingestion.getByRole("button", { name: "Chunking and parsing details" }).click();
   await ingestion.getByLabel("Chunk size", { exact: true }).fill("1200");
   let release!: () => void;
   let started!: () => void;
@@ -84,13 +88,16 @@ test("phone knowledge forms preserve a refused save, then index and search a fil
     method: "PATCH",
   });
   await page.reload();
-  await expect(page.getByRole("main")).toContainText("1,200 characters");
+  await page.getByRole("button", { name: "More page actions", exact: true }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Chunking and parsing details" })
+    .click();
   await expect(page.getByRole("dialog").getByLabel("Chunk size", { exact: true })).toHaveValue(
     "1200",
   );
   await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
-  await page.goto(`/rag/${kbId}`);
   const policy =
     "The refund policy allows returns within 30 days. Contact support to request a refund.";
   const upload = page.waitForResponse(
@@ -107,6 +114,8 @@ test("phone knowledge forms preserve a refused save, then index and search a fil
       buffer: Buffer.from(policy),
     });
   expect((await upload).ok()).toBe(true);
+  // A file added on the page is stored and shown in the upload preview first.
+  await page.getByRole("dialog").getByRole("button", { name: "Index 1 file", exact: true }).click();
   await expect(page.getByRole("row").filter({ hasText: "refund-policy.txt" })).toContainText(
     "Done",
     { timeout: 45_000 },
@@ -116,23 +125,36 @@ test("phone knowledge forms preserve a refused save, then index and search a fil
     "Done",
   );
   const fileRow = page.getByRole("row").filter({ hasText: "refund-policy.txt" });
-  await fileRow.getByRole("button", { name: "Preview file", exact: true }).click();
+  const preview = fileRow.getByRole("button", { name: "Preview file", exact: true });
+  const more = fileRow.getByRole("button", {
+    name: "More actions for refund-policy.txt",
+    exact: true,
+  });
+  const download = page.getByRole("menuitem", { name: "Download file", exact: true });
+  const expectFileActionFits = async (control: Locator) => {
+    await expectTouchTarget(control);
+    const action = await control.boundingBox();
+    if (!action) throw new Error("Expected a visible document action");
+    expect(action.x + action.width).toBeLessThanOrEqual(320);
+  };
+  await expectFileActionFits(preview);
+  await expectFileActionFits(more);
+  await preview.click();
   await expect(page.getByRole("dialog")).toContainText(policy);
   await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
-  for (const label of ["Preview file", "Download file", "Remove document"]) {
-    const action = await fileRow.getByRole("button", { name: label, exact: true }).boundingBox();
-    expect(action!.x + action!.width).toBeLessThanOrEqual(320);
-    expect(action?.width).toBeGreaterThanOrEqual(43.99);
-  }
   const downloadPath = `**/api/kb/${kbId}/documents/*/download`;
   await page.route(downloadPath, (route) =>
     route.fulfill({ status: 403, json: { detail: "Controlled download refusal" } }),
   );
-  await fileRow.getByRole("button", { name: "Download file", exact: true }).click();
+  await more.tap();
+  await expectFileActionFits(download);
+  await expectFileActionFits(page.getByRole("menuitem", { name: "Remove document", exact: true }));
+  await download.click();
   await expect(page.getByText("Controlled download refusal", { exact: true })).toBeVisible();
   await page.unroute(downloadPath);
+  await more.tap();
   const downloading = page.waitForEvent("download");
-  await fileRow.getByRole("button", { name: "Download file", exact: true }).click();
+  await download.click();
   const downloaded = await downloading;
   expect(downloaded.suggestedFilename()).toBe("refund-policy.txt");
   const downloadedPath = await downloaded.path();
@@ -311,7 +333,7 @@ test("phone member actions stay in view and removal waits for confirmation", asy
     for (const control of [remove, forget, role]) {
       const bounds = await control.boundingBox();
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-      expect(bounds?.height).toBeGreaterThanOrEqual(43.99);
+      await expectTouchTarget(control);
     }
   }
   await forget.click();

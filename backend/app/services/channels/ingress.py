@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.deps import AgentDeps
 from app.agents.steering import ChannelTurnStopped
-from app.core.exceptions import AuthorizationError, BadRequestError
+from app.core.exceptions import AuthorizationError, BadRequestError, RateLimitError
 from app.core.vault import VaultScope, seal, unseal
 from app.db.models.channel_bot import ChannelBot
 from app.db.session import get_db_context
@@ -202,6 +202,8 @@ async def queue_message(db: AsyncSession, bot: ChannelBot, incoming: IncomingMes
             surface="channel-control-ingress" if control else "channel-ingress",
         )
     except (AuthorizationError, BadRequestError) as exc:
+        if incoming.platform == "whatsapp_personal":
+            raise
         if not overheard:
             await router._refuse_if_named(bot, incoming, exc.message)
         logger.info("channel_admission_refused", extra={"bot_id": str(bot.id)})
@@ -212,14 +214,20 @@ async def queue_message(db: AsyncSession, bot: ChannelBot, incoming: IncomingMes
             if incoming.platform == "discord":
                 await router._sync_discord_roles(bot, identity, incoming, db)
         except (AuthorizationError, BadRequestError) as exc:
+            if incoming.platform == "whatsapp_personal":
+                raise
             await router._refuse_if_named(bot, incoming, exc.message)
             return
         if not await router._sender_is_active_member(db, bot, identity):
+            if incoming.platform == "whatsapp_personal":
+                raise AuthorizationError(message="Bridge message is not authorized")
             # Link/help commands and the invitation remain available without
             # retaining an unauthorised sender's payload in the shared queue.
             await router.route(incoming, db)
             return
     if len(incoming.text.encode()) > 64 * 1024 or len(incoming.attachments) > 10:
+        if incoming.platform == "whatsapp_personal":
+            raise BadRequestError(message="Invalid bridge message")
         logger.info("channel_admission_too_large", extra={"bot_id": str(bot.id)})
         return
     message = normalize(bot, incoming)
@@ -232,6 +240,8 @@ async def queue_message(db: AsyncSession, bot: ChannelBot, incoming: IncomingMes
         size=size,
         sender=incoming.platform_user_id,
     ):
+        if incoming.platform == "whatsapp_personal":
+            raise RateLimitError(message="Channel queue is full")
         logger.warning("channel_admission_queue_full", extra={"bot_id": str(bot.id)})
         return
     if edited:

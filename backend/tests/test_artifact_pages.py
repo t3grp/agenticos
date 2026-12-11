@@ -1139,7 +1139,17 @@ class TestTheLibrarySet:
             return set(re.findall(r"^\s+(\w+): \w+,$", exported, re.M))
 
         assert calls(script_2) < calls(script_3)
-        assert calls(script_3) - calls(script_2) == {"onData", "onRun", "records", "run"}
+        assert calls(script_3) - calls(script_2) == {
+            "chooseFiles",
+            "onData",
+            "onRun",
+            "onTask",
+            "openFile",
+            "records",
+            "removeFile",
+            "run",
+            "saveTask",
+        }
 
     async def test_kit_4_keeps_every_class_and_call_of_kit_3(self) -> None:
         assert "agenticos-4.css" in artifacts.ARTIFACT_LIBRARY

@@ -26,10 +26,11 @@ from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import background
 from app.core.config import Settings, settings
-from app.core.exceptions import BadRequestError
+from app.core.exceptions import AuthorizationError, BadRequestError
 from app.db.models.deployment_settings import DeploymentSettings
 from app.repositories import deployment_settings_repo
 from app.schemas.deployment_settings import DeploymentSettingsUpdate
@@ -55,6 +56,7 @@ def a_row(**overrides) -> DeploymentSettings:
         terms_url=None,
         privacy_url=None,
         signup_mode="open",
+        email_confirmation_required=False,
         password_sign_in_enabled=True,
         allowed_email_domains=[],
         announcement=None,
@@ -681,6 +683,23 @@ class TestTheNameTheBackendUsesItself:
 
         assert await DeploymentSettingsService(mock_db_session).effective_app_name() == "Acme AI"
 
+    async def test_a_place_with_its_own_built_in_keeps_it_until_a_name_is_set(
+        self, mock_db_session, repo
+    ):
+        """The starter agent and the MCP server say "AgenticOS", not the lowercase default."""
+        repo.get.return_value = a_row(app_name=None)
+
+        assert (
+            await DeploymentSettingsService(mock_db_session).app_name_or("AgenticOS") == "AgenticOS"
+        )
+
+    async def test_a_place_with_its_own_built_in_takes_the_set_name(self, mock_db_session, repo):
+        repo.get.return_value = a_row(app_name="Acme AI")
+
+        assert (
+            await DeploymentSettingsService(mock_db_session).app_name_or("AgenticOS") == "Acme AI"
+        )
+
 
 class TestTheTwoBuiltInsAgree:
     def test_the_frontends_app_name_is_this_backends_project_name(self):
@@ -987,8 +1006,6 @@ class TestLocalSignInPolicy:
     async def test_disabled_local_admission_refuses_before_credentials(
         self, mock_db_session, repo, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.core.exceptions import AuthorizationError
-
         monkeypatch.setattr(settings, "AUTH_PASSWORD_SIGN_IN_FORCE_ENABLED", False)
         repo.get.return_value = a_row(password_sign_in_enabled=False)
         with pytest.raises(AuthorizationError, match="identity provider"):
@@ -1061,3 +1078,24 @@ class TestLocalSignInPolicy:
                 await service.update(actor_user_id=uuid4(), data=patch, mfa_verified=True)
         else:
             await service.update(actor_user_id=uuid4(), data=patch, mfa_verified=True)
+
+    @pytest.mark.security
+    async def test_email_confirmation_rejects_an_administrator_who_no_longer_exists(
+        self, mock_db_session: AsyncSession, repo: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        repo.upsert.return_value = a_row(email_confirmation_required=True)
+        actor_id = uuid4()
+        find_admin = AsyncMock(return_value=None)
+        mail = MagicMock(delivers=True, send_security_notice=AsyncMock())
+        monkeypatch.setattr(module.user_repo, "get_by_id", find_admin)
+        monkeypatch.setattr(module, "get_email_service", lambda: mail)
+        service = DeploymentSettingsService(mock_db_session)
+
+        with pytest.raises(AuthorizationError, match="administrator account no longer exists"):
+            await service.update(
+                actor_user_id=actor_id,
+                data=DeploymentSettingsUpdate(email_confirmation_required=True),
+            )
+
+        find_admin.assert_awaited_once_with(mock_db_session, actor_id)
+        mail.send_security_notice.assert_not_awaited()

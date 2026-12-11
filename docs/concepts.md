@@ -282,8 +282,9 @@ It is stamped the `schedule` surface, so *how is this agent used* can tell an
 unattended run from a person's. Each fire is its own run in Activity, and its
 answers accumulate in one run-log conversation the trigger opens once — eagerly,
 the moment the trigger is created, so it is a clickable item before it has ever
-fired. A trigger can also post each answer to a Teams channel or group chat its
-organization's bot is in ([Microsoft Teams](channels.md#microsoft-teams)).
+fired. A trigger can also have its agent's Teams bot post each answer to a team
+channel, or to a group chat its creator is in
+([Microsoft Teams](channels.md#microsoft-teams)).
 
 ### Two ways to fire
 
@@ -368,6 +369,19 @@ correctly:
 | `loop_stopped` | kept repeating the same tool calls after it was warned, and was [stopped](governance.md#step-limits) |
 | `cancelled` | was stopped: the composer's stop button, a socket that went away, a delegation cancelled from above. On every surface, not only the streaming one |
 | `awaiting_approval` | parked on an approval, and is **resumable** — its message history is stored, so the decision applies to the conversation it belongs to |
+
+A run with status `completed` may still carry a **partial reason**: its answer
+is not all that was asked. The reasons, in order of precedence:
+
+| Partial reason | The run completed, but |
+|---|---|
+| `request_limit` | it reached its step limit and answered with what it had |
+| `tool_calls_limit` | it reached its tool-call budget and answered with what it had |
+| `goal_unmet` | the [completion check](reference/capabilities.md#completion-check) never accepted the answer |
+| `unverified` | the answer is unchecked: the edits were not tested, or the judge could not run |
+
+The console shows it as a **Partial** badge. It is a mark on a completed run, not
+a status of its own.
 
 A run that parks *inside a delegation* stores one level per agent, each with its
 own conversation, so approving continues the delegate that stopped rather than
@@ -624,6 +638,18 @@ finds out.
 
 The cost of that is paid in the Builder, which compares each pin against what the
 delegate publishes now and offers to move it.
+
+The publish dialog lists the agents that pin the one you are publishing.
+Select the callers you want to move. They are republished in the same
+transaction with the new version pinned, and their drafts take the same change.
+Callers you may not republish keep their pin. The dialog counts callers you
+may not see without naming them.
+
+Through the API, `GET /api/v1/agents/{agent_id}/callers` lists them, and
+`update_callers` on `POST /api/v1/agents/{agent_id}/publish` names the ones to
+move. If one caller refuses, nothing is published. A caller whose default
+environment is pinned gets a new version, but that environment stays where it
+is, the same as for any other publish.
 
 See the [`subagents` capability](reference/capabilities.md#delegation) for the
 ceilings and the tools, and

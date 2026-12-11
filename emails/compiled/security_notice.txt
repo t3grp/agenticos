@@ -1,0 +1,16 @@
+Subject: [[headline]] - [[app_name]]
+
+[[headline]]
+
+Hi [[name]], [[what_happened]]
+
+Open account settings:
+[[settings_url]]
+
+If this was not you, open your account settings, choose Revoke all and change your password.
+
+[[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

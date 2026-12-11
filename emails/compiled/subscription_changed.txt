@@ -13,3 +13,7 @@ Manage subscription:
 Review your subscription details in the billing portal.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

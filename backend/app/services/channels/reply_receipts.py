@@ -41,6 +41,7 @@ class RequiredReply:
     native_ids: set[str] = field(default_factory=set)
     renderer: Callable[[RunSegment], Awaitable[str]] | None = None
     rendered_output: str | None = None
+    deferred: bool = False
 
     async def persist(self, segment: RunSegment) -> None:
         from app.db.models.agent_run import RunStatus
@@ -73,7 +74,8 @@ class RequiredReply:
                         awaiting_approval_run_id=segment.run.id
                         if segment.run.status == RunStatus.AWAITING_APPROVAL.value
                         else None,
-                    )
+                    ),
+                    self.incoming.locale,
                 )
             )
         attachments: list[ChannelHandbackFile] = []
@@ -153,7 +155,9 @@ class RequiredReply:
                         await conversation_repo.bind_channel_source(
                             db, run_id=self.run_id, role="assistant", source_id=native_id
                         )
-                await job_repo.settle_channel_reply(db, job_id=self.job_id, delivered=delivered)
+                await job_repo.settle_channel_reply(
+                    db, job_id=self.job_id, delivered=delivered, deferred=self.deferred
+                )
 
 
 _required: ContextVar[RequiredReply | None] = ContextVar("required_channel_reply", default=None)
@@ -187,3 +191,9 @@ async def remember_delivered_post(native_id: str | None) -> None:
     reply = _required.get()
     if reply is not None and reply.run_id is not None and native_id is not None:
         reply.native_ids.add(native_id)
+
+
+def remember_deferred_reply() -> None:
+    reply = _required.get()
+    if reply is not None:
+        reply.deferred = True

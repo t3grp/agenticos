@@ -2,16 +2,26 @@ Subject: [[agent_name]] needs approval
 
 [[agent_name]] needs approval
 
-Review the requested tool use before this run continues.
+[[#wants_to]][[agent_name]] wants to [[wants_to]][[#on_behalf_of]] on behalf of [[on_behalf_of]][[/on_behalf_of]] and is paused until somebody decides.[[/wants_to]][[^wants_to]][[agent_name]] parked a tool call and cannot go on until somebody decides.[[/wants_to]]
 
 Agent: [[agent_name]]
-[[asked_by]]
-Requested tools:
-[[tools]]
+[[asked_by]][[#calls]]
+- [[action]] ([[tool]])[[#account]]
+  Account: [[account]][[/account]][[#fields]]
+  [[label]]: [[value]][[/fields]][[#delegate]]
+Asked by: [[delegate]], a delegate[[/delegate]][[#more]]
+  [[more]][[/more]]
+[[/calls]][[#calls_more]]
+- [[calls_more]][[/calls_more]][[^calls]]
+Waiting on: [[tools]][[/calls]]
 
-Review approval request:
+Review and approve:
 [[approvals_url]]
 
 The run stays on hold until an authorized approver makes a decision.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

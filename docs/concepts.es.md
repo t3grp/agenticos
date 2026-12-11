@@ -1,5 +1,5 @@
 ---
-source_sha: "54da4f204aeb"
+source_sha: "927faafdcf24"
 ---
 
 # Conceptos { #concepts }
@@ -300,9 +300,9 @@ distinguir un run desatendido del de una persona. Cada disparo es su propio run
 en Activity, y sus respuestas se acumulan en una única conversación de registro
 que el trigger abre una vez — de forma anticipada, en el momento en que se crea
 el trigger, así que es un elemento en el que puedes pulsar antes de que se haya
-disparado nunca. Un trigger también puede publicar cada respuesta en un canal o
-chat de grupo de Teams en el que esté el bot de su organización
-([Microsoft Teams](channels.md#microsoft-teams)).
+disparado nunca. Un trigger también puede hacer que el bot de Teams de su agente
+publique cada respuesta en un canal de equipo, o en un chat de grupo en el que esté
+quien lo creó ([Microsoft Teams](channels.md#microsoft-teams)).
 
 ### Dos formas de disparar { #two-ways-to-fire }
 
@@ -391,6 +391,19 @@ correctamente:
 | `loop_stopped`      | siguió repitiendo las mismas llamadas tras el aviso y se [detuvo](governance.md#step-limits)                                                                       |
 | `cancelled`         | se detuvo: el botón de parar del compositor, un socket que se fue, una delegación cancelada desde arriba. En todas las superficies, no solo en la de streaming     |
 | `awaiting_approval` | quedó aparcado en una aprobación, y es **reanudable** — su historial de mensajes está guardado, así que la decisión se aplica a la conversación a la que pertenece |
+
+Un run con estado `completed` aún puede llevar un **motivo parcial**: su respuesta
+no es todo lo que se pidió. Los motivos, por orden de precedencia:
+
+| Motivo parcial | El run se completó, pero |
+|---|---|
+| `request_limit` | alcanzó su límite de pasos y respondió con lo que tenía |
+| `tool_calls_limit` | alcanzó su presupuesto de llamadas a herramientas y respondió con lo que tenía |
+| `goal_unmet` | la [comprobación de finalización](reference/capabilities.md#completion-check) nunca aceptó la respuesta |
+| `unverified` | la respuesta no está comprobada: las ediciones no se probaron o el juez no pudo ejecutarse |
+
+La consola lo muestra como una insignia **Partial**. Es una marca sobre un run
+completado, no un estado propio.
 
 Un run que se aparca _dentro de una delegación_ guarda un nivel por agent, cada
 uno con su propia conversación, así que aprobar continúa el delegado que se paró
@@ -659,6 +672,20 @@ una actualización silenciosa es peor que un rechazo porque nadie se entera.
 
 El coste de eso se paga en el Builder, que compara cada pin con lo que el
 delegado publica ahora y ofrece moverlo.
+
+El diálogo de publicación muestra los agentes que tienen fijada una versión
+del agente que vas a publicar. Selecciona los llamadores que quieras pasar a
+la nueva versión. El sistema vuelve a publicarlos en la misma transacción y
+fija la nueva versión también en sus borradores. Los llamadores que no puedes
+volver a publicar conservan la versión que tenían fijada. De los que no
+puedes ver, el diálogo solo muestra el número.
+
+Por la API,
+`GET /api/v1/agents/{agent_id}/callers` los enumera, y `update_callers` en
+`POST /api/v1/agents/{agent_id}/publish` nombra los que se mueven. Si uno se
+niega, no se publica nada. Un llamador cuyo entorno predeterminado está fijado
+recibe una versión nueva, pero ese entorno se queda donde estaba, igual que en
+cualquier otra publicación.
 
 Mira la [capability `subagents`](reference/capabilities.md#delegation) para los
 techos y las tools, y

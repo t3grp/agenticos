@@ -10,6 +10,7 @@ import { getErrorMessage } from "@/lib/api-error";
 import { Button } from "@/components/ui";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { SectionCard } from "@/components/settings/settings-section";
+import { PersonalWhatsAppCard } from "@/components/settings/personal-whatsapp-card";
 import { listLinkedAccounts, unlinkAccount, type ChannelIdentity } from "@/lib/channel-link-api";
 import { useTranslations } from "next-intl";
 
@@ -17,8 +18,13 @@ const PLATFORM_LABEL: Record<string, string> = {
   telegram: "Telegram",
   slack: "Slack",
   mattermost: "Mattermost",
+  // i18n-exempt: a product\'s own name, written the same in every language
+  teams: "Microsoft Teams",
+  whatsapp: "WhatsApp",
   discord: "Discord",
   matrix: "Matrix",
+  // i18n-exempt: a product's own name, written the same in every language
+  google_chat: "Google Chat",
 };
 
 /**
@@ -72,8 +78,15 @@ export function ChatAccounts() {
     }
   }
 
+  const ordinaryAccounts = (accounts ?? []).filter(
+    (account) => account.platform !== "whatsapp_personal",
+  );
+
   return (
-    <SectionCard title={t("chatAccounts")} description={t("chatAccountsDescription")}>
+    <SectionCard framed title={t("chatAccounts")} description={t("chatAccountsDescription")}>
+      <div className="mb-5">
+        <PersonalWhatsAppCard />
+      </div>
       {error && (
         <ErrorState
           description={error}
@@ -88,12 +101,12 @@ export function ChatAccounts() {
         />
       )}
       {!error && accounts === null && <LoadingState variant="skeleton-list" rows={1} />}
-      {!error && accounts !== null && accounts.length === 0 && (
+      {!error && accounts !== null && ordinaryAccounts.length === 0 && (
         <p className="text-muted-foreground text-sm">{t("noChatAccountsYet")}</p>
       )}
-      <div className="space-y-2">
-        {(accounts ?? []).map((account) => (
-          <div key={account.id} className="space-y-3 rounded-lg border p-3">
+      <div className="divide-border divide-y">
+        {ordinaryAccounts.map((account) => (
+          <div key={account.id} className="space-y-3 py-3 first:pt-0 last:pb-0">
             <div className="flex items-center gap-3">
               <ChannelPlatformIcon platform={account.platform} className="size-9" />
               <div className="min-w-0 flex-1">

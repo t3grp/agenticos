@@ -7,7 +7,6 @@ import {
   nowListed,
   nowMatching,
   pageHeading,
-  pageStatus,
   submitDialog,
 } from "./helpers";
 
@@ -147,6 +146,10 @@ test("an agent goes from a stored key to a run with a cost", async ({ page, brow
   await page.locator('[id$="-add-model-id"]:visible').click();
   await page.getByPlaceholder("Search models…").fill(PROVIDER_MODEL);
   await page.getByRole("option", { name: new RegExp(`^(Use )?${PROVIDER_MODEL}\\b`) }).click();
+  // The model list is a modal popover: until it has closed, the rest of the
+  // dialog is hidden from the accessibility tree, and a role query below would
+  // read the connection settings as absent.
+  await expect(page.getByPlaceholder("Search models…")).toBeHidden();
 
   // Bound to the key stored in step 1 rather than to whichever one the
   // organization had already: the point of this journey is that *that* key is
@@ -235,9 +238,12 @@ test("an agent goes from a stored key to a run with a cost", async ({ page, brow
   await page.getByRole("dialog").getByRole("button", { name: "Publish" }).click();
 
   // Publishing validates the draft first, so this is also the assertion that the
-  // spec the Builder wrote is one the API accepts. The status badge lives in the
-  // page title, and it is the only thing that unlocks the chat action below.
-  await expect(pageStatus(page)).toContainText("published", { timeout: 30_000 });
+  // spec the Builder wrote is one the API accepts. The state is the ring round
+  // the avatar beside the page title - green, and the word for a screen reader -
+  // and it is the only thing that unlocks the chat action below.
+  const state = page.locator("[data-status-ring]:has(+ h1)");
+  await expect(state).toHaveAttribute("data-status-ring", "live", { timeout: 30_000 });
+  await expect(state).toContainText("published");
   await expect(page.getByText("This agent cannot be published yet")).toHaveCount(0);
 
   // 6. running it
@@ -254,7 +260,7 @@ test("an agent goes from a stored key to a run with a cost", async ({ page, brow
   // Disabled until the websocket is up; "Live" is the proof it reached the
   // backend rather than merely rendered.
   await expect(page.getByText("Live")).toBeVisible({ timeout: 30_000 });
-  const composer = page.getByRole("textbox", { name: "Type a message..." });
+  const composer = page.getByRole("textbox", { name: /^Message / });
   await expect(composer).toBeEnabled();
   await composer.fill("Say the word.");
   await page.getByRole("button", { name: "Send message" }).click();

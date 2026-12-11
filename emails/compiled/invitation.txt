@@ -6,10 +6,16 @@ Your invitation to [[org_name]]
 
 Workspace: [[org_name]]
 Invited by [[inviter_name]]
+Role: [[role]]
+Expires: [[expires_on]]
 
 Accept invitation:
 [[accept_url]]
 
-If you were not expecting this invitation, you can ignore this email.
+Accepting will create an account with this email address. If you were not expecting this invitation, you can ignore this email.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

@@ -1,5 +1,5 @@
 ---
-source_sha: "26e26ab7c787"
+source_sha: "0c73d8ecf331"
 ---
 
 # Aplikacja na telefon { #the-phone-app }
@@ -22,14 +22,12 @@ dla iOS, Kotlin dla Androida - w `mobile/src-tauri/`.
 
 ## Dostępność i samodzielna instalacja { #availability-and-self-installation }
 
-!!! info "Buildy mobilne służą do rozwoju, nie do publicznej dystrybucji"
+!!! info "iPhone w App Store, Android do rozwoju"
 
-    Budujemy aplikację mobilną w CI, ale obecnie nie publikujemy jej w TestFlight,
-    App Store ani Google Play i nie udostępniamy wspieranego wydania mobilnego do
-    pobrania. Aby korzystać z natywnej aplikacji już teraz, zbuduj i zainstaluj ją
-    samodzielnie, a następnie połącz z wdrożeniem AgenticOS prowadzonym przez Ciebie
-    lub Twoją organizację. Nie zapewniamy hostowanego serwera AgenticOS ani kont
-    Apple do podpisywania aplikacji.
+    Aplikacja na iPhone jest w [App Store](https://apps.apple.com/app/agenticos-by-vstorm/id6841941462). Łączy się z wdrożeniem
+    AgenticOS prowadzonym przez Ciebie lub Twoją organizację; nie zapewniamy
+    hostowanego serwera AgenticOS. Androida nie ma w Google Play ani we wspieranym
+    wydaniu do pobrania: zbuduj i zainstaluj go samodzielnie, jak opisano niżej.
 
 Workflow **Apps** buduje debugowy APK Androida i niepodpisaną aplikację symulatora
 iOS. Są to kontrole deweloperskie, nie wydania sklepowe. Buildu symulatora iOS nie
@@ -51,6 +49,15 @@ Przy uruchomieniu wpisz adres swojego wdrożenia. Musi być osiągalny z telefon
 `localhost` na telefonie oznacza telefon, nie komputer deweloperski. Możesz też
 korzystać z [wersji przeglądarkowej dodanej do ekranu głównego](#installing-the-console-instead)
 bez budowania natywnej aplikacji.
+
+Ekran powitalny oferuje **Scan a code** i **Enter the address**, a pod nimi
+**I don't have a server**. Ten ekran wyjaśnia, że AgenticOS działa na serwerze,
+z którym łączy się telefon, że firma może już mieć taki serwer i że aplikacja
+desktopowa uruchamia AgenticOS na komputerze. **Get the desktop app** otwiera
+[wydanie na GitHubie](https://github.com/vstorm-co/agenticos/releases/latest) w
+przeglądarce systemowej. Lokalny workspace aplikacji desktopowej odpowiada tylko
+na loopbacku tego komputera, więc ekran mówi wprost, że telefon potrzebuje
+serwera, do którego może dotrzeć; z lokalnym workspace'em telefon się nie połączy.
 
 Workflow wydawniczy włącza dystrybucję osobno dla każdej platformy. Android używa
 `AGENTICOS_MOBILE_RELEASES_ENABLED=true`. iOS używa `AGENTICOS_TESTFLIGHT_ENABLED=true`
@@ -74,12 +81,16 @@ nieobecności.
 „AgenticOS for iOS 0.2.0” dla aplikacji, w innym razie przeglądarkę, oraz które z
 nich dostają push. Unieważnienie jednej z nich od razu wylogowuje tę aplikację.
 
+Aby usunąć zwykłe konto, otwórz **Ustawienia → Konto i bezpieczeństwo → Usuń konto**. Jeśli od zalogowania minęło trochę czasu, potwierdź swoją tożsamość.
+
 Jeśli pierwsze połączenie albo powrót z logowania nie zakończy ładowania w ciągu
 30 sekund, aplikacja wróci do formularza z zapisanym adresem i komunikatem o
 połączeniu. Ponów próbę albo wpisz inny adres. Poprawnie załadowana kopia offline
 pozostaje otwarta.
 
 ## Gotowość połączenia i zapisane serwery { #connection-readiness-and-saved-servers }
+
+Na ekranie logowania i rejestracji wybierz **Zmień serwer**, aby otworzyć zapisane połączenia.
 
 Po zalogowaniu panel **Dokończ konfigurację telefonu** sprawdza konto, dostępnego
 opublikowanego agenta, blokadę aplikacji i powiadomienia. Dotyczy również
@@ -114,6 +125,8 @@ serwera usuwa też przypięte agenty z szybkich akcji ikony aplikacji iOS.
 
 
 ## Prywatność powiadomień { #notification-privacy }
+
+Czynności na żywo dla akceptacji pokazują działanie i agenta, który o nie prosi. Otwórz akceptację, aby zobaczyć argumenty i zdecydować.
 
 Preferencje telefonu dotyczą bieżącego logowania. W **Ustawienia → Powiadomienia**
 można ukryć treść, a w ustawieniach czatu wyciszyć rozmowę. Serwer stosuje je przed
@@ -183,17 +196,38 @@ nie jest dołączane, gdy aplikacja jest zablokowana.
 
 ## W aplikacji { #in-the-app }
 
-- **Czat jak komunikator.** `+` w polu wiadomości otwiera Aparat, Zdjęcia i Pliki,
-  potem wprowadzanie głosowe i polecenia, rozmowę, model i akceptacje. Otwarcie
-  czatu proponuje zdjęcie zrobione przed chwilą; do wiadomości trafiają tylko
-  zdjęcia, które stukniesz. Stuknij załączone zdjęcie w polu wiadomości, żeby
-  zobaczyć jego podgląd przed wysłaniem.
+- **Czat na telefonie.** Użyj `+`, aby otworzyć Aparat, Zdjęcia lub Pliki. Na iPhonie systemowy selektor zdjęć udostępnia tylko wybrane elementy. Stuknij załącznik, aby obejrzeć podgląd przed wysłaniem. Mikrofon dyktuje tekst do wiadomości. Gdy agent obsługuje rozmowy głosowe, na pustym polu główny przycisk rozpoczyna rozmowę, a po wpisaniu tekstu lub dodaniu załącznika wysyła wiadomość. Po wybraniu pola edycji skrzynka odbiorcza i podpowiedzi ustępują miejsca.
 - **Gesty.** Przesuń czekającą akceptację w prawo, żeby ją zatwierdzić, albo w
   lewo, żeby odrzucić, i pociągnij stronę w dół, żeby odczytać ją ponownie, z
   wibracją, gdy puszczenie zadziała.
 - **Strony ruszają się jak w telefonie.** Otwierana strona wjeżdża od końcowej
   krawędzi, a ta, do której się wraca, od początkowej. Ograniczony ruch to
   wyłącza.
+- **Systemowe elementy telefonu.** Na iPhonie pasek statusu, klawiatura i
+  arkusze systemu idą za motywem konsoli, a nie tylko telefonu. Stuknij pasek
+  statusu, żeby przewinąć do góry. Klawiatura otwiera się bez paska przeglądarki
+  z poprzednim, następnym polem i przyciskiem Gotowe; przeciągnij stronę, żeby ją
+  schować.
+- **Tytuł zawsze widoczny.** Gdy tytuł strony zjedzie pod górny pasek, pasek go
+  pokazuje. Przełącznik daje wibrację pod palcem, gdy się przestawia.
+- **Menu przesunięciem palca.** Przesuń palcem od lewej krawędzi, żeby otworzyć
+  nawigację, i z powrotem, żeby ją zamknąć. Menu idzie za palcem; puść je za
+  połową drogi albo szybko machnij, a dokończy ruch. Kanwa workflow i wszystko,
+  co jest przewinięte w bok, zachowują własne przeciąganie.
+- **Zgoda przed pierwszą wiadomością.** Aplikacja na telefon pyta raz na
+  konto, zanim cokolwiek trafi do modelu. Pytanie wymienia dostawców AI i modele
+  skonfigurowane w organizacji. Pole wiadomości otwiera się po wyrażeniu zgody,
+  a zgoda jest zapisana przy koncie, więc ponowna instalacja albo drugi telefon
+  nie pytają znowu. Zobacz
+  [ochronę danych](data-protection.md#what-leaves-the-deployment).
+- **Zgłaszanie i blokowanie.** Flaga pod wiadomością
+  [zgłasza ją](governance.md#reported-messages) i może zablokować członka
+  zespołu.
+- **Okrągłe przyciski i arkusze.** Przyciski górnego paska są okrągłe i unoszą się
+  nad stroną, a krawędź paska pojawia się dopiero, gdy strona pod niego wjedzie.
+  Arkusz ma przycisk zamknięcia po lewej i tytuł na środku. Stuknij linię nad
+  odpowiedzią, np. „Worked for 12s · 3 steps”, żeby otworzyć jej kroki w arkuszu,
+  na osi czasu.
 
 Formularz logowania i czat mieszczą się nad klawiaturą, z uwzględnieniem paska
 stanu i wskaźnika gestów. Przyciski zachowują pełne pole dotyku także przy małych

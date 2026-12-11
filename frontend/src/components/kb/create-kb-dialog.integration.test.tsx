@@ -73,6 +73,14 @@ const EMBEDDING_MODELS = {
       any_model: false,
       models: [{ model: "text-embedding-3-small", dim: 1536 }],
     },
+    {
+      provider: "bedrock",
+      name: "Amazon Bedrock",
+      keyless: false,
+      any_model: false,
+      secret_kind: "aws_credentials",
+      models: [{ model: "amazon.titan-embed-text-v2:0", dim: 1024 }],
+    },
     // An Ollama on the deployment's own network: offered only where the
     // deployment named its address, and paid by nobody.
     {
@@ -106,9 +114,21 @@ async function embeddingsShown() {
   await screen.findByLabelText("Model");
 }
 
+/**
+ * The deployment-wide switch, a deployment admin's rare choice, folded under
+ * More options; unfolded here the first time it is asked for.
+ */
+async function deploymentWide() {
+  const name = "Every organization (deployment-wide)";
+  const shown = screen.queryByRole("switch", { name });
+  if (shown) return shown;
+  await userEvent.click(screen.getByRole("button", { name: "More options" }));
+  return screen.getByRole("switch", { name });
+}
+
 /** Unfold what the parser cards leave folded: chunking, OCR and the images model. */
 async function openParsing() {
-  await userEvent.click(screen.getByRole("button", { name: "Chunking, OCR and images" }));
+  await userEvent.click(screen.getByRole("button", { name: "Chunking and parsing details" }));
 }
 
 /** What the caller may do, and what their vault holds, per test. */
@@ -124,6 +144,7 @@ const LOCAL_SERVICES: ServiceConnectionRecord[] = [
     is_active: true,
     secret_id: null,
     requires_key: false,
+    price_per_million_tokens: null,
     created_at: "2026-09-01T00:00:00Z",
     updated_at: null,
   },
@@ -137,6 +158,7 @@ const LOCAL_SERVICES: ServiceConnectionRecord[] = [
     is_active: true,
     secret_id: null,
     requires_key: false,
+    price_per_million_tokens: null,
     created_at: "2026-09-01T00:00:00Z",
     updated_at: null,
   },
@@ -150,6 +172,7 @@ const LOCAL_SERVICES: ServiceConnectionRecord[] = [
     is_active: true,
     secret_id: "s-9",
     requires_key: true,
+    price_per_million_tokens: null,
     created_at: "2026-09-01T00:00:00Z",
     updated_at: null,
   },
@@ -164,6 +187,7 @@ const LOCAL_SERVICES: ServiceConnectionRecord[] = [
     is_active: true,
     secret_id: null,
     requires_key: false,
+    price_per_million_tokens: null,
     created_at: "2026-09-01T00:00:00Z",
     updated_at: null,
   },
@@ -277,14 +301,13 @@ describe("deployment-wide resource boundaries", () => {
     await embeddingsShown();
     await userEvent.click(screen.getByLabelText("Key"));
     await userEvent.click(await screen.findByRole("option", { name: /OpenRouter prod/ }));
-    await userEvent.click(
-      screen.getByRole("checkbox", { name: "Every organization (deployment-wide)" }),
-    );
+    await userEvent.click(await deploymentWide());
     expect(screen.queryByLabelText("Key")).toBeNull();
     expect(screen.queryByRole("radio", { name: /LlamaParse/ })).toBeNull();
     await userEvent.click(screen.getByLabelText("Embedding provider"));
     expect(screen.queryByRole("option", { name: "OpenRouter" })).toBeNull();
     expect(screen.queryByRole("option", { name: "OpenAI" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "Amazon Bedrock" })).toBeNull();
     await userEvent.click(screen.getByRole("option", { name: "Ollama" }));
     await userEvent.click(screen.getByLabelText("Server"));
     expect(screen.queryByRole("option", { name: /GPU box/ })).toBeNull();
@@ -334,6 +357,7 @@ describe("deployment-wide resource boundaries", () => {
           is_active: true,
           secret_id: null,
           requires_key: false,
+          price_per_million_tokens: null,
           created_at: "2026-09-01T00:00:00Z",
           updated_at: null,
         })),
@@ -355,9 +379,7 @@ describe("deployment-wide resource boundaries", () => {
         await userEvent.click(screen.getByLabelText("Docling connection"));
         await userEvent.click(await screen.findByRole("option", { name: "Org Docling" }));
       }
-      await userEvent.click(
-        screen.getByRole("checkbox", { name: "Every organization (deployment-wide)" }),
-      );
+      await userEvent.click(await deploymentWide());
       if (parser === "docling") {
         expect(screen.getByLabelText("Docling connection")).toHaveTextContent("Choose a server");
         await userEvent.click(screen.getByLabelText("Docling connection"));
@@ -401,13 +423,9 @@ describe("deployment-wide resource boundaries", () => {
     await userEvent.click(await screen.findByRole("option", { name: "Ollama" }));
     await userEvent.click(screen.getByLabelText("Server"));
     await userEvent.click(await screen.findByRole("option", { name: /GPU box/ }));
-    await userEvent.click(
-      screen.getByRole("checkbox", { name: "Every organization (deployment-wide)" }),
-    );
+    await userEvent.click(await deploymentWide());
     expect(screen.getByLabelText("Server")).toHaveTextContent("Choose a server");
-    await userEvent.click(
-      screen.getByRole("checkbox", { name: "Every organization (deployment-wide)" }),
-    );
+    await userEvent.click(await deploymentWide());
     expect(screen.getByLabelText("Server")).toHaveTextContent("Choose a server");
     await userEvent.click(screen.getByLabelText("Server"));
     expect(await screen.findByRole("option", { name: /GPU box/ })).toBeVisible();
@@ -535,6 +553,43 @@ describe("choosing the provider", () => {
     expect(screen.queryByRole("option", { name: /OpenRouter prod/ })).toBeNull();
   });
 
+  it("uses the organization's AWS credential for a Bedrock collection", async () => {
+    state.secrets = {
+      items: [
+        ...SECRETS.items,
+        {
+          id: "aws",
+          name: "AWS Frankfurt",
+          hint: "1234",
+          purpose: "bedrock",
+          kind: "aws_credentials",
+        },
+        { id: "wrong", name: "Wrong kind", hint: "5678", purpose: "bedrock", kind: "api_key" },
+      ],
+      total: 4,
+    };
+    show();
+    await embeddingsShown();
+    await userEvent.click(screen.getByLabelText("Embedding provider"));
+    await userEvent.click(screen.getByRole("option", { name: "Amazon Bedrock" }));
+    await userEvent.click(screen.getByLabelText("Key"));
+    expect(screen.queryByRole("option", { name: /Wrong kind/ })).toBeNull();
+    await userEvent.click(await screen.findByRole("option", { name: /AWS Frankfurt/ }));
+    await userEvent.type(screen.getByLabelText("Name"), "Handbook");
+    vi.mocked(apiClient.post).mockResolvedValue({ id: "created" });
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith(
+        "/kb",
+        expect.objectContaining({
+          embedding_provider: "bedrock",
+          embedding_model: "amazon.titan-embed-text-v2:0",
+          embedding_secret_id: "aws",
+        }),
+      ),
+    );
+  });
+
   it("asks for a server rather than a key on a keyless provider", async () => {
     // The server refuses a key named for an Ollama, so the key select would offer
     // only a mistake. What such a provider needs is an address, and the picker
@@ -546,7 +601,6 @@ describe("choosing the provider", () => {
     await userEvent.click(await screen.findByRole("option", { name: "Ollama" }));
 
     expect(screen.queryByLabelText("Key")).toBeNull();
-    expect(screen.getByText(/Ollama takes no key/)).toBeVisible();
     const server = screen.getByLabelText("Server");
     expect(server).toHaveTextContent("Choose a server");
     await userEvent.click(server);
@@ -766,15 +820,29 @@ describe("the two keys this dialog can store", () => {
 });
 
 describe("the image-description prompt", () => {
+  it("sits outside the parsing details, where a billed model call is seen", async () => {
+    // Every picture described, and every scan PyMuPDF reads, is a call billed
+    // to the model's key: that choice is on the dialog, not folded away.
+    show();
+    await embeddingsShown();
+
+    expect(screen.getByRole("button", { name: "Chunking and parsing details" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await userEvent.click(screen.getByLabelText("Describe images"));
+    expect(await screen.findByRole("button", { name: "Model settings" })).toBeVisible();
+  });
+
   it("is a markdown editor in this dialog too, not a bare textarea", async () => {
     // The regression that matters: the field is easy to swap back, and it is a
     // model prompt several sentences long - the same control the Builder uses
-    // for an agent's instructions (#940). `IngestionSettings` is embedded whole
-    // here, so this dialog and the standalone one get it or neither does.
+    // for an agent's instructions (#940). `ModelReadingSettings` is shared, so
+    // this dialog and the standalone one get it or neither does.
     show();
     await embeddingsShown();
-    await openParsing();
     await userEvent.click(screen.getByLabelText("Describe images"));
+    await userEvent.click(await screen.findByRole("button", { name: "Model settings" }));
 
     const prompt = await screen.findByLabelText("Prompt");
     expect(prompt).toBeVisible();
@@ -790,8 +858,8 @@ describe("the image-description prompt", () => {
     // should not let somebody write past it and find out on submit.
     show();
     await embeddingsShown();
-    await openParsing();
     await userEvent.click(screen.getByLabelText("Describe images"));
+    await userEvent.click(await screen.findByRole("button", { name: "Model settings" }));
 
     expect(await screen.findByLabelText("Prompt")).toHaveAttribute(
       "maxlength",
@@ -817,10 +885,11 @@ describe("a custom OpenRouter endpoint", () => {
     show();
     await embeddingsShown();
     await userEvent.type(screen.getByLabelText("Endpoint"), EU);
+    // The endpoint's answer replaces the catalog, so its one model is preselected.
+    await waitFor(() =>
+      expect(screen.getByLabelText("Model")).toHaveTextContent("mistralai/mistral-embed-2312"),
+    );
 
-    expect(
-      await screen.findByText("Only the models this endpoint serves are listed."),
-    ).toBeInTheDocument();
     await userEvent.click(screen.getByLabelText("Model"));
     expect(
       await screen.findByRole("option", { name: /mistralai\/mistral-embed-2312/ }),

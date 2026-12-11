@@ -13,3 +13,7 @@ Cancel this change:
 If you did not ask for this, cancel it above. The link works without signing in, for [[expires_in]]. Then change your password and tell whoever administers this deployment. Somebody may have your session.
 
 [[app_name]]
+
+Email fonts: [[email_font_base_url]]/
+
+AgenticOS is open source: https://github.com/vstorm-co/agenticos

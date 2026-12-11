@@ -2,6 +2,7 @@
 # ruff: noqa: I001 - Imports structured for Jinja2 template conditionals
 
 import ipaddress
+import os
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -19,6 +20,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.currency import CurrencyCode, CurrencySettings
+from app.core.matrix_ids import canonical_matrix_server, server_name
 from app.core.map_tiles import MapTiles, resolve as resolve_map_tiles
 from app.core.sanitize import (
     PrivateAllowlist,
@@ -29,6 +31,13 @@ from app.core.sanitize import (
 
 SmtpTlsMode = Literal["auto", "implicit", "starttls"]
 """How an encrypted SMTP connection is opened: chosen by the port, or forced."""
+
+PRODUCT_NAME = "AgenticOS"
+"""The product's own name where the backend shows one, until an operator renames the deployment.
+
+Resolved through `DeploymentSettingsService.app_name_or`, which prefers the name set
+under Admin -> Settings -> Identity.
+"""
 
 
 def _reaches_host(listed: PrivateAllowlist, host: str, *, suffix_reaches: bool) -> bool:
@@ -63,6 +72,49 @@ class Settings(BaseSettings):
         env_ignore_empty=True,
         extra="ignore",
     )
+
+    WHATSAPP_BRIDGE_CONTROL_SECRET_FILE: str | None = None
+    WHATSAPP_BRIDGE_CALLBACK_SECRET_FILE: str | None = None
+
+    def whatsapp_bridge_secret(self, direction: Literal["control", "callback"]) -> str:
+        name = f"WHATSAPP_BRIDGE_{direction.upper()}_SECRET_FILE"
+        path = getattr(self, name)
+        if path is None and name in os.environ:
+            path = os.environ[name]
+        try:
+            if not path:
+                raise ValueError
+            with Path(path).open("rb") as stream:
+                raw = stream.read(4097)
+            if len(raw) < 32 or len(raw) > 4096:
+                raise ValueError
+            return raw.decode("utf-8")
+        except (OSError, UnicodeError, ValueError):
+            raise ValueError("WhatsApp bridge secret unavailable") from None
+
+    WHATSAPP_PERSONAL_BRIDGE_ENABLED: bool = False
+    """Deployment gate for starting personal WhatsApp sessions; off by default."""
+
+    WHATSAPP_STAGING_ENABLED: bool = False
+    """Explicitly allow the identified agenticos-demo deployment only."""
+
+    WHATSAPP_PERSONAL_STAGING_ACTIVATION: bool = False
+    """Allow the personal bridge on staging only; never enables production."""
+
+    WHATSAPP_PERSONAL_BRIDGE_URL: str | None = None
+    """HTTPS origin for the private WhatsApp bridge; never follows redirects."""
+
+    WHATSAPP_PERSONAL_BRIDGE_PRIVATE_HOSTS: set[str] = Field(default_factory=set)
+    """Exact host allowlist for the private bridge URL; no wildcards are accepted."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CA_FILE: str | None = None
+    """Private CA bundle path for the bridge TLS endpoint."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CLIENT_CERT_FILE: str | None = None
+    """Client certificate path for the bridge TLS endpoint."""
+
+    WHATSAPP_PERSONAL_BRIDGE_CLIENT_KEY_FILE: str | None = None
+    """Private client key path for the bridge TLS endpoint."""
 
     # Personal provider accounts and native conversation runtimes. Each person
     # answers for their own account's terms; these switches let an operator
@@ -106,7 +158,7 @@ class Settings(BaseSettings):
             )
         return self
 
-    PROJECT_NAME: str = "agenticos"
+    PROJECT_NAME: str = "AgenticOS"
     API_V1_STR: str = "/api/v1"
     UPDATE_AGENT_SOCKET: Path | None = None
     UPDATE_PIPELINE_URL: str | None = None
@@ -199,6 +251,11 @@ class Settings(BaseSettings):
     # 20MB attachment passed the client, crossed the wire and was refused by a
     # limit no configuration produced (#498).
     CHAT_MAX_UPLOAD_SIZE_MB: int = 10
+    # An App task keeps its own copies of its input files, the snapshot each result
+    # was made from, for as long as the task exists (#3712). An operator who wants
+    # abandoned tasks cleaned sets this many idle days, after which the copies go;
+    # answers, history and delivered files stay. 0, the default, keeps them.
+    APP_TASK_SCRATCH_DAYS: int = Field(default=0, ge=0)
 
     # Processing bounds for the extra chat attachment formats (FA-013). Each has a
     # concrete default and `gt=0` so a misconfigured `0`/negative is refused at
@@ -345,6 +402,11 @@ class Settings(BaseSettings):
     # at the transcription client's own 25 MB, which is the smallest engine
     # ceiling behind this surface and so the first one a larger file would meet.
     ML_MAX_UPLOAD_SIZE_MB: int = 25
+    # The most of one Docling result a worker reads when pictures are described:
+    # they come base64-encoded in the body, twice, and the whole body is parsed in
+    # memory (several times its size). A 40-page document with 30 pictures is about
+    # 90 MB. Past this the document is refused with this setting named.
+    DOCLING_MAX_RESULT_MB: int = Field(default=256, ge=1)
     # How many documents this worker parses at once for the ML services. The
     # rate limit counts starts and cannot see what is still running, so without
     # this a minute's allowance of OCR calls is that many recognitions in flight,
@@ -564,6 +626,32 @@ class Settings(BaseSettings):
     # after the first change, so a burst of them is one run on the end state.
     EVAL_SUITE_DEPENDENCY_DEBOUNCE_SECONDS: int = 600
     ALGORITHM: str = "HS256"
+    OAUTH_BRIDGE_ACCESS_KEY: SecretStr = SecretStr("")
+    """Console-issued deployment key; server-only and never returned to the browser."""
+    OAUTH_BRIDGE_URL: str = ""
+    """Trusted HTTPS OAuth broker origin; empty keeps account consent fully local."""
+
+    @field_validator("OAUTH_BRIDGE_URL")
+    @classmethod
+    def validate_oauth_bridge_url(cls, value: str) -> str:
+        if not value:
+            return value
+        url = urlsplit(value)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path not in {"", "/"}
+        ):
+            raise ValueError("OAUTH_BRIDGE_URL must be an HTTPS origin")
+        if any(ord(char) <= 32 or char == "\\" for char in value):
+            raise ValueError("OAUTH_BRIDGE_URL must not contain whitespace or backslashes")
+        _ = url.port
+        return value.rstrip("/")
+
     FRONTEND_URL: str = "http://localhost:3000"
     PUBLIC_BASE_URL: str = "http://localhost:8000"
 
@@ -598,6 +686,10 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/oauth/google/callback"
+
+    GITHUB_CLIENT_ID: str = ""
+    GITHUB_CLIENT_SECRET: SecretStr = SecretStr("")
+    GITHUB_REDIRECT_URI: str = "http://localhost:8000/api/v1/oauth/github/callback"
 
     # A generic OpenID Connect provider - Entra ID, Okta, Keycloak, anything that
     # publishes a discovery document. A company deploying this on its own
@@ -642,6 +734,57 @@ class Settings(BaseSettings):
     # read as "in no groups", because that is what the providers that omit an
     # empty list mean by it.
     OIDC_GROUPS_CLAIM: str = ""
+    # Matrix homeservers whose accounts are made only by this deployment's OIDC
+    # sign-in (#3736): the Matrix Authentication Service with passwords and
+    # registration off, the localpart imported from `preferred_username` as sent,
+    # with `action: require`. A JSON object from each server name to the
+    # homeserver's client URL, `{"example.org": "https://matrix.example.org"}`. A sender
+    # `@alice:example.org` reaching a bot whose homeserver URL is that one is
+    # linked to the member who signed in here as `alice`; a bot pointed anywhere
+    # else is not believed about who sends from `example.org`. A username belongs
+    # to the first account presenting it here, so set this only for a provider
+    # that never reuses a username or lets people change their own. The
+    # homeserver's administrators can then act as any member with a recorded
+    # username and no second factor. Accounts on that
+    # server the provider did not make - a `mas-cli` bot, an appservice user, a
+    # bridge's puppets - are trusted by localpart too, so no provider username
+    # may equal one of them. Empty, the default, links nobody this way and does
+    # not record usernames.
+    MATRIX_OIDC_HOMESERVERS: dict[str, str] = {}
+
+    @field_validator("MATRIX_OIDC_HOMESERVERS")
+    @classmethod
+    def validate_matrix_oidc_homeservers(cls, v: dict[str, str]) -> dict[str, str]:
+        """Server names case-folded and URLs canonical; refuse a name or URL the vouch cannot use.
+
+        Read with the same rules the vouch applies (`app.core.matrix_ids`): a
+        name written as a URL or a user id, or a URL with credentials, a query
+        or a fragment, would otherwise start fine and match nobody, silently.
+        """
+        homeservers: dict[str, str] = {}
+        for name, url in v.items():
+            folded = server_name(name.strip())
+            if folded is None:
+                raise ValueError(
+                    f"MATRIX_OIDC_HOMESERVERS names {name!r}, which is not a Matrix server "
+                    "name - a host name and an optional port, as in `example.org`"
+                )
+            try:
+                homeservers[folded] = canonical_matrix_server(url.strip())
+            except ValueError as exc:
+                raise ValueError(
+                    f"MATRIX_OIDC_HOMESERVERS maps {name!r} to {url!r}, which is not the "
+                    f"homeserver's client URL: {exc}"
+                ) from None
+        return homeservers
+
+    @model_validator(mode="after")
+    def validate_matrix_oidc_issuer(self) -> Settings:
+        if self.MATRIX_OIDC_HOMESERVERS and not self.OIDC_ISSUER:
+            raise ValueError(
+                "MATRIX_OIDC_HOMESERVERS needs OIDC_ISSUER - usernames come from its sign-in"
+            )
+        return self
 
     # Signing in with a directory account - Active Directory, OpenLDAP, FreeIPA -
     # by binding as it (#1773). Empty `LDAP_URL` switches it off and the sign-in
@@ -1323,6 +1466,9 @@ class Settings(BaseSettings):
     # bound secret to. Exact host names. Empty allows no typed address at all;
     # SaaS backends (Drive, GitHub, Notion...) reach their fixed APIs regardless.
     MIRAGE_ALLOWED_HOSTS: list[str] = []
+
+    # Exact Odoo hosts approved by the operator to receive database API keys.
+    ODOO_ALLOWED_HOSTS: list[str] = []
 
     # The browser a person signs in to a site with from Settings (#2129). An
     # agent's browser is named in its spec; signing in from Settings involves no

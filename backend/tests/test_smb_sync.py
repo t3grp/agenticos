@@ -151,6 +151,7 @@ async def _run_smb(
         open_sync_log=AsyncMock(return_value=SimpleNamespace(id=uuid4())),
     )
     log = SimpleNamespace(
+        status="running",
         collection_name="docs",
         organization_id=source.organization_id,
         knowledge_base_id=source.knowledge_base_id,
@@ -191,7 +192,7 @@ async def _run_smb(
         yield db
 
     async def credential(*_args):
-        return SmbAccountSecret(username="reader", password="password", domain="")
+        return SmbAccountSecret(username="reader", password="password", domain=""), None
 
     removed_row = SimpleNamespace(
         id=uuid4(), vector_document_id="old-vector", source_path="smb://share/old.txt"
@@ -250,7 +251,13 @@ async def _run_smb(
     )
     monkeypatch.setattr(
         "app.services.rag_sync.RAGSyncService",
-        lambda _db: MagicMock(complete_sync=AsyncMock(return_value=None)),
+        lambda _db: MagicMock(
+            complete_sync=AsyncMock(
+                return_value=SimpleNamespace(
+                    id=uuid4(), triggered_by_user_id=None, started_at=datetime.now(UTC)
+                )
+            )
+        ),
     )
     monkeypatch.setattr(
         rag_tasks,

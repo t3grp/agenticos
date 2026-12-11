@@ -16,6 +16,7 @@ Concurrency rests on three database facts rather than on checks made in Python:
 """
 
 import csv
+import functools
 import io
 import json
 import re
@@ -96,6 +97,7 @@ from app.services.virtual_tables.exceptions import (
     RevisionConflictError,
     RevisionRequiredError,
 )
+from app.services.virtual_tables.media import PictureCopies, place_pictures
 from app.services.virtual_tables.principals import principal_problems
 from app.services.virtual_tables.receipts import DeleteOutcome, WriteOutcome, run_once
 from app.services.virtual_tables.record_access import (
@@ -196,6 +198,11 @@ class RecordWrite:
 _UNKNOWN_KEYS_NAMED = 20
 
 
+def _column_names(columns: Sequence[ColumnDef]) -> dict[str, str]:
+    """Each value's field path, as a refusal names it, to its column's label."""
+    return {f"values.{column.id}": column.label for column in columns}
+
+
 def _merge(
     columns: list[ColumnDef], submitted: dict[str, CellValue], stored: dict[str, CellValue] | None
 ) -> dict[str, CellValue]:
@@ -247,7 +254,7 @@ def _merge(
             ("values", f"{unknown - _UNKNOWN_KEYS_NAMED} more keys name no column of this table")
         )
     if problems:
-        raise InvalidRecordError(problems)
+        raise InvalidRecordError(problems, names=_column_names(columns))
     return merged
 
 
@@ -656,6 +663,11 @@ class _BoundWalk:
 
 class RecordOperations(Operations):
     """Reading and writing the records of one table."""
+
+    @functools.cached_property
+    def _picture_copies(self) -> PictureCopies:
+        """The knowledge base pictures this request copied into tables, read once each."""
+        return PictureCopies()
 
     async def get_record(self, ctx: AuthContext, table_id: UUID, record_id: UUID) -> RecordRead:
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
@@ -1849,7 +1861,7 @@ class RecordOperations(Operations):
                     )
                 )
         if problems:
-            raise InvalidRecordError(problems)
+            raise InvalidRecordError(problems, names=_column_names(columns))
 
     @staticmethod
     def _already_exists(external_id: str | None) -> AlreadyExistsError:
@@ -1906,6 +1918,7 @@ class RecordOperations(Operations):
             # from a new ID this caller cannot create.
             raise NotFoundError(message="Record not found", details={"table_id": table.id})
         columns = await self._columns(table)
+        values = await place_pictures(self.db, ctx, table, columns, values, self._picture_copies)
         merged = await normalize_task_cells(
             self.db, ctx.organization_id, table.id, _merge(columns, values, None)
         )
@@ -1920,7 +1933,10 @@ class RecordOperations(Operations):
             },
         )
         if problems:
-            raise InvalidRecordError([(f"values.{key}", message) for key, message in problems])
+            raise InvalidRecordError(
+                [(f"values.{key}", message) for key, message in problems],
+                names=_column_names(columns),
+            )
         await self._check_links(ctx, columns, values)
         await quotas.enforce_record_size(ctx, table, merged)
         await quotas.enforce_record_count(self.db, ctx, table)
@@ -2026,6 +2042,7 @@ class RecordOperations(Operations):
             raise NotFoundError(message="Record not found", details={"table_id": table.id})
         self._check_revision(record, expected_revision)
         before = dict(record.values)
+        values = await place_pictures(self.db, ctx, table, columns, values, self._picture_copies)
         merged = _merge(columns, values, baseline)
         if link_changes:
             # Check explicit intent before applying it or checking cardinality:
@@ -2060,7 +2077,10 @@ class RecordOperations(Operations):
             },
         )
         if problems:
-            raise InvalidRecordError([(f"values.{key}", message) for key, message in problems])
+            raise InvalidRecordError(
+                [(f"values.{key}", message) for key, message in problems],
+                names=_column_names(columns),
+            )
         if not await can_write_record(self.db, ctx, table, record.id, columns, merged):
             raise NotFoundError(message="Record not found", details={"record_id": record.id})
         await quotas.enforce_record_size(ctx, table, merged)

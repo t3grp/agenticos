@@ -50,12 +50,12 @@ const MOVED_ROUTES: readonly { from: string; to: string }[] = [
   // now, with connection state on the row it belongs to. That page is the Apps
   // tab of Connectors, which also holds the channels, remote agents, vault and
   // sandboxes that used to sit as their own nav entries.
-  { from: "/mcp-servers", to: "/connectors" },
   { from: "/channels", to: "/connectors/channels" },
   { from: "/remote-agents", to: "/connectors/remote-agents" },
   { from: "/vault", to: "/connectors/vault" },
   { from: "/sandboxes", to: "/connectors/sandboxes" },
   { from: "/settings/integrations", to: "/connectors" },
+  { from: "/settings/connected-accounts", to: "/connectors" },
   // The organization's integrations page rendered the same two components over
   // the same rows as `/kb/{id}`, and the only thing it could show that a
   // collection's page cannot is an integration assigned to no collection yet.

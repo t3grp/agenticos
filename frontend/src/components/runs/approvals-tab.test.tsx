@@ -212,6 +212,9 @@ describe("deciding a parked call", () => {
 
     expect(await screen.findByText("No approvals pending")).toBeVisible();
     expect(screen.getByText("Requests that need your decision will appear here.")).toBeVisible();
+    // Once: no visible "Approvals" title and no "Nothing waiting" count above it.
+    expect(screen.queryByText(/Nothing waiting/)).toBeNull();
+    expect(screen.getByText("Approvals", { exact: true })).toHaveClass("sr-only");
   });
 
   it("disables both buttons while a decision is in flight, so a double-click sends one POST", async () => {
@@ -445,7 +448,11 @@ describe("the workflow steps beside the tool calls", () => {
 
     render(<ApprovalsTab period={PERIOD} onFocusRun={vi.fn()} />, { wrapper });
 
-    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/workflow-approvals"));
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith("/workflow-approvals", {
+        params: { limit: "50", skip: "0" },
+      }),
+    );
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
     expect(screen.queryByText("Agents are running without needing you.")).toBeNull();
   });

@@ -92,7 +92,7 @@ export function ChatAgentSettingsPublish({
             return;
           }
           try {
-            await editor.publish.mutateAsync(null);
+            await editor.publish.mutateAsync({});
             setOpen(false);
           } catch {
             // The existing mutation reports the refusal and leaves confirmation retryable.

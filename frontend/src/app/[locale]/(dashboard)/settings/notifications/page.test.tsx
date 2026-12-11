@@ -100,10 +100,32 @@ describe("the notifications settings page", () => {
     expect(screen.getByRole("switch", { name: "Usage reports" })).toBeInTheDocument();
   });
 
+  it("announces each email switch with the run that triggers it", () => {
+    render(<NotificationsSettingsPage />);
+
+    expect(screen.getByRole("switch", { name: "Budget alerts" })).toHaveAccessibleDescription(
+      "An agent run stops because a spending limit was reached.",
+    );
+  });
+
+  it("folds the emails nobody can switch off into a card of their own", async () => {
+    render(<NotificationsSettingsPage />);
+
+    const toggle = screen.getByRole("button", { name: "Always sent" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText(
+        "Once, when your account is created - and again for each sign-in link you request.",
+      ),
+    ).toBeVisible();
+  });
+
   it("offers exactly the togglable pairs the backend produces", async () => {
     render(<NotificationsSettingsPage />);
     const available = new Set<string>();
-    for (let page = 0; page < 6; page++) {
+    while (true) {
       for (const item of screen.getAllByRole("switch"))
         available.add(item.getAttribute("aria-label") ?? "");
       const next = screen.getByRole("button", { name: "Next page" });
@@ -112,10 +134,11 @@ describe("the notifications settings page", () => {
     }
 
     // Every event row offers its own channels plus the one selected chat channel.
-    // The 30 events on t3 give 81 email/in-app/push switches plus 30 chat-channel
-    // switches (111). The two room events, room_mention and room_thread_reply, offer
-    // in-app and push and the chat channel (3 each), so 111 + 6 = 117 across the 32
-    // rows and six pages of six.
+    // The 37 events give 97 email/in-app/push switches plus 37 chat-channel
+    // switches (134): the fork's 35 (126) plus `content_reported` and
+    // `workflow_input_requested` from 1.116/1.117 (3 channels + chat each).
+    // The three optional emails add one switch each, so 134 + 3 = 137 across
+    // the 40 rows (37 events + 3 optional emails).
     expect(available.has("Run completed - In-app")).toBe(true);
     for (const channel of ["In-app", "Push"]) {
       expect(available.has(`Room mentions - ${channel}`)).toBe(true);
@@ -135,6 +158,7 @@ describe("the notifications settings page", () => {
     expect(available.has("Workflow log alerts - Email")).toBe(true);
     expect(available.has("Page ownership changes - In-app")).toBe(true);
     expect(available.has("Page requests - In-app")).toBe(true);
+    expect(available.has("Reported messages - Push")).toBe(true);
     expect(available.has("Page requests - Email")).toBe(true);
     expect(available.has("Run completed - Push")).toBe(true);
     expect(available.has("Per-agent usage report - Push")).toBe(true);
@@ -156,10 +180,20 @@ describe("the notifications settings page", () => {
     ]) {
       expect(available.has(`${event} - Push`)).toBe(true);
     }
+    for (const event of ["Binding requests", "Binding decisions"]) {
+      for (const channel of ["In-app", "Email", "Push"]) {
+        expect(available.has(`${event} - ${channel}`)).toBe(true);
+      }
+    }
     expect(available.has("Invited to an organization - In-app")).toBe(true);
     expect(available.has("Invited to an organization - Email")).toBe(true);
     expect(available.has("Invited to an organization - Push")).toBe(true);
-    expect(available.size).toBe(117);
+    // Mentions (#3746) adds one event with all four switches.
+    expect(available.has("Mentions - In-app")).toBe(true);
+    for (const channel of ["In-app", "Email", "Push", "Slack"]) {
+      expect(available.has(`Workflow approvals and questions - ${channel}`)).toBe(true);
+    }
+    expect(available.size).toBe(137);
   });
 
   it("renders the stored preference, not a hardcoded on", () => {
@@ -270,7 +304,6 @@ describe("the notifications settings page", () => {
     expect(screen.getByText("Welcome")).toBeInTheDocument();
     expect(screen.getByText("Password reset")).toBeInTheDocument();
     expect(screen.getByText("Organization invitation")).toBeInTheDocument();
-    expect(screen.getAllByText(/Not optional/)).toHaveLength(3);
   });
 
   it("claims no category this deployment has no sender for", () => {

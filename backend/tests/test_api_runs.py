@@ -223,6 +223,8 @@ def _run_row() -> SimpleNamespace:
     return SimpleNamespace(
         id=uuid.uuid4(),
         status="succeeded",
+        # Fork: the API run result carries the run's partial reason.
+        partial_reason=None,
         cost_usd=Decimal("0"),
         cost_is_partial=False,
         input_tokens=0,

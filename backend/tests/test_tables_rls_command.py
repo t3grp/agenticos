@@ -91,6 +91,7 @@ async def test_operator_sessions_use_distinct_credentials_and_only_activation_co
         assert invocation.args == (async_postgres_url(url),)
         assert invocation.kwargs == {
             "poolclass": NullPool,
+            "hide_parameters": True,
             "connect_args": {"timeout": 10, "command_timeout": 30},
         }
     for invocation, engine in zip(

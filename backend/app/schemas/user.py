@@ -5,11 +5,13 @@ from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import EmailStr, Field, field_validator, model_validator
+from pydantic import ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.schemas.base import BaseSchema, TimestampSchema
 
 ConsoleLocale = Literal["en", "pl", "de", "tr", "fr", "nl", "pt", "uk", "vi"]
+ConsoleTheme = Literal["light", "dark", "system"]
+ConsoleLook = Literal["standard", "glass", "graphite", "midnight", "paper"]
 """The languages the console is translated into - `frontend/src/lib/locales.ts`."""
 
 
@@ -195,6 +197,21 @@ class UserAgentContext(BaseSchema):
     about: str | None = Field(default=None, max_length=500)
 
 
+class UserPreferences(BaseSchema):
+    """My console preferences; null preserves a device's default until I choose.
+
+    PATCH changes only supplied fields. Null clears the account override; each
+    device retains its local choice.
+    This contract deliberately excludes identity, permissions and agent context.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    theme: ConsoleTheme | None = None
+    look: ConsoleLook | None = None
+    locale: ConsoleLocale | None = None
+
+
 class UserLocale(BaseSchema):
     """The console language a person chose, on its own."""
 
@@ -215,12 +232,20 @@ class AdminUserRead(BaseSchema):
     full_name: str | None = None
     is_active: bool = True
     is_app_admin: bool = False
+    email_verified_at: datetime | None = None
+    """When the account's address was confirmed, or null while it is not."""
     conversation_count: int = 0
     last_seen_at: datetime | None = None
     active_sessions: int = 0
     totp_enabled: bool = False
     oidc_mfa_verified_at: datetime | None = None
     created_at: datetime
+
+
+class AdminAddressConfirmationUpdate(BaseSchema):
+    """An administrator marking a person's email address confirmed, or not."""
+
+    confirmed: bool
 
 
 class AdminUserList(BaseSchema):

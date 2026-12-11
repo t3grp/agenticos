@@ -5,6 +5,7 @@ these pin what each step asks for, what it makes of the answer, and the
 configurations it refuses.
 """
 
+import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import replace
@@ -430,6 +431,7 @@ class TestTheRequest:
         assert isinstance(answer, _model_step.Answer) and answer.text == "hi"
         assert scope.cost == Decimal("0.01")
         assert runner.execute.await_args.kwargs["run_limit_usd"] == Decimal("0.2")
+        assert runner.execute.await_args.kwargs["model_only"] is True
 
     @pytest.mark.security
     async def test_the_model_gets_the_tighter_workflow_remaining_budget(self, runner):
@@ -462,6 +464,7 @@ class TestTheRequest:
 
         assert isinstance(refused, Failed) and refused.error.message == "No model selected"
         assert isinstance(broken, Failed) and "sk-123" not in broken.error.message
+        assert "(RuntimeError)" in broken.error.message
 
     @pytest.mark.parametrize(
         "raised",
@@ -488,6 +491,23 @@ class TestTheRequest:
         assert isinstance(answer, Failed)
         assert scope.cost == Decimal("0.02")
         assert owned.await_args.args[2] is child
+
+    async def test_cancellation_after_open_propagates_and_books_cost(self, runner, monkeypatch):
+        owned = AsyncMock()
+        monkeypatch.setattr(_model_step.questions, "own_agent_run", owned)
+        child = self._run_row(RunStatus.FAILED, cost="0.02")
+
+        async def opened_then_cancelled(*_args, on_run_open, **_kwargs):
+            await on_run_open(child)
+            raise asyncio.CancelledError()
+
+        runner.execute.side_effect = opened_then_cancelled
+        with context.dispatching_as(_dispatch()) as scope, pytest.raises(asyncio.CancelledError):
+            await _model_step.ask(
+                prompt.AiPromptConfig(model_profile_id=MODEL), AgentSpec(name="x"), "go"
+            )
+        assert scope.cost == Decimal("0.02")
+        owned.assert_awaited_once()
 
     async def test_a_run_that_never_opened_books_nothing(self, runner):
         runner.execute.side_effect = RuntimeError("provider down")

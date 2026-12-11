@@ -198,6 +198,23 @@ EMBEDDING_DIMENSIONS: dict[str, int] = {
     "mistralai/codestral-embed-2505": 1536,
     "google/gemini-embedding-2": 3072,
     "google/gemini-embedding-001": 3072,
+    "amazon.titan-embed-text-v2:0": 1024,
+    "amazon.titan-embed-text-v1": 1536,
+    "cohere.embed-multilingual-v3": 1024,
+    "cohere.embed-english-v3": 1024,
+    "eu.cohere.embed-v4:0": 1536,
+    "us.cohere.embed-v4:0": 1536,
+    "cohere.embed-v4:0": 1536,
+    "global.cohere.embed-v4:0": 1536,
+    "amazon.titan-embed-image-v1": 1024,
+    "amazon.nova-2-multimodal-embeddings-v1:0": 3072,
+    "twelvelabs.marengo-embed-3-0-v1:0": 512,
+    "eu.twelvelabs.marengo-embed-3-0-v1:0": 512,
+    "us.twelvelabs.marengo-embed-3-0-v1:0": 512,
+    "eu.twelvelabs.marengo-embed-2-7-v1:0": 1024,
+    "us.twelvelabs.marengo-embed-2-7-v1:0": 1024,
+    "mistral-embed": 1024,
+    "codestral-embed": 1536,
     "all-MiniLM-L6-v2": 384,
     "all-mpnet-base-v2": 768,
     "bge-small-en-v1.5": 384,
@@ -254,6 +271,8 @@ class PdfParser(BaseModel):
     liteparse_ocr_language: str = "eng"
     liteparse_timeout_seconds: float = 600.0
     liteparse_auto_ocr: bool = True
+    pymupdf_output_format: str = "markdown"
+    pymupdf_remove_headers_footers: bool = True
     liteparse_output_format: str = "markdown"
     liteparse_dpi: float = 150.0
     liteparse_max_pages: int = 1000
@@ -320,5 +339,6 @@ class RAGSettings(BaseModel):
     document_parser: DocumentParser = Field(default_factory=DocumentParser)
     pdf_parser: PdfParser = Field(default_factory=PdfParser)
     enable_image_description: bool = True
+    min_image_area_percent: float = Field(default=0.5, ge=0.0, le=100.0)
     image_description_model: str = ""
     gdrive_ingestion: bool = True

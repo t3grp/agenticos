@@ -20,6 +20,11 @@ vi.mock("@/lib/api-client", async () => {
     apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
   };
 });
+// Short, so a test watches a poll go round rather than waiting out three seconds.
+vi.mock("@/lib/rag-status", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/rag-status")>("@/lib/rag-status")),
+  SYNC_POLL_MS: 20,
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 /** What the caller holds; a test that takes one away puts it back in `beforeEach`. */
@@ -61,7 +66,7 @@ function serveDetail({
 }: {
   documents?: unknown[];
   documentsTotal?: number;
-  sources?: unknown[] | Error;
+  sources?: unknown[] | Error | (() => unknown[]);
   integrations?: unknown[] | Error;
   connectors?: unknown[] | Error;
   ingestion?: () => unknown;
@@ -71,7 +76,8 @@ function serveDetail({
     if (path.endsWith("/ingestion")) return ingestion();
     if (path.endsWith("/sync-sources")) {
       if (sources instanceof Error) throw sources;
-      return { items: sources, total: sources.length };
+      const items = typeof sources === "function" ? sources() : sources;
+      return { items, total: items.length };
     }
     if (path.endsWith("/org-integrations")) {
       if (integrations instanceof Error) throw integrations;
@@ -238,49 +244,6 @@ describe("the list of knowledge bases", () => {
     expect(toast.success).toHaveBeenCalledWith("Knowledge base created");
   });
 
-  it("renames a collection, and raises a refusal for the dialog to place", async () => {
-    // A rename is driven from a dialog that owns the name field, so a refusal is
-    // rethrown rather than toasted here - a name already taken belongs beside
-    // that field, like createKB and updateIngestion.
-    const { result } = renderHook(() => useKnowledgeBases(), { wrapper });
-
-    await act(async () => {
-      await result.current.patchKB("kb-1", { name: "Handbook v2" });
-    });
-    expect(apiClient.patch).toHaveBeenCalledWith("/kb/kb-1", { name: "Handbook v2" });
-    expect(toast.success).toHaveBeenCalledWith("Knowledge base updated");
-
-    vi.mocked(apiClient.patch).mockRejectedValue(new Error("That name is taken"));
-    await expect(result.current.patchKB("kb-1", { name: "x" })).rejects.toThrow(
-      "That name is taken",
-    );
-    expect(toast.error).not.toHaveBeenCalled();
-  });
-
-  it("puts the renamed collection back in the list, not just a toast", async () => {
-    // The toast says it worked; the cache is what the page renders. These were
-    // asserted separately from each other until the list was seeded, at which
-    // point the rewrite is observable.
-    vi.mocked(apiClient.get).mockResolvedValue({
-      items: [
-        { id: "kb-1", name: "Handbook" },
-        { id: "kb-2", name: "Contracts" },
-      ],
-      total: 2,
-    });
-    vi.mocked(apiClient.patch).mockResolvedValue({ id: "kb-1", name: "Handbook v2" });
-    const { result } = renderHook(() => useKnowledgeBases(), { wrapper });
-    await waitFor(() => expect(result.current.kbs).toHaveLength(2));
-
-    await act(async () => {
-      await result.current.patchKB("kb-1", { name: "Handbook v2" });
-    });
-
-    await waitFor(() =>
-      expect(result.current.kbs.map((kb) => kb.name)).toEqual(["Handbook v2", "Contracts"]),
-    );
-  });
-
   it("refetches on demand", async () => {
     const { result } = renderHook(() => useKnowledgeBases(), { wrapper });
     await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(1));
@@ -364,17 +327,19 @@ describe("one collection's page", () => {
     await waitFor(() => expect(result.current.kb).toMatchObject({ name: "Handbook" }));
 
     await act(async () => {
-      await result.current.updateEmbeddings({
+      await result.current.updateKnowledgeBase({
         embedding_provider: "openai",
         embedding_secret_id: "s-1",
+        probe_token: "tok",
       });
     });
 
     expect(apiClient.patch).toHaveBeenCalledWith("/kb/kb-1", {
       embedding_provider: "openai",
       embedding_secret_id: "s-1",
+      probe_token: "tok",
     });
-    expect(toast.success).toHaveBeenCalledWith("Embedding provider updated");
+    expect(toast.success).toHaveBeenCalledWith("Knowledge base updated");
   });
 
   it("raises a refused move for the dialog to place under its own select", async () => {
@@ -385,9 +350,9 @@ describe("one collection's page", () => {
     await waitFor(() => expect(result.current.kb).toMatchObject({ name: "Handbook" }));
     vi.mocked(apiClient.patch).mockRejectedValue(new Error("Cannot serve it at 1536"));
 
-    await expect(result.current.updateEmbeddings({ embedding_provider: "openai" })).rejects.toThrow(
-      "Cannot serve it at 1536",
-    );
+    await expect(
+      result.current.updateKnowledgeBase({ embedding_provider: "openai" }),
+    ).rejects.toThrow("Cannot serve it at 1536");
     expect(toast.error).not.toHaveBeenCalled();
     vi.mocked(apiClient.patch).mockResolvedValue({ id: "kb-1", name: "Handbook" });
   });
@@ -409,7 +374,7 @@ describe("one collection's page", () => {
     );
     let saving: Promise<unknown>;
     await act(async () => {
-      saving = result.current.updateIngestion(DEFAULT_INGESTION_CONFIG);
+      saving = result.current.updateKnowledgeBase({ ingestion_config: DEFAULT_INGESTION_CONFIG });
       await waitFor(() => expect(apiClient.patch).toHaveBeenCalled());
     });
 
@@ -420,7 +385,7 @@ describe("one collection's page", () => {
     });
 
     expect(client.getQueryData<KnowledgeBase>(qk.kb.detail("kb-1"))?.name).toBe("Handbook");
-    expect(toast.success).not.toHaveBeenCalledWith("Ingestion settings saved");
+    expect(toast.success).not.toHaveBeenCalledWith("Knowledge base updated");
   });
 
   it("reads the collection, its documents and its sources together", async () => {
@@ -552,6 +517,7 @@ describe("one collection's page", () => {
       if (path.includes("skip=0")) return { items: [document("d-0")], total: 300 };
       if (path.includes("skip=1")) return { items: [document("d-1")], total: 300 };
       if (path.includes("/documents")) return { items: [], total: 300 };
+      if (path.endsWith("/sync-sources")) return { items: [], total: 0 };
       return { id: "kb-1", name: "Handbook", ingestion_config: DEFAULT_INGESTION_CONFIG };
     });
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
@@ -640,24 +606,14 @@ describe("one collection's page", () => {
     vi.mocked(apiClient.patch).mockResolvedValue({ id: "kb-1", name: "Handbook", ocr: true });
 
     await act(async () => {
-      await result.current.updateIngestion(DEFAULT_INGESTION_CONFIG);
+      await result.current.updateKnowledgeBase({ ingestion_config: DEFAULT_INGESTION_CONFIG });
     });
 
     expect(apiClient.patch).toHaveBeenCalledWith("/kb/kb-1", {
       ingestion_config: DEFAULT_INGESTION_CONFIG,
     });
     await waitFor(() => expect(result.current.kb).toMatchObject({ ocr: true }));
-    expect(toast.success).toHaveBeenCalledWith("Ingestion settings saved");
-  });
-
-  it("refuses to move embeddings with no collection open", async () => {
-    // Rather than PATCHing `/kb/null`, which answers 404 and reads as a bug.
-    const { result } = renderHook(() => useKBDetail(null), { wrapper });
-
-    await expect(result.current.updateEmbeddings({ embedding_provider: "openai" })).rejects.toThrow(
-      "No knowledge base is open",
-    );
-    expect(apiClient.patch).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("Knowledge base updated");
   });
 
   it("reloads nothing for the ingest poll with no collection open", async () => {
@@ -670,23 +626,14 @@ describe("one collection's page", () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
-  it("refuses to save parsing settings with no collection open", async () => {
-    // Rather than PATCHing `/kb/null`, which answers 404 and reads as a bug.
-    const { result } = renderHook(() => useKBDetail(null), { wrapper });
-
-    await expect(result.current.updateIngestion(DEFAULT_INGESTION_CONFIG)).rejects.toThrow(
-      "No knowledge base is open",
-    );
-  });
-
   it("lets a refused parsing change through to the dialog that owns the fields", async () => {
     // The dialog decides which input a rejected chunk size belongs under.
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
     vi.mocked(apiClient.patch).mockRejectedValue(new Error("chunk_overlap must be smaller"));
 
-    await expect(result.current.updateIngestion(DEFAULT_INGESTION_CONFIG)).rejects.toThrow(
-      "chunk_overlap must be smaller",
-    );
+    await expect(
+      result.current.updateKnowledgeBase({ ingestion_config: DEFAULT_INGESTION_CONFIG }),
+    ).rejects.toThrow("chunk_overlap must be smaller");
   });
 
   it("drops a deleted document and the count with it", async () => {
@@ -854,7 +801,7 @@ describe("uploading a document", () => {
     serveDetail();
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
 
-    let upload: Promise<void>;
+    let upload: Promise<string | undefined>;
     await act(async () => {
       upload = result.current.uploadDocument(new File(["x"], "a.pdf"));
       await sent();
@@ -882,7 +829,7 @@ describe("uploading a document", () => {
     serveDetail();
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
 
-    let upload: Promise<void>;
+    let upload: Promise<string | undefined>;
     await act(async () => {
       upload = result.current.uploadDocument(new File(["x"], "a.pdf"));
       await sent();
@@ -917,6 +864,28 @@ describe("uploading a document", () => {
       await upload;
     });
     expect((xhr(1).send.mock.calls[0]![0] as FormData).get("ingestion")).toBe('{"ocr":true}');
+  });
+
+  it("stores a file without indexing it, and answers with its document", async () => {
+    // The upload preview parses and indexes the file afterwards; it needs the id
+    // to do either, and shows each file's state itself, so no toast is raised.
+    serveDetail();
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+
+    let documentId: string | undefined;
+    await act(async () => {
+      const upload = result.current.uploadDocument(new File(["x"], "a.pdf"), {}, "", {
+        index: false,
+      });
+      const request = await sent(0);
+      request.responseText = JSON.stringify({ id: "doc-7", status: "stored" });
+      request.onload!();
+      documentId = await upload;
+    });
+
+    expect(xhr(0).open).toHaveBeenCalledWith("POST", "/api/kb/kb-1/documents?index=false");
+    expect(documentId).toBe("doc-7");
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
   it("sends the organizational unit only when one was named", async () => {
@@ -1040,6 +1009,18 @@ describe("the sync sources feeding a collection", () => {
     await waitFor(() => expect(result.current.syncSources[0]).toMatchObject({ id: "s-new" }));
   });
 
+  it("tests a connection through this base without saving it", async () => {
+    serveDetail();
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.syncSources).toHaveLength(1));
+    vi.mocked(apiClient.post).mockResolvedValue({ ok: true });
+    const data = { connector_type: "dropbox", config: { folders: ["/Handbook"] } };
+
+    await expect(result.current.checkSyncSource(data as never)).resolves.toEqual({ ok: true });
+
+    expect(apiClient.post).toHaveBeenCalledWith("/kb/kb-1/sync-sources/check", data);
+  });
+
   it("raises a refused connection without announcing it", async () => {
     // The refusal names a config field, and the wizard marks the input rather
     // than showing the sentence over it (#897). It needs the throw to do that.
@@ -1155,24 +1136,39 @@ describe("the sync sources feeding a collection", () => {
     expect(toast.error).toHaveBeenCalledWith("Failed to clone integration");
   });
 
-  it("triggers a sync and comes back for what it pulled in", async () => {
-    // The worker ingests asynchronously, so the page re-reads shortly after
-    // rather than showing an unchanged list.
-    vi.useFakeTimers();
+  it("triggers a sync and reads the sources again at once", async () => {
+    // The trigger opens the run's log, so the sources read next report it
+    // running and their poll follows it to the end.
     serveDetail();
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.syncSources).toHaveLength(1));
+    vi.mocked(apiClient.get).mockClear();
+
     await act(async () => {
       await result.current.triggerSyncSource("s-1");
     });
+
     expect(apiClient.post).toHaveBeenCalledWith("/kb/kb-1/sync-sources/s-1/trigger");
-    const before = vi.mocked(apiClient.get).mock.calls.length;
+    expect(apiClient.get).toHaveBeenCalledWith("/kb/kb-1/sync-sources");
+  });
+
+  it("reads the documents again after a trigger, even when the run was never seen running", async () => {
+    // A run that ends before the sources are read again reports a finished status
+    // on the first read, so nothing is ever seen to stop and the documents it
+    // brought in would stay out of the list.
+    serveDetail();
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.syncSources).toHaveLength(1));
+    vi.mocked(apiClient.get).mockClear();
 
     await act(async () => {
-      vi.advanceTimersByTime(2000);
-      await Promise.resolve();
+      await result.current.triggerSyncSource("s-1");
     });
 
-    expect(vi.mocked(apiClient.get).mock.calls.length).toBeGreaterThan(before);
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith(expect.stringContaining("/kb/kb-1/documents?")),
+    );
+    expect(apiClient.get).toHaveBeenCalledWith("/kb/kb-1/ingestion");
   });
 
   it("reports a refused trigger", async () => {
@@ -1336,6 +1332,85 @@ describe("the sync sources feeding a collection", () => {
   });
 });
 
+describe("editing a collection's details", () => {
+  it("renames the open collection on its page and in the list", async () => {
+    // The header and breadcrumb read the detail query and the list page reads
+    // its own: a rename has to reach both without a reload.
+    serveDetail();
+    client.setQueryData(qk.kb.list(), [{ id: "kb-1", name: "Handbook" }]);
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.kb?.id).toBe("kb-1"));
+    vi.mocked(apiClient.patch).mockResolvedValue({
+      id: "kb-1",
+      name: "Handbook (2026)",
+      description: "Policies for everyone",
+    });
+
+    await act(async () => {
+      await result.current.updateKnowledgeBase({
+        name: "Handbook (2026)",
+        description: "Policies for everyone",
+      });
+    });
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/kb/kb-1", {
+      name: "Handbook (2026)",
+      description: "Policies for everyone",
+    });
+    await waitFor(() => expect(result.current.kb).toMatchObject({ name: "Handbook (2026)" }));
+    expect(client.getQueryState(qk.kb.list())?.isInvalidated).toBe(true);
+    expect(toast.success).toHaveBeenCalledWith("Knowledge base updated");
+  });
+
+  it("raises a refusal for the dialog to place under its field", async () => {
+    serveDetail();
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.kb?.id).toBe("kb-1"));
+    vi.mocked(apiClient.patch).mockRejectedValue(new Error("Name is too long"));
+
+    await expect(result.current.updateKnowledgeBase({ name: "x".repeat(200) })).rejects.toThrow(
+      "Name is too long",
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(result.current.kb).toMatchObject({ name: "Handbook" });
+  });
+
+  it("refuses an edit without an open knowledge base", async () => {
+    const { result } = renderHook(() => useKBDetail(null), { wrapper });
+    await expect(result.current.updateKnowledgeBase({ name: "x" })).rejects.toThrow(
+      "No knowledge base is open",
+    );
+    expect(apiClient.patch).not.toHaveBeenCalled();
+  });
+
+  it("does not write a late rename into the next tenant's cache", async () => {
+    useOrgStore.setState({ activeOrgId: "org-a" });
+    serveDetail();
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.kb?.id).toBe("kb-1"));
+    let finish: (value: unknown) => void = () => {};
+    vi.mocked(apiClient.patch).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    let saving: Promise<KnowledgeBase>;
+    await act(async () => {
+      saving = result.current.updateKnowledgeBase({ name: "Previous tenant's knowledge" });
+    });
+    await act(async () => {
+      useOrgStore.setState({ activeOrgId: "org-b" });
+      finish({ id: "kb-1", name: "Previous tenant's knowledge" });
+      await saving!;
+    });
+    expect(client.getQueryData<KnowledgeBase>(qk.kb.detail("kb-1"))?.name).not.toBe(
+      "Previous tenant's knowledge",
+    );
+    expect(toast.success).not.toHaveBeenCalledWith("Knowledge base updated");
+  });
+});
+
 describe("knowledge-gap helper updates", () => {
   const helpers = { gap_classifier_agent_id: "classifier-1", gap_drafter_agent_id: null };
   it("saves explicit helper choices and refreshes the current knowledge base", async () => {
@@ -1463,4 +1538,125 @@ it("retries with pending upload changes while invalidating the imported parsed s
   });
   expect(client.getQueryData(qk.kb.documentParsed("kb-1", "d-1"))).toBeUndefined();
   expect(toast.success).toHaveBeenCalledWith("Document indexing queued");
+});
+
+describe("a sync source's run, followed until it ends", () => {
+  function sourcesRead() {
+    return vi.mocked(apiClient.get).mock.calls.filter(([path]) => path === "/kb/kb-1/sync-sources")
+      .length;
+  }
+
+  it("polls the sources while a run is under way and stops once it ends", async () => {
+    let status = "running";
+    serveDetail({ sources: () => [{ id: "s-1", name: "Drive", last_run_status: status }] });
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.syncSources[0]).toBeDefined());
+    const documentsBefore = vi
+      .mocked(apiClient.get)
+      .mock.calls.filter(([path]) => path.includes("/documents")).length;
+
+    await waitFor(() => expect(sourcesRead()).toBeGreaterThan(2));
+    status = "done";
+    await waitFor(() =>
+      expect(result.current.syncSources[0]).toMatchObject({ last_run_status: "done" }),
+    );
+    // The run's documents are read once it ends.
+    await waitFor(() =>
+      expect(
+        vi.mocked(apiClient.get).mock.calls.filter(([path]) => path.includes("/documents")).length,
+      ).toBeGreaterThan(documentsBefore),
+    );
+    const settled = sourcesRead();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(sourcesRead()).toBe(settled);
+  });
+
+  it("does not poll when no run is under way", async () => {
+    serveDetail({ sources: [{ id: "s-1", name: "Drive", last_run_status: "error" }] });
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.syncSources[0]).toBeDefined());
+
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(sourcesRead()).toBe(1);
+  });
+
+  it("starts following a run as soon as it is triggered", async () => {
+    let status: string | null = null;
+    serveDetail({ sources: () => [{ id: "s-1", name: "Drive", last_run_status: status }] });
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.syncSources[0]).toBeDefined());
+    vi.mocked(apiClient.post).mockImplementation(async () => {
+      status = "running";
+      return { id: "log-1" };
+    });
+
+    await act(() => result.current.triggerSyncSource("s-1"));
+
+    await waitFor(() =>
+      expect(result.current.syncSources[0]).toMatchObject({ last_run_status: "running" }),
+    );
+    await waitFor(() => expect(sourcesRead()).toBeGreaterThan(3));
+    status = "done";
+    await waitFor(() =>
+      expect(result.current.syncSources[0]).toMatchObject({ last_run_status: "done" }),
+    );
+    const settled = sourcesRead();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(sourcesRead()).toBe(settled);
+  });
+
+  it("keeps a run under way running, and polled, through an edit", async () => {
+    // The PATCH answers the row as `as_list` builds it, with no newest run.
+    let status = "running";
+    let name = "Drive";
+    serveDetail({
+      sources: () => [{ id: "s-1", name, last_run_status: status, last_run_error: null }],
+    });
+    vi.mocked(apiClient.patch).mockImplementation(async () => {
+      name = "Drive v2";
+      return { id: "s-1", name, last_sync_status: "done", last_run_status: null };
+    });
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.syncSources[0]).toBeDefined());
+
+    await act(async () => {
+      await result.current.updateSyncSource("s-1", { name: "Drive v2" });
+    });
+
+    await waitFor(() =>
+      expect(result.current.syncSources[0]).toMatchObject({
+        name: "Drive v2",
+        last_run_status: "running",
+      }),
+    );
+    const before = sourcesRead();
+    await waitFor(() => expect(sourcesRead()).toBeGreaterThan(before));
+    status = "done";
+    await waitFor(() =>
+      expect(result.current.syncSources[0]).toMatchObject({ last_run_status: "done" }),
+    );
+  });
+
+  it("stops polling the sources once their read fails", async () => {
+    let fail = false;
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+      if (path.endsWith("/sync-sources")) {
+        if (fail) throw new Error("502");
+        return { items: [{ id: "s-1", name: "Drive", last_run_status: "running" }], total: 1 };
+      }
+      if (path.includes("/documents")) return { items: [], total: 0 };
+      return { id: "kb-1", name: "Handbook", ingestion_config: DEFAULT_INGESTION_CONFIG };
+    });
+    renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(sourcesRead()).toBeGreaterThan(1));
+
+    fail = true;
+    const failedAt = sourcesRead() + 1;
+    await waitFor(() => expect(sourcesRead()).toBeGreaterThanOrEqual(failedAt));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    expect(sourcesRead()).toBe(failedAt);
+  });
 });

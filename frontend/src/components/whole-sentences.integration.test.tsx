@@ -50,7 +50,7 @@ describe("a heading is one message", () => {
   it.each([
     [LoginForm, "Sign in"],
     [RegisterForm, "Create your workspace."],
-    [ForgotPasswordForm, "Happens to the best of us."],
+    [ForgotPasswordForm, "Reset your password"],
   ])("renders it whole, emphasis included", (Form, sentence) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(

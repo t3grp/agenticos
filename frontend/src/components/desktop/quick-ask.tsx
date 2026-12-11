@@ -42,9 +42,9 @@ import { MentionPalette } from "@/components/chat/mention-palette";
 import { useMentionables } from "@/hooks/use-mentionables";
 import {
   insertMention,
-  matching,
   MAX_MENTIONS,
   mentionAt,
+  shortlisted,
   stillMentioned,
   type MentionQuery,
 } from "@/lib/mentions";
@@ -190,6 +190,7 @@ export function QuickAsk({
     isProcessing,
     isConnected,
     isStopping,
+    isFollowingOtherTurn,
     sendMessage,
     clearMessages,
     stopGeneration,
@@ -283,8 +284,11 @@ export function QuickAsk({
   const [mentionQuery, setMentionQuery] = useState<MentionQuery | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const offered = useMentionables(signedOut ? null : selectedAgentId);
-  const matches =
-    mentionQuery && selectedAgentId ? matching(offered.items, mentionQuery.query) : [];
+  const offer =
+    mentionQuery && selectedAgentId
+      ? shortlisted(offered.items, mentionQuery.query)
+      : { items: [], more: {} };
+  const matches = offer.items;
   const mentions = stillMentioned(question, picked);
   const mentionOpen = active && !signedOut && mentionQuery !== null && selectedAgentId !== null;
   const caretAfterPick = useRef<number | null>(null);
@@ -892,10 +896,20 @@ export function QuickAsk({
             type="button"
             onClick={stopGeneration}
             disabled={isStopping}
-            aria-label={tInput("stopGenerating")}
+            aria-label={
+              isStopping
+                ? tInput("stopping")
+                : isFollowingOtherTurn
+                  ? tInput("stopFollowing")
+                  : tInput("stopGenerating")
+            }
             className="text-muted-foreground hover:bg-muted hover:text-foreground shrink-0 rounded-lg p-2 disabled:opacity-50"
           >
-            <Square className="size-4" aria-hidden />
+            {isStopping ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+            ) : (
+              <Square className="size-4" aria-hidden />
+            )}
           </button>
         ) : (
           <button
@@ -943,6 +957,7 @@ export function QuickAsk({
             id={mentionMenuId}
             placement="inline"
             items={matches}
+            more={offer.more}
             selectedIndex={mentionIndex}
             onSelectIndex={setMentionIndex}
             onPick={(item) => pickMention(item, mentionQuery)}

@@ -6,9 +6,6 @@ test.use({ storageState: AUTH_STATE });
 test("sidebars yield in order before a workspace can cover the conversation", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto("/chat");
-  // Preferences from other journeys must not change this test's starting layout.
-  const expand = page.getByRole("button", { name: "Expand the sidebar", exact: true });
-  if (await expand.isVisible()) await expand.click();
   const created = await page.request.post("/api/conversations", {
     data: { title: "Responsive workspace geometry" },
   });
@@ -28,7 +25,7 @@ test("sidebars yield in order before a workspace can cover the conversation", as
     });
     expect(message.ok()).toBe(true);
     await page.goto(`/chat?id=${id}`);
-    await expect(page.getByRole("textbox", { name: "Type a message..." })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /^Message / })).toBeVisible();
     // The fork renders two workspace toggles in the composer's controls when an
     // environment agent is selected (Files + Environments), so the bare
     // [data-chat-files] selector is ambiguous: open the Files panel by name.
@@ -37,6 +34,11 @@ test("sidebars yield in order before a workspace can cover the conversation", as
     await expect(panel).toBeVisible();
     const nav = page.locator("[data-app-sidebar]");
     const list = page.locator("[data-conversation-sidebar]:visible");
+    // Both sidebars start on rails in chat. Widen them where they fit so the
+    // resize exercises their automatic collapse and their remembered choices.
+    await nav.getByRole("button", { name: "Expand the sidebar", exact: true }).click();
+    await expect(nav).not.toHaveAttribute("data-collapsed");
+    await page.getByRole("button", { name: "Expand conversations sidebar", exact: true }).click();
     for (const [width, navigationCollapsed, listCollapsed] of [
       [1600, false, false],
       [1340, false, true],
@@ -48,14 +50,12 @@ test("sidebars yield in order before a workspace can cover the conversation", as
       await expect
         .poll(() => nav.getAttribute("data-collapsed"))
         .toBe(navigationCollapsed ? "" : null);
-      // The fork's aside carries the layout mode in data-conversation-sidebar
-      // (compact/comfortable/workspace), never "collapsed": a collapsed list is
-      // the conversation rail (its Expand button) with the aside hidden.
+      // The collapsed list is the conversation rail, marked as such.
       if (listCollapsed) {
         await expect(
           page.getByRole("button", { name: "Expand conversations sidebar", exact: true }),
         ).toBeVisible();
-        await expect(list).toHaveCount(0);
+        await expect(list).toHaveAttribute("data-conversation-sidebar", "collapsed");
       } else await expect(list).toBeVisible();
       await expect
         .poll(async () => {
@@ -70,7 +70,7 @@ test("sidebars yield in order before a workspace can cover the conversation", as
     await expect(list).toHaveCount(0);
     await expect(panel).toBeVisible();
     await panel.getByRole("button", { name: "Close workspace", exact: true }).click();
-    await expect(page.getByRole("textbox", { name: "Type a message..." })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /^Message / })).toBeVisible();
   } finally {
     const deleted = await page.request.delete(`/api/conversations/${id}`);
     expect(deleted.ok()).toBe(true);

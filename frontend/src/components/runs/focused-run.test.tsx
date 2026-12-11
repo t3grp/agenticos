@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -286,6 +286,34 @@ describe("stepping to a neighbour", () => {
     expect(screen.getByText("Served by claude-sonnet-4-5 (fallback)")).toBeInTheDocument();
   });
 
+  it("says why an answer was not delivered (#2076)", () => {
+    serve({ run: run({ undelivered_reason: "window_no_template" }) });
+    renderRun();
+    expect(
+      screen.getByText(
+        "Not delivered: outside WhatsApp's 24-hour window and no late-answer template is set.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says why a late template failed", () => {
+    serve({ run: run({ undelivered_reason: "window_template_failed" }) });
+    renderRun();
+    expect(screen.getByText(/the late-answer template could not be sent/i)).toBeInTheDocument();
+  });
+
+  it("falls back to a general line for a reason added later", () => {
+    serve({ run: run({ undelivered_reason: "something_new" }) });
+    renderRun();
+    expect(screen.getByText(/answer was not delivered/i)).toBeInTheDocument();
+  });
+
+  it("says nothing for a delivered run", () => {
+    serve({ run: run({ undelivered_reason: null }) });
+    renderRun();
+    expect(screen.queryByText(/not delivered/i)).toBeNull();
+  });
+
   it("says how much of the input the cache served, when it did (#2170)", () => {
     serve({ run: run({ cache_read_tokens: 900, cache_write_tokens: 100 }) });
     renderRun();
@@ -311,7 +339,17 @@ describe("stepping to a neighbour", () => {
     renderRun();
     expect(screen.getByText("Served by - (fallback)")).toBeInTheDocument();
   });
+  it("shows the tokens a run used, and no 0 → 0 for one that never reached the model", () => {
+    serve({ run: run() });
+    renderRun();
+    expect(screen.getByText("Tokens")).toBeVisible();
+    cleanup();
 
+    serve({ run: run({ input_tokens: 0, output_tokens: 0 }) });
+    renderRun();
+    expect(screen.queryByText("Tokens")).toBeNull();
+    expect(screen.getByText("Cost")).toBeVisible();
+  });
   it("warms both neighbours on arrival, so the step is a cache hit", () => {
     serve({ run: run() });
 

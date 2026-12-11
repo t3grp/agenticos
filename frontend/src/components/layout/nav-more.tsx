@@ -153,14 +153,14 @@ export function NavMore({
         collisionPadding={12}
         aria-label={label}
         onKeyDown={moveFocus}
-        className="w-64 p-2"
+        className="max-h-[var(--radix-popover-content-available-height)] w-64 overflow-y-auto p-2"
       >
-        {sections.map((section) => (
+        {sections.map((section, index) => (
           <div
-            key={section.labelKey ?? "admin"}
+            key={section.labelKey ?? `unlabelled-${index}`}
             className={cn(
               "flex flex-col gap-0.5",
-              section.labelKey === null && "mt-1 border-t pt-1",
+              section.labelKey === null && index > 0 && "mt-1 border-t pt-1",
             )}
           >
             {section.labelKey ? (

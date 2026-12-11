@@ -38,8 +38,6 @@ export interface ArtifactQuery {
   groupId?: string | null;
   /** Only the pages made in this project's chats; null for every project. */
   projectId?: string | null;
-  /** Off when the caller may not list apps, so no request is made. Defaults to on. */
-  enabled?: boolean;
 }
 
 /**
@@ -57,7 +55,6 @@ export function useArtifacts({
   limit = PAGE_SIZE,
   groupId = null,
   projectId = null,
-  enabled = true,
 }: ArtifactQuery = {}) {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: qk.artifacts.list({
@@ -69,7 +66,6 @@ export function useArtifacts({
       groupId: groupId ?? "",
       ...(projectId ? { projectId } : {}),
     }),
-    enabled,
     queryFn: () => {
       const params = new URLSearchParams();
       if (search) params.set("q", search);
@@ -381,6 +377,14 @@ export function useArtifact(artifactId: string) {
     onError: fail,
   });
 
+  // A new title leaves the page as it is: content changes only on republishing.
+  // No toast either way; the field that took the title shows a refusal.
+  const rename = useMutation({
+    mutationFn: (title: string) =>
+      apiClient.patch<ArtifactDetail>(`/apps/${artifactId}`, { title }),
+    onSuccess: (artifact) => settle(artifact, { reloadPage: false }),
+  });
+
   // Reloads the page: whose data it shows is what a new owner changes.
   const changeOwner = useMutation({
     mutationFn: (userId: string) =>
@@ -412,6 +416,7 @@ export function useArtifact(artifactId: string) {
     withdrawPublicData,
     setAutoConsent,
     changeOwner,
+    rename,
   };
 }
 

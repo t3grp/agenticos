@@ -50,6 +50,23 @@ function mount(suggestedName: string, disabled = false) {
 }
 
 describe("the inline vault form's button", () => {
+  it("opens the Vault for AWS credentials", () => {
+    render(
+      <InlineSecret
+        kind="aws_credentials"
+        purpose="bedrock"
+        suggestedName="Amazon Bedrock"
+        onCreated={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: /open the vault/i })).toHaveAttribute(
+      "target",
+      "_blank",
+    );
+    expect(screen.queryByRole("button", { name: /add a key/i })).toBeNull();
+  });
+
   it("names the key it would store", () => {
     mount("OpenAI");
 
@@ -110,7 +127,7 @@ describe("who is offered the form at all", () => {
 describe("a surface that has gone read-only under an open form", () => {
   /**
    * `disabled` is what a caller passes when its own form may no longer be
-   * written to - a dialog mid-save (`ingestion-dialog.tsx` passes `isSaving`,
+   * written to - a dialog mid-save (`edit-kb-dialog.tsx` passes `saving`,
    * `create-kb-dialog.tsx` passes `isSubmitting`), a panel somebody may only
    * read. It gated the button that *opens* this form and nothing else, so a
    * form already open kept an enabled Save and stored an organization-wide

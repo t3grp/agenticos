@@ -107,6 +107,7 @@ from app.services.browser_procedure_teaching._generation import (
 from app.services.user import UserService
 from app.schemas.mfa import MFA_METHODS
 from app.services.credential_revocation import CredentialRevocationService
+from app.services.pre_confirmation import PreConfirmationService
 from app.services.session import SessionService
 from app.services.web_push import WebPushService
 from app.services.apns import ApnsService
@@ -118,6 +119,7 @@ from app.services.oauth_exchange import OAuthExchangeService
 from app.services.conversation import ConversationService
 from app.services.conversation_message_pin import ConversationMessagePinService
 from app.services.coding_task_changes import CodingTaskChangeService
+from app.services.conversation_mentions import ConversationMentionService
 from app.services.conversation_tasks import ConversationTaskService
 from app.services.room_submission import RoomSubmissionService
 from app.services.room_message_reaction import RoomMessageReactionService
@@ -168,6 +170,10 @@ def get_credential_revocation_service(db: DBSession) -> CredentialRevocationServ
     return CredentialRevocationService(db)
 
 
+def get_pre_confirmation_service(db: DBSession) -> PreConfirmationService:
+    return PreConfirmationService(db)
+
+
 def get_impersonation_service(db: DBSession) -> ImpersonationService:
     """Create ImpersonationService instance with database session."""
     return ImpersonationService(db)
@@ -189,6 +195,7 @@ SessionSvc = Annotated[SessionService, Depends(get_session_service)]
 CredentialRevocationSvc = Annotated[
     CredentialRevocationService, Depends(get_credential_revocation_service)
 ]
+PreConfirmationSvc = Annotated[PreConfirmationService, Depends(get_pre_confirmation_service)]
 ImpersonationSvc = Annotated[ImpersonationService, Depends(get_impersonation_service)]
 OAuthExchangeSvc = Annotated[OAuthExchangeService, Depends(get_oauth_exchange_service)]
 DevicePairingSvc = Annotated[DevicePairingService, Depends(get_device_pairing_service)]
@@ -285,6 +292,15 @@ def get_room_routing_service(db: DBSession) -> RoomRoutingService:
 
 
 RoomRoutingSvc = Annotated[RoomRoutingService, Depends(get_room_routing_service)]
+
+
+def get_conversation_mention_service(db: DBSession) -> ConversationMentionService:
+    return ConversationMentionService(db)
+
+
+ConversationMentionSvc = Annotated[
+    ConversationMentionService, Depends(get_conversation_mention_service)
+]
 
 
 def get_coding_task_change_service(db: DBSession) -> CodingTaskChangeService:
@@ -401,6 +417,17 @@ def get_sms_media_service(redis: Redis) -> SmsMediaService:
 
 
 SmsMediaSvc = Annotated[SmsMediaService, Depends(get_sms_media_service)]
+
+
+from app.services.channels.whatsapp_inbound import WhatsAppInbound
+
+
+def get_whatsapp_inbound_service(db: DBSession) -> WhatsAppInbound:
+    """Record a verified WhatsApp batch's customers in the webhook request's transaction."""
+    return WhatsAppInbound(db)
+
+
+WhatsAppInboundSvc = Annotated[WhatsAppInbound, Depends(get_whatsapp_inbound_service)]
 
 
 from app.services.channels.feedback import ChannelFeedback
@@ -671,6 +698,15 @@ def get_agent_message_service(db: DBSession) -> AgentMessageService:
 
 
 AgentMessageSvc = Annotated[AgentMessageService, Depends(get_agent_message_service)]
+from app.services.app_task import AppTaskService
+
+
+def get_app_task_service(db: DBSession) -> AppTaskService:
+    return AppTaskService(db)
+
+
+AppTaskSvc = Annotated[AppTaskService, Depends(get_app_task_service)]
+
 from app.services.project_execution_readiness import ProjectExecutionReadinessService
 
 
@@ -817,18 +853,26 @@ async def get_current_user(
     user = await user_service.get_by_id(UUID(user_id))
     if not user.is_active:
         raise AuthenticationError(message="User account is disabled")
+    # An administrator acting as the person may help them with an unconfirmed address.
+    if payload.get("act") is None:
+        await user_service.require_confirmed_address(user)
 
     verified = isinstance(method, str) and method in MFA_METHODS
     request.state.mfa_verified = verified
     request.state.mfa_method = method if verified else None
     if not verified and await deployment_requires_mfa(session.db):
         request.state.mfa_required = True
+        # What the setup screen needs to be usable: the session, the enrollment,
+        # and the person's own theme and language, which belong to no
+        # organization and reveal nothing the policy protects.
         recovery_paths = {
             "/auth/me",
             "/auth/mfa",
             "/auth/mfa/totp/enroll",
             "/auth/mfa/totp/confirm",
             "/auth/impersonation",
+            "/users/me/preferences",
+            "/users/me/locale",
         }
         path = request.url.path.removeprefix(request.scope.get("root_path", ""))
         if path not in {f"{settings.API_V1_STR}{route}" for route in recovery_paths}:
@@ -1047,6 +1091,7 @@ def get_model_profile_service(db: DBSession) -> ModelProfileService:
 
 ModelProfileSvc = Annotated[ModelProfileService, Depends(get_model_profile_service)]
 
+from app.services.agent_presence import AgentPresenceService
 from app.services.agent_registry import AgentRegistryService
 
 
@@ -1056,6 +1101,14 @@ def get_agent_registry_service(db: DBSession) -> AgentRegistryService:
 
 
 AgentRegistrySvc = Annotated[AgentRegistryService, Depends(get_agent_registry_service)]
+
+
+def get_agent_presence_service(db: DBSession) -> AgentPresenceService:
+    """Create AgentPresenceService instance with database session."""
+    return AgentPresenceService(db)
+
+
+AgentPresenceSvc = Annotated[AgentPresenceService, Depends(get_agent_presence_service)]
 
 from app.services.portability import PortabilityService, PortableTransferService
 
@@ -1103,6 +1156,28 @@ def get_agent_exposure_service(db: DBSession) -> AgentExposureService:
 
 
 AgentExposureSvc = Annotated[AgentExposureService, Depends(get_agent_exposure_service)]
+
+from app.services.channel_binding_requests import ChannelBindingRequestService
+
+
+def get_channel_binding_request_service(db: DBSession) -> ChannelBindingRequestService:
+    """Create ChannelBindingRequestService instance with database session."""
+    return ChannelBindingRequestService(db)
+
+
+ChannelBindingRequestSvc = Annotated[
+    ChannelBindingRequestService, Depends(get_channel_binding_request_service)
+]
+
+from app.services.content_reports import ContentReportService
+
+
+def get_content_report_service(db: DBSession) -> ContentReportService:
+    """Create ContentReportService instance with database session."""
+    return ContentReportService(db)
+
+
+ContentReportSvc = Annotated[ContentReportService, Depends(get_content_report_service)]
 
 from app.services.agent_trigger import AgentTriggerService
 
@@ -1903,6 +1978,28 @@ def key_needs(perm: Perm) -> Callable[..., Awaitable[None]]:
         # Through the auth context, as every public route goes: it is the narrowed
         # one for a key, and `key_allows` is always true for a session.
         if not ctx.key_allows(perm):
+            raise AuthorizationError(
+                message=f"This API key was not issued for {perm.value}",
+                details={"permission": perm.value},
+            )
+
+    return dependency
+
+
+def personal_key_needs(perm: Perm) -> Callable[..., Awaitable[None]]:
+    """Admit a key to one of the person's own settings only when issued for `perm`.
+
+    `key_needs` resolves the whole organization context, so for a session it also
+    applies the active organization's rules - and an organization requiring
+    two-step verification refused a member's own theme and language while the
+    setup screen that asks them to verify was on show. A person's display settings
+    belong to no organization: a session reaches them as itself, and only a key is
+    held to what it was issued for.
+    """
+
+    async def dependency(request: Request, _user: CurrentUser) -> None:
+        caller = _key_caller(request)
+        if caller is not None and not caller.context.key_allows(perm):
             raise AuthorizationError(
                 message=f"This API key was not issued for {perm.value}",
                 details={"permission": perm.value},
@@ -2846,6 +2943,17 @@ def get_openai_codex_service(db: DBSession, redis: Redis) -> OpenAICodexService:
 
 
 OpenAICodexSvc = Annotated[OpenAICodexService, Depends(get_openai_codex_service)]
+from app.services.dropbox_authorization import DropboxAuthorizationService
+
+
+def get_dropbox_authorization_service(db: DBSession, redis: Redis) -> DropboxAuthorizationService:
+    """Create DropboxAuthorizationService with the session and the Redis its state waits in."""
+    return DropboxAuthorizationService(db, redis)
+
+
+DropboxAuthorizationSvc = Annotated[
+    DropboxAuthorizationService, Depends(get_dropbox_authorization_service)
+]
 from app.services.audit import AuditService
 
 

@@ -12,6 +12,7 @@ import {
   type ConversationQuery,
 } from "./use-conversations";
 import { apiClient } from "@/lib/api-client";
+import { ApiError } from "@/lib/api-error";
 import * as invalidation from "@/lib/coalesced-invalidation";
 import { qk } from "@/lib/query-keys";
 import type { ConversationMessagesResponse, User } from "@/types";
@@ -583,7 +584,7 @@ describe("the conversation named in the address bar", () => {
       currentCost: { input_tokens: 1, output_tokens: 2, cost_usd: "4.00", cost_is_partial: false },
     });
     vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
-      if (path.includes("/messages")) throw new Error("404");
+      if (path.includes("/messages")) throw new ApiError(404, "Not found");
       return { items: [], total: 0 };
     });
 
@@ -594,7 +595,30 @@ describe("the conversation named in the address bar", () => {
     expect(useConversationStore.getState().currentConversationId).toBeNull();
     expect(useConversationStore.getState().currentMessages).toEqual([]);
     expect(useConversationStore.getState().currentCost).toBeNull();
+    expect(new URLSearchParams(window.location.search).get("id")).toBeNull();
   });
+
+  it.each([
+    ["a server error", new ApiError(503, "Unavailable")],
+    ["a request that never answered", new TypeError("Failed to fetch")],
+  ])(
+    "keeps the linked id through %s, which says nothing about the conversation",
+    async (_, failure) => {
+      window.history.replaceState({}, "", "/chat?id=c-9");
+      const result = await hook();
+      vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+        if (path.includes("/messages")) throw failure;
+        return { items: [], total: 0 };
+      });
+
+      await act(async () => {
+        await result.current.fetchConversations();
+      });
+
+      expect(new URLSearchParams(window.location.search).get("id")).toBe("c-9");
+      expect(result.current.error).not.toBeNull();
+    },
+  );
 
   it("drops a linked thread that arrives after somebody else has signed in", async () => {
     // Same race as a select, through the other door: the address bar's `?id=`
@@ -1676,7 +1700,7 @@ describe("starting a new chat", () => {
     expect(useAgentSelectionStore.getState().selectedAgentId).toBe("a-default");
   });
 
-  it("leaves the selection alone when nobody starred an agent", async () => {
+  it("empties the choice when nobody starred an agent, so the picker gives it to AgenticOS", async () => {
     const result = await hook();
     useAgentSelectionStore.setState({ selectedAgentId: "a-other", defaultAgentId: null });
 
@@ -1684,7 +1708,7 @@ describe("starting a new chat", () => {
       await result.current.startNewChat();
     });
 
-    expect(useAgentSelectionStore.getState().selectedAgentId).toBe("a-other");
+    expect(useAgentSelectionStore.getState().selectedAgentId).toBeNull();
   });
 });
 
@@ -2543,6 +2567,42 @@ describe("conversation message search", () => {
     expect(result.current.data?.items.map((item) => item.id)).toEqual(["c-1", "c-2"]);
     expect(result.current.data?.items[0]?.snippet).toBe("Visit **Warsaw**");
     expect(apiClient.get).toHaveBeenCalledWith("/conversations/search?query=Warsaw&limit=40");
+  });
+
+  it("takes the faces for a message hit from the sidebar rows already in the cache", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(qk.conversations.list(), {
+      items: [
+        conversation("c-1", {
+          agents: [{ id: "a-1", slug: "a-1", name: "Agent One", has_avatar: false }],
+        }),
+      ],
+      total: 1,
+    });
+    const shared = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) =>
+      path.startsWith("/conversations/search?")
+        ? {
+            items: [
+              {
+                conversation_id: "c-1",
+                title: "Notes",
+                updated_at: "2026-07-01T00:00:00Z",
+                hits: 2,
+                snippet: "Visit **Warsaw**",
+              },
+            ],
+          }
+        : { items: [conversation("c-2")], total: 1 },
+    );
+    const { result } = renderHook(() => useConversationSearch("Warsaw"), { wrapper: shared });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.items.map((item) => item.id)).toEqual(["c-1", "c-2"]);
+    expect(result.current.data?.items[0]?.agents).toEqual([
+      { id: "a-1", slug: "a-1", name: "Agent One", has_avatar: false },
+    ]);
   });
 
   it("makes no request for whitespace and surfaces a failed message search", async () => {

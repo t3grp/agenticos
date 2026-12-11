@@ -150,6 +150,13 @@ it("words an approval request and a budget stop from their values, in the reader
   ).toBe("kind.approvalRequested(Memory probe)");
   expect(
     notificationSummary(
+      worded("approval_requested", { agent_name: "Memory probe", workflow_name: "Inbound leads" }),
+      t,
+      stop,
+    ),
+  ).toBe("kind.approvalRequestedInWorkflow(Memory probe,Inbound leads)");
+  expect(
+    notificationSummary(
       worded("budget_exceeded", {
         agent_name: "Probe agent",
         scope: "agent",
@@ -208,7 +215,7 @@ it("keeps the server's sentence where it kept no values, or for a kind the conso
   );
 });
 
-it("keeps the metered spend precision above a cent", () => {
+it("words a budget's spend in the one money reading, cents above a cent", () => {
   expect(
     notificationSummary(
       worded("budget_exceeded", {
@@ -220,7 +227,7 @@ it("keeps the metered spend precision above a cent", () => {
       t,
       stop,
     ),
-  ).toBe("kind.budgetExceeded(Probe,agent,,$0.0101,$0.01)");
+  ).toBe("kind.budgetExceeded(Probe,agent,,$0.01,$0.01)");
 });
 
 it("words a workflow step's approval request from its title", () => {

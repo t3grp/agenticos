@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, JsonValue, ValidationInfo, field_validator
 
+from app.db.models.agent_run import PartialReason
 from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.mcp_app import McpAppRead
 from app.schemas.mention import MentionKind
@@ -57,6 +58,7 @@ class HistorySource(BaseSchema):
     exclude_message_id: UUID | None = None
     before_message_id: UUID | None = None
     snapshot: bool = False
+    answering_agent_id: UUID | None = None
 
 
 class ChatPageResource(BaseSchema):
@@ -399,6 +401,15 @@ class MessageCreate(MessageBase):
             "recorded, not exact."
         ),
     )
+    partial_reason: PartialReason | None = Field(
+        default=None,
+        description=(
+            "Why this answer is only part of what was asked: `request_limit` or "
+            "`tool_calls_limit` when the run wrapped up at a limit, `goal_unmet` when its "
+            "goal was not reached, `unverified` when a required check did not run. Null "
+            "for a whole answer."
+        ),
+    )
     context_used_tokens: int | None = Field(
         default=None,
         ge=0,
@@ -575,6 +586,16 @@ class MessageRead(MessageBase, TimestampSchema):
             "same claim as `false`."
         ),
     )
+    partial_reason: PartialReason | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=(
+            "Why this answer is only part of what was asked: `request_limit` or "
+            "`tool_calls_limit` when the run wrapped up at a limit, `goal_unmet` when its "
+            "goal was not reached, `unverified` when a required check did not run. Absent "
+            "for a whole answer and on every message written before this was recorded."
+        ),
+    )
     context_used_tokens: int | None = Field(
         default=None,
         description=(
@@ -683,12 +704,23 @@ class ConversationCreate(ConversationBase):
     )
 
 
+ConversationWorkStatus = Literal["todo", "in_progress", "done"]
+"""Where the work a chat holds stands, for everyone who reads it."""
+
+WorkStatusFilter = Literal["none", "todo", "in_progress", "done"]
+"""A listing narrowed to one status; `none` is the chats nobody gave one."""
+
+
 class ConversationUpdate(BaseSchema):
     """Schema for updating a conversation."""
 
     title: str | None = Field(default=None, max_length=255)
     is_archived: bool | None = None
     project_id: UUID | None = Field(default=None, description="The project this chat belongs to")
+    work_status: ConversationWorkStatus | None = Field(
+        default=None,
+        description="To do, In progress or Done for everyone who reads it; null clears it",
+    )
 
 
 class ConversationAgent(BaseSchema):
@@ -758,6 +790,9 @@ class ConversationRead(ConversationBase, TimestampSchema):
         description="Private or public room visibility; null for legacy conversations and project chats",
     )
     is_archived: bool = False
+    work_status: ConversationWorkStatus | None = Field(
+        default=None, description="To do, In progress or Done; null while nobody set one"
+    )
     origin: Literal["api", "workflow", "routine"] | None = Field(
         default=None,
         description="`api` for organization-key runs, `workflow` for private agent-step threads, `routine` for read-only shared routine histories; null otherwise",

@@ -4,6 +4,7 @@ import type { ChatPerson, RoomMessageMention, RoomThreadSummary } from "./conver
 import type { RoomMessageReactionSummary } from "./room-message-reaction";
 import type { Mentionable } from "./mention";
 import type { ApprovalMode } from "@/stores/chat-controls-store";
+import type { PartialReason } from "./runs";
 
 export type MessageRole = "user" | "assistant" | "system";
 /** Rating values for message feedback. */
@@ -365,6 +366,7 @@ export interface ChartSpec {
 export type WSEventType =
   // Read by `use-chat.ts`.
   | "conversation_created"
+  | "mentions_unreached"
   | "message_saved"
   | "next_steps"
   | "user_prompt"
@@ -405,8 +407,11 @@ export type WSEventType =
   // Following a turn another socket is writing - the reader came back to a
   // conversation whose agent was still answering (`app/services/live_turn.py`).
   | "turn_attached"
+  | "turn_stop_failed"
   | "background_task_turn"
   | "turn_prompt"
+  // Another agent answers the same message next (`agent_session._answer`).
+  | "turn_passed"
   | "presence"
   | "room_message"
   | "room_request"
@@ -560,6 +565,8 @@ export interface TurnUsage {
    * more than nothing, provided it does not claim to be exact.
    */
   cost_is_partial?: boolean | null;
+  /** Why the answer is only part of what was asked; null or absent for a whole one. */
+  partial_reason?: PartialReason | null;
   budget_percent: number | null;
   /** This agent's own monthly cap, which is the one an author can raise. */
   agent_budget_percent: number | null;

@@ -43,6 +43,7 @@ from pydantic_ai.agent import AgentRunResult
 from pydantic_ai.capabilities import WrapperCapability, WrapRunHandler
 from pydantic_ai.tools import RunContext, ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, AgentToolset
+from pydantic_ai_harness import WrapUpAtLimits
 from subagents_pydantic_ai import (
     ANSWER_SUBAGENT_DESCRIPTION,
     CHECK_TASK_DESCRIPTION,
@@ -64,6 +65,7 @@ from app.agents.capabilities.subagents._journal import DelegationJournal, enclos
 from app.agents.capabilities.subagents._toolset import DelegatingToolset
 from app.agents.deps import AgentDeps
 from app.agents.factory import DEFAULT_MAX_STEPS
+from app.agents.run_counts import carried_usage, forces_final_answer, merge_usage
 from app.agents.spec import DelegationMode
 from app.agents.subagent_runtime import (
     DynamicSpecialists,
@@ -455,11 +457,27 @@ class _LazyAgent:
         not, so a substitution on one path only would work in Slack and lose the
         approval in web chat.
         """
-        return {
+        arguments = {
             **kwargs,
             "message_history": resumed.messages,
             "deferred_tool_results": resumed.results,
         }
+        carried = resumed.run_counts
+        if carried is None:
+            return arguments
+        # The delegate goes on from its own counts. A usage the caller already
+        # holds - the retry loop's tally - is raised, never replaced.
+        limits = kwargs.get("usage_limits")
+        limit = None if limits is None else limits.request_limit
+        tool_limit = None if limits is None else limits.tool_calls_limit
+        arguments["usage"] = merge_usage(
+            kwargs.get("usage"),
+            carried_usage(carried, request_limit=limit, tool_calls_limit=tool_limit),
+        )
+        arguments["deps"] = replace(kwargs["deps"], carried_counts=carried)
+        if forces_final_answer(carried, request_limit=limit, tool_calls_limit=tool_limit):
+            arguments["capabilities"] = [*(kwargs.get("capabilities") or ()), WrapUpAtLimits()]
+        return arguments
 
     def _built(self) -> PydanticAgent[Any, Any]:
         """This delegate's agent, built at most once per run."""
@@ -564,6 +582,7 @@ class Delegation(WrapperCapability[AgentDeps]):
     """
 
     journal: DelegationJournal
+    delegate_without_asking: bool
 
     _delegating: AbstractToolset[AgentDeps] | None = field(
         default=None, init=False, repr=False, compare=False
@@ -613,7 +632,12 @@ class Delegation(WrapperCapability[AgentDeps]):
         """
         return "## Delegation\n\n" + "\n\n".join(
             part
-            for part in (self._delegates_note(), self._dynamic_note(), self._ceiling_note())
+            for part in (
+                self._delegates_note(),
+                self._autonomy_note(),
+                self._dynamic_note(),
+                self._ceiling_note(),
+            )
             if part
         )
 
@@ -641,6 +665,22 @@ class Delegation(WrapperCapability[AgentDeps]):
             f"the `task` tool:\n\n{listed}\n\n"
             "A specialist cannot see this conversation, so put everything it needs in "
             "the description, and synthesise what comes back rather than relaying it."
+        )
+
+    def _autonomy_note(self) -> str:
+        """That the author lets this agent delegate unasked, and what still waits for the person.
+
+        Nothing when the author kept the default, which leaves the decision to the
+        agent's own instructions - most ask before bringing anyone in.
+        """
+        if not self.delegate_without_asking:
+            return ""
+        return (
+            "You may hand routine work to the specialist that fits it best without "
+            "asking first; say in your reply which specialist did what, and check "
+            "their results before you rely on them. Ask the person only for a "
+            "decision that is theirs to make, and let an action that needs approval "
+            "wait for it."
         )
 
     def _dynamic_note(self) -> str:
@@ -751,6 +791,7 @@ def build_delegation(
     max_fanout: int,
     depth: int,
     max_result_chars: int,
+    delegate_without_asking: bool,
 ) -> Delegation:
     """Assemble the capability from a resolved runtime and its configuration.
 
@@ -775,6 +816,8 @@ def build_delegation(
             what a surface needs to nest their panels.
         max_result_chars: How much of a finished delegation's answer the
             `wait_tasks` listing carries before pointing at `check_task`.
+        delegate_without_asking: Whether the author lets this agent delegate
+            routine work without asking the person first.
     """
     journal = DelegationJournal(
         runtime=runtime,
@@ -867,7 +910,9 @@ def build_delegation(
     # The registry `create_agent` writes into, so `record_created_specialists` can
     # snapshot it when the run ends. `None` for an agent that may not invent one.
     journal.registry = registry
-    return Delegation(wrapped=capability, journal=journal)
+    return Delegation(
+        wrapped=capability, journal=journal, delegate_without_asking=delegate_without_asking
+    )
 
 
 def _seeded_registry(

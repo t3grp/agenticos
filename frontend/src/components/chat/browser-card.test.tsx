@@ -267,6 +267,26 @@ describe("TurnBrowses - a browse as a browser under its message", () => {
     expect(live.calls.at(-1)).toEqual(["run-1", "c1", true]);
   });
 
+  it("opens beside the chat from its maximize button, on the browser surface", async () => {
+    // The panel menu and the maximize button open the same browse: the menu
+    // keeps the surface it was opened from, and so must the button - a
+    // computer preview maximised without one lands in the Browser pane. The
+    // maximize button only renders for a protected window, and the live
+    // preview is what makes this inline browse protected: the streamed
+    // browse itself stays plain, so the turn still draws it inline.
+    live.value = {
+      ...live.value,
+      browse: browse({ outputProtected: true }),
+      status: "live",
+    };
+    render(<BrowserCards browses={[browse()]} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Open beside the chat" }));
+
+    expect(useBrowserPanelStore.getState().openCallId).toBe("c1");
+    expect(useBrowserPanelStore.getState().surface).toBe("browser");
+  });
+
   it("fetches a finished browse's cached last view", () => {
     render(<BrowserCards browses={[browse({ outcome: "done" })]} />);
     expect(live.calls.at(-1)).toEqual(["run-1", "c1", true]);

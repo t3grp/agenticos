@@ -406,7 +406,7 @@ class McpConnection(Base, TimestampMixin):
         """
         if self.auth_type == "composio":
             return self.composio_account_id is not None and self.composio_status == "ACTIVE"
-        if self.auth_type == "oauth":
+        if self.auth_type in {"oauth", "application", "imap", "odoo"}:
             return self.oauth_payload is not None and is_key_version_available(
                 self.secret_key_version
             )

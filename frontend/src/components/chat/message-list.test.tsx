@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   }[],
 }));
 
+vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock("@/hooks", () => ({ useAgents: () => ({ agents: state.agents }) }));
 const navigation = vi.hoisted(() => ({ push: vi.fn(), pointAt: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: navigation.push }) }));
@@ -727,7 +728,6 @@ it("retains acknowledged tool results while coalescing a delayed opening segment
   expect(combined?.toolCalls).toEqual([completed]);
   expect(combined?.parts?.find((part) => part.type === "tool")?.toolCall).toEqual(completed);
 });
-
 describe("placeholders for messages moved into a thread", () => {
   const stub = (root: string, first_ordinal: number) => ({
     root_message_id: root,
@@ -777,5 +777,48 @@ describe("placeholders for messages moved into a thread", () => {
     );
 
     expect(order(container)).toEqual(["message-m-1"]);
+  });
+});
+describe("a question whose run failed before it answered", () => {
+  it("says so under the question and sends the question again on Retry", async () => {
+    const onRegenerate = vi.fn();
+    render(
+      <MessageList
+        messages={[message({ id: "q-1", role: "user", content: "hej", runFailed: true })]}
+        onRegenerate={onRegenerate}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("The agent did not answer.");
+    screen.getByRole("button", { name: "Retry" }).click();
+    expect(onRegenerate).toHaveBeenCalledWith("q-1");
+  });
+
+  it("leaves the notice to the answer when the run stored one", () => {
+    render(
+      <MessageList
+        messages={[
+          message({ id: "q-1", role: "user", runFailed: true }),
+          message({ id: "a-1", runFailed: true }),
+        ]}
+      />,
+    );
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("offers no retry on an older question someone has since moved past", () => {
+    render(
+      <MessageList
+        messages={[
+          message({ id: "q-1", role: "user", runFailed: true }),
+          message({ id: "q-2", role: "user" }),
+        ]}
+        onRegenerate={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   });
 });

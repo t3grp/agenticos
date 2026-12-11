@@ -116,10 +116,13 @@ for (const theme of ["light", "dark"] as const) {
         const { send, getAnswerRequest } = await openQuestionConversation(page, conversationId);
         const scroller = page.locator("[data-chat-scroller]");
         const composer = page.locator(".composer-box");
+        const floating = page.locator("[data-chat-floating-controls]");
         if (width === 390) {
           const actions = composer.locator(".chat-input-actions");
-          const floating = page.locator("[data-chat-floating-controls]");
-          const controls = floating.getByRole("button", { name: "Chat controls", exact: true });
+          // The chat's ⋯ sits in the phone's top pill beside the conversations;
+          // the workspace is a row in it rather than a button of its own.
+          const bar = page.locator("[data-phone-chat-bar]");
+          const controls = bar.getByRole("button", { name: "Chat controls", exact: true });
           const requiredControls = [
             actions.getByRole("button", { name: "Add to message", exact: true }),
             actions.getByRole("button", { name: `Agent: ${SEEDED_AGENT_NAME}`, exact: true }),
@@ -145,14 +148,20 @@ for (const theme of ["light", "dark"] as const) {
           // the floating bar.
           await expect(composer.locator('[data-tour="chat-workspace-open"]')).toHaveCount(2);
           await expect(floating.locator('[data-tour="chat-workspace-open"]')).toHaveCount(0);
-          await expect(actions.locator("[data-chat-model]")).toBeHidden();
+          // The model chip stays in the composer's row (upstream #3730 keeps
+          // the picker there, rather than folding it behind the menu).
+          await expect(actions.locator("[data-chat-model]")).toBeVisible();
           await controls.click();
           const settings = page.locator("[data-chat-settings-panel]");
-          await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
-          await expect(settings.getByRole("button", { name: /^Permission mode:/ })).toBeVisible();
+          // The open conversation's less frequent actions are folded on phones.
+          const rename = settings.getByRole("button", { name: "Rename", exact: true });
+          await expect(rename).toBeHidden();
+          await settings.getByText("More actions", { exact: true }).click();
+          await expect(rename).toBeVisible();
           await expect(
-            settings.getByRole("button", { name: "Usage of this conversation", exact: true }),
+            settings.getByRole("button", { name: "Workspace", exact: true }),
           ).toBeVisible();
+          await expect(settings.getByRole("button", { name: /^Permission mode:/ })).toHaveCount(0);
           await settings.getByRole("button", { name: "Close", exact: true }).click();
           await expect(settings).toHaveCount(0);
         }
@@ -418,7 +427,7 @@ test("tall question review scrolls clear of the composer", async ({ page }) => {
 });
 
 for (const theme of ["light", "dark"] as const) {
-  test(`short phone home keeps both Inbox rows and full composer visible in ${theme}`, async ({
+  test(`short phone home keeps one Inbox row and the full composer visible in ${theme}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 725 });
@@ -477,12 +486,15 @@ for (const theme of ["light", "dark"] as const) {
     });
     await page.goto("/chat");
     await expect(page.getByText("Short phone announcement", { exact: true })).toBeVisible();
-    const inbox = page.locator(".chat-home-inbox");
+    const inbox = page.locator(".chat-home-timeline").getByRole("region", { name: "Inbox" });
+    const firstFinding = inbox.getByText("Review useful Inbox finding 1", { exact: true });
+    const secondFinding = inbox.getByText("Review useful Inbox finding 2", { exact: true });
     await expect(inbox).toHaveAttribute("aria-busy", "false");
     await expect(inbox.locator("li")).toHaveCount(2);
-    const populatedInboxHeight = (await inbox.boundingBox())?.height;
+    await expect(firstFinding).toBeVisible();
+    await expect(secondFinding).toBeHidden();
     const controls = page
-      .locator("[data-chat-floating-controls]")
+      .locator("[data-phone-chat-bar]")
       .getByRole("button", { name: "Chat controls", exact: true });
     await expect(controls).toBeInViewport();
     const composer = page.locator(".composer-box");
@@ -492,23 +504,34 @@ for (const theme of ["light", "dark"] as const) {
         return box ? box.y >= 0 && box.y + box.height <= 725 : false;
       })
       .toBe(true);
-    // Capture the layout before Playwright scrolls this short page to click the floating control.
-    const populated = await composer.boundingBox();
     const controlsBox = await controls.boundingBox();
     expect(controlsBox?.width).toBeGreaterThanOrEqual(43.5);
     expect(controlsBox?.height).toBeGreaterThanOrEqual(43.5);
+    await controls.click();
+    const settings = page.locator("[data-chat-settings-panel]");
+    await expect(settings).toBeVisible();
+    await settings.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(settings).toHaveCount(0);
+    const populatedAfter = await composer.boundingBox();
+    const input = page.getByRole("textbox", { name: /^Message / });
+    await input.focus();
+    await expect(input).toBeFocused();
+    await expect(firstFinding).toBeVisible();
+    await expect(secondFinding).toBeHidden();
+    expect((await composer.boundingBox())?.y).toBeCloseTo(populatedAfter?.y ?? -1, 0);
     showInbox = false;
+    const suggestionsLoaded = page.waitForResponse(
+      (response) => response.url().endsWith("/api/me/suggestions") && response.ok(),
+    );
     await page.reload();
-    await expect(inbox).toHaveAttribute("aria-hidden", "true");
-    await expect(inbox).toBeEmpty();
-    await expect(page.getByRole("link", { name: "Open inbox", exact: true })).toHaveCount(0);
-    const emptyInboxHeight = (await inbox.boundingBox())?.height;
-    expect(emptyInboxHeight).toBeCloseTo(populatedInboxHeight ?? -1, 0);
+    await suggestionsLoaded;
+    await expect(inbox).toHaveCount(0);
+    await expect(page.locator("[data-chat-welcome-notice]")).toHaveCount(0);
     await expect
       .poll(async () => (await composer.boundingBox())?.y)
-      .toBeCloseTo(populated?.y ?? -1, 0);
+      .toBeCloseTo(populatedAfter?.y ?? -1, 0);
     const before = await composer.boundingBox();
-    await page.getByRole("textbox", { name: "Type a message..." }).fill("An editable draft");
+    await page.getByRole("textbox", { name: /^Message / }).fill("An editable draft");
     expect((await composer.boundingBox())?.y).toBeCloseTo(before?.y ?? -1, 0);
     expect(
       await page.evaluate(
@@ -519,10 +542,13 @@ for (const theme of ["light", "dark"] as const) {
     // the control. Keep that unrelated scroll out of the before/after geometry
     // comparison above.
     await controls.click();
-    const settings = page.locator("[data-chat-settings-panel]");
-    await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
-    await settings.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(settings).toHaveCount(0);
+    const settingsAfter = page.locator("[data-chat-settings-panel]");
+    // Upstream 1.110.0 (#3779) puts the model picker behind the Settings
+    // disclosure in the phone sheet; it is one tap in, not on the sheet.
+    await settingsAfter.getByText("Settings", { exact: true }).click();
+    await expect(settingsAfter.getByRole("button", { name: "Model", exact: true })).toBeVisible();
+    await settingsAfter.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(settingsAfter).toHaveCount(0);
   });
 }
 
@@ -547,7 +573,7 @@ for (const columnWidth of [600, 760]) {
     await page.goto(`/chat?id=${conversationId}`);
     await expect(
       page.getByRole("button", { name: conversationTitle, exact: true }),
-    ).toHaveAttribute("aria-current", "true");
+    ).toHaveAttribute("aria-current", "page");
     const composer = page.locator(".composer-box");
     await expect(composer).toBeVisible();
     const workspace = composer.getByRole("button", { name: "Open workspace", exact: true });
@@ -613,15 +639,15 @@ for (const columnWidth of [300, 400]) {
     // settings button's bottom edge.
     expect(filesBox!.y).toBeGreaterThanOrEqual(settingsBox!.y + settingsBox!.height);
     await expect(composer.locator("[data-chat-actions]")).toBeHidden();
-    await expect(composer.getByRole("button", { name: "Model", exact: true })).toBeHidden();
+    await expect(composer.getByRole("button", { name: /^Permission mode:/ })).toBeVisible();
+    await expect(composer.getByRole("button", { name: "Model", exact: true })).toBeVisible();
     await expect
       .poll(() => composer.evaluate((element) => element.getBoundingClientRect().width))
       .toBeLessThanOrEqual(columnWidth);
     await expectComposerControlsFit(composer);
     await controls.click();
     const settings = page.locator("[data-chat-settings-panel]");
-    await expect(settings.getByRole("button", { name: "Model", exact: true })).toBeVisible();
-    await expect(settings.getByRole("button", { name: /^Permission mode:/ })).toBeVisible();
+    await expect(settings).toBeVisible();
     await settings.getByRole("button", { name: "Close", exact: true }).click();
     await expect(controls).toBeFocused();
   });

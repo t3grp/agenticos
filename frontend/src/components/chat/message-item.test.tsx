@@ -40,6 +40,7 @@ const sideThreadRender = vi.hoisted(() => ({
 // The MCP connections a step is named from. `MessageItem` reads them once per turn
 // and hands them to each step, so a public surface can render the same step without
 // a session - the fetch would need one, and a query client to run it in.
+vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock("@/hooks", () => ({ useMcpToolServers: () => [] }));
 vi.mock("./conversation-side-threads", () => ({
   ConversationSideThreads: (props: SideThreadComponentProps) => {
@@ -51,6 +52,16 @@ vi.mock("@/components/artifacts/artifact-thumbnail", () => ({
   ArtifactThumbnail: ({ title }: { title: string }) => <span>thumbnail of {title}</span>,
 }));
 vi.mock("@/hooks/use-knowledge-bases", () => ({ useKnowledgeBaseFor: () => () => undefined }));
+// Who the reader blocked, and the report a flag files: the chat folds a blocked
+// teammate's turn and offers Report on what is not the reader's own.
+const moderation = vi.hoisted(() => ({
+  blocked: new Set<string>(),
+  report: vi.fn(),
+}));
+vi.mock("@/hooks/use-moderation", () => ({
+  useBlockedIds: () => moderation.blocked,
+  useReportMessage: () => ({ mutateAsync: moderation.report, isPending: false }),
+}));
 vi.mock("./markdown-content", () => ({
   MarkdownContent: ({
     content,
@@ -149,6 +160,7 @@ function item(
   props: {
     agent?: Agent;
     onRegenerate?: () => void;
+    latest?: boolean;
     onFork?: (messageId: string) => void;
     groupPosition?: "first" | "middle" | "last" | "single";
     continuesTurn?: boolean;
@@ -642,19 +654,23 @@ describe("the ordered timeline", () => {
     expect(queryByText("Asked you")).not.toBeInTheDocument();
   });
 
-  it("keeps live reasoning behind the activity disclosure", () => {
+  it("keeps live reasoning behind the activity disclosure, and shows it once opened", () => {
     const parts: ChatMessage["parts"] = [{ id: "p-1", type: "thinking", content: "Checking." }];
     const { container, unmount } = item({ parts, isStreaming: true, content: "" });
     const toggle = screen.getByRole("button", { name: /Working/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(container.querySelector("details")).toBeNull();
+    expect(screen.queryByText("Checking.")).toBeNull();
     fireEvent.click(toggle);
-    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("Checking.")).toBeVisible();
     unmount();
     const closed = item({ parts, isStreaming: false });
-    expect(closed.container.querySelector("details")).toBeNull();
+    expect(screen.queryByText("Checking.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Thought about it" }));
-    expect(closed.container.querySelector("details")).not.toHaveAttribute("open");
+    // The fold's own label names the thoughts; no second row repeats it.
+    expect(screen.getByText("Checking.")).toBeVisible();
+    expect(screen.getAllByText("Thought about it")).toHaveLength(1);
+    expect(container.querySelector("details")).toBeNull();
+    expect(closed.container.querySelector("details")).toBeNull();
   });
 
   it("shows a concise answer receipt with one disclosure for its full question", async () => {
@@ -671,7 +687,7 @@ describe("the ordered timeline", () => {
     );
   });
 
-  it("leaves the reasoning closed once something newer is streaming", async () => {
+  it("leaves the reasoning folded once something newer is streaming", async () => {
     const reduced = vi.spyOn(motion, "prefersReducedMotion").mockReturnValue(true);
     const { container } = item({
       isStreaming: true,
@@ -683,8 +699,9 @@ describe("the ordered timeline", () => {
     });
     expect(container.querySelector("details")).toBeNull();
     expect(await screen.findByText("Thirty")).toBeVisible();
+    expect(screen.queryByText("Checking.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Thought about it" }));
-    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("Checking.")).toBeVisible();
     reduced.mockRestore();
   });
 
@@ -1452,6 +1469,18 @@ describe("what a turn cost, under the turn", () => {
     expect(screen.queryByText(/\u2193/)).toBeNull();
   });
 
+  it("marks an answer that is only part of what was asked, next to its cost", () => {
+    item({ usage: { ...usage, partial_reason: "goal_unmet" } });
+
+    expect(screen.getByText("Partial")).toBeVisible();
+  });
+
+  it("marks nothing on a whole answer", () => {
+    item({ usage: { ...usage, partial_reason: null } });
+
+    expect(screen.queryByText("Partial")).toBeNull();
+  });
+
   it("says nothing on a reloaded turn, which carries no measurement", () => {
     // Usage is measured when a run finishes and is not stored per message, so
     // absent means "not recorded" - and zeroes would be a claim.
@@ -2118,6 +2147,20 @@ describe("phone message actions", () => {
     item({ isStreaming: true });
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
   });
+
+  it("shows the latest answer's actions on a phone, and only on hover on a wider screen", () => {
+    item({}, { latest: true, onRegenerate: vi.fn() });
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+    const regenerate = screen.getByRole("button", { name: "Regenerate response" });
+    const row = regenerate.parentElement!;
+    // A phone has no hover: there the row is in view, not behind "More".
+    expect(row.className).not.toContain("max-sm:hidden");
+    expect(row.className).toContain("max-sm:[&_button]:opacity-100");
+    // On a desktop nothing overrides each button's own hover reveal.
+    expect(row.className.split(" ")).not.toContain("[&_button]:opacity-100");
+    expect(regenerate.className).toContain("sm:opacity-0");
+    expect(regenerate.className).toContain("sm:group-hover:opacity-100");
+  });
 });
 
 vi.mock("@/components/watches/watches-card", () => ({
@@ -2253,4 +2296,84 @@ it("offers regeneration when a failed response contains only the failure notice"
   );
   await userEvent.click(screen.getByRole("button", { name: "Regenerate response" }));
   expect(onRegenerate).toHaveBeenCalledOnce();
+});
+
+it("links a failed run to its page", () => {
+  render(<MessageItem message={message({ content: "", runFailed: true, runId: "run-7" })} />);
+  expect(screen.getByRole("link", { name: "View run" })).toHaveAttribute("href", "/runs?run=run-7");
+});
+
+describe("reporting and blocking", () => {
+  const choose = async (reason: string) => {
+    await userEvent.click(screen.getByRole("combobox", { name: "What is wrong with it?" }));
+    await userEvent.click(await screen.findByRole("option", { name: reason }));
+  };
+  const anna = { user_id: "u-2", name: "Anna", has_avatar: false, avatar_color: null };
+
+  beforeEach(() => {
+    useAuthStore.setState({ user: { id: "u-1", email: "k@example.com" } as never });
+    moderation.blocked = new Set();
+    moderation.report.mockReset();
+  });
+
+  it("offers Report on a saved agent answer, without a block", async () => {
+    moderation.report.mockResolvedValue({ id: "r-1", blocked_author: false });
+    item({ conversationId: "c-1" });
+    await userEvent.click(screen.getByRole("button", { name: "Report" }));
+    expect(screen.getByRole("heading", { name: "Report this answer" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    const send = screen.getByRole("button", { name: "Send report" });
+    expect(send).toBeDisabled();
+    await choose("Spam");
+    await userEvent.click(send);
+    expect(moderation.report).toHaveBeenCalledWith({
+      reason: "spam",
+      note: null,
+      block_author: false,
+    });
+    expect(screen.queryByRole("heading", { name: "Report this answer" })).toBeNull();
+  });
+
+  it("reports a teammate's message and blocks its author when asked", async () => {
+    moderation.report.mockResolvedValue({ id: "r-1", blocked_author: true });
+    item({ role: "user", content: "rude words", sender: anna, conversationId: "c-1" });
+    await userEvent.click(screen.getByRole("button", { name: "Report" }));
+    await choose("Harassment");
+    await userEvent.type(screen.getByRole("textbox", { name: /Details/ }), "  again  ");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Block Anna" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send report" }));
+    expect(moderation.report).toHaveBeenCalledWith({
+      reason: "harassment",
+      note: "again",
+      block_author: true,
+    });
+  });
+
+  it("keeps the dialog open when the report is refused", async () => {
+    moderation.report.mockRejectedValue(new Error("offline"));
+    item({ conversationId: "c-1" });
+    await userEvent.click(screen.getByRole("button", { name: "Report" }));
+    await choose("Offensive");
+    await userEvent.click(screen.getByRole("button", { name: "Send report" }));
+    expect(screen.getByRole("heading", { name: "Report this answer" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("heading", { name: "Report this answer" })).toBeNull();
+  });
+
+  it("offers no Report on the reader's own turn or an unsaved one", () => {
+    const { unmount } = item({ role: "user", content: "mine", conversationId: "c-1" });
+    expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
+    unmount();
+    item({ conversationId: "c-1", isTemporaryId: true });
+    expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
+  });
+
+  it("folds a blocked teammate's message until the reader shows it", async () => {
+    moderation.blocked = new Set(["u-2"]);
+    item({ role: "user", content: "rude words", sender: anna, conversationId: "c-1" });
+    expect(screen.queryByText("rude words")).toBeNull();
+    expect(screen.getByText("A message from a member you blocked.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(screen.getByText("rude words")).toBeInTheDocument();
+  });
 });

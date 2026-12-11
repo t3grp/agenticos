@@ -49,8 +49,11 @@ class TestEveryMemberIsAssignedBySomething:
             "sms",
             "email",
             "imessage",
+            "whatsapp",
+            "wa_personal",
             "discord",
             "matrix",
+            "google_chat",
             "schedule",
             "eval",
             "workflow",
@@ -83,11 +86,15 @@ class TestEveryMemberIsAssignedBySomething:
             "teams",
             "discord",
             "matrix",
+            "google_chat",
             "sms",
             "email",
             "imessage",
+            "whatsapp",
+            "whatsapp_personal",
         }
         assert _SURFACES["mattermost"] is RunSurface.MATTERMOST
+        assert _SURFACES["whatsapp_personal"] is RunSurface.WHATSAPP_PERSONAL
 
 
 def _one_session() -> Any:

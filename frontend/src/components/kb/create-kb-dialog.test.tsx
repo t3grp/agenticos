@@ -25,7 +25,7 @@ const create = () => screen.getByRole("button", { name: "Create" });
 
 /** Unfold the settings the parser cards leave folded: chunking, OCR and images. */
 async function openIngestion() {
-  await userEvent.click(screen.getByRole("button", { name: "Chunking, OCR and images" }));
+  await userEvent.click(screen.getByRole("button", { name: "Chunking and parsing details" }));
 }
 
 /** The body of the one `POST /kb` the dialog made. */
@@ -121,7 +121,7 @@ describe("CreateKBDialog", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: /Docling/ }));
 
-    expect(screen.getByRole("button", { name: "Chunking, OCR and images" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Chunking and parsing details" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
@@ -147,6 +147,7 @@ describe("CreateKBDialog", () => {
               is_active: true,
               secret_id: null,
               requires_key: false,
+              price_per_million_tokens: null,
               created_at: "",
               updated_at: null,
             },
@@ -181,7 +182,7 @@ describe("CreateKBDialog", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: /LlamaParse/ }));
 
-    expect(screen.getByRole("button", { name: "Chunking, OCR and images" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Chunking and parsing details" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
@@ -191,7 +192,7 @@ describe("CreateKBDialog", () => {
     "lets the details be folded away again under %s",
     async (parser) => {
       await userEvent.click(screen.getByRole("radio", { name: parser }));
-      const fold = screen.getByRole("button", { name: "Chunking, OCR and images" });
+      const fold = screen.getByRole("button", { name: "Chunking and parsing details" });
       expect(fold).toHaveAttribute("aria-expanded", "true");
 
       await userEvent.click(fold);
@@ -337,7 +338,10 @@ describe("a deployment-wide collection", () => {
 
   it("is offered to a deployment admin, and replaces the audience choice", async () => {
     serve(true);
-    const choice = await screen.findByRole("checkbox", {
+    await screen.findByLabelText("Name");
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/me/permissions"));
+    await userEvent.click(screen.getByRole("button", { name: "More options" }));
+    const choice = await screen.findByRole("switch", {
       name: /Every organization \(deployment-wide\)/,
     });
     expect(screen.getByRole("radio", { name: /Everyone/i })).toBeInTheDocument();
@@ -351,7 +355,10 @@ describe("a deployment-wide collection", () => {
   it("creates an app-scoped collection with no audience, then starts the next one afresh", async () => {
     serve(true);
     vi.mocked(apiClient.post).mockResolvedValue({ id: "kb-9", name: "App docs" });
-    const choice = await screen.findByRole("checkbox", { name: /Every organization/ });
+    await screen.findByLabelText("Name");
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/me/permissions"));
+    await userEvent.click(screen.getByRole("button", { name: "More options" }));
+    const choice = await screen.findByRole("switch", { name: /Every organization/ });
     await userEvent.click(choice);
     await userEvent.type(screen.getByLabelText("Name"), "App docs");
 
@@ -368,6 +375,7 @@ describe("a deployment-wide collection", () => {
     await screen.findByLabelText("Name");
     await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/me/permissions"));
 
-    expect(screen.queryByRole("checkbox", { name: /Every organization/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "More options" }));
+    expect(screen.queryByRole("switch", { name: /Every organization/ })).toBeNull();
   });
 });

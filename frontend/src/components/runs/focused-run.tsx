@@ -25,6 +25,7 @@ import { ChatIcon as MessageSquare } from "@/components/icons/product-icons";
 
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { RunStatusBadge } from "@/components/agents/status-badge";
+import { PartialBadge } from "@/components/runs/partial-badge";
 import { ModalityBadge, SurfaceIcon, surfaceLabel } from "@/components/runs/surface-icon";
 import { RunManifest } from "@/components/runs/run-manifest";
 import { RunMoreMenu } from "@/components/runs/run-more-menu";
@@ -50,6 +51,15 @@ import { cn, formatDateTime, formatRunDuration, timeAgo, timeUntil } from "@/lib
 import { Perm } from "@/types/permissions";
 import type { AgentRun, EvalCaseLink, RunSkillUse, RunStatus } from "@/types/runs";
 import { RunTable } from "./run-table";
+
+/** What `undelivered_reason` says; a reason this build does not know reads `undeliveredOther`. */
+const UNDELIVERED_KEY: Record<
+  string,
+  "undeliveredWindowNoTemplate" | "undeliveredWindowTemplateFailed" | undefined
+> = {
+  window_no_template: "undeliveredWindowNoTemplate",
+  window_template_failed: "undeliveredWindowTemplateFailed",
+};
 
 /**
  * The statuses after which a run has nothing left to say - the only ones
@@ -224,6 +234,7 @@ export function FocusedRun({
       </div>
     );
   }
+  const usedTokens = run.input_tokens > 0 || run.output_tokens > 0;
 
   return (
     // `Tabs` is the shell rather than a section of it, because the strip belongs
@@ -252,6 +263,7 @@ export function FocusedRun({
               header simply starts at the status - never a request that 403s. */}
             {can(Perm.agentsView) && <AgentIdentity agentId={run.agent_id} />}
             <RunStatusBadge status={run.status} />
+            <PartialBadge reason={run.partial_reason} status={run.status} />
             {run.eval_case && (
               <Link
                 href={evalCaseHref(run.eval_case)}
@@ -373,19 +385,24 @@ export function FocusedRun({
         {/* The three numbers somebody opens a run to check, on one filled
             strip rather than four columns of capitals - a date there wrapped
             onto two lines and set the strip's height. */}
+        {/* A run that never reached the model has no tokens to report, and
+            "0 → 0" beside its error only reads as a second failure. */}
         <dl
           className={cn(
-            "bg-muted/50 divide-foreground/[0.06] grid grid-cols-3 divide-x rounded-xl",
+            "bg-muted/50 divide-foreground/[0.06] grid divide-x rounded-xl",
+            usedTokens ? "grid-cols-3" : "grid-cols-2",
             settling && "opacity-60",
           )}
         >
-          <Fact label={t("tokens")}>
-            {run.input_tokens.toLocaleString(locale)}
-            <span className="text-muted-foreground"> → </span>
-            {run.output_tokens.toLocaleString(locale)}
-          </Fact>
+          {usedTokens && (
+            <Fact label={t("tokens")}>
+              {run.input_tokens.toLocaleString(locale)}
+              <span className="text-muted-foreground"> → </span>
+              {run.output_tokens.toLocaleString(locale)}
+            </Fact>
+          )}
           <Fact label={t("cost")}>
-            {formatMoney(run.cost_usd, locale, 4)}
+            {formatMoney(run.cost_usd, locale)}
             {run.cost_is_partial && (
               <span className="text-muted-foreground" title={t("modelRunHadNo")}>
                 {" +"}
@@ -452,6 +469,11 @@ export function FocusedRun({
               <span>{run.error}</span>
             </p>
           </section>
+        )}
+        {run.undelivered_reason && (
+          <p role="status" className="text-warning text-xs">
+            {t(UNDELIVERED_KEY[run.undelivered_reason] ?? "undeliveredOther")}
+          </p>
         )}
 
         {/* The input above includes the cache's share, priced apart from the rest:

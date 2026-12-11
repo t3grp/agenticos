@@ -6,6 +6,6 @@
   "license": "GPL-3.0-only",
   "type": "module",
   "engines": { "node": ">=24" },
-  "scripts": { "start": "node --import ./quiet.ts server.ts", "test": "node --test bridge.test.ts" },
+  "scripts": { "start": "python3 process_ownership.py exec node --import ./quiet.ts server.ts", "test": "node --test bridge.test.ts" },
   "dependencies": { "baileys": "7.0.0", "libsignal": "6.0.0" }
 }

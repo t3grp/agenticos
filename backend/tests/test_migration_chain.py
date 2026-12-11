@@ -269,7 +269,24 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0402_mfa_totp_carryover"]
+    assert chain.get_heads() == ["0430_merge_wa_v11181"]
+    assert chain.get_revision("0415_merge_whatsapp_v11100").down_revision == (
+        "0412_merge_whatsapp_v11080",
+        "0414_merge_t3_v11100",
+    )
+    assert chain.get_revision("0412_merge_whatsapp_v11080").down_revision == (
+        "0408_whatsapp_cleanup_operations",
+        "0411_merge_t3_v11080",
+    )
+    for revision, parent in (
+        ("0405_whatsapp_verified_erasure", "0404_whatsapp_personal_cleanup"),
+        ("0406_whatsapp_bridge_requests", "0405_whatsapp_verified_erasure"),
+        ("0407_whatsapp_bridge_owner", "0406_whatsapp_bridge_requests"),
+        ("0408_whatsapp_cleanup_operations", "0407_whatsapp_bridge_owner"),
+    ):
+        assert chain.get_revision(revision).down_revision == parent
+    exposure = chain.get_revision("0403_whatsapp_personal_exposure")
+    assert exposure is not None and exposure.down_revision == "0402_mfa_totp_carryover"
     smb_source = chain.get_revision("0392_smb_source_binding")
     assert smb_source is not None and smb_source.down_revision == "0391_merge_t3_v1980"
     queue = chain.get_revision("0357_accepted_queued_messages")

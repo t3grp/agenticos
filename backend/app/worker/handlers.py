@@ -38,6 +38,7 @@ def ingest() -> Handlers:
             Handler(jobs.PORTABLE_TRANSFER, portability_tasks.portable_transfer),
             Handler(jobs.MOVE_PROJECT_WORKSPACE, project_tasks.move_project_workspace),
             Handler(jobs.INGEST_DOCUMENT, rag_tasks.ingest_document),
+            Handler(jobs.PARSE_DOCUMENT, rag_tasks.parse_document),
             Handler(jobs.SYNC_COLLECTION, rag_tasks.sync_collection),
             Handler(jobs.SYNC_SOURCE, rag_tasks.sync_source),
             Handler(jobs.SYNC_SMB_SOURCE, rag_tasks.sync_source),
@@ -70,6 +71,8 @@ def production() -> Handlers:
     from app.services.sandbox_workspace import retry_pending_destroys
     from app.services.subscription_accounts import wipe_scopes
     from app.worker.tasks import (
+        account_mail_tasks,
+        app_task_tasks,
         approval_tasks,
         authoring_tasks,
         case_generation_tasks,
@@ -80,6 +83,7 @@ def production() -> Handlers:
         conversation_environment_tasks,
         conversation_tasks,
         diagnostics_tasks,
+        dropbox_tasks,
         eval_suite_tasks,
         eval_tasks,
         event_source_tasks,
@@ -105,6 +109,7 @@ def production() -> Handlers:
         teardown_tasks,
         trigger_tasks,
         voice_tasks,
+        whatsapp_personal_tasks,
         workflow_tasks,
     )
     from app.worker.tasks.background_tasks import sweep_background_jobs
@@ -113,11 +118,20 @@ def production() -> Handlers:
         [
             *ingest().values(),
             Handler(jobs.SWEEP_NETWORK_CONNECTIONS, _each_tick(network_tasks.sweep_connections)),
+            Handler(jobs.START_WHATSAPP_PERSONAL, whatsapp_personal_tasks.start),
+            Handler(jobs.STOP_WHATSAPP_PERSONAL, whatsapp_personal_tasks.stop),
+            Handler(jobs.SWEEP_WHATSAPP_PERSONAL, _each_tick(whatsapp_personal_tasks.sweep)),
             Handler(jobs.PROCESS_CHANNEL_CONTROL, channel_tasks.process_channel_message),
             Handler(jobs.PROCESS_CHANNEL_MESSAGE, channel_tasks.process_channel_message),
+            Handler(jobs.PROCESS_CHANNEL_PRESS, channel_tasks.process_channel_press),
             Handler(jobs.PROCESS_CHANNEL_DELIVERY, channel_tasks.process_channel_delivery),
             Handler(jobs.PROCESS_EMAIL_DELIVERY, channel_tasks.process_email_delivery),
+            Handler(jobs.PROCESS_WHATSAPP_DELIVERY, channel_tasks.process_whatsapp_delivery),
+            Handler(
+                jobs.PROCESS_WHATSAPP_WINDOW_REFUSAL, channel_tasks.process_whatsapp_window_refusal
+            ),
             Handler(jobs.DELIVER_CHANNEL_REPLY, channel_tasks.deliver_initial_reply),
+            Handler(jobs.DEFERRED_WHATSAPP_REPLY, channel_tasks.deliver_deferred_whatsapp_reply),
             Handler(jobs.DELIVER_CHANNEL_HANDBACK, channel_tasks.deliver_handback),
             Handler(jobs.ROUTINE_CHAT_ANSWER, channel_tasks.deliver_routine_answer),
             Handler(jobs.FIRE_TRIGGER, trigger_tasks.fire_trigger),
@@ -145,6 +159,8 @@ def production() -> Handlers:
                 _each_tick(conversation_environment_tasks.sweep_environments),
             ),
             Handler(jobs.RUN_AGENT, run_tasks.run_agent),
+            Handler(jobs.CONTINUE_WEB_CHAT, run_tasks.continue_web_chat),
+            Handler(jobs.NOTIFY_WEB_CHAT_COMPLETION, run_tasks.notify_web_chat_completion),
             Handler(jobs.REVERT_CODING_TASK, coding_tasks.revert_coding_task),
             Handler(jobs.BUILD_TEACHING_PROPOSAL, build_teaching_proposal),
             Handler(jobs.SWEEP_BROWSER_TEACHINGS, _each_tick(sweep_browser_teachings)),
@@ -159,6 +175,7 @@ def production() -> Handlers:
             Handler(jobs.ADVANCE_IMPROVEMENT, improvement_tasks.advance_improvement),
             Handler(jobs.SWEEP_IMPROVEMENTS, _each_tick(improvement_tasks.sweep_improvements)),
             Handler(jobs.SEARCH_IMPROVEMENT, improvement_tasks.search_improvement),
+            Handler(jobs.SEARCH_SKILL_IMPROVEMENT, improvement_tasks.search_skill_improvement),
             Handler(jobs.ADVANCE_SKILL_IMPROVEMENT, improvement_tasks.advance_skill_improvement),
             Handler(
                 jobs.SWEEP_SKILL_IMPROVEMENTS,
@@ -188,6 +205,7 @@ def production() -> Handlers:
             Handler(jobs.CLEANUP_EXTERNAL_STATE, teardown_tasks.run_external_state_cleanup),
             Handler(jobs.DISCARD_VECTOR_DOCUMENT, teardown_tasks.discard_vector_document),
             Handler(jobs.WIPE_SUBSCRIPTION_ACCOUNTS, wipe_scopes),
+            Handler(jobs.RETIRE_DROPBOX_GRANT, dropbox_tasks.retire_dropbox_grant),
             Handler(jobs.CHECK_AGENT_TRIGGERS, _each_tick(trigger_tasks.check_agent_triggers)),
             Handler(jobs.POLL_PORTAL_GRANTS, _each_tick(trigger_tasks.poll_portal_grants)),
             Handler(
@@ -201,7 +219,10 @@ def production() -> Handlers:
             Handler(jobs.SWEEP_MCP_CONNECTIONS, _each_tick(mcp_tasks.sweep_mcp_connections)),
             Handler(jobs.SYNC_DISCORD_ROLES, _each_tick(channel_tasks.sync_discord_roles)),
             Handler(jobs.EXPIRE_APPROVALS, _each_tick(approval_tasks.expire_approvals)),
+            Handler(jobs.WHATSAPP_NUDGES, _each_tick(channel_tasks.send_whatsapp_nudges)),
             Handler(jobs.EXPIRE_INVITATIONS, _each_tick(invitation_tasks.expire_invitations)),
+            Handler(jobs.SEND_ADDRESS_PROOF, account_mail_tasks.send_address_proof),
+            Handler(jobs.SEND_SECURITY_NOTICE, account_mail_tasks.send_security_notice),
             Handler(jobs.SWEEP_REFRESH_HISTORY, _each_tick(session_tasks.sweep_refresh_history)),
             Handler(jobs.REAP_STALE_RUNS, _each_tick(run_tasks.reap_stale_runs)),
             Handler(
@@ -212,6 +233,8 @@ def production() -> Handlers:
             Handler(jobs.APPLY_RETENTION, _each_tick(rag_tasks.apply_retention)),
             Handler(jobs.SWEEP_NOTIFICATIONS, _each_tick(notification_tasks.sweep_notifications)),
             Handler(jobs.SWEEP_PORTABLE_TRANSFERS, _each_tick(portability_tasks.sweep_transfers)),
+            Handler(jobs.COLLECT_APP_TASK_RUN, app_task_tasks.collect_run),
+            Handler(jobs.EXPIRE_APP_TASK_SCRATCH, _each_tick(app_task_tasks.expire_scratch)),
             Handler(jobs.SWEEP_BACKGROUND_JOBS, _each_tick(sweep_background_jobs)),
             Handler(jobs.CONSOLIDATE_MEMORY, _each_tick(memory_tasks.consolidate_memory)),
             Handler(jobs.EXTRACT_MEMORY, memory_tasks.extract_memory),
@@ -265,12 +288,14 @@ def _settler[P: Payload](task: Task[P], settle: Callable[[P, str], Awaitable[Non
 @cache
 def _settlers() -> dict[str, Settler]:
     from app.worker.tasks import (
+        app_task_tasks,
         authoring_tasks,
         case_generation_tasks,
         case_key_tasks,
         channel_tasks,
         conversation_environment_tasks,
         conversation_tasks,
+        dropbox_tasks,
         eval_tasks,
         key_coverage_tasks,
         network_tasks,
@@ -311,6 +336,7 @@ def _settlers() -> dict[str, Settler]:
             jobs.MOVE_PROJECT_WORKSPACE, project_tasks.settle_project_copies
         ),
         jobs.INGEST_DOCUMENT.kind: _settler(jobs.INGEST_DOCUMENT, rag_tasks.settle_lost_ingest),
+        jobs.PARSE_DOCUMENT.kind: _settler(jobs.PARSE_DOCUMENT, rag_tasks.settle_lost_parse),
         jobs.SYNC_COLLECTION.kind: _settler(
             jobs.SYNC_COLLECTION, rag_tasks.settle_lost_collection_sync
         ),
@@ -319,11 +345,17 @@ def _settlers() -> dict[str, Settler]:
             jobs.SYNC_SMB_SOURCE, rag_tasks.settle_lost_source_sync
         ),
         jobs.RUN_EVAL.kind: _settler(jobs.RUN_EVAL, eval_tasks.settle_lost_eval),
+        jobs.RETIRE_DROPBOX_GRANT.kind: _settler(
+            jobs.RETIRE_DROPBOX_GRANT, dropbox_tasks.settle_dropbox_grant
+        ),
         jobs.RUN_AUTHORING.kind: _settler(
             jobs.RUN_AUTHORING, authoring_tasks.settle_lost_authoring
         ),
         jobs.ROUTINE_CHAT_ANSWER.kind: _settler(
             jobs.ROUTINE_CHAT_ANSWER, channel_tasks.settle_lost_routine_answer
+        ),
+        jobs.COLLECT_APP_TASK_RUN.kind: _settler(
+            jobs.COLLECT_APP_TASK_RUN, app_task_tasks.settle_lost_collect
         ),
     }
 
@@ -336,7 +368,8 @@ async def settle_ended(kind: str, payload: dict[str, JsonValue], why: str) -> No
     nothing else would ever finish them (Codex, #2248); a case generation is
     left `running` the same way. An eval run or an authoring request left live
     would hold its suite, its gate and its eval slots until a sweep gave up on
-    it. Every other kind leaves nothing behind.
+    it. An App task's run whose delivery never ended keeps its page waiting.
+    Every other kind leaves nothing behind.
     """
     settle = _settlers().get(kind)
     if settle is not None:

@@ -1,5 +1,5 @@
 ---
-source_sha: "abe160eb27a9"
+source_sha: "e009affb53e3"
 ---
 
 # Procesamiento de archivos { #file-processing }
@@ -548,13 +548,13 @@ flow. Consulta
 **Cada flow construye su propio engine para el almacén de vectores, y lo
 descarta junto con el trabajo del flow.**
 
-**Un solo bucle es dueño de los pools del proceso, y todo lo demás construye su
-propio engine.** El lifespan de la API los reclama al arrancar: atiende cada
+**Un solo bucle es dueño de los pools del proceso, y todo lo demás se conecta
+sin pool.** El lifespan de la API los reclama al arrancar: atiende cada
 petición y los descarta al apagarse, así que es el único bucle cuyas conexiones
 pueden cachear. El worker los reclama igual para su único bucle, y cada proceso
 hijo de ingesta para el suyo. Fuera del bucle dueño `get_db_context` se comporta
-como `get_worker_db_context` — un engine con `NullPool` para la llamada,
-descartado al final — porque se llega a él desde los bucles de canal y desde el
+como `get_worker_db_context` — el `worker_engine` sin pool del proceso, una
+conexión propia por sesión, cerrada al final — porque se llega a él desde los bucles de canal y desde el
 resolvedor de embeddings de un agent, cada uno en un bucle propio
 ([#1079](https://github.com/vstorm-co/agenticos/issues/1079)).
 
@@ -567,6 +567,55 @@ de un worker le entrega al segundo una conexión que abrió el primero. Conserva
 el pool para la API es lo que acota esto: `NullPool` abre una conexión por
 checkout y no limita nada, mientras que el pool hace cola en
 `DB_POOL_SIZE + DB_MAX_OVERFLOW`.
+
+### Analizar antes de indexar { #parse-before-indexing }
+
+Los archivos añadidos en la página de una base de conocimiento se guardan
+primero y se abren en una vista previa de la subida. **Analizar** ejecuta el
+analizador y la división de la colección sin generar embeddings, y la vista
+previa muestra cada archivo junto a lo que resultó de él, fragmento a fragmento
+numerado. **Indexar** envía el lote; cerrar la vista previa deja los archivos
+guardados, para indexarlos más tarde desde la lista de documentos.
+
+El original de un PDF se muestra como sus páginas, dibujadas por la API, en
+lugar de en el visor de PDF del navegador, para que ambos lados se desplacen
+juntos: desplazar uno lleva al otro al mismo punto de la misma página. Cada
+imagen que encontró el analizador aparece enmarcada en su página: con borde
+discontinuo y un reloj cuando un modelo la describe al indexar, y en gris cuando
+es demasiado pequeña para leerla. Una página escaneada que el OCR de PyMuPDF deja
+al modelo aparece enmarcada entera.
+
+La vista previa no envía nada a un modelo, así que elegir un modelo que no lee
+imágenes no detiene el análisis. Donde irá la descripción de una imagen, el
+texto analizado muestra la imagen recortada de su página y el modelo que la
+describirá, y una nota sobre el texto cuenta las imágenes y páginas escaneadas
+que esperan a la indexación. Las imágenes que ningún fragmento menciona se
+listan sobre su página con el motivo. Mientras la colección no describe
+imágenes, la vista previa lo dice y ofrece **Abrir ajustes** a quien puede
+editar la colección.
+
+Por la API, `POST /kb/{kb_id}/documents?index=false` guarda el archivo como
+`stored` y no encola nada. `POST /rag/documents/{doc_id}/parse` responde 202 y
+encola un trabajo `parse-document`, que escribe la instantánea del texto
+analizado que sirve `GET /kb/{kb_id}/documents/{doc_id}/parsed`. El
+`parse_state` del documento vale `parsing`, `parsed` o `failed`;
+`GET /kb/{kb_id}/documents/{doc_id}` devuelve esa única fila para consultarla.
+`POST /rag/documents/{doc_id}/retry` lo indexa.
+
+La instantánea también incluye `describes_pictures`, `image_model` y `pictures`:
+cada imagen que encontró el análisis, con su página, su rectángulo en la página
+y su `fate`: `pending` para una que un modelo lee al indexar el documento,
+`too_small` para una demasiado pequeña para leerla. `scan` marca una página
+entera sin capa de texto, que queda para el OCR del modelo. Las páginas de un
+PDF, con sus medidas, las lista `GET /kb/{kb_id}/documents/{doc_id}/pages`, y
+`GET /kb/{kb_id}/documents/{doc_id}/pages/{page_num}?width=` devuelve una página
+como JPEG de 200 a 2000 píxeles de ancho.
+
+Indexar vuelve a analizar el archivo, y solo entonces las imágenes y las páginas
+escaneadas van al modelo de la colección. LlamaParse y Docling cobran ambos
+análisis. Los fragmentos de la vista previa guardan el lugar de una imagen en vez
+de su descripción, así que los fragmentos que guarda la indexación pueden
+cortarse en otros puntos.
 
 ### Formatos admitidos { #supported-formats }
 
@@ -607,10 +656,22 @@ de entorno. Se guarda en `knowledge_bases.ingestion_config`.
 
 | Parser | Mejor para |
 |--------|----------|
-| PyMuPDF (por defecto) | Procesamiento local rápido, documentos con mucho texto; el único que extrae imágenes incrustadas para describirlas |
+| PyMuPDF (por defecto) | Procesamiento local rápido, documentos con mucho texto |
 | LiteParse | Local, sin clave, consciente del diseño; lee formatos ofimáticos e imágenes; salida en markdown |
 | LlamaParse | Diseños complejos y PDF escaneados; en la nube, facturado por página |
 | Docling | Diseño, tablas y páginas conservados con fidelidad, con OCR, en un Docling Serve que ejecutas tú; lee también Word, Excel, PowerPoint, HTML e imágenes |
+
+### Opciones de PyMuPDF { #pymupdf-options }
+
+| Ajuste | Por defecto | Notas |
+|---------|---------|-------|
+| `pymupdf_output_format` | `markdown` | `markdown` escribe cada tabla como tabla markdown en el lugar donde está en la página, con su primera fila como encabezado y las líneas dentro de una celda unidas con `<br>`; una línea de texto plano que se leería como markdown (`# 3`, `1. Step`, `- note`, un `\|` inicial) se escapa con una barra invertida. `text` conserva la salida anterior: solo bloques de texto, sin tablas. |
+| `pymupdf_remove_headers_footers` | `true` | Elimina los encabezados y pies de página repetidos: texto en el 15 % superior o inferior de al menos el 70 % de las páginas, ignorando los números al comparar las páginas, de modo que también cuenta un pie que lleva el número de página. Solo se elimina ese texto cuando no hay otro texto entre él y el borde de la página: una línea de sección repetida bajo un encabezado que cambia en cada página se conserva. Se aplica a documentos de tres páginas o más. `false` conserva todas las líneas. |
+
+Una colección creada antes de este ajuste lee `markdown` en su próxima ingesta.
+Elige `text` para conservar la salida anterior. PyMuPDF solo encuentra tablas con
+líneas de borde; una tabla sin bordes sigue siendo texto, y su buscador de tablas
+puede fundir una fila de encabezado o una fila partida en una sola celda.
 
 Los dos parsers locales respetan los valores `max_pages` y
 `parse_timeout_seconds` de la colección. PyMuPDF también conserva como máximo
@@ -696,7 +757,7 @@ Por colección, junto al parser:
 |---------|---------|-------------|
 | `chunk_size` | `2500` | Caracteres máximos por fragmento |
 | `chunk_overlap` | `200` | Caracteres de solapamiento; tiene que ser menor que `chunk_size` |
-| `chunking_strategy` | `recursive` | Estrategia: `recursive`, `markdown`, `fixed` |
+| `chunking_strategy` | `recursive` | Estrategia: `recursive`, `markdown`, `fixed`, `structured` |
 
 **Comparación de estrategias:**
 
@@ -705,8 +766,9 @@ Por colección, junto al parser:
 | `recursive` | Texto general; corta por párrafo, luego por línea, luego por palabra, luego por carácter |
 | `markdown` | Documentos markdown o estructurados; corta en los límites de encabezado y luego por tamaño dentro de cada sección |
 | `fixed` | Fragmentos de tamaño uniforme; corta solo en fin de línea, así que una línea larga se emite entera |
+| `structured` | Documentos con tablas, listas y código; agrupa bloques enteros y divide uno demasiado grande a lo largo de sus propias filas, elementos o líneas. Se muestra como **Por estructura del documento** |
 
-Las tres vienen de `app/services/rag/_splitters.py`, que sustituyó a
+Las tres primeras vienen de `app/services/rag/_splitters.py`, que sustituyó a
 `langchain-text-splitters` en [#158](https://github.com/vstorm-co/agenticos/issues/158)
 — los ocho paquetes que había detrás incluían `langsmith`, un segundo SDK de
 telemetría alojada en una plataforma que se estandarizó sobre Logfire.
@@ -726,6 +788,38 @@ Hay tres cosas que conviene saber sobre ellas antes de tocar los números:
   ni `chunk_size` ni `chunk_overlap` — una sección de 50 KB entre dos `##` era un
   solo fragmento. Ahora ejecuta el splitter recursivo sobre cada sección, así que
   los dos ajustes significan en esta estrategia lo mismo que en las otras.
+
+Antes de que cualquier estrategia lea una página, se le quitan los caracteres de
+control: un retorno de carro pasa a ser un salto de línea, y se eliminan NUL, la
+tabulación vertical y el resto de la categoría Unicode `Cc` salvo tabulación y
+salto de línea. Los espacios de no separación, los caracteres de uso privado y la
+sangría se conservan. `markdown` conserva cada línea exactamente como está escrita.
+
+#### Por estructura del documento { #by-document-structure }
+
+`structured` lee primero cada página en sus bloques - encabezados, párrafos,
+listas, tablas, código, notas al pie, HTML y citas, con el parser de markdown que
+usa la consola - y corta entre ellos en lugar de a través de ellos
+(`app/services/rag/_structured.py`).
+
+- **Un encabezado nunca termina un chunk.** Viaja con el bloque que tiene debajo.
+- **Se agrupan bloques enteros** hasta `chunk_size`, que es un techo estricto.
+- **Un bloque más largo que un chunk se divide a lo largo de sus propias
+  costuras.** Una tabla se divide entre filas, con su fila de encabezado repetida
+  en cada trozo; una lista, entre elementos; un bloque de código, entre líneas,
+  con su valla reabierta y cerrada. Un párrafo pasa por el splitter recursivo.
+  Una sola fila, elemento o línea más larga que un chunk se corta como texto, con
+  un aviso.
+- **El solapamiento son bloques enteros** del final del chunk anterior que caben
+  en `chunk_overlap`; una tabla y un trozo de un bloque dividido nunca se repiten.
+- **Los enlaces y las imágenes nunca se cortan**, y el texto del chunk se extrae
+  de la página, así que no se reescribe nada.
+
+Que una página se lea como markdown depende de dónde viene, no de su aspecto: una
+subida `.txt`, la salida `text` de LiteParse y la salida de texto plano de PyMuPDF
+se leen como párrafos simples separados por líneas en blanco, así que un `#` o una
+línea con sangría en ellas es texto. Los demás parsers y las subidas `.md` son
+markdown.
 
 Los límites de los fragmentos son contra lo que casa una búsqueda, así que una
 colección ingerida antes de ese cambio conserva los fragmentos con los que se
@@ -783,7 +877,7 @@ Los tres se deciden **por colección**, no por deployment, en
 | | |
 |---|---|
 | **Modelo y anchura** | Se registran en la base de conocimiento al crearla (`embedding_model`, `embedding_dim`) y no cambian nunca después — `PgVectorStore` escribe `embedding vector(N)` una sola vez, así que un segundo modelo o no se puede escribir o se compara en silencio con vectores de otro espacio. Una colección nueva elige uno de los modelos que sirve su provider; no hay valor por defecto del deployment. |
-| **Provider** | Qué endpoint compatible con OpenAI sirve ese modelo (`embedding_provider`). **Es modificable**, a diferencia del modelo: el mismo modelo con la misma anchura produce vectores del mismo espacio se sirva desde donde se sirva, así que `PATCH /kb/{id}` mueve una colección entre providers y deja válido todo lo ya indexado. |
+| **Provider** | Qué proveedor sirve ese modelo (`embedding_provider`). **Es modificable**, a diferencia del modelo: el mismo modelo con la misma anchura produce vectores del mismo espacio se sirva desde donde se sirva, así que `PATCH /kb/{id}` mueve una colección entre providers y deja válido todo lo ya indexado. |
 | **Credencial** | La clave del vault elegida en la colección (`embedding_secret_id`), que es lo que se le factura a la organización y que tiene que ser una clave **de ese provider**. No hay clave de embeddings a nivel de deployment: una colección nueva personal o de organización tiene que nombrar una, y una colección sin clave utilizable rechaza indexar y buscar hasta que tenga una. El provider `ollama` es **sin clave** — un Ollama en la red del propio deployment — así que una colección en él no nombra ninguna clave y se rechaza si lo intenta; nombra en su lugar una **conexión de servicio** (`embedding_endpoint_id`), una fila bajo Knowledge → Integrations que lleva la dirección, la propia de la organización o una de todo el deployment que haya registrado el administrador de la aplicación. El provider propio `openai_compatible` se alcanza igual, y su clave vive en la conexión ([más abajo](#a-custom-openai-compatible-endpoint-and-the-test)). Una colección **app-scoped** no pertenece a ninguna organización y por tanto no tiene vault del que nombrar una clave; solo puede generar embeddings a través de un provider sin clave en una conexión de todo el deployment, y elegir uno con clave se rechaza donde se eligió el provider. |
 
 #### Un endpoint propio compatible con OpenAI y el Test { #a-custom-openai-compatible-endpoint-and-the-test }
@@ -850,12 +944,22 @@ traslado sin verificar se rechaza cuando la colección está compartida y sus aj
 diferirían de los de las demás.
 
 Los embeddings de pago bajo un límite de ejecución y los endpoints propios con clave pagados
-por una organización con límite en dólares requieren un modelo con precio de catálogo y un uso
-válido. Si el endpoint omite o corrompe después el uso, se conserva el cargo parcial y el trabajo
+por una organización con límite en dólares requieren un modelo con precio y un uso válido. Si el endpoint omite o corrompe después el uso,
+se conserva el cargo parcial y el trabajo
 se detiene antes del siguiente lote o archivo; esta negativa de política no se reintenta automáticamente.
 Los endpoints sin límite o sin clave aún pueden devolver vectores válidos con costes parciales.
 La ingesta y sincronización siguen admitiendo un trabajo o ventana completa, por lo que el trabajo
 ya admitido puede superar el límite; los cargos parciales no revelan tarifas desconocidas.
+
+Un modelo que el catálogo no tasa - un `bge-m3` autoalojado o el nombre propio de una pasarela -
+recibe su precio en la conexión: **Precio (USD por 1 M de tokens)** al añadir o editar el servidor,
+`price_per_million_tokens` en la API, `0` para un endpoint que no cobra. El precio se aplica a los
+tokens de entrada, prevalece sobre el del catálogo, vale para cada colección de la conexión y para
+el Test, y se cambia sin Test porque no mueve ningún vector.
+
+La conexión debe usar una clave del
+Vault de la organización. Para fijar o borrar el precio, cambiar la dirección o la clave de una
+conexión con precio, o probar ese cambio, se necesita `budgets:manage`.
 
 Una respuesta de embeddings con índices debe identificar cada entrada exactamente una vez. Los
 índices desordenados se devuelven al orden de entrada; se rechazan los duplicados, mixtos, nulos o
@@ -867,8 +971,8 @@ Limitaciones:
   reconstrucción** de un índice existente sobre otro modelo.
 - Cada llamada de Test con clave comprueba el límite mensual de la organización que paga y
   registra el uso de embeddings informado antes de devolver o reintentar, también si falla la
-  comparación o se cancela la petición. Un precio desconocido impide el Test bajo un límite
-  en dólares; el uso ausente queda explícitamente parcial y detiene más llamadas limitadas.
+  comparación o se cancela la petición. Un modelo sin precio de catálogo ni precio de
+  conexión impide el Test bajo un límite en dólares; el uso ausente queda explícitamente parcial y detiene más llamadas limitadas.
   Las llamadas concurrentes ya admitidas pueden superar el límite. La cancelación espera una
   liquidación acotada; una respuesta perdida o un fallo del proceso no permite conocer cargos
   desconocidos. La liquidación no repite llamadas tras una cancelación o un fallo al guardar el cargo.
@@ -937,6 +1041,10 @@ a la dirección de otro. El catálogo es además con lo que responde
 que un provider puede servir de verdad — antes ofrecía todos los modelos de los
 que este build conocía la *anchura*, tres de ellos pesos de sentence-transformers
 que aquí nada puede llamar.
+
+Para embeddings alojados, selecciona una credencial de OpenRouter, OpenAI, Mistral o Amazon Bedrock en el Vault de la organización. Los modelos de embeddings de Gemini están disponibles a través de OpenRouter. Bedrock usa la clave de acceso de AWS, el token de sesión opcional y la región guardados en la credencial. El modelo o perfil de inferencia seleccionado debe estar disponible en esa región y la credencial necesita el permiso `bedrock:InvokeModel`.
+
+Las bases de conocimiento envían texto extraído a Titan, Cohere Embed, Nova Multimodal y TwelveLabs Marengo. Selecciona de forma explícita un perfil geográfico para la inferencia entre regiones. Por ejemplo, `eu.cohere.embed-v4:0` enruta las peticiones desde una región compatible dentro de la UE. Marengo 2.7 requiere un perfil geográfico para peticiones síncronas. Ajusta el tamaño de los fragmentos a los límites del modelo. Cohere Embed v3 admite hasta 512 tokens y Marengo 2.7 y 3.0 admiten 77 y 500 tokens, respectivamente.
 
 Una colección en OpenRouter puede indicar su propio **endpoint**
 (`embedding_base_url`), como el regional `https://eu.openrouter.ai/api/v1`. Un
@@ -1577,8 +1685,11 @@ las subidas guardaran el suyo, o uno que ingirió una sincronización — se rec
 con un 400 en vez de pasar a `processing`
 ([#441](https://github.com/vstorm-co/agenticos/issues/441)).
 
-Los ajustes propios de una colección están en **Settings**, en la cabecera de su
-página (también **Edit** en la pestaña **How documents are read**). **Upload
+Los ajustes propios de una colección están en **Edit**, en la cabecera de su
+página: el nombre, el proveedor de embeddings, la clave y la dirección (el modelo
+sigue siendo el de la creación y un cambio se prueba antes) y cómo se analizan los
+documentos. Quién puede buscar en ella se muestra, pero es fijo; **Share** da
+acceso a personas y grupos. **Upload
 with different settings…**, en el menú del botón **Upload**, fija cambios solo
 para las próximas subidas y deja la colección como está. Un administrador del
 deployment que crea una colección ve también **Every organization
@@ -1730,7 +1841,11 @@ Dónde se decide difiere entre ambos, porque los bytes de un archivo remoto
 cuestan traerlos. `update_only` no necesita bytes para omitir un archivo que
 nunca ha visto, así que esa respuesta se da antes de la descarga; un hash sí, así
 que un archivo sin cambios se reconoce después de una descarga y antes del
-embedding, que es la mitad cara. Un documento guardado que no lleva
+embedding, que es la mitad cara. Un conector que indica una revisión que sigue al
+contenido, como el hash de contenido de Dropbox, permite que una ejecución
+posterior omita un archivo sin cambios también antes de la descarga.
+
+Un documento guardado que no lleva
 `content_hash` se reingiere en vez de darse por actual: omitir un archivo que
 puede haber cambiado es la respuesta que nada corrige después. Un archivo
 sustituido se cuenta como **actualización** y no como ingesta, leído de
@@ -1915,7 +2030,8 @@ victoria obvia:
 Así que la regla para quien crea una fuente, y lo que un paso del asistente tiene
 que decir: **acota la credencial, no solo la configuración.** Una cuenta de
 servicio compartida en una sola carpeta, una app de Entra consentida para un sitio
-y no para un tenant, un token de Confluence limitado a un espacio — esa es la mitad
+y no para un tenant, una app de Dropbox con acceso App folder, un token de
+Confluence limitado a un espacio — esa es la mitad
 del alcance que una edición de la fuente no puede ampliar. Apuntar una credencial
 amplia a una colección `personal` estrecha los lectores pero no lo que se ingirió;
 una credencial estrecha en una colección `org` es la forma a la que hay que
@@ -2039,7 +2155,9 @@ repositorio de git
 GCS, cuya condición está cumplida: `S3Connector` es una subclase de
 `ObjectStoreConnector`, así que cada uno de esos es un cliente y un
 `CONNECTOR_TYPE` en vez de una segunda copia del bucle de listado
-([#988](https://github.com/vstorm-co/agenticos/issues/988)).
+([#988](https://github.com/vstorm-co/agenticos/issues/988)). Dropbox, fuera de
+esa lista, se publicó como el conector `dropbox` - véase la [configuración de
+Dropbox](howto/configure-sync-sources.md#dropbox-setup).
 
 Notion, Slack y los archivos de correo se han decidido **en contra** por ahora, cada uno por un motivo
 registrado ahí — los dos últimos porque una conversación se recupera mal y las
@@ -2070,20 +2188,145 @@ envió un formulario que marcar.
 ### Descripción de imágenes { #image-description }
 
 Al procesar documentos con imágenes, el sistema puede describirlas opcionalmente
-con la visión de un LLM. Es un ajuste por colección: actívalo en la configuración
-de ingesta de la base de conocimiento y elige un perfil de modelo con visión. El
-selector es el del builder de agents: un provider, un modelo y su clave se
+con la visión de un LLM. Es un ajuste por colección: actívalo en la sección
+**Leído por un modelo** del diálogo Create o Edit de la base de conocimiento y
+elige allí un perfil de modelo con visión. Esa sección no queda plegada con el
+resto de los detalles de análisis, porque cada imagen que lee es una llamada al
+modelo cobrada a su clave; el prompt, la temperatura, el reasoning y el tamaño
+mínimo de imagen esperan en sus **Ajustes del modelo**.
+
+El selector es el del builder de agents: un provider, un modelo y su clave se
 definen sin salir del diálogo — un deployment sin perfiles de modelo no es un
 callejón sin salida. Lo que no ofrece es borrar un perfil: eso va donde se
 gestionan los modelos de una organización, y un perfil que usan agents no se
 puede borrar.
 
-PyMuPDF omite la extracción de imágenes incrustadas cuando su descripción está
-desactivada. Al activarla, cada xref de imagen se extrae una sola vez por
-documento, se agrupan las referencias repetidas en una página y los bytes de
-imagen idénticos se describen una sola vez. Cada página que referencia una imagen
-sigue recibiendo su descripción en el texto para la búsqueda semántica. Los chunks
-contienen ese texto sin copiar las imágenes incrustadas de la página.
+PyMuPDF no tiene OCR propio: con **Leer páginas escaneadas (OCR)** activado, una
+página casi sin texto va al mismo modelo que una imagen, así que ese interruptor
+está en la misma sección y también pide el modelo. Describir imágenes sigue
+siendo una elección aparte: una colección PyMuPDF puede leer sus escaneos sin
+describir sus imágenes. LiteParse, Docling y LlamaParse leen los escaneos por su
+cuenta, sin modelo. No hay un modelo predeterminado de la organización: mientras
+no se elija uno, guardar una colección así, y subir, reintentar o sincronizar en
+ella, se rechaza con un mensaje que nombra el ajuste.
+
+Un parser extrae imágenes solo mientras la descripción de imágenes está activada.
+PyMuPDF toma las imágenes que una página realmente dibuja, incluidas las imágenes
+en línea, no todas las que listan sus recursos - algunas exportaciones listan todas
+las imágenes del documento en cada página. LiteParse y Docling entregan las
+imágenes que encontraron junto con su propio resultado. Los bytes de imagen
+idénticos se describen una sola vez por documento.
+
+PyMuPDF también representa como imagen una
+figura que la página dibuja con líneas y formas, como un esquema de cableado o un
+diagrama de flujo: las etiquetas cortas impresas en ella y justo a su alrededor van
+con la figura y salen del texto, y una tabla que PyMuPDF encuentre dentro se toma
+por las líneas de la figura. El reglado de una tabla y el marco de una imagen no
+son figuras. En una página girada no se buscan figuras dibujadas.
+
+#### Dónde va una descripción { #where-a-description-goes }
+
+Cada descripción se escribe **donde está su imagen**, como un párrafo propio,
+dentro de una etiqueta que nombra la imagen guardada:
+
+```text
+Cómo llegar
+
+<image_description id="5f0c2a8e-1b7d-4c3e-9a51-2d6f8e0b4c17">Horario del autobús 12 - salidas 07:15, 07:45, 08:15 desde la estación</image_description>
+
+Precios
+```
+
+La página se **divide en chunks antes de describir las imágenes**. Cada imagen
+guarda primero su sitio como una marca que ninguna estrategia corta; después la
+descripción se une al chunk que contiene la marca. Por eso un chunk con imágenes
+es más largo que el tamaño de chunk en lo que miden sus descripciones, y los
+chunks que muestra la vista previa son los que se indexan. Solo cuando varias
+descripciones largas llevan un chunk por encima del doble del tamaño de chunk se
+vuelve a cortar, entre descripciones, para que también lo lea un modelo de
+embeddings de entrada corta. Un chunk que solo contenía una imagen sin
+descripción se descarta.
+
+La etiqueta es una sola línea: la respuesta del modelo se junta en una línea, `&`,
+`<` y `>` se escapan, los caracteres de formato invisibles se eliminan, y se corta
+con `…` tras 1500 caracteres, o tras el tamaño de chunk cuando los chunks son
+menores. Una imagen dibujada dos veces se describe en ambos
+lugares con una sola llamada al modelo. El `image_count` de un chunk es el número
+de descripciones que contiene. Los documentos indexados antes de este cambio
+conservan sus líneas `[Image: …]` hasta que se vuelven a indexar.
+
+| Parser | Cómo se encuentra el lugar |
+|--------|----------------------------|
+| PyMuPDF | Desde la geometría de la página, en ambos formatos de salida: antes del primer texto por debajo del borde superior de la imagen en su propia columna, sin contar encabezados ni pies, y si no lo hay, después del último texto por encima. Una imagen en cuya columna no hay texto conserva el orden del propio PyMuPDF, y una figura dibujada va entonces al final. Una imagen dentro de una tabla va justo después de la tabla. |
+| LiteParse, `markdown` | Desde las referencias de LiteParse a imágenes (`![](img_p1_1.png)`). Una referencia dentro de un párrafo, una fila de tabla o un bloque de código pone la descripción después de ese bloque. Ninguna referencia llega a un chunk, con la descripción activada o no. |
+| LiteParse, `text` | Desde los bloques de figura de LiteParse, situados sobre las líneas que escribió. En una página con varias columnas la descripción va después de la franja de columnas, y una página que no se puede situar recibe sus descripciones al final. |
+| Docling | Desde las imágenes que llegan dentro del resultado de Docling. |
+
+Límites conocidos, cada uno de la salida del propio motor: LiteParse parte un
+párrafo donde cae el borde superior de una figura, en ambos formatos, así que una
+descripción puede quedar entre dos mitades de una frase; LiteParse no extrae
+imágenes anidadas en un objeto de formulario (form XObject); sus bytes de imagen se
+reescalan al tamaño con que la página las dibuja. Docling recorta las imágenes a
+144 ppp, puede fusionar imágenes que se tocan y no da posición en la página a una
+imagen de un documento de Word (se coloca en la página 1). En nuestras pruebas,
+Docling no detectó imágenes que un PDF solo coloca como imágenes simples.
+
+Docling envía las imágenes dentro de su resultado, así que una colección que
+describe imágenes transfiere y mantiene en memoria más: unos 90 MB para un
+documento de 40 páginas con 30 imágenes. El worker rechaza un resultado mayor que
+`DOCLING_MAX_RESULT_MB` (256 por defecto) y nombra el ajuste; consulta
+[Configuración](configuration.md).
+
+#### Cuando una imagen no se puede describir { #when-a-picture-cannot-be-described }
+
+| Qué falló | Qué ocurre |
+|-----------|------------|
+| El provider no estuvo disponible un momento: un timeout, un límite de peticiones, un error del servidor (tras sus propios reintentos) | La imagen se envía de nuevo, hasta tres intentos con unos segundos entre ellos. Si los tres fallan, queda sin descripción; las demás se siguen describiendo |
+| El modelo rechazó esta imagen | Queda sin descripción y no se vuelve a enviar; las demás se siguen describiendo |
+| El modelo no respondió nada | Esa imagen queda sin descripción y no cuenta como fallida |
+| El modelo no se puede usar en absoluto: una clave rechazada, un modelo que no existe o no acepta imágenes, una cuota agotada | El documento falla con ese motivo y **no** se reintenta. Una sincronización se detiene en el primer documento así y su registro nombra la causa. Un modelo que no se encuentra o no acepta imágenes se nombra así; elija uno que lea imágenes |
+| Un rechazo por presupuesto o un error de la propia plataforma | El documento falla, como con cualquier otro error |
+
+Un documento terminado cuyas imágenes no se describieron todas muestra **Pictures
+not described: 2 of 6** bajo su estado en la página de la base de conocimiento, y
+la API de documentos devuelve `ingestion_warnings.image_description` con `failed`
+y `total`. Un reintento lo borra. Una imagen que un parser nombra pero no pudo
+extraer cuenta como no descrita.
+
+#### Tamaño mínimo de imagen { #minimum-picture-size }
+
+`image_description.min_image_area_percent` (por defecto `0.5`, de `0` a `100`)
+omite, antes de describirlas, las imágenes dibujadas más pequeñas que esa
+proporción de su página: viñetas, iconos y filetes. `0` describe todo. Una imagen
+grande se describe aunque esté casi vacía, como un fondo, lo que cuesta una
+llamada al modelo. El ajuste se aplica a PyMuPDF, LiteParse y Docling, que informan
+de dónde está una imagen; la consola muestra una página con imágenes conocidas
+marcadas como descritas u omitidas con el valor elegido.
+
+#### Descripciones e imágenes guardadas { #kept-descriptions-and-pictures }
+
+Las imágenes se describen **una tras otra**, y cada descripción se guarda en el
+momento en que el modelo la da. Un documento que falla después, o que se reintenta
+o se reindexa, describe solo las imágenes que faltan. Una respuesta se guarda bajo
+los bytes de la imagen, el modelo, el endpoint que lo sirve y el prompt y los
+ajustes del modelo, así que
+cambiar cualquiera de ellos vuelve a describir las imágenes. Las respuestas
+fallidas o vacías nunca se guardan.
+
+Cada imagen descrita también se guarda en el almacenamiento de archivos del
+despliegue, bajo el id que lleva su etiqueta. La herramienta `view_picture` de la
+capability Knowledge abre una imagen por ese id: el modelo ve la imagen y el chat
+la muestra con su documento y su página. Un agente solo abre imágenes de
+documentos que su propia búsqueda alcanza. El visor del documento muestra la
+imagen guardada junto a su descripción.
+Una respuesta puede mostrar una imagen en su texto como `![pie](picture:<id>)`; se
+sirve en `/api/v1/rag/pictures/<id>` a quien pueda leer su base de conocimiento.
+
+Las descripciones y las imágenes pertenecen a su documento y se borran con él, su
+base de conocimiento o su organización. Una sincronización abre un documento nuevo
+en cada ejecución, así que los documentos sincronizados vuelven a describir sus
+imágenes. Una copia que `view_picture` mostró en una conversación es de esa
+conversación y se queda con ella.
 
 ## Desde un canal { #from-a-channel }
 

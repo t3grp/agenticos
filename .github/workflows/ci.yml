@@ -283,6 +283,12 @@ jobs:
           POSTGRES_DB: test_db
         ports:
           - 5432:5432
+        # No tmpfs on the data directory: `make ci-test-db-configure`
+        # writes max_locks_per_transaction=256 with ALTER SYSTEM and then
+        # restarts the server, and a tmpfs data directory is wiped by that
+        # restart, so the setting is lost and the =256 check fails. The
+        # disk-backed volume keeps postgresql.auto.conf across the restart.
+        # (Upstream added the tmpfs for WAL size; the runner disk holds it.)
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -308,6 +314,9 @@ jobs:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: test_db
+      # This job's PostgreSQL service is plaintext on loopback. Skip asyncpg's
+      # advisory TLS probe, which can report a late connection_lost after cancellation.
+      PGSSLMODE: disable
       REDIS_HOST: localhost
       REDIS_PORT: 6379
 
@@ -340,6 +349,30 @@ jobs:
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: make ci-test-db-configure
+
+      # The ordinary shard does not provision the protected inode fixture, so
+      # run these three real signed-mTLS/DB scenarios explicitly once per queue.
+      - name: Set up Node for synthetic WhatsApp ownership
+        if: matrix.shard == 1
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: '24'
+
+      - name: Set up Bun for synthetic WhatsApp ownership
+        if: matrix.shard == 1
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: '1.4.5'
+
+      - name: Install synthetic WhatsApp bridge dependencies
+        if: matrix.shard == 1
+        working-directory: integrations/whatsapp-bridge
+        run: bun install --frozen-lockfile
+
+      - name: Verify synthetic WhatsApp ownership and signed controls
+        if: matrix.shard == 1
+        timeout-minutes: 10
+        run: make ci-whatsapp-ownership
 
       - name: Cycle the migration chain forwards and back
         # Once per run, not once per shard: it checks the migrations rather than

@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 EXPIRED_NOTICE: Final = "This request expired without a decision."
 STOPPED_NOTICE: Final = "This run was stopped from the console."
+STOPPED_STRANGER_NOTICE: Final = "This request was stopped."
 STRANDED_NOTICE: Final = "A decision was recorded, but the run could not continue."
 REFUSED_NOTICE: Final = "That was decided outside the chat, but the run could not continue."
 
@@ -46,6 +47,33 @@ def question_nudge_notice(remaining_hours: int) -> str:
     again, and the card in the conversation already holds it.
     """
     return f"Still waiting for your answer — the question expires in about {remaining_hours}h."
+
+
+NOTICES: Final[dict[str, str]] = {
+    "expired": EXPIRED_NOTICE,
+    "stopped": STOPPED_NOTICE,
+    "stopped_stranger": STOPPED_STRANGER_NOTICE,
+    "stranded": STRANDED_NOTICE,
+    "refused": REFUSED_NOTICE,
+}
+
+
+def notice_key(text: str) -> str | None:
+    """The key of the fixed sentence `text` is word for word, or None for anything else."""
+    for key, sentence in NOTICES.items():
+        if text == sentence:
+            return key
+    return None
+
+
+def for_the_run(run: AgentRun, text: str) -> str:
+    """`text`, with the stop sentence that names the console swapped for a run acting as its agent.
+
+    Its customer has no console to be told about.
+    """
+    if run.runs_as_agent and text == STOPPED_NOTICE:
+        return STOPPED_STRANGER_NOTICE
+    return text
 
 
 _SURFACE_VALUES = frozenset(surface.value for surface in CHANNEL_SURFACES)
@@ -126,10 +154,13 @@ async def send_notice(notice: ChatNotice) -> None:
             return
         adapter = get_adapter(bot.platform)
         token = unseal_bot_token(bot)
+        text = for_the_run(run, notice.text)
         message = OutgoingMessage(
             platform_chat_id=notice.destination.platform_chat_id,
-            text=notice.text,
+            text=text,
             api_base_url=bot.api_base_url,
+            run_id=str(notice.run_id),
+            notice=notice_key(text),
         )
     await adapter.send_message(token, message)
 
@@ -143,6 +174,7 @@ def ensure_channel_adapters() -> None:
     """
     from app.services.channels.discord import DiscordAdapter
     from app.services.channels.email import EmailAdapter
+    from app.services.channels.google_chat import google_chat_adapter
     from app.services.channels.imessage import ImessageAdapter
     from app.services.channels.matrix import MatrixAdapter
     from app.services.channels.mattermost import MattermostAdapter
@@ -150,6 +182,8 @@ def ensure_channel_adapters() -> None:
     from app.services.channels.sms import SmsAdapter
     from app.services.channels.teams import teams_adapter
     from app.services.channels.telegram import TelegramAdapter
+    from app.services.channels.whatsapp import whatsapp_adapter
+    from app.services.channels.whatsapp_personal import WhatsAppPersonalAdapter
 
     for adapter_class in (
         SlackAdapter,
@@ -160,9 +194,12 @@ def ensure_channel_adapters() -> None:
         SmsAdapter,
         EmailAdapter,
         ImessageAdapter,
+        WhatsAppPersonalAdapter,
     ):
         try:
             get_adapter(adapter_class.platform)
         except KeyError:
             register_adapter(adapter_class())
     teams_adapter()
+    whatsapp_adapter()
+    google_chat_adapter()

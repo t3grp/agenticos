@@ -3,8 +3,8 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import {
-  AlertCircle,
   AtSign,
+  CircleAlert,
   BarChart3,
   Bell,
   Check,
@@ -40,9 +40,10 @@ import { cn } from "@/lib/utils";
 /** Event identity stays neutral; attention is shown beside the timestamp. */
 const KINDS: Record<string, { icon: LucideIcon; attention?: "error" | "warning" }> = {
   run_completed: { icon: Check },
-  run_failed: { icon: AlertCircle, attention: "error" },
+  run_failed: { icon: CircleAlert, attention: "error" },
   approval_requested: { icon: ShieldCheck, attention: "warning" },
   approval_expired: { icon: ShieldAlert, attention: "warning" },
+  workflow_input_requested: { icon: ShieldCheck, attention: "warning" },
   budget_warning: { icon: Wallet, attention: "warning" },
   budget_exceeded: { icon: Wallet, attention: "error" },
   ingestion_completed: { icon: KnowledgeIcon },
@@ -57,6 +58,7 @@ const KINDS: Record<string, { icon: LucideIcon; attention?: "error" | "warning" 
   invitation_received: { icon: MailPlus },
   room_mention: { icon: AtSign },
   room_thread_reply: { icon: MessageCircle },
+  mentioned: { icon: AtSign },
   mcp_server_down: { icon: Unplug, attention: "error" },
   mcp_server_recovered: { icon: Plug },
   background_task_paused: { icon: BackgroundIcon, attention: "error" },

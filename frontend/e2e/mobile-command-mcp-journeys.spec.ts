@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures";
 import { AUTH_STATE, nowMatching, submitDialog, SEEDED_ORG_MCP_URL } from "./helpers";
+import { expectTouchTarget } from "./touch-hit";
 import { join } from "node:path";
 
 test.use({
@@ -54,10 +55,9 @@ test("phone command editing guards drafts, serializes writes and confirms remova
       row.getByRole("button", { name: `Delete /${name}`, exact: true }),
       row.getByRole("switch"),
     ]) {
+      await expectTouchTarget(target);
       const bounds = await target.boundingBox();
       expect(bounds).not.toBeNull();
-      expect(bounds!.width).toBeGreaterThanOrEqual(44);
-      expect(bounds!.height).toBeGreaterThanOrEqual(44);
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
     }
     if (process.env.UI_AUDIT_SHOTS)
@@ -193,7 +193,8 @@ test("phone MCP form freezes a refused write, retries and persists configuration
       route.fulfill({ json: { ok: false, tools: [], error: "Controlled probe refusal" } }),
     );
     await page.goto("/mcp-servers");
-    await page.getByRole("tab", { name: "MCP servers", exact: true }).click();
+    // The catalog page is the MCP list itself now: the /mcp-servers
+    // redirect to the Connectors tabs is gone, so there is no tab to open.
     await page.getByRole("button", { name: "Add a custom server", exact: true }).click();
     const editor = page
       .getByRole("dialog")
@@ -247,7 +248,7 @@ test("phone MCP form freezes a refused write, retries and persists configuration
     expect(saved.label).toBe("Company workspace");
     expect(saved.url).toBe(SEEDED_ORG_MCP_URL);
     await page.reload();
-    await page.getByRole("textbox", { name: "Search servers…", exact: true }).fill(prefix);
+    await page.getByRole("textbox", { name: "Search integrations…", exact: true }).fill(prefix);
     const card = page.getByRole("group", { name: prefix, exact: true });
     await expect(card).toBeVisible();
     await card.getByRole("button", { name: /^Manage / }).click();
@@ -282,7 +283,8 @@ test("phone OAuth start keeps a refused draft and retries the redirect", async (
     route.fulfill({ json: { sign_in: true, registers_clients: true } }),
   );
   await page.goto("/mcp-servers");
-  await page.getByRole("tab", { name: "MCP servers", exact: true }).click();
+  // The catalog page is the MCP list itself now: the /mcp-servers redirect
+  // to the Connectors tabs is gone, so there is no tab to open.
   await page.getByRole("button", { name: "Add a custom server", exact: true }).click();
   const editor = page.getByRole("dialog");
   await editor.getByLabel("Name", { exact: true }).fill("Company workspace");

@@ -1,5 +1,5 @@
 ---
-source_sha: "26e26ab7c787"
+source_sha: "0c73d8ecf331"
 ---
 
 # Die Telefon-App { #the-phone-app }
@@ -22,14 +22,12 @@ Swift für iOS, Kotlin für Android - unter `mobile/src-tauri/`.
 
 ## Verfügbarkeit und eigene Installation { #availability-and-self-installation }
 
-!!! info "Mobile Builds dienen der Entwicklung, nicht der öffentlichen Verteilung"
+!!! info "iPhone im App Store, Android für die Entwicklung"
 
-    Wir bauen die mobile App in CI, veröffentlichen sie derzeit aber weder über
-    TestFlight noch im App Store oder bei Google Play und bieten keinen unterstützten
-    mobilen Release zum Download an. Wer die native App jetzt nutzen möchte, muss
-    sie selbst bauen und installieren und mit einem eigenen oder vom Unternehmen
-    betriebenen AgenticOS-Deployment verbinden. Ein gehosteter AgenticOS-Server
-    oder Apple-Konten zum Signieren werden nicht mitgeliefert.
+    Die iPhone-App ist im [App Store](https://apps.apple.com/app/agenticos-by-vstorm/id6841941462). Sie verbindet sich mit einem
+    eigenen oder vom Unternehmen betriebenen AgenticOS-Deployment; ein gehosteter
+    AgenticOS-Server wird nicht mitgeliefert. Android gibt es weder bei Google Play
+    noch als unterstützten Release-Download: selbst bauen und installieren, wie unten beschrieben.
 
 Der Workflow **Apps** baut eine Android-Debug-APK und eine unsignierte iOS-Simulator-App.
 Das sind Entwicklungsprüfungen, keine Store-Releases. Ein iOS-Simulator-Build lässt
@@ -51,6 +49,17 @@ Gib beim Start die Adresse deines Deployments ein. Sie muss vom Telefon erreichb
 sein; `localhost` auf dem Telefon bezeichnet das Telefon, nicht den Entwicklungsrechner.
 Die [Browser-/Startbildschirm-Version](#installing-the-console-instead) funktioniert
 auch ohne eigenen nativen Build.
+
+Der Begrüßungsbildschirm bietet **Scan a code** und **Enter the address**, darunter
+**I don't have a server**. Dieser Bildschirm erklärt, dass AgenticOS auf einem
+Server läuft, mit dem sich das Telefon verbindet, dass eine Firma vielleicht schon
+einen betreibt und dass die Desktop-App AgenticOS auf einem Computer ausführt.
+**Get the desktop app** öffnet das
+[GitHub-Release](https://github.com/vstorm-co/agenticos/releases/latest) im
+Systembrowser. Der lokale Workspace der Desktop-App antwortet nur auf dem Loopback
+dieses Computers; deshalb sagt der Bildschirm klar, dass das Telefon einen Server
+braucht, den es erreichen kann. Mit dem lokalen Workspace kann sich das Telefon
+nicht verbinden.
 
 Im Release-Workflow lässt sich die Verteilung für jede Plattform einzeln aktivieren.
 Für Android gilt `AGENTICOS_MOBILE_RELEASES_ENABLED=true`. iOS verwendet
@@ -74,12 +83,16 @@ hinter Face ID, Touch ID oder dem Fingerabdruck.
 „AgenticOS for iOS 0.2.0“ für die App, sonst den Browser, und welche davon Push
 erhalten. Wer dort eine widerruft, meldet diese App sofort ab.
 
+Um ein reguläres Konto zu löschen, öffnen Sie **Einstellungen → Konto und Sicherheit → Konto löschen**. Bestätigen Sie Ihre Identität, wenn Ihre Anmeldung länger zurückliegt.
+
 Wenn die erste Verbindung oder die Rückkehr von der Anmeldung nach 30 Sekunden
 noch nicht geladen ist, kehrt die App zum Serverformular mit der gespeicherten
 Adresse und einem Verbindungshinweis zurück. Erneut versuchen oder eine andere
 Adresse eingeben. Eine erfolgreich geladene Offlinekopie bleibt geöffnet.
 
 ## Verbindungsbereitschaft und gespeicherte Server { #connection-readiness-and-saved-servers }
+
+Tippen Sie bei der Anmeldung oder Registrierung auf **Server wechseln**, um gespeicherte Verbindungen zu öffnen.
 
 Nach der Anmeldung prüft **Dieses Telefon fertig einrichten** das Konto, einen
 verfügbaren veröffentlichten Agenten, die App-Sperre und Benachrichtigungen. Auch
@@ -116,6 +129,8 @@ den Schnellaktionen des iOS-App-Symbols.
 
 
 ## Datenschutz bei Benachrichtigungen { #notification-privacy }
+
+Live-Aktivitäten für Freigaben zeigen die Aktion und den anfragenden Agenten. Öffnen Sie die Freigabe, um die Argumente einzusehen und zu entscheiden.
 
 Telefoneinstellungen gelten für die aktuelle Anmeldung. **Einstellungen →
 Benachrichtigungen** kann den Text ausblenden; Chateinstellungen können eine
@@ -190,17 +205,40 @@ Solange die App gesperrt ist, wird nichts angehängt.
 
 ## In der App { #in-the-app }
 
-- **Ein Chat wie ein Messenger.** Das `+` im Eingabefeld öffnet Kamera, Fotos und
-  Dateien, dann Spracheingabe und Befehle, den Anruf, das Modell und die Freigaben.
-  Beim Öffnen des Chats wird ein gerade aufgenommenes Foto angeboten; nur die Fotos,
-  die Sie antippen, kommen in die Nachricht. Tippen Sie vor dem Senden auf ein
-  angehängtes Foto im Eingabefeld, um die Vorschau zu öffnen.
+- **Chat auf dem Telefon.** Über `+` öffnen Sie Kamera, Fotos oder Dateien. Auf dem iPhone gibt die systemeigene Fotoauswahl nur die ausgewählten Elemente frei. Tippen Sie auf einen Anhang, um ihn vor dem Senden anzusehen. Das Mikrofon diktiert in den Entwurf. Wenn der Agent Anrufe unterstützt, startet die Haupttaste bei einem leeren Entwurf einen Anruf. Sobald Sie Text oder einen Anhang hinzufügen, sendet dieselbe Taste die Nachricht. Posteingang und Vorschläge weichen beim Fokussieren des Eingabefelds.
 - **Gesten.** Wischen Sie eine wartende Freigabe nach rechts, um sie zu erteilen,
   oder nach links, um sie abzulehnen, und ziehen Sie eine Seite nach unten, um sie
   neu zu laden, mit einem haptischen Tippen, wenn das Loslassen etwas auslöst.
 - **Seiten bewegen sich wie die des Telefons.** Eine geöffnete Seite gleitet von der
   hinteren Kante herein, eine, zu der man zurückgeht, von der vorderen. Reduzierte
   Bewegung schaltet das ab.
+- **Die Bedienelemente des Telefons.** Auf dem iPhone folgen Statusleiste,
+  Tastatur und die Blätter des Systems dem Design der Konsole, nicht nur dem des
+  Telefons. Tippen Sie auf die Statusleiste, um nach oben zu scrollen. Die Tastatur
+  öffnet sich ohne die Leiste des Browsers mit Zurück, Weiter und Fertig; ziehen
+  Sie die Seite, um sie auszublenden.
+- **Ein Titel, der sichtbar bleibt.** Sobald der Titel einer Seite unter die obere
+  Leiste scrollt, zeigt die Leiste ihn an. Ein Schalter gibt beim Umlegen ein
+  haptisches Tippen.
+- **Menü per Wischen.** Wische vom linken Rand herein, um die Navigation zu
+  öffnen, und zurück, um sie zu schließen. Das Menü folgt dem Finger; lass es
+  nach der Hälfte los oder wische schnell, und es führt die Bewegung zu Ende.
+  Der Workflow-Canvas und alles, was seitlich gescrollt ist, behalten ihr
+  eigenes Ziehen.
+- **Zustimmung vor der ersten Nachricht.** Die Telefon-App fragt einmal pro
+  Konto, bevor etwas an ein Modell geht. Die Frage nennt die KI-Provider und
+  Modelle, die in Ihrer Organisation eingerichtet sind. Das Eingabefeld öffnet
+  sich nach der Zustimmung, und die Zustimmung wird am Konto gespeichert, sodass
+  eine Neuinstallation oder ein zweites Telefon nicht erneut fragt. Siehe
+  [Datenschutz](data-protection.md#what-leaves-the-deployment).
+- **Melden und blockieren.** Die Flagge unter einer Nachricht
+  [meldet sie](governance.md#reported-messages) und kann ein Teammitglied
+  blockieren.
+- **Runde Schaltflächen und Sheets.** Die Schaltflächen der oberen Leiste sind
+  rund und schweben über der Seite; ihre Kante erscheint erst, wenn die Seite
+  darunter läuft. Ein Sheet hat die Schließen-Schaltfläche links und den Titel in
+  der Mitte. Tippe auf die Zeile über einer Antwort, etwa „Worked for 12s · 3
+  steps“, um ihre Schritte in einem Sheet auf einer Zeitleiste zu öffnen.
 
 Anmeldeformular und Chat passen in den sichtbaren Bereich über der Tastatur,
 einschließlich Statusleiste und Gestenanzeige. Touch-Bedienelemente behalten auch

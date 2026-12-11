@@ -83,6 +83,16 @@ export function AgentSteps({ children, showAll = false, done = false }: AgentSte
   );
 }
 
+const CODE_SUBJECTS: ReadonlySet<StepKind> = new Set([
+  "write",
+  "edit",
+  "read",
+  "list",
+  "search",
+  "shell",
+  "code",
+]);
+
 interface AgentStepProps {
   label: string;
   /** An MCP server's domain, whose logo stands in for the icon. */
@@ -96,7 +106,8 @@ interface AgentStepProps {
   detail?: string | null;
   kind: StepKind;
   icon?: LucideIcon;
-  state: "running" | "done" | "error" | "parked" | "idle";
+  /** `stopped`: the run ended while this call was still going, so it has no result. */
+  state: "running" | "done" | "error" | "parked" | "idle" | "stopped";
   /**
    * What a parked step waits for. A question's own label already says it waits
    * for an answer, so only an approval carries the explicit status note.
@@ -120,6 +131,7 @@ const STEP_ORB: Record<AgentStepProps["state"], OrbState> = {
   error: "failed",
   done: "done",
   idle: "idle",
+  stopped: "idle",
 };
 
 /**
@@ -190,12 +202,21 @@ export function AgentStep({
       <span
         className={cn(
           "min-w-0 truncate text-[13px] leading-5",
-          state === "error" ? "text-destructive" : "text-foreground/75",
+          state === "error"
+            ? "text-destructive"
+            : state === "stopped"
+              ? "text-muted-foreground"
+              : "text-foreground/75",
           state === "running" && "text-foreground",
         )}
       >
         {label}
       </span>
+      {state === "stopped" && (
+        <span className="text-muted-foreground shrink-0 text-[11px] leading-4">
+          {t("interrupted")}
+        </span>
+      )}
       {state === "parked" && parkedOn === "approval" && (
         <span className="border-border bg-muted text-foreground/80 shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] leading-4">
           {t("awaitingApproval")}
@@ -207,7 +228,14 @@ export function AgentStep({
         </span>
       )}
       {detail !== null && detail !== undefined && (
-        <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs">
+        <span
+          className={cn(
+            "text-muted-foreground min-w-0 flex-1 truncate text-xs",
+            // Paths, patterns and commands are code; a query, a ticket's title or
+            // an error is a sentence, and a sentence set in mono reads as code.
+            CODE_SUBJECTS.has(kind) && state !== "error" && "font-mono",
+          )}
+        >
           {detail}
         </span>
       )}
@@ -218,7 +246,7 @@ export function AgentStep({
             ? t("running")
             : state === "error"
               ? t("failed")
-              : state === "idle"
+              : state === "idle" || state === "stopped"
                 ? t("stopped", { count: 0 })
                 : t("done")}
         </span>
@@ -232,7 +260,7 @@ export function AgentStep({
   );
 
   return (
-    <div className="group/step relative py-0.5">
+    <div className="group/step relative py-0.5" data-step-open={expanded ? "" : undefined}>
       {/* The icon sits on the rail rather than beside it, which is what makes a run
           of steps read as one thread instead of an indented list. */}
       <div className="flex items-center gap-2">
@@ -267,9 +295,10 @@ export function AgentStep({
 
       {children !== undefined && (
         <DisclosureContent open={expanded} id={detailsId} triggerId={`${detailsId}-toggle`}>
-          <div className="border-border/60 bg-muted/15 mt-1 mb-2 ml-9 min-w-0 overflow-hidden rounded-lg border p-3">
-            {children}
-          </div>
+          {/* No frame of its own: every detail inside brings its own box, and a
+              box around those was a card in a card. Flush on a phone, where the
+              indent under the label cost a sixth of the width. */}
+          <div className="mt-1 mb-2 ml-9 min-w-0 max-sm:ml-0">{children}</div>
         </DisclosureContent>
       )}
     </div>

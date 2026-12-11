@@ -34,8 +34,17 @@ export default function AdminUsersPage() {
   const ta = useTranslations("admin");
   const mfa = useTranslations("auth.mfa");
   const locale = useLocale();
-  const { users, total, isLoading, error, fetchUsers, updateUser, deleteUser, impersonateUser } =
-    useAdminUsers();
+  const {
+    users,
+    total,
+    isLoading,
+    error,
+    fetchUsers,
+    updateUser,
+    deleteUser,
+    setEmailConfirmation,
+    impersonateUser,
+  } = useAdminUsers();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const { sort, setSort } = useUrlSort(SORT_KEYS, { by: "created_at", dir: "desc" });
@@ -110,18 +119,34 @@ export default function AdminUsersPage() {
                     row carries. There is no `users.role` since `0066` -
                     authority inside an organization is a membership row plus
                     the permission catalog, and neither is on this screen. */}
+                {/* The shield alone on a phone: spelled out, the badge ran past
+                    its cell into the 2FA column and cut the address short. */}
                 {u.is_app_admin && (
-                  <Badge variant="outline" className="shrink-0 gap-0.5 font-normal">
-                    <Shield className="h-2.5 w-2.5" />
-                    {t("app")}
+                  <Badge
+                    variant="outline"
+                    title={t("app")}
+                    className="shrink-0 gap-0.5 font-normal max-sm:px-1"
+                  >
+                    <Shield className="h-2.5 w-2.5" aria-hidden />
+                    <span className="max-sm:sr-only">{t("app")}</span>
+                  </Badge>
+                )}
+                {u.email_verified_at === null && (
+                  <Badge
+                    variant="outline"
+                    className="text-muted-foreground shrink-0 font-normal"
+                    title={ta("emailNotConfirmed")}
+                  >
+                    {ta("unconfirmed")}
                   </Badge>
                 )}
               </div>
               <p title={u.email} className="text-muted-foreground truncate text-xs">
                 {u.email}
               </p>
+              {/* Active is every ordinary row, so only the exception is marked. */}
               {!u.is_active && (
-                <Badge variant="warning" className="mt-1 font-normal sm:hidden">
+                <Badge variant="warning" className="mt-1 font-normal">
                   {t("suspended")}
                 </Badge>
               )}
@@ -137,24 +162,6 @@ export default function AdminUsersPage() {
         sortable: true,
         // The count the list query has always paid a join for and nothing read.
         cell: (u) => <span className="tabular-nums">{u.conversation_count}</span>,
-      },
-      {
-        key: "is_active",
-        hideBelow: "sm",
-        header: t("status"),
-        cell: (u) =>
-          u.is_active ? (
-            <Badge
-              variant="outline"
-              className="border-border bg-foreground/5 text-foreground font-normal"
-            >
-              {t("active")}
-            </Badge>
-          ) : (
-            <Badge variant="warning" className="font-normal">
-              {t("suspended")}
-            </Badge>
-          ),
       },
       {
         key: "mfa",
@@ -274,6 +281,7 @@ export default function AdminUsersPage() {
         onUpdate={updateUser}
         onDelete={deleteUser}
         onImpersonate={impersonateUser}
+        onEmailConfirmation={(userId, confirmed) => void setEmailConfirmation(userId, confirmed)}
       />
     </div>
   );

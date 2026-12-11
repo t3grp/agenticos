@@ -47,7 +47,7 @@ async def test_connector_credential_requires_a_drive_read_scope(
         AsyncMock(return_value=grant),
     )
 
-    credential = await rag_tasks._connector_credential(
+    credential, _generation = await rag_tasks._connector_credential(
         db=object(),
         secret_id=None,
         organization_id=organization_id,

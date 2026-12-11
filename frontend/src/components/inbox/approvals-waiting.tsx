@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 
 import { AnsweredRow, type Answered } from "@/components/runs/answered-row";
 import { PendingApproval } from "@/components/runs/approval-cards";
-import { useActionPhrase } from "@/components/runs/approval-request";
+import { useActionPhrase } from "@/hooks/use-approval-action";
 import { StepApprovalRow } from "@/components/runs/workflow-approvals-card";
 import { useDecideApproval } from "@/hooks/use-runs";
 import { useDecideWorkflowApproval } from "@/hooks/use-workflow-approvals";

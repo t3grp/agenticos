@@ -6,6 +6,7 @@ is guarded here is its contract: it round-trips, it refuses contradictions, and
 it never carries a secret.
 """
 
+import copy
 import uuid
 from dataclasses import replace
 from decimal import Decimal
@@ -15,13 +16,14 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from pydantic_ai import ToolOutput
 from pydantic_ai._run_context import RunContext
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import ModelRequestContext, ModelRequestParameters
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.tools import DeferredToolRequests
 from pydantic_ai.toolsets import FunctionToolset
 from pydantic_ai.usage import RequestUsage, RunUsage
@@ -29,6 +31,7 @@ from pydantic_ai_harness import CodeMode
 
 from app.agents.audience import RunAudience
 from app.agents.capabilities import all_capabilities, load_builtins
+from app.agents.capabilities._integration import NativeIntegration
 from app.agents.capabilities.approval._capability import ApprovalGate
 from app.agents.capabilities.budget import BudgetScope, SpendLimit
 from app.agents.capabilities.compaction import ReportContextSize
@@ -63,6 +66,7 @@ from app.agents.spec import (
 from app.agents.tool_repair import CountedRepair
 from app.core.exceptions import BadRequestError
 from app.core.secret_kinds import ApiKeySecret
+from app.services.integrations.catalog import PRODUCTS
 
 
 @pytest.fixture(autouse=True)
@@ -388,6 +392,22 @@ class TestFactory:
         assert built.model_label == "GPT-4.1 (prod)"
         assert [type(c).__name__ for c in built.capabilities] == ["Clock", "Knowledge"]
 
+    def test_the_runs_stored_start_reaches_the_deps_and_its_delegates(self):
+        """The clock reads the run's start from its deps, so it must arrive there
+        from the runner and survive the clone a delegate is handed."""
+        from datetime import UTC, datetime
+
+        started = datetime(2026, 7, 27, 9, 0, tzinfo=UTC)
+        built = build_agent(
+            AgentSpec(name="Support", capabilities=[{"id": "clock"}]),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            run_started_at=started,
+        )
+
+        assert built.deps.run_started_at == started
+        assert built.deps.clone_for_subagent().run_started_at == started
+
     def test_the_workflows_an_agent_binds_reach_page_publishing(self):
         """A page's actions are checked against what the spec binds, never what the model
         says: the factory hands the Workflows binding's ids to the Artifacts capability."""
@@ -439,6 +459,19 @@ class TestFactory:
         built = self._audience_agent(audience=audience)
         assert built.deps.audience == audience
 
+    @pytest.mark.parametrize("capability", sorted(PRODUCTS))
+    @pytest.mark.parametrize("private", [False, True])
+    def test_native_only_agents_keep_their_actual_audience(
+        self, capability: str, private: bool
+    ) -> None:
+        """Native tools must work in private chat without borrowing a memory capability's gate."""
+        audience = RunAudience(
+            user_id=uuid.uuid4(),
+            room_key=None if private else "room:slack:C1",
+        )
+        built = self._audience_agent(capability=capability, audience=audience)
+        assert built.deps.audience is audience
+
     def test_every_capability_that_reads_the_audience_is_listed_as_needing_one(self):
         """`_AUDIENCE_AWARE` is a hand-kept list and its failure is silent.
 
@@ -450,7 +483,8 @@ class TestFactory:
         wants.
 
         So the check is over the source: whichever packages read the field are
-        exactly the ones the factory gives it to.
+        exactly the ones the factory gives it to. Native products import the
+        shared implementation rather than reading the audience in their package.
         """
         load_builtins()
         readers = {
@@ -462,6 +496,8 @@ class TestFactory:
                     import_module(definition.builder.__module__).__file__ or ""
                 ).parent.glob("*.py")
             )
+            or getattr(import_module(definition.builder.__module__), "NativeIntegration", None)
+            is NativeIntegration
         }
 
         assert readers == set(_AUDIENCE_AWARE)
@@ -991,6 +1027,7 @@ class TestStoppingToolLoops:
     def test_a_spec_written_before_it_existed_loads_with_it_on(self):
         spec = AgentSpec.from_yaml("name: Clerk\ninstructions: Answer briefly.\n")
         assert spec.loop_guard == LoopGuardSpec(enabled=True, repeats=4, cycles=3)
+        assert spec.loop_guard.within_response is False
         assert AgentSpec.from_yaml(spec.to_yaml()) == spec
 
     def test_the_factory_attaches_it_with_the_agents_thresholds_and_not_when_off(self):
@@ -1001,7 +1038,7 @@ class TestStoppingToolLoops:
             return [one for one in attached if isinstance(one, LoopGuard)]
 
         (guard,) = guards(AgentSpec(name="Clerk", loop_guard=LoopGuardSpec(repeats=6, cycles=2)))
-        assert (guard.repeats, guard.cycles) == (6, 2)
+        assert (guard.repeated_result_threshold, guard.alternating_calls_threshold) == (6, 2)
         assert guards(AgentSpec(name="Clerk", loop_guard=LoopGuardSpec(enabled=False))) == []
 
     @pytest.mark.parametrize("field", [{"repeats": 1}, {"cycles": 11}, {"other": 1}])
@@ -1524,8 +1561,91 @@ class TestAStructuredAnswer:
             organization_id=uuid.uuid4(),
         )
         answer = built.agent.output_type[0]
-        assert isinstance(answer, ToolOutput)
-        assert answer.strict is strict
+        if strict is None:
+            # Unmarked, so Pydantic AI picks the mode - and the provider's strictness.
+            assert not isinstance(answer, ToolOutput)
+        else:
+            assert isinstance(answer, ToolOutput)
+            assert answer.strict is strict
+
+    def test_building_the_agent_leaves_the_specs_schema_untouched(self):
+        """A parked run digests the spec's schema; the resume must see the same bytes (#3946)."""
+        schema = {
+            "type": "object",
+            "required": ["score"],
+            "properties": {"score": {"type": "integer"}},
+            "additionalProperties": False,
+        }
+        spec = AgentSpec(name="Scorer", output_schema=schema)
+        before = copy.deepcopy(spec.model_dump(mode="json"))
+        built = build_agent(spec, _model_spec(), organization_id=uuid.uuid4())
+        assert spec.model_dump(mode="json") == before
+        assert spec.output_schema is not None
+        assert set(spec.output_schema) == {"type", "required", "properties", "additionalProperties"}
+        # The model is still offered the named, described answer.
+        offered = TypeAdapter(built.agent.output_type[0]).json_schema()
+        assert offered["title"] == "answer"
+        assert offered["properties"] == schema["properties"]
+
+    @pytest.mark.anyio
+    async def test_a_model_that_cannot_force_the_answer_tool_while_thinking_answers_natively(
+        self,
+    ):
+        """Pinned to a tool, a thinking model got it unforced, answered in prose and failed.
+
+        Anthropic, Bedrock and OpenAI reasoning models cannot force a tool call while
+        they think: Pydantic AI then offers the `answer` tool unforced, the model ends
+        its turn in text, each turn spends an output retry, and the run fails with
+        `UnexpectedModelBehavior` - Bedrock refuses the request outright. Left
+        unmarked, the schema goes out as the provider's native JSON schema output.
+        """
+        seen: list[ModelRequestParameters] = []
+
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append(info.model_request_parameters)
+            return ModelResponse(parts=[TextPart('{"score": 87, "tier": "hot"}')])
+
+        thinking = ModelProfile(
+            supports_thinking=True,
+            thinking_always_enabled=True,
+            supports_json_schema_output=True,
+            forced_tool_choice_disables_thinking=True,
+        )
+        built = build_agent(
+            AgentSpec(name="Scorer", output_schema=_SCORE),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+        )
+        with built.agent.override(model=FunctionModel(respond, profile=thinking)):
+            result = await built.agent.run("Score this lead", deps=built.deps)
+
+        assert result.output == {"score": 87, "tier": "hot"}
+        assert [params.output_mode for params in seen] == ["native"]
+        assert seen[0].output_object is not None
+        assert seen[0].output_object.json_schema["required"] == ["score"]
+
+    @pytest.mark.anyio
+    async def test_a_model_that_can_force_the_answer_tool_still_calls_it(self):
+        seen: list[ModelRequestParameters] = []
+
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append(info.model_request_parameters)
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name=info.output_tools[0].name, args={"score": 3})]
+            )
+
+        built = build_agent(
+            AgentSpec(name="Scorer", output_schema=_SCORE),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+        )
+        with built.agent.override(model=FunctionModel(respond)):
+            result = await built.agent.run("Score this lead", deps=built.deps)
+
+        assert result.output == {"score": 3}
+        assert [(params.output_mode, params.allow_text_output) for params in seen] == [
+            ("tool", False)
+        ]
 
     def test_a_non_strict_draft7_tuple_is_still_validated_locally(self):
         schema = {
@@ -1840,6 +1960,15 @@ async def test_routine_tool_policy_is_bound_to_the_exact_agent_and_published_spe
     with pytest.raises(BadRequestError, match="agent identity"):
         build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), routine_action_check=policy)
     agent_id = uuid.uuid4()
+    with pytest.raises(BadRequestError, match="invocation namespace"):
+        build_agent(
+            spec,
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=agent_id,
+            resources={"routine_behavior_namespace": None},
+            routine_action_check=policy,
+        )
     built = build_agent(
         spec,
         _model_spec(),
@@ -1853,4 +1982,163 @@ async def test_routine_tool_policy_is_bound_to_the_exact_agent_and_published_spe
     assert gate.routine_policy is not None
     tool = ToolDefinition(name="send", parameters_json_schema={})
     assert (await gate.routine_policy(tool)).required
-    policy.assert_awaited_once_with(agent_id, spec, tool)
+    policy.assert_awaited_once_with(agent_id, spec, tool, namespace="root")
+
+
+class TestWorkflowModelOnlyBoundary:
+    """The real model sees no function tools and cannot run a forged call."""
+
+    @staticmethod
+    def _effect_toolset(calls: list[str]) -> FunctionToolset[Any]:
+        toolset: FunctionToolset[Any] = FunctionToolset()
+
+        def side_effect() -> str:
+            """Synthetic effect used as a spy."""
+            calls.append("called")
+            return "done"
+
+        toolset.add_function(side_effect, takes_ctx=False)
+        return toolset
+
+    @pytest.mark.anyio
+    async def test_model_only_hides_implicit_and_injected_tools(self):
+        calls: list[str] = []
+        seen: list[list[str]] = []
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            model_only=True,
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append([tool.name for tool in info.function_tools])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert seen == [[]]
+        assert calls == []
+
+    @pytest.mark.anyio
+    async def test_model_only_drops_surface_capability_tools(self):
+        seen: list[list[str]] = []
+        callback = AsyncMock()
+        injected = ConnectOnUse(
+            services=[
+                PendingService(
+                    request=ConnectionRequest(
+                        catalog_key="notion", name="Notion", gap="not_connected"
+                    ),
+                    resolve=AsyncMock(),
+                )
+            ],
+            request_connection=callback,
+        )
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+            extra_capabilities=[injected],
+        )
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append([tool.name for tool in info.function_tools])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert seen == [[]]
+        callback.assert_not_awaited()
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("tool_name", ["side_effect", "request_capability", "delegate"])
+    async def test_model_only_forged_tool_calls_do_not_execute(self, tool_name: str):
+        calls: list[str] = []
+        built = build_agent(
+            AgentSpec(name="model-only"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            model_only=True,
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
+        attempts = 0
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return ModelResponse(parts=[ToolCallPart(tool_name, {})])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert calls == []
+
+    @pytest.mark.anyio
+    async def test_normal_agent_still_offers_injected_and_setup_tools(self):
+        calls: list[str] = []
+        seen: list[list[str]] = []
+        built = build_agent(
+            AgentSpec(name="normal"),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            agent_id=uuid.uuid4(),
+            extra_toolsets=[self._effect_toolset(calls)],
+        )
+
+        async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append([tool.name for tool in info.function_tools])
+            return ModelResponse(parts=[TextPart("done")])
+
+        with built.agent.override(model=FunctionModel(respond)):
+            await built.agent.run("hello", deps=built.deps)
+        assert "side_effect" in seen[0]
+        assert "request_capability" in seen[0]
+
+    @pytest.mark.anyio
+    async def test_structured_output_is_preserved(self):
+        schema = {
+            "type": "object",
+            "properties": {"score": {"type": "integer"}},
+            "required": ["score"],
+        }
+        built = build_agent(
+            AgentSpec(name="model-only", output_schema=schema),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+            model_only=True,
+        )
+        with built.agent.override(model=TestModel(custom_output_args={"score": 7})):
+            result = await built.agent.run("score", deps=built.deps)
+        assert result.output == {"score": 7}
+
+    @pytest.mark.parametrize("rewrite", ["channel", "project"])
+    def test_runner_spec_rewrites_fail_closed(self, rewrite: str):
+        from types import SimpleNamespace
+
+        from app.services.agent_runner import _in_project
+        from app.services.channel_actions import with_actions
+
+        spec = AgentSpec(name="model-only")
+        if rewrite == "channel":
+            spec = with_actions(spec, frozenset({"send_chat_message"}), ask_before_sending=True)
+        else:
+            spec = _in_project(
+                spec, SimpleNamespace(name="synthetic", description="", instructions="")
+            )
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
+
+    def test_action_capability_is_rejected(self):
+        with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
+            build_agent(
+                AgentSpec(name="x", capabilities=[{"id": "tool_search"}]),
+                _model_spec(),
+                organization_id=uuid.uuid4(),
+                model_only=True,
+            )

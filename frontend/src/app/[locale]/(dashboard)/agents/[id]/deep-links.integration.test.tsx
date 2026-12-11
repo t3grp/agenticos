@@ -130,6 +130,7 @@ vi.mock("@/hooks", async () => {
     useCapabilityCatalog: () => ({ capabilities: [] }),
     usePromptVariables: () => ({ variables: [] }),
     useDelegationTree: () => ({ tree: null, isLoading: false, error: null }),
+    useAgentCallers: () => ({ callers: { items: [], hidden: 0 }, failed: false }),
     useExposures: () => ({ exposures: [] }),
     useEmbeds: () => ({ embeds: [] }),
     useKnowledgeBases: () => ({ kbs: [] }),
@@ -184,7 +185,7 @@ vi.mock("@/components/authoring/assistant-strip", () => ({
 }));
 vi.mock("@/components/evals/start-eval-dialog", () => ({ StartEvalDialog: () => null }));
 vi.mock("@/components/knowledge-gaps/knowledge-gaps-panel", () => ({
-  KnowledgeGapsPanel: () => null,
+  KnowledgeGapsPanel: ({ action }: { action?: ReactNode }) => <>{action}</>,
 }));
 vi.mock("@/hooks/use-context", () => ({
   useContextFiles: () => ({ files: [], total: 0 }),
@@ -217,6 +218,9 @@ vi.mock("@/components/agents/embeds-panel", () => ({ EmbedsPanel: () => null }))
 vi.mock("@/components/triggers/triggers-panel", () => ({ TriggersPanel: () => null }));
 vi.mock("@/components/failure-learning/failure-learning-tab", () => ({
   FailureLearningTab: () => <div data-testid="failure-learning-panel" />,
+}));
+vi.mock("@/components/agents/background-work", () => ({
+  BackgroundWork: () => <div data-testid="background-work" />,
 }));
 
 async function mount() {
@@ -297,6 +301,7 @@ describe("the detail page's tabs", () => {
       "agent-tab-mcp",
       "agent-tab-limits",
       "agent-tab-availability",
+      "agent-tab-background",
       "agent-tab-evals",
       "agent-tab-gaps",
       "agent-tab-history",
@@ -376,6 +381,19 @@ describe("the detail page's Failure learning tab", () => {
   });
 });
 
+describe("the detail page's Background tab", () => {
+  it("opens when a link names it", async () => {
+    page.params = "tab=background";
+    await mount();
+
+    expect(await screen.findByRole("tab", { name: "Background" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByTestId("background-work")).toBeInTheDocument();
+  });
+});
+
 describe("the detail page's way into Improve", () => {
   it("keeps Build focused on instructions and puts Improve and suggestions in Evals", async () => {
     allowed = new Set([Perm.runsView]);
@@ -411,7 +429,7 @@ describe("the detail page's way into Improve", () => {
     allowed = new Set([Perm.runsView]);
     page.params = "tab=gaps";
     await mount();
-    const link = await screen.findByRole("link", { name: "Improve this agent from these gaps" });
+    const link = await screen.findByRole("link", { name: "Improve" });
     expect(link).toHaveAttribute("href", "/agents/a1?improve=resume");
     expect(link.querySelector("svg.lucide-trending-up")).toHaveAttribute("aria-hidden", "true");
   });

@@ -46,6 +46,7 @@ from app.agents.computer_on_use import (
 from app.agents.isolation import RunIsolation
 from app.agents.manifest import RecordedRequest, RunRecorder
 from app.agents.model_resolver import ModelRequestSpec
+from app.agents.run_counts import RUN_COUNTS_RESOURCE, LiveRunCounts
 from app.agents.spec import (
     AgentSpec,
     CapabilityBindingSpec,
@@ -1682,7 +1683,11 @@ class TestASpecialistTheModelInvents:
             [],
             [],
         )
-        assert built["resources"] == {
+        resources = dict(built["resources"])
+        # The run tree's live counts are bookkeeping, not something it was granted.
+        counts = resources.pop(RUN_COUNTS_RESOURCE)
+        assert isinstance(counts, LiveRunCounts)
+        assert resources == {
             "kb_collection_names": [],
             "kb_vector_scopes": {},
             "skills": [],
@@ -2528,19 +2533,26 @@ class TestADelegateIsBriefedOnWhatItCannotReach:
         assert not any(isinstance(ref, PersonalMcpServerRef) for ref in built["spec"].mcp_servers)
 
 
-@pytest.mark.parametrize("unattended", [False, True])
+@pytest.mark.parametrize("asker", ["person", "routine", "publisher"])
 @pytest.mark.parametrize("collision", [False, True])
-async def test_accessible_catalog_is_opt_in_and_does_not_widen_routines(unattended, collision):
+async def test_accessible_catalog_is_limited_to_interactive_member_runs(asker, collision):
+    """An unattended routine keeps its reviewed delegates without discovering others."""
     from app.agents.subagent_runtime import ResolvedSubagent
 
     ctx = _ctx()
+    if asker != "person":
+        ctx = replace(
+            ctx,
+            subject_is_publisher_fallback=True,
+            routine_id=uuid.uuid4() if asker == "routine" else None,
+        )
     service = AgentRunnerService(_db())
     parent_id = uuid.uuid4()
     explicit = SubagentRef(agent_id=uuid.uuid4(), agent_version_id=uuid.uuid4())
     discovered = SubagentRef(agent_id=uuid.uuid4(), agent_version_id=uuid.uuid4())
     spec = AgentSpec(name="Parent", subagents=[explicit])
     config = SubagentsConfig(allow_any_agent=True)
-    delegation = MagicMock(ctx=ctx, routine_check=object() if unattended else None)
+    delegation = MagicMock(ctx=ctx, routine_check=object() if asker == "routine" else None)
     delegation.stash.discovered = {}
     service.registry.get = AsyncMock()
     service.registry.accessible_delegates = AsyncMock(return_value=[discovered])
@@ -2564,7 +2576,7 @@ async def test_accessible_catalog_is_opt_in_and_does_not_widen_routines(unattend
         ancestors=frozenset({parent_id}),
     )
     assert result[0].name == ("agent-researcher" if collision else "architect")
-    if unattended:
+    if asker != "person":
         service.registry.accessible_delegates.assert_not_awaited()
         assert len(result) == 1
     else:
@@ -2626,7 +2638,17 @@ async def test_discovered_versions_remain_pinned_and_authorized_when_a_run_resum
 
 
 @pytest.mark.parametrize(
-    "state", ["active", "removed", "archived", "anonymous", "role-changed", "app-admin-changed"]
+    "state",
+    [
+        "active",
+        "routine",
+        "removed",
+        "archived",
+        "anonymous",
+        "publisher",
+        "role-changed",
+        "app-admin-changed",
+    ],
 )
 async def test_discovered_delegate_authorization_reloads_membership_and_retains_key_ceiling(
     monkeypatch: pytest.MonkeyPatch, state: str
@@ -2638,6 +2660,10 @@ async def test_discovered_delegate_authorization_reloads_membership_and_retains_
     ctx = replace(_ctx(), key_scopes=frozenset({Perm.AGENTS_RUN}), api_key_id=uuid.uuid4())
     if state == "anonymous":
         ctx = replace(ctx, user_id=None)
+    if state == "publisher":
+        ctx = replace(ctx, subject_is_publisher_fallback=True)
+    if state == "routine":
+        ctx = replace(ctx, subject_is_publisher_fallback=True, routine_id=uuid.uuid4())
     if state == "app-admin-changed":
         ctx = replace(ctx, is_app_admin=True)
     current = replace(
@@ -2663,7 +2689,7 @@ async def test_discovered_delegate_authorization_reloads_membership_and_retains_
     )
     monkeypatch.setattr(AgentRegistryService, "get", get)
     check = _catalog_delegate_access(ctx, agent_id)
-    if state != "active":
+    if state not in ("active", "routine"):
         with pytest.raises(AuthorizationError):
             await check()
     else:
@@ -2671,6 +2697,51 @@ async def test_discovered_delegate_authorization_reloads_membership_and_retains_
         refreshed = get.await_args.args[0]
         assert refreshed.role == ctx.role
         assert refreshed.key_scopes == ctx.key_scopes and refreshed.api_key_id == ctx.api_key_id
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("run_is_app_admin", [False, True])
+async def test_discovered_delegate_authorization_only_refuses_a_lost_app_admin_flag(
+    monkeypatch: pytest.MonkeyPatch, run_is_app_admin: bool
+) -> None:
+    """A deployment admin chatting over the socket runs with their role alone.
+
+    The socket builds its context from the membership row and leaves
+    `is_app_admin` unset, so re-reading the member now answered "authority
+    changed" for the first user of every deployment. Only an admin flag the run
+    held and has since lost may refuse; one it never held changes nothing.
+    """
+    from contextlib import asynccontextmanager
+
+    from app.services.agent_runner import _catalog_delegate_access
+
+    ctx = replace(_ctx(), is_app_admin=run_is_app_admin)
+    db = _db()
+
+    @asynccontextmanager
+    async def session():
+        yield db
+
+    monkeypatch.setattr(f"{RUNNER}.get_db_context", session)
+    monkeypatch.setattr(
+        "app.services.access.member_repo.get_active",
+        AsyncMock(return_value=MagicMock(role=ctx.role)),
+    )
+    user = MagicMock(is_app_admin=True)
+    monkeypatch.setattr("app.services.access.user_repo.get_by_id", AsyncMock(return_value=user))
+    get = AsyncMock(return_value=MagicMock(status="published"))
+    monkeypatch.setattr(AgentRegistryService, "get", get)
+    check = _catalog_delegate_access(ctx, uuid.uuid4())
+
+    await check()
+
+    assert get.await_args.args[0].is_app_admin is run_is_app_admin
+    user.is_app_admin = False
+    if run_is_app_admin:
+        with pytest.raises(AuthorizationError, match="authority changed"):
+            await check()
+    else:
+        await check()
 
 
 @pytest.mark.security

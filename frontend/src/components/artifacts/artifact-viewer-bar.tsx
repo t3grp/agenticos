@@ -10,6 +10,7 @@ import {
   Globe,
   Lock,
   MoreHorizontal,
+  Pencil,
   ShieldOff,
   Star,
   UserRoundCog,
@@ -29,6 +30,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   IconButton,
+  InlineRename,
 } from "@/components/ui";
 import { ArtifactActionsMenu } from "@/components/artifacts/artifact-actions-menu";
 import type { ArtifactCardFavourite } from "@/components/artifacts/artifact-card";
@@ -36,6 +38,9 @@ import { LiveBadge, type LiveHealth } from "@/components/artifacts/live-badge";
 import { RestartTourButton } from "@/components/onboarding/restart-tour-button";
 import { ROUTES } from "@/lib/constants";
 import type { ArtifactActionView, ArtifactDetail } from "@/types/artifact";
+
+/** The longest title; `ArtifactUpdate.title` in the service's schema. */
+const MAX_TITLE = 200;
 
 /**
  * How far one artifact reaches, in a word, beside its title.
@@ -53,9 +58,13 @@ function AccessBadge({ artifact }: { artifact: ArtifactDetail }) {
         ? [Building2, t("sharedOrg")]
         : [Lock, t("accessRestricted")];
   return (
-    <span className="text-muted-foreground hidden shrink-0 items-center gap-1.5 text-xs md:inline-flex">
-      <Icon className="h-3.5 w-3.5" aria-hidden />
-      {label}
+    <span
+      className="text-muted-foreground hidden shrink-0 items-center sm:inline-flex"
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      <Icon className="size-3.5" aria-hidden />
     </span>
   );
 }
@@ -68,6 +77,8 @@ interface ArtifactViewerBarProps {
   live?: LiveHealth;
   /** What the page may ask to run for this viewer; the menu is drawn only when there is some. */
   actions?: readonly ArtifactActionView[];
+  /** The task strip needs room below the header on narrow screens. */
+  hasTaskBar?: boolean;
   /** The version picker, which only the loaded page has. */
   children?: React.ReactNode;
   onShare?: () => void;
@@ -83,6 +94,8 @@ interface ArtifactViewerBarProps {
   onRequests?: () => void;
   /** The star beside the controls; drawn only while the page is loaded. */
   favourite?: ArtifactCardFavourite;
+  /** Retitles the page; offered to who may edit it while it is not archived. */
+  onRename?: (title: string) => Promise<unknown>;
 }
 
 /**
@@ -100,6 +113,7 @@ export function ArtifactViewerBar({
   artifact,
   live,
   actions = [],
+  hasTaskBar = false,
   children,
   onShare,
   onArchive,
@@ -110,12 +124,17 @@ export function ArtifactViewerBar({
   backHref = null,
   onRequests,
   favourite,
+  onRename,
 }: ArtifactViewerBarProps) {
   const t = useTranslations("artifacts");
   const tc = useTranslations("common");
   const [controlsOpen, setControlsOpen] = useState(false);
   const controlsId = useId();
   const controlsButton = useRef<HTMLButtonElement>(null);
+  const [renaming, setRenaming] = useState(false);
+  const titleField = useRef<HTMLInputElement>(null);
+  const renamable =
+    artifact !== null && artifact.can_edit && artifact.archived_at === null && onRename;
   useEffect(() => {
     if (!controlsOpen) return;
     const close = (event: KeyboardEvent) => {
@@ -129,25 +148,53 @@ export function ArtifactViewerBar({
   return (
     <header
       data-tour="artifact-strip"
-      className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 border-b px-2 py-2 max-sm:pointer-events-none max-sm:relative max-sm:z-40 max-sm:mx-3 max-sm:mt-[calc(max(var(--shell-inset-top,0px),env(safe-area-inset-top))-var(--shell-inset-top,0px)+0.75rem)] max-sm:mb-2 max-sm:flex max-sm:flex-wrap max-sm:justify-between max-sm:gap-y-3 max-sm:border-0 max-sm:p-0 sm:flex sm:min-h-12 sm:gap-2 sm:px-3 sm:py-1.5"
+      className={cn(
+        "flex shrink-0 items-center gap-2 border-b max-sm:z-40 max-sm:justify-between sm:min-h-12 sm:px-3 sm:py-1.5",
+        hasTaskBar
+          ? "max-sm:relative max-sm:px-3 max-sm:pt-[calc(max(var(--shell-inset-top,0px),env(safe-area-inset-top))+0.5rem)] max-sm:pb-2"
+          : "max-sm:pointer-events-none max-sm:relative max-sm:z-40 max-sm:mx-3 max-sm:mt-[calc(max(var(--shell-inset-top,0px),env(safe-area-inset-top))-var(--shell-inset-top,0px)+0.75rem)] max-sm:mb-2 max-sm:flex max-sm:flex-wrap max-sm:justify-between max-sm:gap-y-3 max-sm:border-0 max-sm:p-0",
+      )}
     >
       <IconButton
         asChild
         aria-label={backHref ? t("backToConversation") : t("backToArtifacts")}
-        className="max-sm:bg-background/95 max-sm:pointer-events-auto max-sm:size-11 max-sm:rounded-full max-sm:border max-sm:shadow-sm"
+        className="max-sm:bg-background/95 max-sm:pointer-events-auto max-sm:size-9 max-sm:rounded-full max-sm:border max-sm:shadow-sm"
       >
         <Link href={backHref ?? ROUTES.ARTIFACTS}>
           <ArrowLeft className="h-4 w-4" />
         </Link>
       </IconButton>
-      <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:sr-only">
+      {/* Hidden on a phone, where the strip is floating buttons - except while
+          the title is a field, which then sits between them. */}
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-3",
+          renaming
+            ? "max-sm:bg-background/95 max-sm:pointer-events-auto max-sm:rounded-xl max-sm:border max-sm:p-1.5 max-sm:shadow-sm"
+            : "max-sm:sr-only",
+        )}
+      >
         {artifact !== null && (
           <>
-            <h1 className="text-foreground truncate text-sm font-medium">{artifact.title}</h1>
+            <h1 className="text-foreground min-w-0 truncate text-sm font-semibold">
+              {renamable ? (
+                <InlineRename
+                  value={artifact.title}
+                  maxLength={MAX_TITLE}
+                  onRename={onRename}
+                  editing={renaming}
+                  onEditingChange={setRenaming}
+                  fieldRef={titleField}
+                  className="mx-0 px-0"
+                />
+              ) : (
+                artifact.title
+              )}
+            </h1>
             {artifact.environment_name !== null && (
               <Badge
                 variant="outline"
-                className="hidden shrink-0 md:inline-flex"
+                className="hidden max-w-32 shrink-0 truncate md:inline-block"
                 title={t("environmentBadge")}
               >
                 {artifact.environment_name}
@@ -209,7 +256,8 @@ export function ArtifactViewerBar({
         <div
           id={controlsId}
           className={cn(
-            "max-sm:bg-background col-span-2 flex min-w-0 items-center justify-start gap-1 overflow-x-auto max-sm:pointer-events-auto max-sm:basis-full max-sm:flex-wrap max-sm:rounded-xl max-sm:border max-sm:p-2 max-sm:shadow-lg sm:max-w-full sm:shrink-0 sm:flex-wrap sm:justify-end sm:gap-2",
+            "max-sm:bg-background flex min-w-0 items-center justify-start gap-1 overflow-x-auto max-sm:pointer-events-auto max-sm:absolute max-sm:inset-x-0 max-sm:flex-wrap max-sm:rounded-xl max-sm:border max-sm:p-2 max-sm:shadow-lg sm:max-w-full sm:shrink-0 sm:justify-end",
+            hasTaskBar ? "max-sm:inset-x-3 max-sm:top-full" : "max-sm:static max-sm:basis-full",
             !controlsOpen && "max-sm:hidden",
           )}
         >
@@ -236,7 +284,7 @@ export function ArtifactViewerBar({
             </Button>
           )}
           {artifact.archived_at === null && (
-            <Button size="sm" className="max-sm:size-11 max-sm:p-0" onClick={onShare}>
+            <Button size="sm" className="max-sm:size-9 max-sm:p-0" onClick={onShare}>
               <UserPlus className="h-3.5 w-3.5" />
               {/* The word goes on a phone, where the version it shares would not fit beside it. */}
               <span className="sr-only sm:not-sr-only">{t("share")}</span>
@@ -252,7 +300,27 @@ export function ArtifactViewerBar({
                   <MoreHorizontal className="h-4 w-4" />
                 </IconButton>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
+              <DropdownMenuContent
+                align="end"
+                // "Rename" opens the title as a field: focus goes there, not
+                // back to this menu's button, which would close it at once.
+                onCloseAutoFocus={(event) => {
+                  if (!titleField.current) return;
+                  event.preventDefault();
+                  titleField.current.focus();
+                }}
+              >
+                {renamable && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      setControlsOpen(false);
+                      setRenaming(true);
+                    }}
+                  >
+                    <Pencil className="h-4 w-4" />
+                    {tc("rename")}
+                  </DropdownMenuItem>
+                )}
                 {artifact.consent?.may_withdraw === true && artifact.consent.shared && (
                   <DropdownMenuItem onSelect={onWithdrawConsent}>
                     <ShieldOff className="h-4 w-4" />

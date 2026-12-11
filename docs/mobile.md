@@ -18,13 +18,12 @@ Swift for iOS, Kotlin for Android - under `mobile/src-tauri/`.
 
 ## Availability and self-installation
 
-!!! info "Mobile builds are available for development, not public distribution"
+!!! info "iPhone on the App Store, Android for development"
 
-    We build the mobile app in CI, but do not currently publish it through TestFlight,
-    the App Store or Google Play, or provide a supported mobile release download.
-    To use the native app now, build and install it yourself and connect it to an
-    AgenticOS deployment operated by you or your organization. We do not provide
-    a hosted AgenticOS server or Apple signing accounts with the app.
+    The iPhone app is on the [App Store](https://apps.apple.com/app/agenticos-by-vstorm/id6841941462). It connects to an AgenticOS
+    deployment operated by you or your organization; we do not provide a hosted
+    AgenticOS server. Android is not on Google Play and has no supported release
+    download: build and install it yourself, as described below.
 
 The **Apps** workflow builds an Android debug APK and an unsigned iOS simulator
 app. These are development checks, not store releases. An iOS simulator build
@@ -47,6 +46,15 @@ from the phone; `localhost` on a phone refers to the phone, not your development
 computer. The [browser/home-screen version](#installing-the-console-instead)
 remains an option without building the native app.
 
+The welcome screen offers **Scan a code** and **Enter the address**, and below
+them **I don't have a server**. That screen explains that AgenticOS runs on a
+server the phone connects to, that a company may already run one, and that the
+desktop app runs AgenticOS on a computer. **Get the desktop app** opens the
+[GitHub release](https://github.com/vstorm-co/agenticos/releases/latest) in the
+system browser. A desktop app's local workspace answers on that computer's
+loopback only, so the screen says plainly that the phone needs a server it can
+reach; the phone cannot connect to the local workspace.
+
 The release workflow opts in to each platform separately. Android uses
 `AGENTICOS_MOBILE_RELEASES_ENABLED=true`. iOS uses
 `AGENTICOS_TESTFLIGHT_ENABLED=true` and the signing configuration in
@@ -68,12 +76,16 @@ locks behind Face ID, Touch ID or the fingerprint after five minutes away.
 "AgenticOS for iOS 0.2.0" for the app, the browser otherwise, and which of them
 receive push. Revoking one there signs that app out at once.
 
+To erase a regular account, open **Settings → Account & security → Delete account**. Confirm that it is you if you signed in a while ago.
+
 If an initial connection or sign-in return has not finished loading after 30
 seconds, the app returns to the server form with the saved address and a
 connection message. Retry or enter another address. A cached offline page that
 loads successfully stays open.
 
 ## Connection readiness and saved servers
+
+From sign-in or registration, tap **Switch server** to open saved connections.
 
 After signing in, **Finish setting up this phone** checks the account, an available
 published agent, app lock and notifications. Existing accounts receive the same
@@ -107,6 +119,8 @@ Switching servers also removes pinned agents from the iOS app-icon quick actions
 
 
 ## Notification privacy
+
+Approval Live Activities show the action and the agent requesting it. Open the approval to see its arguments and decide.
 
 Phone notification preferences belong to the current sign-in. **Settings →
 Notifications** can hide notification text; chat settings can mute a conversation.
@@ -177,16 +191,35 @@ while the app is locked.
 
 ## In the app
 
-- **A chat like a messenger.** The composer's `+` opens Camera, Photos and Files,
-  then voice input and commands, the call, the model and approvals. Opening the
-  chat offers a photo taken a moment ago; only the photos you tap reach the
-  message. Tap an attached photo in the composer to open its preview before
-  sending.
+- **Chat on a phone.** Use `+` to choose Camera, Photos or Files. On iPhone the system photo picker shares only the items you choose. Tap an attachment to preview it before sending. The microphone dictates into the draft. When voice calls are available, Call is the primary action on an empty draft and becomes Send after you add text or an attachment. Inbox and suggested prompts step aside while you focus the editor.
 - **Gestures.** Swipe a waiting approval right to approve it or left to reject it,
   and pull a page down to read it again, with a haptic tap when letting go would
   act.
 - **Pages move like the phone's own.** A page opened slides in from the trailing
   edge and one gone back to from the leading edge. Reduced motion turns it off.
+- **The phone's own chrome.** On iPhone the status bar, the keyboard and the
+  system's sheets follow the console's theme rather than only the phone's. Tap
+  the status bar to scroll back to the top. The keyboard opens without the
+  browser's previous, next and Done bar; drag the page to put it away.
+- **A title that stays in view.** Once a page's title scrolls up under the top
+  bar, the bar shows it. A switch ticks under the finger as it flips.
+- **Swipe for the menu.** Swipe in from the left edge to open the navigation,
+  and swipe it back to close it. The menu follows the finger; let go past half
+  way, or flick, and it finishes the move. The workflow canvas and anything
+  scrolled sideways keep their own drag.
+- **Consent before the first message.** The phone app asks once per account
+  before anything is sent to a model. The prompt names the AI providers and
+  models configured in your organization. The composer opens after you agree,
+  and the agreement is stored with the account, so a reinstall or a second
+  phone does not ask again. See
+  [data protection](data-protection.md#what-leaves-the-deployment).
+- **Report and block.** The flag under a message
+  [reports it](governance.md#reported-messages) and can block a teammate.
+- **Round buttons and sheets.** The top bar's buttons are round and float over
+  the page, and its edge shows only once the page runs under it. A sheet has its
+  close button on the left and its title centred. Tap the line above an answer,
+  such as "Worked for 12s · 3 steps", to open its steps in a sheet, on a
+  timeline.
 
 The sign-in form and chat fit the visible area above the keyboard, including
 the status bar and home indicator. Touch controls keep a full tap target even

@@ -3,3 +3,5 @@ Subject: [[subject]]
 [[body]]
 
 Sent by a workflow in [[app_name]].
+
+Email fonts: [[email_font_base_url]]/

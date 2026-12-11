@@ -44,7 +44,9 @@ async def _redeem(
 ) -> tuple[bool, str | None]:
     async with sessions() as db:
         try:
-            user, return_to = await UserService(db).consume_magic_link_token(token)
+            user, return_to, _password_cleared = await UserService(db).consume_magic_link_token(
+                token
+            )
             await SessionService(db).issue_tokens(
                 user_id=user.id, credential_version=user.credential_version
             )

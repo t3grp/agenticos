@@ -25,7 +25,7 @@ function watchSentFrames(page: Page): string[] {
  */
 async function expectDrafted(page: Page, prompt: string, sent: string[]) {
   const firstLine = (prompt.split("\n")[0] ?? "").trim();
-  const composer = page.getByRole("textbox", { name: "Type a message..." });
+  const composer = page.getByRole("textbox", { name: /^Message / });
   await expect(composer).toBeEnabled();
   await expect(composer).toHaveText(prompt);
   await expect(page).not.toHaveURL(/[?&]prompt=/);
@@ -63,7 +63,7 @@ test.describe("Describe a workflow", () => {
     const earlier = `E2E earlier chat ${Date.now().toString(36)}`;
     await page.goto("/chat");
     await expect(page.getByText("Live")).toBeVisible();
-    const input = page.getByRole("textbox", { name: "Type a message..." });
+    const input = page.getByRole("textbox", { name: /^Message / });
     await expect(input).toBeEnabled();
     await input.fill(earlier);
     await page.getByRole("button", { name: "Send message" }).click();

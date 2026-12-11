@@ -353,8 +353,6 @@ describe("the ICU contract", () => {
   });
 });
 
-
-
 it("names every selectable private notification platform", () => {
   const messages = new Map(entries(en));
   for (const channel of CHAT_NOTIFICATION_CHANNELS) {
@@ -362,21 +360,18 @@ it("names every selectable private notification platform", () => {
   }
 });
 
-it.each([en])(
-  "translates the new composer and builder summaries without fallback",
-  (catalog) => {
-    const messages = new Map(entries(catalog));
-    for (const key of [
-      "chat.hints.shortcuts",
-      "chat.homeInbox.openInbox",
-      "agents.buildSummary.variables",
-      "agents.buildSummary.voice",
-      "agents.buildSummary.starters",
-    ]) {
-      expect(messages.get(key), key).toBeTruthy();
-    }
-  },
-);
+it.each([en])("translates the new composer and builder summaries without fallback", (catalog) => {
+  const messages = new Map(entries(catalog));
+  for (const key of [
+    "chat.hints.shortcuts",
+    "chat.homeInbox.openInbox",
+    "agents.buildSummary.variables",
+    "agents.buildSummary.voice",
+    "agents.buildSummary.starters",
+  ]) {
+    expect(messages.get(key), key).toBeTruthy();
+  }
+});
 
 describe.each([["en", en]])("%s protected-source copy", (_locale, catalog) => {
   it("provides localized masked labels for both case lists and answer review", () => {
