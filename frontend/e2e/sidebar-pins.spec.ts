@@ -28,6 +28,10 @@ test.describe("Sidebar pins", () => {
     const pin = () => more.getByRole("button", { name: /^(Pin|Unpin) Skills$/ });
 
     await openMore();
+    // The pin buttons stay disabled until the saved pins have loaded; read
+    // the state only once it is the saved state, not the pre-load placeholder
+    // (which reports every entry unpinned).
+    await expect(pin()).toBeEnabled();
     if ((await pin().getAttribute("aria-pressed")) === "true") await pin().click();
     await closeMore();
     await expect(sidebar.getByRole("link", { name: "Skills" })).toHaveCount(0);
