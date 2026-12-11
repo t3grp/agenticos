@@ -312,7 +312,7 @@ it("keeps an absent announcement empty when continuing without an edit", async (
   expect(message).toHaveValue("");
   expect(message).toHaveAttribute(
     "placeholder",
-    "Welcome! Start a conversation with AgenticOS, or ask your team for help.",
+    "Welcome! Start a conversation with T3OS, or ask your team for help.",
   );
   expect(screen.getByRole("region", { name: "Live preview" })).toHaveTextContent(
     "No announcement will be displayed.",
@@ -352,7 +352,7 @@ it("allows clearing an existing welcome message", async () => {
   await userEvent.clear(screen.getByRole("textbox", { name: "Team announcement" }));
   expect(screen.getByRole("textbox", { name: "Team announcement" })).toHaveAttribute(
     "placeholder",
-    "Welcome! Start a conversation with AgenticOS, or ask your team for help.",
+    "Welcome! Start a conversation with T3OS, or ask your team for help.",
   );
   await proceed();
   expect(env.save).toHaveBeenCalledWith({ announcement: null });
