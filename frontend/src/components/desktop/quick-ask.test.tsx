@@ -407,6 +407,10 @@ describe("QuickAsk", () => {
         ["f-invoice.pdf"],
         [expect.objectContaining({ id: "f-invoice.pdf" })],
       );
+      expect(env.upload).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "invoice.pdf" }),
+        "a-1",
+      );
       expect(screen.queryByRole("button", { name: "Selection from Mail" })).toBeNull();
     });
 
@@ -773,7 +777,8 @@ it("accepts files dropped on the panel", async () => {
   await waitFor(() =>
     expect(screen.getByRole("button", { name: /Remove.*data.json/ })).toBeInTheDocument(),
   );
-  expect(env.upload).toHaveBeenCalledWith(expect.objectContaining({ name: "data.json" }));
+  // Read the way the agent that answers reads (Codex on #3991).
+  expect(env.upload).toHaveBeenCalledWith(expect.objectContaining({ name: "data.json" }), "a-1");
 });
 
 it("rejects oversized files before reading or uploading them", async () => {
