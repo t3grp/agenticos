@@ -121,20 +121,6 @@ interface Attachment {
   pasted: boolean;
 }
 
-/** Code, logs and other plain text the server reads as text (#3986). */
-const TEXT_SUFFIXES =
-  ".adoc,.bash,.bat,.bib,.c,.cc,.cfg,.cjs,.conf,.cpp,.cs,.cxx,.dart,.diff,.fish,.go,.gql,.gradle,.graphql,.h,.hcl,.hh,.hpp,.ini,.java,.jsonl,.jsx,.kt,.kts,.lock,.log,.lua,.m,.markdown,.mjs,.mm,.ndjson,.patch,.php,.pl,.properties,.proto,.ps1,.r,.rb,.rs,.rst,.scala,.srt,.svelte,.swift,.tex,.tf,.tsv,.vtt,.vue,.zsh";
-
-/**
- * What the file picker offers: the types an attachment may be.
- *
- * Archives included (#2479): an agent with a workspace unpacks one into it, and one
- * without says it cannot - the composer does not know which agent will answer.
- */
-const ACCEPTED =
-  "image/jpeg,image/png,image/gif,image/webp,image/tiff,.tiff,.tif,.txt,.md,.csv,.json,.py,.js,.ts,.tsx,.html,.css,.yaml,.yml,.toml,.xml,.sql,.sh,.pdf,.docx,.doc,.xlsx,.xlsm,.xls,.pptx,.odt,.ods,.odp,.msg,application/msword,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-outlook,application/vnd.oasis.opendocument.text,application/vnd.oasis.opendocument.spreadsheet,application/vnd.oasis.opendocument.presentation,application/xml,.zip,.tar.gz,.tgz,application/zip,application/x-zip-compressed,application/gzip,application/x-gzip," +
-  TEXT_SUFFIXES;
-
 export interface ComposerDraft {
   text: string;
   consume: () => void;
