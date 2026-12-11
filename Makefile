@@ -762,11 +762,22 @@ mobile-check:
 # the whole of it; the script's own 0/1/75 is for callers that invoke it directly.
 AUDIT_ATTEMPTS ?= 3
 AUDIT_TIMEOUT ?= 30
+# The backend case of the frontend's AUDIT_IGNORE below: a finding with no
+# fixed release anywhere in its chain is named here, with the condition that
+# removes it, and the audit ignores that advisory only.
+#   PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405, PYSEC-2026-4406:
+#   orjson 3.13.0 is the latest release and pip-audit reports no fix for any
+#   of the four, so there is nothing to bump to. Sherman decided on
+#   2026-12-11 to suppress these four advisories rather than leave the
+#   required Security Scan red on a finding nobody can act on. Remove this
+#   entry once a fixed orjson releases and the lockfile takes it.
+AUDIT_IGNORE_VULNS ?= PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
 
 audit:
 	cd backend && uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt
 	uv run --directory backend python3 ../scripts/audit_dependencies.py requirements-audit.txt \
-		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT)
+		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT) \
+		-- $(addprefix --ignore-vuln ,$(AUDIT_IGNORE_VULNS))
 
 # The frontend half of the same job. `make audit` reads `backend/uv.lock`; this
 # reads `frontend/bun.lock`, which nothing checked until #1415 - `bun audit` was
