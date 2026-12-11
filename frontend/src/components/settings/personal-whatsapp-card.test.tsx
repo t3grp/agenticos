@@ -124,7 +124,7 @@ describe("personal WhatsApp settings", () => {
   it("shows unlink pending as disabled cleanup progress", () => {
     mockHooks({ ...STATUS, state: "unlink_pending", unlink_status: "pending" });
     render(<PersonalWhatsAppCard />);
-    expect(screen.getByText(/Unlink is in progress/)).toBeVisible();
+    expect(screen.getByText(/Unlink is pending/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Continue to pairing" })).not.toBeInTheDocument();
   });
 
@@ -147,7 +147,7 @@ describe("personal WhatsApp settings", () => {
 
     expect(
       screen.getByText(
-        "WhatsApp remains linked, but this feature is disabled and messages are not being processed.",
+        "WhatsApp remains linked, but this feature is disabled. A paused connection may still handle or send a message before it stops.",
       ),
     ).toBeVisible();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
