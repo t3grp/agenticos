@@ -330,6 +330,24 @@ describe("the More panel", () => {
     );
   });
 
+  it("brings the trigger back into view when the navigation loads while the panel is open", () => {
+    navigation.isLoaded = false;
+    const { rerender } = render(<SidebarNav />);
+    // The open panel hides the trigger from the accessibility tree, so hold
+    // the element before opening.
+    const trigger = screen.getByRole("button", { name: "more" });
+    openMore();
+    vi.mocked(scrollWithin).mockClear();
+
+    // The entries above the trigger arrive after the panel opens; the trigger
+    // slides down the column with them, and the open panel follows it — so
+    // without this the panel ends up below the viewport, stranded.
+    navigation.isLoaded = true;
+    rerender(<SidebarNav />);
+
+    expect(scrollWithin).toHaveBeenCalledWith(trigger, "nearest", "instant");
+  });
+
   it("leaves out what permissions or the role's navigation choices hide", () => {
     can.mockImplementation((permission) => permission !== "skills:view");
     navigation.hiddenItems = ["datasets"];
