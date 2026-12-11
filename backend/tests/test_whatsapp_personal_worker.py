@@ -16,6 +16,7 @@ async def test_personal_lifecycle_jobs_dispatch_and_sweep(monkeypatch):
     service.start = AsyncMock()
     service.stop = AsyncMock()
     service.sweep = AsyncMock(return_value=2)
+    service.expire_auth_retention = AsyncMock()
     monkeypatch.setattr(tasks, "WhatsAppPersonalCleanupService", lambda: service)
     account, org, generation = uuid4(), uuid4(), uuid4()
     start = jobs.StartWhatsAppPersonal(

@@ -18,6 +18,17 @@ def synthetic_tls_context(monkeypatch):
     monkeypatch.setattr(bridge, "_tls_context", ssl.create_default_context)
 
 
+@pytest.fixture(autouse=True)
+def staging_gate_enabled(monkeypatch):
+    # The bridge client refuses to originate unless the staging pilot gate
+    # passes; these synthetic protocol tests run behind that gate, not
+    # around it. The gate itself is covered by the config tests.
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_STAGING_ENABLED", True)
+    monkeypatch.setattr(bridge.settings, "WHATSAPP_PERSONAL_STAGING_ACTIVATION", True)
+    monkeypatch.setattr(bridge.settings, "FRONTEND_URL", "https://agenticos.t3.group")
+    monkeypatch.setattr(bridge.settings, "PUBLIC_BASE_URL", "https://agenticos-api.t3.group")
+
+
 async def test_stop_attaches_current_boot_and_preserves_pending(monkeypatch):
     boot, account, generation, operation = uuid4(), uuid4(), uuid4(), uuid4()
     requests = []

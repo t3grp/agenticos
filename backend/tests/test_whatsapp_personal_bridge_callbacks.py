@@ -48,6 +48,21 @@ async def client(mock_db_session, monkeypatch):
     )
     monkeypatch.setitem(app.dependency_overrides, get_db_session, lambda: mock_db_session)
 
+    # httpx's ASGITransport never runs the lifespan, so the target preflight
+    # the private app runs at startup never executes here. Run the same
+    # guard and set the same flag the lifespan sets, so the middleware
+    # under test sees the deployment it is written for.
+    from app.whatsapp_bridge_target_guard import require_matching_bridge_targets
+
+    migration_url = settings.POSTGRES_MIGRATION_URL
+    require_matching_bridge_targets(
+        settings.DATABASE_URL_SYNC,
+        migration_url.get_secret_value()
+        if migration_url is not None
+        else settings.DATABASE_URL_SYNC,
+    )
+    monkeypatch.setattr(app.state, "target_preflight_passed", True, raising=False)
+
     class SyntheticSigner(Auth):
         def auth_flow(self, request):
             if request.headers.pop("x-synthetic-sign-request", None) == "1":
@@ -87,6 +102,13 @@ async def test_sessions_stay_disabled_when_deployment_flag_is_enabled(monkeypatc
 @pytest.fixture(autouse=True)
 def bridge_enabled_for_synthetic_callbacks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_BRIDGE_ENABLED", True)
+    # The intake gate refuses callbacks unless the staging pilot gate
+    # passes; these synthetic callback tests run behind that gate, not
+    # around it. The gate itself is covered by the config tests.
+    monkeypatch.setattr(settings, "WHATSAPP_STAGING_ENABLED", True)
+    monkeypatch.setattr(settings, "WHATSAPP_PERSONAL_STAGING_ACTIVATION", True)
+    monkeypatch.setattr(settings, "FRONTEND_URL", "https://agenticos.t3.group")
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://agenticos-api.t3.group")
 
 
 def test_bridge_intake_defaults_off():
@@ -705,6 +727,24 @@ async def test_recovery_admission_is_gated_and_boot_bound(client, account, monke
     body = {**_ids(account), "boot_id": str(boot), "admission_id": str(admission_id)}
     candidate = AsyncMock(return_value=account)
     monkeypatch.setattr(bridge.bridge_repo, "recovery_candidate", candidate)
+    # Recovery admission requires an active webhook bot for the account and
+    # no outstanding cleanup or unsettled stop for the generation; stub
+    # those collaborators the way the delivery fixture does for messages.
+    bot = SimpleNamespace(
+        id=account.id,
+        organization_id=account.organization_id,
+        authorization_generation=account.authorization_generation,
+        platform="whatsapp_personal",
+        is_active=True,
+        webhook_mode=True,
+    )
+    monkeypatch.setattr(bridge.channel_bot_repo, "get_for_inbound", AsyncMock(return_value=bot))
+    monkeypatch.setattr(
+        bridge.cleanup_repo, "cleanup_for_generation", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(
+        bridge.operation_repo, "has_unsettled_stop", AsyncMock(return_value=False)
+    )
     assert (await client.post(f"{ROOT}/recovery-admission", json=body)).status_code == 401
     malformed = await client.post(
         f"{ROOT}/recovery-admission", headers=HEADERS, json={**body, "admission_id": "invalid"}
