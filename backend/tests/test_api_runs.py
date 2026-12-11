@@ -577,6 +577,12 @@ async def test_the_worker_parks_an_app_run_s_questions_and_settles_its_task(task
         cache_write_tokens=0,
     )
     with (
+        # Fork: upstream's run() never claims a turn, so upstream's test
+        # needs no claim; the fork's admission-claim wrapper does, and the
+        # real claim would insert a claim row for a conversation that has
+        # no row (FK violation). Patch it with the file's fake, as the
+        # sibling claim tests do.
+        patch("app.services.api_runs.claim", _claim_with_lock(asyncio.Lock(), [])),
         patch.object(ApiRunService, "_context", new=AsyncMock(return_value=ctx)),
         patch(
             "app.services.api_runs.ConversationService.for_api_run",

@@ -838,7 +838,9 @@ fi
 def _notarize_dmg(
     tmp_path: Path, status: str, images: int = 1
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/app-release.yml").read_text())
+    # Fork: upstream's notarize step reads the live workflow; the fork keeps
+    # it disabled, so read the disabled copy like every other test here.
+    workflow = yaml.safe_load((ROOT / ".github/workflows-disabled/app-release.yml").read_text())
     steps = workflow["jobs"]["desktop"]["steps"]
     step = next(s for s in steps if s.get("name") == "Notarize and staple the macOS disk image")
     # It replaces the asset tauri-action uploaded, so it must run after it.
