@@ -228,6 +228,36 @@ func (s *smbSession) stillPinned() bool {
 	return ok && address == s.address
 }
 
+// emitEntries pages a listing by encoded size as well as count, so no frame
+// exceeds maxFrameBytes however long or escape-heavy the names are (#311).
+func emitEntries(writer *eventWriter, id uint64, entries []smbEntry) error {
+	overhead, err := encodeEvent(smbEntriesEvent{Type: "entries", ID: id, Entries: []smbEntry{}})
+	if err != nil {
+		return errors.New("event encoding failed")
+	}
+	start := 0
+	for start < len(entries) {
+		size := len(overhead) + 1 // the frame newline emit appends
+		end := start
+		for end < len(entries) && end-start < entriesPerFrame {
+			encoded, err := encodeEvent(entries[end])
+			if err != nil {
+				return errors.New("event encoding failed")
+			}
+			if end > start && size+len(encoded)+1 > maxFrameBytes {
+				break
+			}
+			size += len(encoded) + 1 // the comma or closing bracket after it
+			end++
+		}
+		if err := writer.emit(smbEntriesEvent{Type: "entries", ID: id, Entries: entries[start:end]}); err != nil {
+			return err
+		}
+		start = end
+	}
+	return nil
+}
+
 func (s *smbSession) list(ctx context.Context, request smbRequest) error {
 	defer s.share.ReleaseDirectories()
 	path, entry, err := s.resolve(ctx, request.path)
@@ -257,11 +287,8 @@ func (s *smbSession) list(ctx context.Context, request smbRequest) error {
 		}
 		safe = append(safe, candidate)
 	}
-	for start := 0; start < len(safe); start += entriesPerFrame {
-		end := min(start+entriesPerFrame, len(safe))
-		if err := s.writer.emit(smbEntriesEvent{Type: "entries", ID: request.id, Entries: safe[start:end]}); err != nil {
-			return err
-		}
+	if err := emitEntries(s.writer, request.id, safe); err != nil {
+		return err
 	}
 	return s.writer.emit(smbDoneEvent{Type: "done", ID: request.id, Truncated: truncated})
 }

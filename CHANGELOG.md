@@ -68,6 +68,12 @@ Two things are versioned separately from this file and worth knowing about:
   subprotocol still works). This is the existing behaviour, pinned by a test;
   no code change.
 
+### Fixed
+
+- Tailscale broker directory listings page by encoded frame size and no
+  longer HTML-escape names, so a full page of long names cannot exceed the
+  frame cap and kill the session.
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
