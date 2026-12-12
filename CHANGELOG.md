@@ -30,7 +30,10 @@ Two things are versioned separately from this file and worth knowing about:
   kept 30 days by default. An Owner or Admin can also configure a meeting
   bot (provider account by vault reference, off by default) that joins a
   meeting only when its owner opts that meeting in, under a name that says
-  it records; its recording is transcribed like an upload.
+  it records; its recording is transcribed like an upload. Choosing
+  ElevenLabs Scribe as the organization's speech-to-text model labels
+  speakers in meeting transcripts and minutes; Groq Whisper Large v3 Turbo
+  remains the recommended default where labels do not matter.
   See [Meetings](docs/meetings.md).
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent

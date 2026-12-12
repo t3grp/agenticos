@@ -157,8 +157,10 @@ class MeetingRecording(Base, TimestampMixin):
     retention passes; the transcript and minutes are this row's, and stay
     after the audio goes. `chunk_texts` is the resume point: each chunk's
     text lands as it is transcribed, so a retry never pays for a chunk twice.
-    No speaker labels: the transcription catalog has no diarization, and a
-    guessed speaker is worse than none.
+    Speaker labels only where the organization's pair diarizes (ElevenLabs
+    Scribe): `diarized` records that this recording was transcribed with
+    them, and each chunk keeps its segments beside its text. A guessed
+    speaker is worse than none, so an undiarized transcript has no labels.
     """
 
     __tablename__ = "meeting_recordings"
@@ -225,13 +227,22 @@ class MeetingRecording(Base, TimestampMixin):
     chunks_done: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
-    # [{"index": 0, "start_seconds": 0, "text": "..."}] in chunk order.
+    # [{"index": 0, "start_seconds": 0, "text": "..."}] in chunk order; a
+    # diarized chunk also carries "segments": [{"speaker", "start_seconds",
+    # "end_seconds", "text"}], times relative to the chunk.
     chunk_texts: Mapped[list[dict[str, object]]] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )
     # The engine that heard it, as resolved at upload and refreshed by the job.
     provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Whether the pair above was asked to label speakers, as resolved when
+    # transcription ran. The transcript's labels, not this flag, are what a
+    # reader sees; the flag tells the minutes prompt and the console that
+    # labels are there to use.
+    diarized: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     # The minutes agent's answer, kept whether or not a Minutes table is set.
     summary: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     minutes_table_id: Mapped[uuid.UUID | None] = mapped_column(

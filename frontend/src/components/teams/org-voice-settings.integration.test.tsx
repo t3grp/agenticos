@@ -52,7 +52,7 @@ const CATALOG = {
       provider: "elevenlabs",
       name: "ElevenLabs",
       models: [
-        { id: "scribe_v3", name: "Scribe v3", description: "Recorded audio transcription." },
+        { id: "scribe_v3", name: "Scribe v3", description: "Recorded audio transcription.", diarization: true },
         { id: "scribe_v2", name: "Scribe v2", description: "Previous transcription model." },
       ],
     },

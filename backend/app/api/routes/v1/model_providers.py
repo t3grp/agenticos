@@ -276,7 +276,10 @@ async def list_speech_to_text_models() -> Any:
                 name=entry.name,
                 models=[
                     SpeechToTextModelRead(
-                        id=model.id, name=model.name, description=model.description
+                        id=model.id,
+                        name=model.name,
+                        description=model.description,
+                        diarization=model.diarization,
                     )
                     for model in entry.models
                 ],

@@ -46,6 +46,7 @@ from app.db.models.organization import Organization
 from app.db.session import get_worker_db_context
 from app.repositories import meeting_repo
 from app.schemas.meeting import BotSettingsRead, BotSettingsUpdate, MeetingBotRead
+from app.services import speech_to_text
 from app.services.background_jobs import enqueue
 from app.services.file_storage import get_file_storage
 from app.services.meeting_bot_provider import (
@@ -670,6 +671,7 @@ async def _import_recording(bot_id: UUID, organization_id: UUID) -> None:
             consent_version=snapshot.consent_version,
             provider=snapshot.provider,
             model=snapshot.model,
+            diarized=speech_to_text.diarizes(snapshot.provider, snapshot.model),
             retention_delete_after=now + timedelta(days=snapshot.retention_days),
             created_by_api_key_id=snapshot.created_by_api_key_id,
             source="bot",

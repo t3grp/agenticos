@@ -397,6 +397,9 @@ class SpeechToTextModelRead(BaseSchema):
     id: str = Field(description="The id stored on the bot")
     name: str = Field(description="What to show")
     description: str = Field(description="When to reach for this one rather than another")
+    diarization: bool = Field(
+        default=False, description="Whether it labels who spoke, for meeting transcripts"
+    )
 
 
 class SpeechToTextProviderRead(BaseSchema):

@@ -17,7 +17,10 @@ own environment key is never used.
 
 **Catalogued API shapes.** OpenAI-compatible transcription and ElevenLabs Scribe
 both upload multipart audio and return text. Their endpoint, key header, model
-and language fields differ; the catalog selects the transport.
+and language fields differ; the catalog selects the transport. Scribe alone
+can also label speakers (`diarize`), where the catalog marks the model as
+able to; its word-level answer is folded into segments here, so no caller
+parses a provider's word list.
 
 **A failure raises, and says why.** Every refusal is a domain exception carrying
 `details.reason` - `not_configured`, `too_large`, `empty`, `provider_error`,
@@ -108,6 +111,24 @@ class Recording:
 
 
 @dataclass(frozen=True)
+class SpeakerSegment:
+    """One stretch of speech by one speaker, in seconds from the start.
+
+    `speaker` is the provider's own id (`speaker_0`, ...), scoped to the
+    one request that produced it: the same id in another chunk is not
+    promised to be the same person, and numbering speakers for a reader
+    is the caller's (`meeting_recordings.join_transcript`). `None` where
+    the provider heard speech it could not attribute - the caller labels
+    it unknown rather than guessing a speaker.
+    """
+
+    speaker: str | None
+    start_seconds: float
+    end_seconds: float
+    text: str
+
+
+@dataclass(frozen=True)
 class TranscriptionResult:
     """What was said, and how long the recording was where the provider says."""
 
@@ -117,6 +138,78 @@ class TranscriptionResult:
     carries none - `gpt-4o(-mini)-transcribe` reports tokens, not seconds. A
     caller with a figure of its own (platform metadata, the browser's clock)
     falls back to it; nothing here decodes the audio to measure it."""
+
+    segments: tuple[SpeakerSegment, ...] = ()
+    """Speaker-labelled segments, only where diarization was asked for and
+    the provider returned words to build them from. Empty otherwise -
+    never a single invented segment covering the whole recording."""
+
+
+def speaker_segments_of(payload: dict[str, object]) -> tuple[SpeakerSegment, ...]:
+    """Diarized segments from a Scribe answer's `words`, in spoken order.
+
+    Scribe answers word by word: `{"text", "start", "end", "type",
+    "speaker_id"}` with `type` one of `word`, `spacing` or `audio_event`.
+    Consecutive words by one speaker join into one segment, spacing
+    tokens carrying the spaces (and punctuation rides on its word);
+    audio events - laughter, applause - are not speech and are dropped,
+    so a segment never attributes a noise to a person. A word with no
+    `speaker_id`, or a blank one, is unattributed (`speaker=None`), not
+    folded into whoever spoke last. Malformed entries are skipped: one
+    bad word must not lose a meeting.
+    """
+    words = payload.get("words")
+    if not isinstance(words, list):
+        return ()
+    segments: list[SpeakerSegment] = []
+    speaker: str | None = None
+    start = end = 0.0
+    parts: list[str] = []
+
+    def flush() -> None:
+        text = "".join(parts).strip()
+        if text:
+            segments.append(
+                SpeakerSegment(
+                    speaker=speaker, start_seconds=start, end_seconds=end, text=text
+                )
+            )
+
+    for word in words:
+        if not isinstance(word, dict):
+            continue
+        kind = word.get("type")
+        text = word.get("text")
+        if not isinstance(text, str) or not text:
+            continue
+        if kind == "spacing":
+            if parts:
+                parts.append(text)
+            continue
+        if kind != "word":
+            continue
+        raw_speaker = word.get("speaker_id")
+        word_speaker = (
+            raw_speaker.strip()
+            if isinstance(raw_speaker, str) and raw_speaker.strip()
+            else None
+        )
+        word_start = word.get("start")
+        word_end = word.get("end")
+        if not parts or word_speaker != speaker:
+            flush()
+            speaker = word_speaker
+            parts = []
+            start = (
+                float(word_start)
+                if isinstance(word_start, int | float) and not isinstance(word_start, bool)
+                else end
+            )
+        parts.append(text)
+        if isinstance(word_end, int | float) and not isinstance(word_end, bool):
+            end = float(word_end)
+    flush()
+    return tuple(segments)
 
 
 def audio_seconds_of(payload: dict[str, object]) -> float | None:
@@ -163,6 +256,8 @@ class TranscriptionService:
         secret_id: UUID | None,
         shared_key: bool,
         language: str | None = None,
+        diarize: bool = False,
+        timeout_seconds: float = TIMEOUT_SECONDS,
     ) -> TranscriptionResult:
         """The words in this recording, and its length where the provider states it.
 
@@ -170,7 +265,12 @@ class TranscriptionService:
         whether it is spent on everybody's behalf (`ResolvedSpeechToText.shared_key`),
         which then requires it to be organization-visible. `language` is an
         ISO-639-1 code to pin the recording to; `None` leaves the engine to
-        detect it.
+        detect it. `diarize` asks for speaker-labelled segments and is
+        refused, not silently dropped, where the catalog says the model
+        cannot label speakers - a caller that needs labels must hear that
+        before the audio is sent, not after. `timeout_seconds` is the
+        voice-note bound by default; a meeting chunk passes its own,
+        because ten minutes of diarized audio is not a voice note.
 
         Raises:
             ConfigurationError: `reason="not_configured"` - the pair is not offered,
@@ -216,6 +316,11 @@ class TranscriptionService:
             )
         # `is_offered` above found it.
         offered = next(candidate for candidate in entry.models if candidate.id == model)
+        if diarize and not offered.diarization:
+            raise ConfigurationError(
+                message=f"{provider} {model} does not label speakers here.",
+                details={"reason": "diarization_not_offered", **context},
+            )
         return await self._post(
             recording,
             base_url=entry.base_url,
@@ -226,6 +331,8 @@ class TranscriptionService:
             response_format=entry.response_format,
             context=context,
             api=entry.api,
+            diarize=diarize,
+            timeout_seconds=timeout_seconds,
         )
 
     async def has_key(
@@ -256,6 +363,8 @@ class TranscriptionService:
         response_format: str | None,
         context: dict[str, str],
         api: str = "transcriptions",
+        diarize: bool = False,
+        timeout_seconds: float = TIMEOUT_SECONDS,
     ) -> TranscriptionResult:
         """Post multipart audio using the catalogued OpenAI or ElevenLabs shape.
 
@@ -271,8 +380,13 @@ class TranscriptionService:
             data["languages[]" if language_field == "languages" else language_field] = language
         if response_format is not None:
             data["response_format"] = response_format
+        if diarize:
+            # Only a catalogued diarizing model reaches here, and the only
+            # such transport is Scribe's: `diarize` is its form field, and
+            # its answer then carries a `speaker_id` per word.
+            data["diarize"] = "true"
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
+            async with httpx.AsyncClient(timeout=timeout_seconds) as client:
                 response = await client.post(
                     f"{base_url.rstrip('/')}/{'speech-to-text' if elevenlabs else 'audio/transcriptions'}",
                     headers=headers,
@@ -302,4 +416,8 @@ class TranscriptionService:
                 details={"reason": "empty", "stage": "engine", **context},
             )
         # A dict, or `text` above would have been empty and refused.
-        return TranscriptionResult(text=text, audio_seconds=audio_seconds_of(payload))
+        return TranscriptionResult(
+            text=text,
+            audio_seconds=audio_seconds_of(payload),
+            segments=speaker_segments_of(payload) if diarize else (),
+        )

@@ -10,8 +10,14 @@ that fits and is already a format the provider reads goes in one piece, and
 anything else - a video export, a longer recording - is cut by ffmpeg into
 ten-minute mono MP3 segments. Byte ranges are never sent: a slice of an MP3
 is not audio a provider can read. Each chunk's text is stored as it lands,
-so a retry resumes instead of paying twice. The catalog has no diarization,
-so the transcript carries time markers and no speaker labels.
+so a retry resumes instead of paying twice. The transcript carries
+`[mm:ss]` time markers; where the organization's pair diarizes - ElevenLabs Scribe, chosen per organization
+over the recommended Groq Whisper Large v3 Turbo default ($0.04 per audio
+hour, no labels) - each stretch of speech also carries its speaker
+(`[mm:ss] Speaker 1: ...`), and the minutes are written against those
+labels. Speaker identity is scoped to one transcription request, so a
+chunked recording renumbers speakers per chunk rather than merging two
+people under one label (`join_transcript`).
 
 Summarizing runs the meeting-minutes system agent over the transcript and
 keeps its answer on the recording whether or not the organization named a
@@ -63,7 +69,7 @@ from app.schemas.meeting import (
     RecordingSettingsUpdate,
 )
 from app.schemas.virtual_table import RecordBodyUpdate
-from app.services import speech_to_text_settings, transcription_usage
+from app.services import speech_to_text, speech_to_text_settings, transcription_usage
 from app.services.api_key import job_context
 from app.services.background_jobs import enqueue
 from app.services.file_storage import get_file_storage
@@ -94,6 +100,11 @@ chunk is cheap to redo."""
 MAX_CHUNKS = 36
 """Six hours of meeting. Past that the recording is refused by name rather
 than transcribed for a day."""
+
+CHUNK_TIMEOUT_SECONDS = 900.0
+"""How long one meeting chunk may take at the provider. The voice-note
+bound (60 s) is for a person waiting in a chat window; a ten-minute
+diarized chunk, or a single-shot file just under 25 MiB, is a job."""
 
 MAX_TRANSCRIPT_CHARS = 200_000
 """What the minutes agent is handed. A longer transcript is cut with a note
@@ -196,14 +207,91 @@ def marker(seconds: float) -> str:
     return f"[{minutes:02d}:{secs:02d}]"
 
 
+UNKNOWN_SPEAKER = "Unknown speaker"
+"""Speech the provider heard but could not attribute. Named, never folded
+into whoever spoke last and never numbered as if it were a person."""
+
+
+def _chunk_segments(chunk: dict[str, object]) -> list[dict[str, object]]:
+    segments = chunk.get("segments")
+    if not isinstance(segments, list):
+        return []
+    return [segment for segment in segments if isinstance(segment, dict)]
+
+
+def _labelled_lines(
+    chunk_texts: list[dict[str, object]],
+) -> list[tuple[int, str, float, str]]:
+    """(chunk index, speaker label, start seconds, text) per segment, in order.
+
+    Speakers are numbered by first appearance as `Speaker 1`, `Speaker 2`,
+    ... - but identity is scoped to the chunk that produced it. A provider
+    diarizes one request at a time: `speaker_0` in chunk 2 is not promised
+    to be `speaker_0` in chunk 1, and a single-shot recording (one request)
+    is the only one whose labels are exact throughout. Numbering therefore
+    restarts its mapping per chunk and continues the count, so two people
+    are never merged under one label; the cost is that one person speaking
+    in two chunks carries two numbers, which the minutes prompt is told.
+    Unattributed speech is `Unknown speaker` in every chunk.
+    """
+    lines: list[tuple[int, str, float, str]] = []
+    numbered = 0
+    for chunk in sorted(chunk_texts, key=lambda item: int(str(item["index"]))):
+        offset = float(str(chunk.get("start_seconds") or 0))
+        labels: dict[str, str] = {}
+        for segment in _chunk_segments(chunk):
+            text = str(segment.get("text") or "").strip()
+            if not text:
+                continue
+            raw = segment.get("speaker")
+            speaker = raw.strip() if isinstance(raw, str) and raw.strip() else None
+            if speaker is None:
+                label = UNKNOWN_SPEAKER
+            elif speaker in labels:
+                label = labels[speaker]
+            else:
+                numbered += 1
+                label = labels[speaker] = f"Speaker {numbered}"
+            start = segment.get("start_seconds")
+            at = offset + (
+                float(start)
+                if isinstance(start, int | float) and not isinstance(start, bool)
+                else 0.0
+            )
+            lines.append((int(str(chunk["index"])), label, at, text))
+    return lines
+
+
+def speaker_labels(chunk_texts: list[dict[str, object]]) -> list[str]:
+    """The speaker labels a diarized transcript uses, in first-appearance order."""
+    labels: list[str] = []
+    for _index, label, _at, _text in _labelled_lines(chunk_texts):
+        if label not in labels:
+            labels.append(label)
+    return labels
+
+
 def join_transcript(chunk_texts: list[dict[str, object]]) -> str:
     """The chunks as one transcript, each under its time marker.
 
-    Empty chunks (silence the engine heard nothing in) leave no marker: a
-    timestamp with nothing after it reads as a gap in the record.
+    A diarized chunk renders one line per speaker segment -
+    `[mm:ss] Speaker 1: ...` at the segment's own time - instead of one
+    block under the chunk's marker. A chunk without segments (an
+    undiarized pair, a provider answer with no words to label, or a chunk
+    kept from before the pair changed) renders as before, in place, so a
+    mixed recording loses no speech. Empty chunks (silence the engine
+    heard nothing in) leave no marker: a timestamp with nothing after it
+    reads as a gap in the record.
     """
+    labelled: dict[int, list[str]] = {}
+    for index, label, at, text in _labelled_lines(chunk_texts):
+        labelled.setdefault(index, []).append(f"{marker(at)} {label}: {text}")
     parts = []
     for chunk in sorted(chunk_texts, key=lambda item: int(str(item["index"]))):
+        index = int(str(chunk["index"]))
+        if index in labelled:
+            parts.extend(labelled[index])
+            continue
         text = str(chunk.get("text") or "").strip()
         if text:
             parts.append(f"{marker(float(str(chunk['start_seconds'])))} {text}")
@@ -248,9 +336,22 @@ def _mp4_family_brand(head: bytes) -> bool:
     return len(head) >= 12 and head[4:8] == b"ftyp"
 
 
-def minutes_body(minutes: MeetingMinutes, *, transcript_note: str | None = None) -> str:
-    """The minutes as the record page's Markdown body."""
+def minutes_body(
+    minutes: MeetingMinutes,
+    *,
+    transcript_note: str | None = None,
+    speakers: list[str] | None = None,
+) -> str:
+    """The minutes as the record page's Markdown body.
+
+    `speakers` names the labels the transcript uses, so the record says
+    who the minutes attribute speech to without opening the transcript.
+    Labels only - a name is the organization's to add, never guessed here.
+    """
     lines = ["## Summary", "", minutes.summary.strip()]
+    if speakers:
+        lines += ["", "## Speakers", ""]
+        lines += [f"- {speaker}" for speaker in speakers]
     if minutes.decisions:
         lines += ["", "## Decisions", ""]
         lines += [f"- {decision}" for decision in minutes.decisions]
@@ -302,6 +403,47 @@ def minutes_values(
     return {
         mapping[role]: value for role, value in by_role.items() if role in mapping and value
     }
+
+
+def minutes_prompt(recording: MeetingRecording) -> str:
+    """What the minutes agent is handed for one transcribed recording.
+
+    A diarized transcript is introduced as labelled, with the chunking
+    caveat stated where it applies: labels are exact within one
+    transcription request, and a chunked recording may number one person
+    twice, so the agent attributes by label and never merges labels or
+    invents names for them. An undiarized transcript says speakers are
+    not labelled, as before.
+    """
+    transcript = recording.transcript or ""
+    note = ""
+    if len(transcript) > MAX_TRANSCRIPT_CHARS:
+        transcript = transcript[:MAX_TRANSCRIPT_CHARS]
+        note = (
+            "\n\n(The transcript was cut here for length; write minutes "
+            "for what is above and say they cover part of the meeting.)"
+        )
+    when = recording.meeting_at or recording.created_at
+    if recording.diarized:
+        labels = speaker_labels(recording.chunk_texts)
+        heading = (
+            "Transcript (speakers labelled "
+            + (", ".join(labels) if labels else "Speaker 1, Speaker 2, ...")
+            + "; [mm:ss] marks time). Attribute decisions and actions to "
+            "the speaker label that stated them, as the action's owner "
+            "where the transcript gives no name. Labels are numbers, not "
+            "names: never invent a name for one, and never merge two "
+            "labels into one person - a long recording is transcribed in "
+            "parts, so one person may carry two numbers. Speech marked "
+            f"{UNKNOWN_SPEAKER} is unattributed; do not assign it."
+        )
+    else:
+        heading = "Transcript (speakers are not labelled; [mm:ss] marks time):"
+    return (
+        f"Meeting: {recording.title or recording.filename}\n"
+        f"Date: {when.date().isoformat() if when else 'unknown'}\n\n"
+        f"{heading}\n\n{transcript}{note}"
+    )
 
 
 async def _probe_duration(path: Path) -> float | None:
@@ -381,13 +523,19 @@ class MeetingRecordingService:
 
     async def settings(self, ctx: AuthContext) -> RecordingSettingsRead:
         organization = await self._organization(ctx)
+        resolved = await self._resolved(organization)
         return RecordingSettingsRead(
             meetings_enabled=organization.meetings_enabled,
             minutes_table_id=organization.meeting_minutes_table_id,
             minutes_columns=dict(organization.meeting_minutes_columns or {}),
             retention_days=organization.meeting_recording_retention_days,
             max_upload_mb=settings.MEETING_MAX_UPLOAD_SIZE_MB,
-            transcription_configured=await self._resolved(organization) is not None,
+            transcription_configured=resolved is not None,
+            transcription_provider=resolved.provider if resolved else None,
+            transcription_model=resolved.model if resolved else None,
+            transcription_diarization=bool(
+                resolved and speech_to_text.diarizes(resolved.provider, resolved.model)
+            ),
         )
 
     async def update_settings(
@@ -534,6 +682,7 @@ class MeetingRecordingService:
                 consent_version=CONSENT_VERSION,
                 provider=resolved.provider,
                 model=resolved.model,
+                diarized=speech_to_text.diarizes(resolved.provider, resolved.model),
                 retention_delete_after=now + timedelta(days=retention_days),
                 created_by_api_key_id=ctx.api_key_id,
             )
@@ -866,6 +1015,7 @@ async def _transcribe(recording_id: UUID, organization_id: UUID) -> None:
             error_reason=None,
             provider=resolved.provider,
             model=resolved.model,
+            diarized=speech_to_text.diarizes(resolved.provider, resolved.model),
         )
         snapshot = _Snapshot.of(recording)
         done = {int(str(chunk["index"])): chunk for chunk in recording.chunk_texts}
@@ -898,7 +1048,7 @@ async def _transcribe(recording_id: UUID, organization_id: UUID) -> None:
         for index, start, path, mime_type in pieces:
             if index in done:
                 continue
-            text = await _transcribe_chunk(
+            done[index] = await _transcribe_chunk(
                 recording_id=recording_id,
                 organization_id=organization_id,
                 user_id=snapshot.user_id,
@@ -908,7 +1058,6 @@ async def _transcribe(recording_id: UUID, organization_id: UUID) -> None:
                 content=path.read_bytes(),
                 mime_type=mime_type,
             )
-            done[index] = {"index": index, "start_seconds": start, "text": text}
 
     transcript = join_transcript(list(done.values()))
     if not transcript:
@@ -943,6 +1092,8 @@ async def _transcribe(recording_id: UUID, organization_id: UUID) -> None:
                 "chunks": len(pieces),
                 "provider": resolved.provider,
                 "model": resolved.model,
+                "diarized": recording.diarized,
+                "speakers": len(speaker_labels(list(done.values()))),
                 "transcript_chars": len(transcript),
             },
         )
@@ -986,12 +1137,14 @@ async def _transcribe_chunk(
     start_seconds: float,
     content: bytes,
     mime_type: str,
-) -> str:
+) -> dict[str, object]:
     """One chunk through the provider, its usage and text committed together.
 
     A chunk with no speech is empty text, not a failure: silence between
     speakers is part of a meeting. Every other refusal fails the recording,
-    with the chunks before it kept for the retry.
+    with the chunks before it kept for the retry. Where the pair diarizes,
+    speaker labels are asked for and the segments are stored beside the
+    text, so a retry resumes with labels intact and never re-pays.
     """
     extension = RECORDING_EXTENSIONS[mime_type]
     call = transcription_usage.TranscriptionCall(
@@ -1017,6 +1170,8 @@ async def _transcribe_chunk(
                 secret_id=resolved.secret_id,
                 shared_key=resolved.shared_key,
                 language=resolved.language,
+                diarize=speech_to_text.diarizes(resolved.provider, resolved.model),
+                timeout_seconds=CHUNK_TIMEOUT_SECONDS,
             )
         except AppException as exc:
             await transcription_usage.record(
@@ -1028,8 +1183,13 @@ async def _transcribe_chunk(
                 failure=exc,
             )
             if (exc.details or {}).get("reason") == "empty":
-                await _store_chunk(db, recording_id, organization_id, index, start_seconds, "")
-                return ""
+                chunk: dict[str, object] = {
+                    "index": index,
+                    "start_seconds": start_seconds,
+                    "text": "",
+                }
+                await _store_chunk(db, recording_id, organization_id, chunk)
+                return chunk
             raise
         await transcription_usage.record(
             db,
@@ -1038,25 +1198,35 @@ async def _transcribe_chunk(
             audio_seconds=result.audio_seconds,
             duration_ms=int((time.monotonic() - started) * 1000),
         )
-        await _store_chunk(db, recording_id, organization_id, index, start_seconds, result.text)
-        return result.text
+        chunk = {"index": index, "start_seconds": start_seconds, "text": result.text}
+        if result.segments:
+            chunk["segments"] = [
+                {
+                    "speaker": segment.speaker,
+                    "start_seconds": segment.start_seconds,
+                    "end_seconds": segment.end_seconds,
+                    "text": segment.text,
+                }
+                for segment in result.segments
+            ]
+        await _store_chunk(db, recording_id, organization_id, chunk)
+        return chunk
 
 
 async def _store_chunk(
     db: AsyncSession,
     recording_id: UUID,
     organization_id: UUID,
-    index: int,
-    start_seconds: float,
-    text: str,
+    chunk: dict[str, object],
 ) -> None:
     recording = await meeting_repo.get_recording(
         db, organization_id=organization_id, recording_id=recording_id
     )
     if recording is None:
         return
-    chunks = [chunk for chunk in recording.chunk_texts if int(str(chunk["index"])) != index]
-    chunks.append({"index": index, "start_seconds": start_seconds, "text": text})
+    index = int(str(chunk["index"]))
+    chunks = [kept for kept in recording.chunk_texts if int(str(kept["index"])) != index]
+    chunks.append(chunk)
     chunks.sort(key=lambda chunk: int(str(chunk["index"])))
     await meeting_repo.update_recording(
         db, recording, chunk_texts=chunks, chunks_done=len(chunks)
@@ -1110,21 +1280,7 @@ async def _summarize(recording_id: UUID, organization_id: UUID) -> None:
             else None
         )
         if minutes is None:
-            transcript = recording.transcript
-            note = ""
-            if len(transcript) > MAX_TRANSCRIPT_CHARS:
-                transcript = transcript[:MAX_TRANSCRIPT_CHARS]
-                note = (
-                    "\n\n(The transcript was cut here for length; write minutes "
-                    "for what is above and say they cover part of the meeting.)"
-                )
-            when = recording.meeting_at or recording.created_at
-            prompt = (
-                f"Meeting: {recording.title or recording.filename}\n"
-                f"Date: {when.date().isoformat() if when else 'unknown'}\n\n"
-                "Transcript (speakers are not labelled; [mm:ss] marks time):\n\n"
-                f"{transcript}{note}"
-            )
+            prompt = minutes_prompt(recording)
             result = await SystemAgentRunner(db).run(
                 ctx,
                 key=MEETING_MINUTES.key,
@@ -1178,7 +1334,11 @@ async def _file_minutes(
             "The full transcript is too long for this record; it is kept on "
             "the recording under Meetings."
         )
-    body = minutes_body(minutes, transcript_note=note)
+    body = minutes_body(
+        minutes,
+        transcript_note=note,
+        speakers=speaker_labels(recording.chunk_texts) if recording.diarized else None,
+    )
     values = minutes_values(recording, minutes, mapping, transcript_fits=fits)
     external_id = f"meeting-recording:{recording.id}"
     operation_key = (

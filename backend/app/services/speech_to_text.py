@@ -67,6 +67,15 @@ class SpeechToTextModel:
     name: str
     description: str
     language_field: LanguageField = "language"
+    diarization: bool = False
+    """Whether this model can label who spoke, segment by segment (#457).
+
+    Declared per model, not per provider: ElevenLabs Scribe v3/v2 diarize,
+    Scribe v2 Medical is not offered with it here, and no other catalogued
+    model does. The meeting pipeline asks for labels only where this says
+    they exist; the recommended meeting default, Groq Whisper Large v3
+    Turbo, does not diarize and is chosen for price instead.
+    """
     chat: bool = False
     """Whether the same id may also hold a conversation on the provider's chat API.
 
@@ -196,6 +205,18 @@ def is_offered(provider: str, model: str) -> bool:
     """
     entry = by_provider(provider)
     return entry is not None and any(candidate.id == model for candidate in entry.models)
+
+
+def diarizes(provider: str, model: str) -> bool:
+    """Whether this pair can return speaker-labelled segments.
+
+    False for a pair the catalog no longer offers, like `is_offered`: a
+    withdrawn model labels nobody, whatever it once did.
+    """
+    entry = by_provider(provider)
+    return entry is not None and any(
+        candidate.id == model and candidate.diarization for candidate in entry.models
+    )
 
 
 def default_choice() -> tuple[str, str] | None:

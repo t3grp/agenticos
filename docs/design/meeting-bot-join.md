@@ -57,7 +57,8 @@ recommended default for meetings is Groq Whisper Large v3 Turbo
 (`whisper-large-v3-turbo`, $0.04 per audio hour at the time of writing):
 cheapest in the catalog by a wide margin and fast. It has no diarization;
 when speaker labels matter, ElevenLabs Scribe is the catalog's diarization
-route and is a later slice.
+route (slice 4: per-organization choice, labelled transcript and minutes,
+speaker identity scoped to one transcription request).
 
 ## Live account setup (not done by this change)
 

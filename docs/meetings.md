@@ -40,20 +40,39 @@ attesting that everyone recorded consented to the recording and its
 transcription; the attestation, who made it and the wording version are kept
 on the recording.
 
-Transcription uses the organization's speech-to-text provider, model and key;
-there is no default provider, and uploads are refused until one is set up.
-Groq Whisper Large v3 Turbo is the recommended pair for meetings - the
-cheapest in the catalog - with ElevenLabs Scribe when speaker labels matter.
+Transcription uses the organization's speech-to-text provider, model and key,
+chosen in the organization's voice settings; there is no default provider,
+and uploads are refused until one is set up. The choice is the
+organization's, and it is one choice for every meeting:
+
+- **Groq Whisper Large v3 Turbo** is the recommended default for meetings:
+  $0.04 per audio hour, the cheapest in the catalog, and fast. It does not
+  identify speakers, so its transcript carries `[mm:ss]` time markers only.
+- **ElevenLabs Scribe v3** (or v2) when speaker labels matter. The catalog
+  marks it **Speaker labels** in the model picker, and a recording
+  transcribed with it is badged the same way. Its transcript labels each
+  stretch of speech - `[mm:ss] Speaker 1: ...` - speech it cannot attribute
+  is `Unknown speaker`, and the minutes attribute decisions and actions to
+  those labels. Labels are numbers, not names; nobody renames them yet.
+
 Audio a provider accepts in one piece (25 MiB at most) goes as it is; longer
 recordings and video are cut by ffmpeg into ten-minute segments, so the
 worker image needs ffmpeg (the shipped backend image includes it). Each
-segment's text is stored as it lands, so a retry resumes instead of paying
-twice. The transcript carries `[mm:ss]` time markers and no speaker labels:
-the transcription providers here do not identify speakers.
+segment's text - and its speaker segments, where there are any - is stored
+as it lands, so a retry resumes instead of paying twice.
+
+One limit to know before choosing Scribe for long meetings: a provider
+diarizes one request at a time, so speaker identity does not carry across
+the ten-minute segments. A recording sent in one piece has exact labels
+throughout. A segmented one renumbers per segment - the same person may be
+Speaker 1 in one segment and Speaker 3 in the next - rather than risk
+merging two people under one label. The minutes are told this and never
+merge labels.
 
 When transcription finishes, the **Meeting minutes** system agent writes a
 summary, decisions, actions with owners and dates where the transcript
-states them, and open questions. The minutes stay on the recording, visible
+states them, and open questions. On a speaker-labelled transcript, actions
+carry the speaker label that took them on where no name was stated. The minutes stay on the recording, visible
 to the uploader alone. An Owner or Admin can also name a Minutes table the
 organization already keeps, with a mapping from roles (`title`, `date`,
 `transcript`, `summary`, `actions`) to its column ids; minutes are then
