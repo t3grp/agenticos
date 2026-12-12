@@ -15,14 +15,12 @@ Verification failure restores the previous compose and restarts; the
 database backup is never restored automatically. Missing backup
 credentials fail the pipeline before any image switch.
 
-## Activation blocker
+## Activation
 
-The workflow definition ships as `deploy.yml` beside this README
-because the GitHub App used by the build agent has no `workflows`
-permission and cannot write under `.github/workflows/`. To activate,
-move it to `.github/workflows/deploy.yml` (or grant the App the
-workflows permission and re-push), then complete the setup below.
-Until it is moved, nothing deploys automatically.
+The workflow definition lives at `.github/workflows/deploy.yml`.
+It deploys nothing until the one-time setup below is complete:
+the scoped Coolify tokens, the Azure OIDC identity, and the
+repository secrets and variables must exist first.
 
 ## One-time setup
 
