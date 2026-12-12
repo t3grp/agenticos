@@ -99,6 +99,13 @@ catalog browsing. Without the runtime key, no account can be connected or used.
 Without the catalog key, the UI reports that the wider directory is unavailable
 and offers the seven reviewed starter apps that are explicitly configured.
 
+`COMPOSIO_BASE_URL` is not a deployment setting. It defaults to Composio's API
+origin, and the only other value the backend accepts is a loopback origin
+serving the seeded synthetic provider double used by the Gmail and Outlook e2e
+journey (#352). That journey proves the connection lifecycle against synthetic
+accounts; it is not live-account proof, and its displayed identity is a
+synthetic provider label, not a verified mailbox address.
+
 Keep `COMPOSIO_USER_NAMESPACE` stable. It combines with T3OS's immutable member ID
 to identify the person at Composio, independent of the active organization. Use a
 different namespace or project for a separate deployment. Changing it after
