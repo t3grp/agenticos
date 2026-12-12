@@ -37,6 +37,7 @@ _ORGANIZATION_TABLES = (
     "virtual_table_outbox",
     "virtual_table_media",
     "virtual_table_body_attachments",
+    "virtual_table_body_history",
     "table_views",
     "virtual_table_triggers",
     "table_trigger_admissions",

@@ -63,6 +63,14 @@ platform MCP tools `get_virtual_table_record_body` and
 revision check and limits; the write always asks for approval, as a
 whole-page replacement. Editing a page fires no record trigger - autosave
 would storm record-update workflows - and does not reschedule a task.
+Earlier versions of a page are kept - the newest 50, one snapshot per
+autosave burst by one writer - and can be previewed and restored from the
+page's History, or through `GET .../body/history` and
+`POST .../body/history/{revision}/restore`, under the record's own access.
+Restoring writes a new revision and keeps the version it replaces.
+History counts in the storage quota and is deleted with the record;
+attachment bytes are not retained for it, so a restored page may name an
+attachment discarded since.
 
 Selecting records shows a floating bar at the bottom of the grid, without shifting it: how many records are selected, a control that clears the selection, and **Delete**. Escape clears the selection too, unless a menu, dialog or field being typed in takes it first.
 

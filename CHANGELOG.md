@@ -21,6 +21,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Record pages keep their history.** The newest 50 earlier versions of a
+  record's page are kept (one snapshot per autosave burst), can be
+  previewed and restored under the record's own access, count in the
+  storage quota, and are deleted with the record. Migration
+  `0437_record_body_history`.
+
 - **Record pages are searchable, and agents can read and write them.** A
   table's search now matches page text under the same table access, row
   policy and record grants as the listing - a match returns the record,

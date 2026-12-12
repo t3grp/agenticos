@@ -401,6 +401,18 @@ export interface RecordBodyUpdate {
   expected_revision: number;
 }
 
+/** One prior page-body revision, without its text. */
+export interface RecordBodyHistoryEntry {
+  body_revision: number;
+  actor_user_id?: string | null;
+  created_at: string;
+}
+
+export interface RecordBodyHistoryList {
+  record_id: string;
+  entries: RecordBodyHistoryEntry[];
+}
+
 /** One record a link names: `LinkedRecord` in the service. */
 export interface LinkedRecord {
   id: string;

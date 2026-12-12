@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from app.core.exceptions import AuthorizationError, NotFoundError
 from app.core.permissions import AuthContext
-from app.schemas.virtual_table import MAX_BODY_MARKDOWN, RecordBodyUpdate
+from app.schemas.virtual_table import MAX_BODY_MARKDOWN, RecordBodyRestore, RecordBodyUpdate
 from app.services.virtual_tables import body as body_module
 from app.services.virtual_tables.body import BodyOperations
 from app.services.virtual_tables.exceptions import RevisionConflictError, TableArchivedError
@@ -47,6 +47,8 @@ def setup(monkeypatch):
         )
     )
     monkeypatch.setattr(body_module.virtual_table_repo, "update_record_body", update)
+    snapshot = AsyncMock()
+    monkeypatch.setattr(body_module.virtual_table_repo, "snapshot_record_body", snapshot)
     monkeypatch.setattr(body_module.quotas, "lock_storage", AsyncMock())
     monkeypatch.setattr(body_module.quotas, "enforce_storage", AsyncMock())
     monkeypatch.setattr(body_module, "may_view_row", AsyncMock(return_value=True))
@@ -143,3 +145,72 @@ async def test_body_image_discard_keeps_referenced_images(setup, monkeypatch):
     await service.discard_body_image(ctx, table.id, record.id, media_id)
     discard.assert_awaited_once()
     assert discard.await_args.kwargs["media_id"] == media_id
+
+
+async def test_body_write_snapshots_the_prior_body(setup):
+    service, ctx, table, record, _update = setup
+    await service.update_record_body(
+        ctx, table.id, record.id, RecordBodyUpdate(body_markdown="new", expected_revision=2)
+    )
+    body_module.virtual_table_repo.snapshot_record_body.assert_awaited_once()
+    kwargs = body_module.virtual_table_repo.snapshot_record_body.await_args.kwargs
+    assert kwargs["actor_user_id"] == ctx.user_id
+
+
+async def test_history_list_and_preview_follow_record_visibility(setup, monkeypatch):
+    from datetime import UTC, datetime
+
+    service, ctx, table, record, _update = setup
+    entry = SimpleNamespace(
+        body_revision=1,
+        body_markdown="older",
+        actor_user_id=ctx.user_id,
+        created_at=datetime.now(UTC),
+    )
+    monkeypatch.setattr(
+        body_module.virtual_table_repo,
+        "list_record_body_history",
+        AsyncMock(return_value=[entry]),
+    )
+    monkeypatch.setattr(
+        body_module.virtual_table_repo,
+        "get_record_body_history_entry",
+        AsyncMock(return_value=entry),
+    )
+    listed = await service.list_record_body_history(ctx, table.id, record.id)
+    assert [e.body_revision for e in listed.entries] == [1]
+    preview = await service.get_record_body_history_entry(ctx, table.id, record.id, 1)
+    assert (preview.body_markdown, preview.body_revision) == ("older", 1)
+    monkeypatch.setattr(body_module, "may_view_row", AsyncMock(return_value=False))
+    with pytest.raises(NotFoundError):
+        await service.list_record_body_history(ctx, table.id, record.id)
+
+
+async def test_restore_writes_a_new_revision_and_keeps_current(setup, monkeypatch):
+    service, ctx, table, record, update = setup
+    entry = SimpleNamespace(body_revision=1, body_markdown="older")
+    monkeypatch.setattr(
+        body_module.virtual_table_repo,
+        "get_record_body_history_entry",
+        AsyncMock(return_value=entry),
+    )
+    read = await service.restore_record_body(
+        ctx, table.id, record.id, 1, RecordBodyRestore(expected_revision=2)
+    )
+    assert (read.body_markdown, read.body_revision) == ("older", 3)
+    body_module.virtual_table_repo.snapshot_record_body.assert_awaited_once()
+    update.assert_awaited_once()
+
+
+async def test_restore_missing_revision_is_not_found(setup, monkeypatch):
+    service, ctx, table, record, update = setup
+    monkeypatch.setattr(
+        body_module.virtual_table_repo,
+        "get_record_body_history_entry",
+        AsyncMock(return_value=None),
+    )
+    with pytest.raises(NotFoundError):
+        await service.restore_record_body(
+            ctx, table.id, record.id, 9, RecordBodyRestore(expected_revision=2)
+        )
+    update.assert_not_awaited()

@@ -15582,7 +15582,13 @@
       "bodySaveFailed": "Your page was not saved. Your text is still here - try again.",
       "bodySaving": "Saving...",
       "bodySaved": "Saved",
-      "bodyUnsaved": "Unsaved changes"
+      "bodyUnsaved": "Unsaved changes",
+      "bodyHistory": "History",
+      "bodyHistoryEmpty": "No earlier versions yet.",
+      "bodyHistoryRevision": "Version {revision}",
+      "bodyHistoryRestore": "Restore this version",
+      "bodyHistoryClose": "Close",
+      "bodyHistoryRestored": "Earlier version restored."
     },
     "kanban": {
       "moveTo": "Move to",

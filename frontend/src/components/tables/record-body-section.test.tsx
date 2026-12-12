@@ -1,7 +1,14 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RecordBodySection } from "./record-body-section";
-import { getRecordBody, updateRecordBody, uploadRecordBodyAttachment } from "@/lib/tables-api";
+import {
+  getRecordBody,
+  getRecordBodyHistoryEntry,
+  listRecordBodyHistory,
+  restoreRecordBody,
+  updateRecordBody,
+  uploadRecordBodyAttachment,
+} from "@/lib/tables-api";
 import { ApiError } from "@/lib/api-error";
 
 vi.mock("@/lib/tables-api", () => ({
@@ -11,6 +18,9 @@ vi.mock("@/lib/tables-api", () => ({
   discardRecordBodyImage: vi.fn().mockResolvedValue(undefined),
   uploadRecordBodyAttachment: vi.fn(),
   discardRecordBodyAttachment: vi.fn().mockResolvedValue(undefined),
+  listRecordBodyHistory: vi.fn(),
+  getRecordBodyHistoryEntry: vi.fn(),
+  restoreRecordBody: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -88,4 +98,34 @@ it("uploads a dropped file under the record and commits the insert at once", asy
       'old[report.pdf](/api/tables/table/records/record/body/attachments/att-1/report.pdf?organization_id=org "file")',
     expected_revision: 2,
   });
+});
+
+it("lists history, previews a version and restores it", async () => {
+  vi.mocked(listRecordBodyHistory).mockResolvedValue({
+    record_id: "record",
+    entries: [{ body_revision: 1, actor_user_id: null, created_at: "2026-12-12T00:00:00Z" }],
+  });
+  vi.mocked(getRecordBodyHistoryEntry).mockResolvedValue({
+    record_id: "record",
+    body_markdown: "older",
+    body_revision: 1,
+    access: "write",
+  });
+  vi.mocked(restoreRecordBody).mockResolvedValue({
+    record_id: "record",
+    body_markdown: "older",
+    body_revision: 3,
+    access: "write",
+  });
+  render(<RecordBodySection tableId="table" recordId="record" canEdit />);
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "History" }));
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Version 1" }));
+  await act(async () => {});
+  expect(screen.getByText("older")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Restore this version" }));
+  await act(async () => {});
+  expect(restoreRecordBody).toHaveBeenCalledWith("table", "record", 1, 2);
+  expect(screen.getByRole("textbox", { name: "Page" })).toHaveValue("older");
 });

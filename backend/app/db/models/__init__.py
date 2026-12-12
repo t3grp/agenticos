@@ -175,6 +175,7 @@ from app.db.models.system_agent_profile import SystemAgentProfile
 from app.db.models.virtual_table import (
     VirtualTable,
     VirtualTableBodyAttachment,
+    VirtualTableBodyHistory,
     VirtualTableMedia,
     VirtualTableOutbox,
     VirtualTableReceipt,
@@ -519,6 +520,7 @@ __all__ = [
     "SystemAgentProfile",
     "VirtualTable",
     "VirtualTableBodyAttachment",
+    "VirtualTableBodyHistory",
     "VirtualTableMedia",
     "VirtualTableOutbox",
     "VirtualTableReceipt",

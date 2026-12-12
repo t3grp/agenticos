@@ -11,10 +11,14 @@ import {
   discardRecordBodyAttachment,
   discardRecordBodyImage,
   getRecordBody,
+  getRecordBodyHistoryEntry,
+  listRecordBodyHistory,
+  restoreRecordBody,
   updateRecordBody,
   uploadRecordBodyAttachment,
   uploadRecordBodyImage,
 } from "@/lib/tables-api";
+import type { RecordBodyHistoryEntry } from "@/types/tables";
 import { MarkdownCellEditor } from "./markdown-cell-editor";
 
 /**
@@ -46,6 +50,8 @@ export function RecordBodySection({
   const [conflicted, setConflicted] = useState(false);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [history, setHistory] = useState<RecordBodyHistoryEntry[] | null>(null);
+  const [preview, setPreview] = useState<{ revision: number; text: string } | null>(null);
   // Writes queue behind each other so a blur commit and a paste-image commit
   // cannot race on the same expected revision.
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -147,6 +153,63 @@ export function RecordBodySection({
     setFailed(false);
   }, [tableId, recordId, tErrors]);
 
+  const toggleHistory = useCallback(async () => {
+    if (history !== null) {
+      setHistory(null);
+      setPreview(null);
+      return;
+    }
+    try {
+      const list = await listRecordBodyHistory(tableId, recordId);
+      setHistory(list.entries);
+    } catch (error) {
+      toast.error(getErrorMessage(error, tErrors));
+    }
+  }, [history, tableId, recordId, tErrors]);
+
+  const showPreview = useCallback(
+    async (bodyRevision: number) => {
+      try {
+        const entry = await getRecordBodyHistoryEntry(tableId, recordId, bodyRevision);
+        setPreview({ revision: entry.body_revision, text: entry.body_markdown });
+      } catch (error) {
+        toast.error(getErrorMessage(error, tErrors));
+      }
+    },
+    [tableId, recordId, tErrors],
+  );
+
+  const restore = useCallback(
+    async (bodyRevision: number) => {
+      try {
+        const body = await restoreRecordBody(
+          tableId,
+          recordId,
+          bodyRevision,
+          state.current.revision,
+        );
+        setDraft(body.body_markdown);
+        setSaved(body.body_markdown);
+        setRevision(body.body_revision);
+        state.current = {
+          ...state.current,
+          draft: body.body_markdown,
+          saved: body.body_markdown,
+          revision: body.body_revision,
+          conflicted: false,
+          failed: false,
+        };
+        setHistory(null);
+        setPreview(null);
+        toast.success(t("bodyHistoryRestored"));
+      } catch (error) {
+        if (isRevisionConflict(error)) setConflicted(true);
+        else toast.error(getErrorMessage(error, tErrors));
+      }
+    },
+    [tableId, recordId, t, tErrors],
+  );
+
   const disabled = !canEdit || !writable;
   const dirty = draft !== null && draft !== saved;
 
@@ -171,7 +234,61 @@ export function RecordBodySection({
   );
   return (
     <div className="space-y-2 border-t pt-6">
-      <Label htmlFor={`record-body-${recordId}`}>{t("body")}</Label>
+      <div className="flex items-center justify-between">
+        <Label htmlFor={`record-body-${recordId}`}>{t("body")}</Label>
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="h-auto p-0 text-xs"
+          onClick={() => void toggleHistory()}
+        >
+          {history !== null ? t("bodyHistoryClose") : t("bodyHistory")}
+        </Button>
+      </div>
+      {history !== null && (
+        <div className="space-y-1.5 rounded-md border p-2">
+          {history.length === 0 ? (
+            <p className="text-muted-foreground text-xs">{t("bodyHistoryEmpty")}</p>
+          ) : (
+            history.map((entry) => (
+              <div key={entry.body_revision} className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 text-xs"
+                    onClick={() => void showPreview(entry.body_revision)}
+                  >
+                    {t("bodyHistoryRevision", { revision: entry.body_revision })}
+                  </Button>
+                  <span className="text-muted-foreground text-xs">
+                    {new Date(entry.created_at).toLocaleString()}
+                  </span>
+                </div>
+                {preview?.revision === entry.body_revision && (
+                  <>
+                    <pre className="max-h-48 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap">
+                      {preview.text}
+                    </pre>
+                    {!disabled && !dirty && !conflicted && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void restore(entry.body_revision)}
+                      >
+                        {t("bodyHistoryRestore")}
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
       {draft === null ? (
         <p className="text-muted-foreground text-sm">{t("bodyLoading")}</p>
       ) : (
