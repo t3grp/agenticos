@@ -33676,6 +33676,15 @@
     "externalUrls": "External URLs",
     "findings": "Findings",
     "listings": "Listings",
-    "state": "State"
+    "state": "State",
+    "update": "Update",
+    "updateAvailable": "Update {from} to {to}",
+    "applyUpdate": "Apply update",
+    "edited": "Edited by you",
+    "keepMine": "Keep mine",
+    "takeNew": "Take new",
+    "confirmDestructive": "Confirm destructive schema changes",
+    "updated": "Updated",
+    "kept": "Kept"
   }
 }

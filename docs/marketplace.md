@@ -25,3 +25,12 @@ choose an app, name the package and version, preview the disclosure scan,
 attest the package contains no client data, then publish. Versions are
 immutable; a fix is a new version. The catalog shows the latest listed
 version of each package.
+
+## Updates
+
+When a newer listed version exists, the package shows an update badge.
+Review shows the per-resource diff and any new requirements. Resources
+you edited keep your copy unless you choose the new one. Additive table
+columns apply directly; removed or retyped columns need explicit
+confirmation and never delete your rows. Sample rows are never
+re-applied, and resources removed from the package are kept.
