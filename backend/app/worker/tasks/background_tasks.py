@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.core.config import settings
 from app.db.session import get_db_context
+from app.repositories import agent_trigger as agent_trigger_repo
 from app.repositories import background_job as background_job_repo
 
 logger = logging.getLogger(__name__)
@@ -31,4 +32,30 @@ async def sweep_background_jobs() -> int:
             break
     if removed:
         logger.info("background_jobs_swept", extra={"removed": removed})
+    return removed
+
+
+async def sweep_webhook_receipts() -> int:
+    """Forget signed-delivery receipts past `TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS`.
+
+    One row is kept per signed agent-trigger delivery, so without this the
+    table grows for a trigger's whole life. The retention window doubles as
+    the replay window: several providers sign without a timestamp, so a
+    captured delivery replayed after its receipt is swept fires again.
+    Answers how many went.
+    """
+    cutoff = datetime.now(UTC) - timedelta(
+        days=settings.TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS
+    )
+    removed = 0
+    while True:
+        async with get_db_context() as db:
+            batch = await agent_trigger_repo.delete_webhook_receipts_before(
+                db, cutoff=cutoff, limit=_BATCH
+            )
+        removed += batch
+        if batch < _BATCH:
+            break
+    if removed:
+        logger.info("webhook_receipts_swept", extra={"removed": removed})
     return removed

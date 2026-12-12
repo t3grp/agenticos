@@ -80,6 +80,30 @@ async def claim_webhook_delivery(
     return receipt_id is not None
 
 
+async def delete_webhook_receipts_before(
+    db: AsyncSession, *, cutoff: datetime, limit: int
+) -> int:
+    """Forget receipts claimed before `cutoff`, at most `limit` per call. Answers how many.
+
+    A receipt is the only thing stopping a replay of its signed delivery, so
+    the cutoff is the deployment's replay window
+    (`TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS`), not housekeeping taste.
+    """
+    doomed = (
+        select(AgentTriggerWebhookReceipt.id)
+        .where(AgentTriggerWebhookReceipt.created_at < cutoff)
+        .limit(limit)
+        .scalar_subquery()
+    )
+    rows = await db.execute(
+        sql_delete(AgentTriggerWebhookReceipt)
+        .where(AgentTriggerWebhookReceipt.id.in_(doomed))
+        .returning(AgentTriggerWebhookReceipt.id)
+    )
+    await db.flush()
+    return len(rows.all())
+
+
 async def release_webhook_delivery(
     db: AsyncSession, *, trigger_id: UUID, signed_digest: str
 ) -> None:
