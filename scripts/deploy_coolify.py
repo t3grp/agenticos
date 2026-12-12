@@ -125,8 +125,16 @@ class Coolify:
         finally:
             try:
                 self.call("DELETE", f"/services/{self.uuid}/scheduled-tasks/{task_uuid}")
+                tasks = self.call("GET", f"/services/{self.uuid}/scheduled-tasks")
+                if not isinstance(tasks, list) or any(
+                    not isinstance(task, dict) or not isinstance(task.get("uuid"), str)
+                    for task in tasks
+                ):
+                    raise fail(f"could not verify deletion of scheduled task {name}")
+                if any(task["uuid"] == task_uuid for task in tasks):
+                    raise fail(f"scheduled task {name} still exists after deletion")
             except SystemExit:
-                log(f"WARNING: could not delete scheduled task {name}; delete it manually")
+                raise fail(f"scheduled task {name} cleanup failed; remove it manually") from None
 
 
 def rewrite_compose(compose: str, tag: str) -> tuple[str, list[str]]:

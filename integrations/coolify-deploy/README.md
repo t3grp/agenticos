@@ -40,7 +40,9 @@ Repository variables:
 - `AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_CONTAINER`
 
 The `staging-deploy` and `production-deploy` GitHub environments
-scope secrets. Production also requires a manual workflow dispatch.
+scope secrets. Create `production-deploy` and configure required reviewers
+before the first production dispatch. Production also requires a manual
+workflow dispatch.
 Actions secrets deviate from
 the build-agent guide's private mode-600 token-file rule for manual
 deploys; that deviation is intentional for automation and recorded in
