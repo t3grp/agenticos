@@ -62,6 +62,7 @@ const PURPOSE: Record<SandboxConnectionKind, string> = {
   e2b: "e2b",
   opensandbox: "opensandbox",
   boxd: "boxd",
+  boat: "boat",
 };
 
 const SUGGESTED_NAME: Record<SandboxConnectionKind, string> = {
@@ -70,6 +71,7 @@ const SUGGESTED_NAME: Record<SandboxConnectionKind, string> = {
   e2b: "secretNameE2b",
   opensandbox: "secretNameOpenSandbox",
   boxd: "secretNameBoxd",
+  boat: "secretNameBoat",
 };
 
 interface FormState {
@@ -352,7 +354,10 @@ export function ConnectionDialog({ editing, onOpenChange, onSubmit }: Connection
                     kind: kind as SandboxConnectionKind,
                     secretId: null,
                     defaultRuntime:
-                      kind === "opensandbox" || form.kind === "opensandbox"
+                      kind === "opensandbox" ||
+                      form.kind === "opensandbox" ||
+                      kind === "boat" ||
+                      form.kind === "boat"
                         ? ""
                         : form.defaultRuntime,
                     secureAccess: false,
@@ -391,6 +396,12 @@ export function ConnectionDialog({ editing, onOpenChange, onSubmit }: Connection
                     <span className="flex items-center gap-2">
                       <ConnectionKindIcon kind="boxd" />
                       {t("kindBoxd")}
+                    </span>
+                  </SelectItem>
+                  <SelectItem value="boat">
+                    <span className="flex items-center gap-2">
+                      <ConnectionKindIcon kind="boat" />
+                      {t("kindBoat")}
                     </span>
                   </SelectItem>
                 </SelectContent>
@@ -465,7 +476,9 @@ export function ConnectionDialog({ editing, onOpenChange, onSubmit }: Connection
                     ? t("openSandboxKeyHint")
                     : form.kind === "boxd"
                       ? t("boxdKeyHint")
-                      : t("daytonaKeyHint")}
+                      : form.kind === "boat"
+                        ? t("boatKeyHint")
+                        : t("daytonaKeyHint")}
             </p>
             {/* The token is not something to go and find: `make sandbox-token`
                 generated it into `backend/.env`, and that is the file the service
@@ -560,7 +573,9 @@ export function ConnectionDialog({ editing, onOpenChange, onSubmit }: Connection
                   ? t("e2bTemplateWhat")
                   : form.kind === "boxd"
                     ? t("boxdSnapshotWhat")
-                    : t("daytonaSnapshotImageWhat")}
+                    : form.kind === "boat"
+                      ? t("boatMachineTypeWhat")
+                      : t("daytonaSnapshotImageWhat")}
               </p>
             </div>
           )}

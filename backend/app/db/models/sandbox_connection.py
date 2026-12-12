@@ -59,14 +59,14 @@ class SandboxConnection(Base, TimestampMixin):
     """What an operator calls this host. Shown wherever an agent picks one."""
 
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    """`docker` for a `sandboxd` service, `daytona`, `e2b` or `boxd` for the cloud, or `opensandbox` for an independently operated server.
+    """`docker` for a `sandboxd` service, `daytona`, `e2b`, `boxd` or `boat` for the cloud, or `opensandbox` for an independently operated server.
 
     The *kind* decides what `base_url` and the credential mean, which is why an
     agent spec does not carry it: naming the connection is naming the kind.
     """
 
     base_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    """Where the service answers. Null for Daytona, which has one address of its own."""
+    """Where the service answers. Null for Daytona and boat, which have one address of their own."""
 
     secret_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),

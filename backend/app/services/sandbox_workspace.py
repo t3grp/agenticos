@@ -65,6 +65,7 @@ from pydantic_ai_backends.workspaces import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.capabilities.sandbox import SandboxConfig
+from app.agents.capabilities.sandbox._boat import BoatBackend, BoatWorkspace
 from app.agents.capabilities.sandbox._boxd import BoxdWorkspace, OrgBoxdBackend
 from app.agents.capabilities.sandbox._capped import CappedStateBackend, document_size
 from app.agents.capabilities.sandbox._e2b import E2BWorkspace
@@ -115,7 +116,12 @@ from app.services.skill_workspace import LEGACY_SKILLS_ROOT, RESERVED_SKILL_PREF
 from app.services.workspace_archive import stream_zip, zip_folder, zip_members
 
 ServiceSandbox = (
-    SandboxdWorkspace | DaytonaWorkspace | E2BWorkspace | OpenSandboxWorkspace | BoxdWorkspace
+    SandboxdWorkspace
+    | DaytonaWorkspace
+    | E2BWorkspace
+    | OpenSandboxWorkspace
+    | BoxdWorkspace
+    | BoatWorkspace
 )
 """What supplies a connection's sandboxes, on its explicitly resolved account."""
 
@@ -589,7 +595,9 @@ def _keyed_runtime(config: SandboxConfig, resolved: ResolvedConnection) -> str |
     A boxd runtime names a snapshot, not an alias from that catalog, so it is
     keyed exactly: a snapshot called `workbench` is not boxd's default image.
     """
-    if resolved.kind == "daytona":
+    if resolved.kind in ("daytona", "boat"):
+        # A boat runtime names a machine size, not an image: the same
+        # sandbox resumed on another size keeps its files.
         return None
     runtime = config.runtime or resolved.row.default_runtime
     if resolved.kind == "boxd":
@@ -637,7 +645,7 @@ def _owned_transport(backend: WorkspaceBackend) -> Callable[[], Awaitable[None]]
     survives the call; only this process's connection to it is closed, which a
     backend that keeps one open per workspace otherwise leaks every turn.
     """
-    if isinstance(backend, OrgOpenSandboxBackend | OrgBoxdBackend):
+    if isinstance(backend, OrgOpenSandboxBackend | OrgBoxdBackend | BoatBackend):
         return backend.aclose
     return None
 
@@ -1344,6 +1352,15 @@ class SandboxWorkspaceService:
             return BoxdWorkspace(
                 api_key=SecretStr(resolved.token), snapshot=runtime or resolved.row.default_runtime
             )
+        if resolved.kind == "boat":
+            # The runtime is the machine type: a sandbox starts on it, or on
+            # boat's default size when neither agent nor connection names one.
+            # The key is the connection's, from the vault; there is no
+            # deployment-wide boat credential to fall back to.
+            return BoatWorkspace(
+                api_key=SecretStr(resolved.token),
+                machine_type=runtime or resolved.row.default_runtime,
+            )
         if resolved.kind == "daytona":
             from daytona import DaytonaConfig
 
@@ -1946,7 +1963,7 @@ class SandboxWorkspaceService:
         the tool or the staging that hit it, and the turn after it should not hit
         it again.
 
-        OpenSandbox and boxd are the exception: a known ref is retained even after
+        OpenSandbox, boxd and boat are the exception: a known ref is retained even after
         a loss, so only an explicit reset can replace its files with an empty
         workspace. A boxd machine keeps its disk until it is deleted, and one
         found stopped is started again by the next attach.
@@ -1976,7 +1993,7 @@ class SandboxWorkspaceService:
                 await self._discard_lost_sandbox(
                     workspace.sandbox, row.session_id or workspace.scope_key
                 )
-            if isinstance(workspace.sandbox, OpenSandboxWorkspace | BoxdWorkspace):
+            if isinstance(workspace.sandbox, OpenSandboxWorkspace | BoxdWorkspace | BoatWorkspace):
                 # A missing or unreachable remote workspace must not become a
                 # fresh empty directory on the next turn. Also retain a ref the
                 # harness recovered after an ambiguous create response.

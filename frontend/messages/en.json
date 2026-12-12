@@ -11367,7 +11367,11 @@
       "kindBoxd": "boxd - isolated machines on your account",
       "boxdKeyHint": "An API key for your boxd organization. Machines run, and are billed, in that organization.",
       "boxdSnapshotWhat": "A boxd snapshot name; empty starts from boxd's default image.",
-      "secretNameBoxd": "boxd API key"
+      "secretNameBoxd": "boxd API key",
+      "kindBoat": "boat.dev - sandboxes on your account",
+      "boatKeyHint": "An API key for your boat.dev account. Sandboxes run, and are billed, on that account, with none of its secrets inside them.",
+      "boatMachineTypeWhat": "A boat machine type - small, default, large or xlarge; empty takes boat's default size.",
+      "secretNameBoat": "boat.dev API key"
     },
     "daytonaSnapshotImageWhat": "A Daytona snapshot or image. What it allows is an account setting on their side, so there is no list to offer.",
     "default": "Default",

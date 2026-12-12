@@ -19,7 +19,7 @@ class SandboxConnectionCreate(BaseSchema):
     """Register a place an organization's sandboxes run."""
 
     name: str = Field(min_length=1, max_length=128, description="What operators call this host")
-    kind: Literal["docker", "daytona", "e2b", "opensandbox", "boxd"] = Field(
+    kind: Literal["docker", "daytona", "e2b", "opensandbox", "boxd", "boat"] = Field(
         description=(
             "docker: a sandboxd service on a host you run. "
             "daytona: cloud sandboxes on this organization's own Daytona account. "
@@ -27,7 +27,9 @@ class SandboxConnectionCreate(BaseSchema):
             "default runtime names an E2B template, and `desktop` is the one "
             "computer use drives. opensandbox: your server, vault key and sandbox image. "
             "boxd: isolated machines on this organization's own boxd account; the "
-            "default runtime names a boxd snapshot to start from."
+            "default runtime names a boxd snapshot to start from. "
+            "boat: sandboxes on this organization's own boat.dev account; the "
+            "default runtime names a boat machine type."
         )
     )
     base_url: ServiceAddress | None = Field(
@@ -45,7 +47,7 @@ class SandboxConnectionCreate(BaseSchema):
     default_runtime: str | None = Field(
         default=None,
         max_length=512,
-        description="Runtime alias, E2B template, OpenSandbox image or boxd snapshot an agent gets by default",
+        description="Runtime alias, E2B template, OpenSandbox image, boxd snapshot or boat machine type an agent gets by default",
     )
     secure_access: bool = Field(
         default=False,
@@ -61,7 +63,7 @@ class SandboxConnectionUpdate(BaseSchema):
     """Change one. Every field optional; unset means unchanged."""
 
     name: str | None = Field(default=None, min_length=1, max_length=128)
-    kind: Literal["docker", "daytona", "e2b", "opensandbox", "boxd"] | None = None
+    kind: Literal["docker", "daytona", "e2b", "opensandbox", "boxd", "boat"] | None = None
     base_url: ServiceAddress | None = Field(default=None, max_length=512)
     secret_id: UUID | None = None
     default_runtime: str | None = Field(default=None, max_length=512)
@@ -288,7 +290,7 @@ class SandboxSessionList(BaseSchema):
     """
 
     sessions: list[SandboxSessionRead] = Field(default_factory=list)
-    kind: Literal["docker", "daytona", "e2b", "opensandbox", "boxd"] = Field(
+    kind: Literal["docker", "daytona", "e2b", "opensandbox", "boxd", "boat"] = Field(
         description="Which sort of host answered, so an empty daytona listing is told apart from an idle docker one",
     )
     limit: int | None = None

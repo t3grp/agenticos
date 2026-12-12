@@ -16,7 +16,13 @@
 import { apiClient } from "./api-client";
 
 /** What a sandbox connection points at. */
-export type SandboxConnectionKind = "docker" | "daytona" | "e2b" | "opensandbox" | "boxd";
+export type SandboxConnectionKind =
+  | "docker"
+  | "daytona"
+  | "e2b"
+  | "opensandbox"
+  | "boxd"
+  | "boat";
 
 export interface SandboxConnectionRecord {
   id: string;

@@ -74,7 +74,7 @@ from app.services.sandbox_runtimes import CATALOG
 
 logger = logging.getLogger(__name__)
 
-CONNECTION_KINDS = ("docker", "daytona", "e2b", "opensandbox", "boxd")
+CONNECTION_KINDS = ("docker", "daytona", "e2b", "opensandbox", "boxd", "boat")
 
 LOCAL_SERVICE_URLS = ("http://sandboxd:8080", "http://localhost:8080")
 """Where this project's own compose file puts a sandbox service.
@@ -252,7 +252,7 @@ class SandboxConnectionService:
             )
         changes = writable(data, over=SandboxConnection)
         kind = changes.get("kind", row.kind)
-        if kind != row.kind and "boxd" in {kind, row.kind}:
+        if kind != row.kind and {"boxd", "boat"} & {kind, row.kind}:
             await self._refuse_switching_with_sandboxes(row)
 
         if changes.get("secret_id") is not None:
@@ -364,11 +364,11 @@ class SandboxConnectionService:
         await notifications.security_event(entry, recipients=audience)
 
     async def _refuse_switching_with_sandboxes(self, row: SandboxConnection) -> None:
-        """Refuse moving a connection to or from boxd once it has opened sandboxes.
+        """Refuse moving a connection to or from boxd or boat once it has sandboxes.
 
         A workspace records the connection and the provider's own id for its
-        sandbox, not which provider that was. A boxd workspace attaches by the
-        machine id it recorded and keeps that id after a loss, so an id from
+        sandbox, not which provider that was. A boxd or boat workspace attaches
+        by the id it recorded and keeps that id after a loss, so an id from
         another provider would fail on every turn, and a purge would send one
         provider's id to the other and leave the sandbox standing. A new
         connection starts clean.
@@ -787,7 +787,22 @@ class SandboxConnectionService:
             raise refused_field(
                 "secure_access", "Secure Access is supported only by OpenSandbox connections"
             )
-        if kind == "opensandbox":
+        if kind == "boat":
+            if base_url:
+                raise refused_field(
+                    "base_url",
+                    "A boat connection has no address of its own; boat answers at its "
+                    "own API address, and the vault key selects the account",
+                )
+            from app.agents.capabilities.sandbox._boat import MACHINE_TYPES
+
+            if default_runtime is not None and default_runtime not in MACHINE_TYPES:
+                raise refused_field(
+                    "default_runtime",
+                    "A boat connection's runtime names a machine type: "
+                    + ", ".join(MACHINE_TYPES),
+                )
+        elif kind == "opensandbox":
             if (
                 not default_runtime
                 or not default_runtime.strip()

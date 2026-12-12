@@ -21,6 +21,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **boat.dev sandbox connections.** A sandbox connection of kind `boat` runs
+  each workspace in its own boat.dev sandbox on the organization's own boat
+  account, on the connection's vault key and with none of the account's
+  secrets inside it. The connection's default runtime names a boat machine
+  type. See [The sandbox](docs/sandbox.md#beyond-sandboxd).
+
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent
   and page, with model, connection and secret needs declared rather than
