@@ -1017,6 +1017,7 @@ are only for a container-backed one.
 | --- | --- | --- |
 | `SANDBOX_STATE_MAX_BYTES` | 32 MiB | Per **stored** workspace. Past it a write is refused with a message the model reads |
 | `SANDBOX_INLINE_IMAGE_MAX_BYTES` | 5 MiB | Above this an attached image is written to the workspace and not also sent inline |
+| `SANDBOX_LOCAL_AUTOPROVISION_ORGS` | empty (every organization) | Comma-separated organization ids or slugs that may be given this deployment's own sandbox automatically. Naming organizations scopes the auto-created “This deployment's sandbox” connection — and the copy of `SANDBOXD_TOKEN` stored in that organization's vault — to them; any other organization gets neither and registers a sandbox of its own instead. It does not remove a connection or vault entry an organization already has. Read at startup, so changing it takes a restart |
 
 **The percentage in the chat is two different ceilings, and it says which.** A
 stored workspace fills up against `SANDBOX_STATE_MAX_BYTES` above — bytes, and
@@ -1059,6 +1060,17 @@ reading is friction with nothing behind it.
 It is **never** used to reach a host — resolving a connection unseals the vault entry
 that connection names, and that stays the only path. So a deployment that leaves it
 unset loses one button and nothing else, and pastes the token instead.
+
+**Which organizations get it automatically is the operator's choice.**
+`SANDBOX_LOCAL_AUTOPROVISION_ORGS` is a comma-separated list of organization ids or
+slugs. Empty — the default — keeps the behaviour above for every organization. Naming
+organizations scopes it to them: an organization not named gets no auto-created
+“This deployment's sandbox” connection, no copy of the token in its vault, and no
+offer of the token in the connection form, so its agents are refused with the usual
+sentence saying how to register a sandbox of its own. It does not remove a connection
+or vault entry an organization already has — delete those to revoke one — and it does
+not stop an organization registering its own sandbox with its own credential. The
+setting is read at startup, so changing it takes a restart.
 
 The same form asks whether a service is already answering, rather than making an
 operator know that a `make dev` sandbox service lives at `http://sandboxd:8080`.

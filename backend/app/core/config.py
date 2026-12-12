@@ -1265,6 +1265,20 @@ class Settings(BaseSettings):
     # nothing else.
     SANDBOXD_TOKEN: str = ""
 
+    # Which organizations may be given that token automatically, as a
+    # comma-separated list of organization ids or slugs
+    # (`SANDBOX_LOCAL_AUTOPROVISION_ORGS=acme,3f2b...`). Empty - the default -
+    # is every organization, as before: the first agent that needs a sandbox
+    # registers "This deployment's sandbox" and copies the token into that
+    # organization's vault. Naming organizations scopes that convenience to
+    # them: any other organization gets no auto-created connection and no
+    # vault copy of the token, and its agents are refused with the usual
+    # sentence saying how to register a sandbox of its own. It does not remove
+    # a connection or vault entry an organization already has, and it does not
+    # stop an organization registering its own sandbox with its own credential.
+    # Read at startup, like every setting here, so changing it takes a restart.
+    SANDBOX_LOCAL_AUTOPROVISION_ORGS: str = ""
+
     # How much of an agent's `state` workspace the platform will store, per
     # workspace. It lives in a JSONB column, so this is a real ceiling on a real
     # row rather than a policy: past it, writes are refused with a message the

@@ -168,6 +168,14 @@ Otherwise the agent starts on the stored `state` workspace: files without a shel
 which needs nothing, so a new agent publishes on a deployment with no sandbox
 service.
 
+An operator can scope that automatic setup to named organizations with
+`SANDBOX_LOCAL_AUTOPROVISION_ORGS` in `backend/.env`: a comma-separated list of
+organization ids or slugs. Empty, the default, is every organization. An organization
+not named gets no auto-created connection and no copy of the deployment's sandbox
+token in its vault, so it registers a sandbox of its own or its agents start on
+`state`; a connection or vault entry it already has is left alone. The setting is
+read at startup, so changing it takes a restart.
+
 The capability catalog the Builder starts from and a template install both ask
 this per organization, and the answer is kept for a minute. A `sandboxd` that
 should answer and does not is logged as `sandbox_service_not_answering`, and the
