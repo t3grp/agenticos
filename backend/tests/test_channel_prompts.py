@@ -746,7 +746,7 @@ class TestTheApprovalReadsAsARequest:
         assert call_action("notion_notion-search") == "search in Notion"
 
     def test_the_platform_server_is_named_as_the_product_is(self):
-        assert call_action("agenticos_create_routine") == "create routine in AgenticOS"
+        assert call_action("agenticos_create_routine") == "create routine in T3OS"
 
     def test_the_platform_server_takes_the_name_it_is_given(self):
         assert (

@@ -102,7 +102,7 @@ def setup_for(provider: Provider, *, write: bool = False) -> IntegrationSetup:
         result.enable_apis_command = "gcloud services enable gmail.googleapis.com calendar-json.googleapis.com drive.googleapis.com docs.googleapis.com sheets.googleapis.com slides.googleapis.com"
     if provider == "slack":
         manifest = {
-            "display_information": {"name": "AgenticOS"},
+            "display_information": {"name": "T3OS"},
             "oauth_config": {
                 "redirect_urls": [redirect],
                 "scopes": {

@@ -1012,7 +1012,7 @@ it("routes workflows through MCP while keeping stored workflow bindings editable
   expect(screen.queryByRole("button", { name: "Tables" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "More information" }));
   expect(
-    screen.getByText(/Workflows and Tables are tools in the AgenticOS MCP server/),
+    screen.getByText(/Workflows and Tables are tools in the T3OS MCP server/),
   ).toBeVisible();
 });
 

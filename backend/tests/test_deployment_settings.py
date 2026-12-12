@@ -29,7 +29,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import background
-from app.core.config import Settings, settings
+from app.core.config import PRODUCT_NAME, Settings, settings
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.db.models.deployment_settings import DeploymentSettings
 from app.repositories import deployment_settings_repo
@@ -718,7 +718,8 @@ class TestTheTwoBuiltInsAgree:
         match = re.search(r'export const APP_NAME = "([^"]+)"', constants)
 
         assert match is not None, "APP_NAME is no longer a literal in frontend constants.ts"
-        assert match.group(1) == Settings.model_fields["PROJECT_NAME"].default
+        assert match.group(1) == Settings.model_fields["PROJECT_NAME"].default == "T3OS"
+        assert PRODUCT_NAME == "T3OS"
 
 
 class TestWhatTheSchemaRefuses:

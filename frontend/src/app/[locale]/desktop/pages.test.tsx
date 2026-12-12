@@ -24,7 +24,7 @@ describe.each([
 ] as [string, () => ReactElement, string][])("%s", (_path, Page, content) => {
   it("is one screen saying it opens in the desktop app, in a browser", () => {
     render(<Page />);
-    expect(screen.getAllByText("This opens in the AgenticOS desktop app.")).toHaveLength(1);
+    expect(screen.getAllByText("This opens in the T3OS desktop app.")).toHaveLength(1);
     expect(screen.queryByText(content)).toBeNull();
   });
 

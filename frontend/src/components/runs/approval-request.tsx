@@ -37,7 +37,7 @@ export function ToolMark({ toolName, className }: { toolName: string; className?
     "bg-muted/35 border-border/70 flex size-8 shrink-0 items-center justify-center rounded-lg border",
     className,
   );
-  if (service !== null && service !== "AgenticOS") {
+  if (service !== null && service !== "T3OS") {
     const logo = serviceLogo(service);
     return (
       <span className={tile} aria-hidden>

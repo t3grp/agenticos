@@ -242,7 +242,7 @@ describe("OnboardingTour", () => {
     servePermissions(OWNER);
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
     render(<OnboardingTour />, { wrapper });
-    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to T3OS"));
     expect(shownStep().popover?.progressText).toBe(`Step 1 of ${OWNER_LAUNCH}`);
   });
 
@@ -250,7 +250,7 @@ describe("OnboardingTour", () => {
     servePermissions(OWNER);
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
     render(<OnboardingTour />, { wrapper });
-    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to T3OS"));
 
     const description = document.createElement("div");
     shownStep().popover?.onPopoverRender?.({ description } as never, {} as never);
@@ -270,7 +270,7 @@ describe("OnboardingTour", () => {
     useAuthStore.setState({ user: user({ job_title: "Finance" }) });
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
     render(<OnboardingTour />, { wrapper });
-    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to T3OS"));
 
     const description = document.createElement("div");
     shownStep().popover?.onPopoverRender?.({ description } as never, {} as never);
@@ -294,7 +294,7 @@ describe("OnboardingTour", () => {
     vi.mocked(apiClient.patch).mockRejectedValue(new Error("offline"));
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
     render(<OnboardingTour />, { wrapper });
-    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to T3OS"));
 
     const description = document.createElement("div");
     shownStep().popover?.onPopoverRender?.({ description } as never, {} as never);
@@ -312,7 +312,7 @@ describe("OnboardingTour", () => {
     servePermissions(OWNER);
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
     render(<OnboardingTour />, { wrapper });
-    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to T3OS"));
 
     act(() => shownStep().popover?.onNextClick?.(undefined, {} as DriveStep, {} as never));
     await waitFor(() => expect(shownStep().popover?.title).toBe("Pick the period"));
@@ -333,7 +333,7 @@ describe("OnboardingTour", () => {
     vi.mocked(apiClient.patch).mockResolvedValue(user({ onboarding_completed_at: "2026-02-02" }));
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
     render(<OnboardingTour />, { wrapper });
-    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to T3OS"));
 
     act(() => shownStep().popover?.onCloseClick?.(undefined, {} as DriveStep, {} as never));
     await waitFor(() =>
@@ -350,7 +350,7 @@ describe("OnboardingTour", () => {
     vi.mocked(apiClient.patch).mockResolvedValue(user({ onboarding_completed_at: "2026-02-02" }));
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
     render(<OnboardingTour />, { wrapper });
-    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to T3OS"));
 
     act(() => shownStep().popover?.onCloseClick?.(undefined, {} as DriveStep, {} as never));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(ROUTES.DASHBOARD));
@@ -377,7 +377,7 @@ describe("OnboardingTour", () => {
     vi.mocked(apiClient.patch).mockResolvedValue(user({ onboarding_completed_at: "2026-02-02" }));
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
     render(<OnboardingTour />, { wrapper });
-    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to T3OS"));
 
     act(() => shownStep().popover?.onCloseClick?.(undefined, {} as DriveStep, {} as never));
     expect(toast.info).toHaveBeenCalledWith(
@@ -902,7 +902,7 @@ describe("OnboardingTour's light", () => {
     servePermissions(OWNER);
     if (!useOnboardingStore.getState().isOpen) useOnboardingStore.getState().openTour();
     render(<OnboardingTour />, { wrapper });
-    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to T3OS"));
     expect(light.focus).toHaveBeenLastCalledWith(null);
   });
 
@@ -954,7 +954,7 @@ describe("OnboardingTour's light", () => {
       </StrictMode>,
     );
 
-    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to AgenticOS"));
+    await waitFor(() => expect(shownStep().popover?.title).toBe("Welcome to T3OS"));
     const lit = made.filter((instance) => instance.focus.mock.calls.length > 0).at(-1);
     expect(lit?.dead).toBe(false);
   });

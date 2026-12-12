@@ -93,7 +93,7 @@ self.addEventListener("push", (event) => {
     return;
   }
   event.waitUntil(
-    self.registration.showNotification(message.title || "AgenticOS", {
+    self.registration.showNotification(message.title || "T3OS", {
       body: message.body || "",
       tag: message.tag,
       icon: "/icon",

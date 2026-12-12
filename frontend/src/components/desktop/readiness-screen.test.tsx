@@ -41,7 +41,7 @@ beforeEach(() => {
 it("is one screen saying it opens in the desktop app, in a browser", () => {
   env.desktop = false;
   mount();
-  expect(screen.getByText("This opens in the AgenticOS desktop app.")).toBeVisible();
+  expect(screen.getByText("This opens in the T3OS desktop app.")).toBeVisible();
   expect(screen.queryByText("Permissions stay visible")).toBeNull();
   expect(screen.queryByRole("button", { name: "Get started" })).toBeNull();
 });

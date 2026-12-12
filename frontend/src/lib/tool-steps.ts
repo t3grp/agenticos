@@ -116,7 +116,7 @@ export interface McpCall {
 export function mcpCall(toolName: string, servers: readonly McpServerRef[]): McpCall | null {
   if (toolName.startsWith("agenticos_") && toolName.length > "agenticos_".length) {
     return {
-      server: "AgenticOS",
+      server: "T3OS",
       action: toolName.slice("agenticos_".length),
       prefix: "agenticos",
       domain: null,
@@ -202,7 +202,7 @@ export function toolStep(
     // already have an object mark and the agent's context, so their verb leads.
     return {
       label:
-        fromMcp.server === "AgenticOS"
+        fromMcp.server === "T3OS"
           ? sentence(fromMcp.action)
           : `${serverLabel(fromMcp.server)} · ${sentence(actionOf(fromMcp.action, fromMcp.prefix))}`,
       detail: mcpSubject(args),
