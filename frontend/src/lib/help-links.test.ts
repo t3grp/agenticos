@@ -4,8 +4,8 @@ import { DOCS_URL, LEARN_URL, reportProblemUrl } from "./help-links";
 
 describe("help links", () => {
   it("points at the published docs site and its Learn track", () => {
-    expect(DOCS_URL).toBe("https://vstorm-co.github.io/agenticos/");
-    expect(LEARN_URL).toBe("https://vstorm-co.github.io/agenticos/learn/");
+    expect(DOCS_URL).toBe("https://os.t3.group/help/");
+    expect(LEARN_URL).toBe("https://os.t3.group/help/learn/");
   });
 
   it("opens the bug-report form with the running version filled in", () => {

@@ -266,11 +266,12 @@ def report() -> int:
     reshaped, dead, adrift_links = restructured(), dangling(), relinked()
     if not (absent or behind or moved or orphans or reshaped or dead or adrift_links):
         published, repository = len(english_pages()), len(root_pages())
-        locales = ", ".join(LOCALES)
-        print(
-            f"All {published} published pages and {repository} repository files "
-            f"are translated into {locales} and current."
+        state = (
+            f"translated into {', '.join(LOCALES)} and current"
+            if LOCALES
+            else "English-only; retained translations are not required"
         )
+        print(f"All {published} published pages and {repository} repository files are {state}.")
         return 0
 
     if absent:

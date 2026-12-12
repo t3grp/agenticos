@@ -34,6 +34,7 @@ from app.agents.capabilities import (
     load_builtins,
     register,
 )
+from app.agents.capabilities._registry import DISCOVERED_CAPABILITY_IDS
 from app.agents.capabilities.channel_tools import CHANNEL_DIRECTORY_RESOURCE
 from app.agents.capabilities.charts import Charts
 from app.agents.capabilities.clock import Clock
@@ -1309,7 +1310,13 @@ class TestToolboxArt:
     def test_every_capability_has_a_scene_and_every_scene_a_capability(self):
         """A capability with no scene shows a lone initial among the dioramas -
         `background_tools` did, unnoticed, because nothing compared the two."""
-        registered = frozenset(definition.id for definition in all_capabilities())
+        # Discovered capabilities (#217) ship no scene with this repository;
+        # they are exempt from its snapshots, here and below.
+        registered = frozenset(
+            definition.id
+            for definition in all_capabilities()
+            if definition.id not in DISCOVERED_CAPABILITY_IDS
+        )
         drawn = _capabilities_with_art()
 
         assert sorted(registered - drawn) == [], (
@@ -1336,12 +1343,18 @@ class TestFrontendToolCatalog:
 
     A name arriving from somewhere other than the registry - an MCP tool, or one a
     binding renamed - is not in scope for either direction: it has no row, falls back
-    to the generic renderer, and that is the honest answer for it.
+    to the generic renderer, and that is the honest answer for it. A discovered
+    capability's tools (`EXTRA_CAPABILITY_PACKAGES`, #217) are the same case: the
+    catalog is a snapshot of what this repository ships, so they are exempt here
+    and render generically until a fork adds its own rows.
     """
 
     def test_the_frontend_catalog_matches_the_registry_exactly(self):
         registered = frozenset(
-            tool.id for definition in all_capabilities() for tool in definition.tools
+            tool.id
+            for definition in all_capabilities()
+            if definition.id not in DISCOVERED_CAPABILITY_IDS
+            for tool in definition.tools
         )
         listed = _frontend_tool_ids()
 
@@ -1423,6 +1436,11 @@ class TestCapabilitySettingsCopy:
     def _schema_copy() -> dict[str, dict[str, dict[str, str]]]:
         copy: dict[str, dict[str, dict[str, str]]] = {}
         for definition in all_capabilities():
+            if definition.id in DISCOVERED_CAPABILITY_IDS:
+                # No catalog entry ships with this repository for a discovered
+                # capability (#217); its form reads the schema's own titles,
+                # which the title test below still requires of it.
+                continue
             schema = definition.config_json_schema()
             if schema is None:
                 continue
@@ -1468,14 +1486,24 @@ class TestConsoleCapabilityGuide:
         return catalog["capabilityGuide"]
 
     def test_every_capability_has_an_entry_and_no_entry_is_orphaned(self):
-        registered = sorted(definition.id for definition in all_capabilities())
+        # A discovered capability (#217) has no entry and shows the registry's
+        # own name and description, which the guide hook already falls back to.
+        registered = sorted(
+            definition.id
+            for definition in all_capabilities()
+            if definition.id not in DISCOVERED_CAPABILITY_IDS
+        )
 
         assert sorted(self._guide("en")) == registered
 
     def test_the_english_name_is_the_registry_name(self):
         guide = self._guide("en")
 
-        assert {d.id: d.name for d in all_capabilities()} == {
+        assert {
+            d.id: d.name
+            for d in all_capabilities()
+            if d.id not in DISCOVERED_CAPABILITY_IDS
+        } == {
             cap_id: entry["name"] for cap_id, entry in guide.items()
         }
 

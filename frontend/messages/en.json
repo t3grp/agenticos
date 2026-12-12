@@ -15561,7 +15561,14 @@
       "deleted": "Record deleted.",
       "deleteConflict": "Someone changed this record since you opened it, so it was kept. Check it and try again.",
       "added": "Added {when}",
-      "changed": "changed {when}"
+      "changed": "changed {when}",
+      "body": "Page",
+      "bodyPrompt": "Write anything here - notes, images, video, whatever belongs with this record. Type / for blocks or paste an image.",
+      "bodyLoading": "Loading page...",
+      "bodyConflict": "Someone else changed this page. Your text is still here.",
+      "bodyKeepMine": "Save my text over theirs",
+      "bodyDiscardMine": "Discard mine",
+      "bodySaveFailed": "Your page was not saved. Your text is still here - try again."
     },
     "kanban": {
       "moveTo": "Move to",

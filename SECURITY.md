@@ -23,7 +23,7 @@ We aim to acknowledge within 48h and ship a fix within 7 days for high-severity 
 The threat model, the data-flow statement (what leaves the deployment and to
 whom), what is encrypted where, and the controls matrix — each control mapped to
 the mechanism that satisfies it and the test that holds it true — live in one
-copy on the [Security](https://vstorm-co.github.io/agenticos/security/) page
+copy on the [Security](https://os.t3.group/help/security/) page
 (`docs/security.md`). This file keeps only the two things a repository's
 `SECURITY.md` is read for: how to report a vulnerability, above, and the
 production hardening checklist, below. Where personal data lives and what a

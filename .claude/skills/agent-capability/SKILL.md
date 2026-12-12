@@ -76,7 +76,9 @@ catches this — it builds every registered capability and compares the declared
 against the tools the model is actually offered.
 
 **2. A module missing from `load_builtins()`.** The capability does not exist as far
-as the Builder is concerned. Registration is an import, not a scan.
+as the Builder is concerned. Registration is an import, not a scan. A package
+outside this repository is named in `EXTRA_CAPABILITY_PACKAGES` instead — see
+below.
 
 **3. A changed `id`.** Ids are in every published spec and in clients' git
 repositories. Rename the class freely; never re-id.
@@ -99,9 +101,40 @@ has it, with the worked examples. The two things that keep being missed:
 And what stays a returned string: a result that is bad news, and a refusal. A
 retry prompt on a refusal invites the model to look for a way around it.
 
+## A capability outside this repository (#217)
+
+A fork or downstream module does not edit `load_builtins()`. The operator names
+its package in `EXTRA_CAPABILITY_PACKAGES` (a JSON list of dotted import paths,
+empty by default) and the registry imports it beside the built-ins, through the
+same `@register` in the package's `__init__.py`. The package must be importable
+by the backend — installed, or on `PYTHONPATH`. Settings-driven rather than
+entry points on purpose: the operator decides what may register, and a package
+that merely happens to be installed registers nothing.
+
+- A named package that does not import, or imports without registering, is
+  refused loudly at the first registry lookup. List a package and let the
+  registry import it; importing it first elsewhere means its ids cannot be
+  told apart from the built-ins afterwards.
+- Keep the same layout (`__init__.py` registration, `_capability.py`,
+  `_toolset.py`, `README.md`) — the layout test only walks this repository's
+  tree, so a discovered package answers to its own tests for that shape.
+- The frontend learns nothing about discovered tools: no row in
+  `frontend/src/lib/tool-catalog.ts`, no toolbox scene, no console guide entry,
+  no `capabilityConfig` copy. That is the minimal honest answer — calls render
+  with the generic renderer and a humanized name, the Builder shows the
+  registry's own name and description, and the settings form reads the
+  schema's `Field(title=..., description=...)`, which are still required. A
+  fork wanting the polished presentation adds those rows itself; the drift
+  tests exempt discovered ids (`DISCOVERED_CAPABILITY_IDS`) from the snapshots
+  of what this repository ships, while the contract tests — declared tools
+  against offered tools, tool text shape, config titles — still apply.
+- A discovered capability declaring `scopes` needs those scopes granted like
+  any other; nothing grants them automatically.
+
 ## Then
 
-- Add the module to `load_builtins()` in `_registry.py`.
+- Add the module to `load_builtins()` in `_registry.py` — or, for a package
+  outside this repository, name it in `EXTRA_CAPABILITY_PACKAGES` instead.
 - Write the `README.md`. Reasoning goes there, not in the commit message.
 - Test it — `app/agents/**` is at **100% and CI fails below it**. See the
   `backend-tests` skill.

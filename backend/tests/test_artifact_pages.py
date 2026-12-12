@@ -1467,6 +1467,11 @@ class TestTheBundledSkill:
             "templates/editorial-brief.html",
             "templates/decision-workbench.html",
             "templates/slide-deck.html",
+            "templates/react-app/artifact.json",
+            "templates/react-app/src/App.tsx",
+            "templates/react-app/src/index.css",
+            "templates/react-app/src/lib/utils.ts",
+            "templates/react-app/src/components/ui/button.tsx",
         }
 
     def test_product_studio_is_admitted_as_a_self_contained_page(self) -> None:
@@ -1493,8 +1498,10 @@ class TestTheBundledSkill:
 
     def test_every_template_uses_the_kit_or_its_own_style_and_passes_the_lint(self) -> None:
         for resource in self._skill().resources:
-            if not resource.name.startswith("templates/"):
-                continue
+            if not resource.name.startswith("templates/") or resource.name.startswith(
+                "templates/react-app/"
+            ):
+                continue  # the React project template is validated as a project, not a page
             assert "lib/agenticos-4.css" in resource.content or "<style>" in resource.content, (
                 resource.name
             )

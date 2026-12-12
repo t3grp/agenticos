@@ -13,6 +13,8 @@ import {
   deleteRecord,
   exportRecords,
   getRecord,
+  getRecordBody,
+  updateRecordBody,
   getTable,
   listSchemaVersions,
   listTables,
@@ -140,6 +142,18 @@ it("updateRecord patches named cells with the expected revision", async () => {
   expect(apiClient.patch).toHaveBeenCalledWith("/tables/t1/records/r1", {
     expected_revision: 2,
     values: { c1: "x" },
+  });
+});
+
+it("record body reads and writes its own endpoint at the body revision", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue({ record_id: "r1", body_markdown: "", body_revision: 0 });
+  await getRecordBody("t1", "r1");
+  expect(apiClient.get).toHaveBeenCalledWith("/tables/t1/records/r1/body");
+  vi.mocked(apiClient.put).mockResolvedValue({ record_id: "r1", body_markdown: "hi", body_revision: 1 });
+  await updateRecordBody("t1", "r1", { body_markdown: "hi", expected_revision: 0 });
+  expect(apiClient.put).toHaveBeenCalledWith("/tables/t1/records/r1/body", {
+    body_markdown: "hi",
+    expected_revision: 0,
   });
 });
 

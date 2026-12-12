@@ -207,3 +207,34 @@ async def test_worker_resource_limits_are_enforced_by_the_kernel(budget: str) ->
     finally:
         if process.returncode is None:
             await parsing._reap_parse_child(process)
+
+
+async def test_the_parser_child_environment_carries_no_deployment_secrets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in (
+        "SECRET_KEY",
+        "VAULT_MASTER_KEY",
+        "POSTGRES_PASSWORD",
+        "REDIS_PASSWORD",
+        "OPENAI_API_KEY",
+        "ENVIRONMENT",
+    ):
+        monkeypatch.setenv(name, "must-not-cross")
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("LANG", "en_GB.UTF-8")
+
+    env = parsing._parse_child_env(tmp_path / "document.pdf")
+
+    assert "must-not-cross" not in env.values()
+    assert env["PATH"] == "/usr/bin:/bin"
+    assert env["LANG"] == "en_GB.UTF-8"
+    assert env["TMPDIR"] == env["TMP"] == env["TEMP"] == env["HOME"] == str(tmp_path)
+    assert env["TOKIO_WORKER_THREADS"] == "1"
+    for name in parsing._PARSE_CHILD_FORWARDED_SETTINGS:
+        assert env[name] == str(getattr(parsing.app_settings, name))
+    assert set(env) <= (
+        set(parsing._PARSE_CHILD_ENV_PASSTHROUGH)
+        | {"HOME", "TMPDIR", "TMP", "TEMP", "TOKIO_WORKER_THREADS"}
+        | set(parsing._PARSE_CHILD_FORWARDED_SETTINGS)
+    )

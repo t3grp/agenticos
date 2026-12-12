@@ -12,6 +12,8 @@ import { saveBlob } from "./file-access";
 import type {
   RecordBatchFailure,
   RecordBatchResult,
+  RecordBodyRead,
+  RecordBodyUpdate,
   RecordCount,
   RecordCountQuery,
   RecordCreate,
@@ -158,6 +160,18 @@ export function updateRecord(
   data: RecordUpdate,
 ): Promise<RecordRead> {
   return apiClient.patch<RecordRead>(`/tables/${tableId}/records/${recordId}`, data);
+}
+
+export function getRecordBody(tableId: string, recordId: string): Promise<RecordBodyRead> {
+  return apiClient.get<RecordBodyRead>(`/tables/${tableId}/records/${recordId}/body`);
+}
+
+export function updateRecordBody(
+  tableId: string,
+  recordId: string,
+  data: RecordBodyUpdate,
+): Promise<RecordBodyRead> {
+  return apiClient.put<RecordBodyRead>(`/tables/${tableId}/records/${recordId}/body`, data);
 }
 
 export function deleteRecord(

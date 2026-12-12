@@ -42,8 +42,10 @@ Builder; `config_schema` is both validation and the source of the form.
 scope is rejected while someone is looking at a form, not mid-conversation.
 """
 
+import importlib
 import logging
 import re
+import sys
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
@@ -560,6 +562,15 @@ REGISTRY: dict[str, CapabilityDef] = {}
 # registry itself - tests add and remove entries around it - only of the import.
 _builtins_loaded = False
 
+# Capability ids that arrived through `EXTRA_CAPABILITY_PACKAGES` rather than
+# the built-in import list, and the package names already imported for them.
+# The layout and frontend-catalog drift tests compare the registry against
+# what this repository ships on disk; a discovered capability is in neither,
+# and naming it here is what keeps those tests about the built-ins instead of
+# failing a fork for the capability it deliberately added (#217).
+DISCOVERED_CAPABILITY_IDS: set[str] = set()
+_extra_packages_loaded: set[str] = set()
+
 
 def register(
     *,
@@ -864,12 +875,17 @@ def load_builtins() -> None:
     so every other entry point - the CLI, a worker, a migration script - saw an
     empty registry and refused to publish any agent, reporting the capability as
     unknown. Every lookup now loads first, and the flag keeps that free after the
-    first call.
+    first call. The operator's `EXTRA_CAPABILITY_PACKAGES` load beside the
+    built-ins here too, so every entry point discovers the same registry.
     """
     global _builtins_loaded
-    if _builtins_loaded:
-        return
+    if not _builtins_loaded:
+        _load_builtin_modules()
+        _builtins_loaded = True
+    _load_extra_capability_packages()
 
+
+def _load_builtin_modules() -> None:
     from app.agents.capabilities import (  # noqa: F401 - imported for side effects
         agent_messages,
         artifacts,
@@ -946,5 +962,62 @@ def load_builtins() -> None:
         workflows,
     )
 
-    _builtins_loaded = True
     logger.debug("Capability registry loaded with %d entries", len(REGISTRY))
+
+
+def _load_extra_capability_packages() -> None:
+    """Import the operator's `EXTRA_CAPABILITY_PACKAGES`, once each.
+
+    The discovery hook for a fork or downstream module (#217): its package
+    registers through the same `@register` decorator, from outside
+    `capabilities/`, without an edit to the built-in list above that every
+    upstream sync would conflict on. Settings-driven rather than entry
+    points, so the operator names what may register - the set of things an
+    agent can do stays reviewable in the deployment's own configuration,
+    and a package that merely happens to be installed registers nothing.
+
+    Runs on every `load_builtins()` and skips what it already imported, so
+    the common case - an empty list - costs one iteration, and a package
+    named after the built-ins loaded is still picked up.
+
+    Raises:
+        RuntimeError: A named package does not import, or imports without
+            registering a capability. Both are refused loudly: a typo that
+            quietly dropped a capability from the Builder is the silent
+            failure this registry exists to prevent. A package something
+            else already imported is the one exception - its registration
+            already ran, and which ids were its cannot be told apart after
+            the fact, so list a package and let this import it rather than
+            importing it first elsewhere.
+    """
+    # Imported here, not at module top: `app.core.config` builds the
+    # deployment settings on import, and the registry is imported by code
+    # that must not pay for - or cycle through - that.
+    from app.core.config import settings
+
+    for name in settings.EXTRA_CAPABILITY_PACKAGES:
+        if name in _extra_packages_loaded:
+            continue
+        already_imported = name in sys.modules
+        before = set(REGISTRY)
+        try:
+            importlib.import_module(name)
+        except RuntimeError:
+            # The registry's own refusal - a duplicate id, most likely. It
+            # already says what is wrong; wrapping it as an import failure
+            # would point the operator at the wrong fix.
+            raise
+        except Exception as exc:
+            raise RuntimeError(
+                f"EXTRA_CAPABILITY_PACKAGES names {name!r}, which does not import: {exc}"
+            ) from exc
+        discovered = set(REGISTRY) - before
+        if not discovered and not already_imported:
+            raise RuntimeError(
+                f"EXTRA_CAPABILITY_PACKAGES names {name!r}, which imported without "
+                "registering a capability. Registration is an import side effect: "
+                "the package's __init__ must carry the @register decorator."
+            )
+        DISCOVERED_CAPABILITY_IDS.update(discovered)
+        _extra_packages_loaded.add(name)
+        logger.debug("Discovered capability package %s: %s", name, sorted(discovered))

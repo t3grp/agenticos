@@ -1,4 +1,6 @@
-# AgenticOS
+# T3OS help
+
+T3OS adapts AgenticOS. These articles retain the upstream attribution and describe the foundations used by this fork.
 
 > AgenticOS is an open-source, self-hosted AI agent platform for a company's AI teammates. Build, run and govern agents on your own servers and models. It is called an operating system because it does the seven things one does - processes, permissions, resource limits, drivers, a filesystem, one shell over many interfaces, and an audit log - and each has a mechanism in this codebase. Self-hosted, open source (Apache-2.0), multi-tenant, and built by [Vstorm](https://vstorm.co). Its design is one sentence: code defines, configuration composes. A business team assembles agents in a browser — instructions, a model, a set of capabilities, a budget — and engineers extend what there is to assemble, in typed Python. Configuration can only ever reach what code registered, which is what makes a no-code Builder safe to hand to somebody who is not an engineer.
 
@@ -6,10 +8,11 @@ Companies end up with agents in five places and cannot answer four questions: wh
 
 The person who knows what an agent should say is rarely the person with commit access. Because behaviour lives in a document rather than in Python, they do not need it: changing what an agent says is an edit and a publish, not a pull request, a review and a release.
 
-Repository: https://github.com/vstorm-co/agenticos
-Documentation: https://vstorm-co.github.io/agenticos/
-Website: https://vstorm-co.github.io/vstormos-landing/
-Maintainer: Vstorm (https://vstorm.co), an applied agentic AI engineering consultancy.
+Repository: https://github.com/t3grp/agenticos
+Upstream: https://github.com/vstorm-co/agenticos
+Documentation: https://os.t3.group/help/
+Website: https://os.t3.group
+Upstream maintainer: Vstorm (https://vstorm.co), an applied agentic AI engineering consultancy.
 
 ## Why it is called an operating system
 
@@ -47,70 +50,70 @@ This test is written to be applied to other products in the category, and to thi
 
 ## Documentation
 
-- [Home](https://vstorm-co.github.io/agenticos/): what it is, the quickstart, and a router for the four kinds of reader.
-- [Install](https://vstorm-co.github.io/agenticos/install/): four commands, about five minutes.
-- [Your first agent](https://vstorm-co.github.io/agenticos/first-agent/): from an empty install to an agent that answers.
-- [Concepts](https://vstorm-co.github.io/agenticos/concepts/): spec, version, exposure, trigger, run — the five nouns everything is built from.
-- [The console](https://vstorm-co.github.io/agenticos/console/): a map of every screen, the dashboard widgets, chat and slash commands.
-- [Features](https://vstorm-co.github.io/agenticos/features/): everything the platform does, on one page.
-- [Introduction deck](https://vstorm-co.github.io/agenticos/presentation/): fourteen slides — the problem, the idea, the product on real screens, what the platform refuses, where it stops today, and how to start.
-- [Product tour](https://vstorm-co.github.io/agenticos/presentation/tour/): forty-four slides over the real product screens, from what AgenticOS is to how a first project starts.
+- [Home](https://os.t3.group/help/): what it is, the quickstart, and a router for the four kinds of reader.
+- [Install](https://os.t3.group/help/install/): four commands, about five minutes.
+- [Your first agent](https://os.t3.group/help/first-agent/): from an empty install to an agent that answers.
+- [Concepts](https://os.t3.group/help/concepts/): spec, version, exposure, trigger, run — the five nouns everything is built from.
+- [The console](https://os.t3.group/help/console/): a map of every screen, the dashboard widgets, chat and slash commands.
+- [Features](https://os.t3.group/help/features/): everything the platform does, on one page.
+- [Introduction deck](https://os.t3.group/help/presentation/): fourteen slides — the problem, the idea, the product on real screens, what the platform refuses, where it stops today, and how to start.
+- [Product tour](https://os.t3.group/help/presentation/tour/): forty-four slides over the real product screens, from what AgenticOS is to how a first project starts.
 
 ## Building agents
 
-- [Choosing a model](https://vstorm-co.github.io/agenticos/choosing-models/): which model an agent should use, open weights versus closed, and what actually drives the bill.
-- [Models and providers](https://vstorm-co.github.io/agenticos/models/): model profiles, the 27 providers, fallbacks, and how a run is costed.
-- [Skills](https://vstorm-co.github.io/agenticos/skills/): written procedures an agent loads only when it decides they are relevant.
-- [Context files](https://vstorm-co.github.io/agenticos/context/): standing knowledge written once and bound to many agents.
-- [File processing](https://vstorm-co.github.io/agenticos/file-processing/): upload, parsing, chunking, embedding, and syncing a Drive folder or an S3 bucket.
-- [Set up a knowledge base](https://vstorm-co.github.io/agenticos/howto/set-up-knowledge-base/): the retrieval recipe, step by step.
-- [MCP](https://vstorm-co.github.io/agenticos/mcp/): 4,700+ servers in the gallery, searchable by name - the common ones checked by hand with their OAuth flows wired, the rest mirrored from the public registry - or any server by URL.
-- [The sandbox](https://vstorm-co.github.io/agenticos/sandbox/): files and a shell an agent works in, isolated, with a lifetime.
-- [Capabilities reference](https://vstorm-co.github.io/agenticos/reference/capabilities/): every capability that ships, its tools, config and permission scope.
-- [The agent spec](https://vstorm-co.github.io/agenticos/reference/spec/): the format, field by field, generated from the source.
+- [Choosing a model](https://os.t3.group/help/choosing-models/): which model an agent should use, open weights versus closed, and what actually drives the bill.
+- [Models and providers](https://os.t3.group/help/models/): model profiles, the 27 providers, fallbacks, and how a run is costed.
+- [Skills](https://os.t3.group/help/skills/): written procedures an agent loads only when it decides they are relevant.
+- [Context files](https://os.t3.group/help/context/): standing knowledge written once and bound to many agents.
+- [File processing](https://os.t3.group/help/file-processing/): upload, parsing, chunking, embedding, and syncing a Drive folder or an S3 bucket.
+- [Set up a knowledge base](https://os.t3.group/help/howto/set-up-knowledge-base/): the retrieval recipe, step by step.
+- [MCP](https://os.t3.group/help/mcp/): 4,700+ servers in the gallery, searchable by name - the common ones checked by hand with their OAuth flows wired, the rest mirrored from the public registry - or any server by URL.
+- [The sandbox](https://os.t3.group/help/sandbox/): files and a shell an agent works in, isolated, with a lifetime.
+- [Capabilities reference](https://os.t3.group/help/reference/capabilities/): every capability that ships, its tools, config and permission scope.
+- [The agent spec](https://os.t3.group/help/reference/spec/): the format, field by field, generated from the source.
 
 ## Running and governing them
 
-- [Environments](https://vstorm-co.github.io/agenticos/environments/): named pointers at versions, so publishing and releasing are two decisions.
-- [Surfaces](https://vstorm-co.github.io/agenticos/channels/): web chat, hosted pages, widgets, the HTTP API, Slack, Telegram and Mattermost — one runner behind all of them.
-- [Triggers and routines](https://vstorm-co.github.io/agenticos/triggers/): a run on a schedule or on an event, with nobody typing.
-- [Governance](https://vstorm-co.github.io/agenticos/governance/): budgets that stop a run, approvals, alerts and the audit trail.
-- [Permissions](https://vstorm-co.github.io/agenticos/permissions/): the three layers, scopes, and how a grant widens access without promoting anybody.
-- [Secrets](https://vstorm-co.github.io/agenticos/secrets/): one vault, sealed per organization, and what never leaves it.
-- [Licences](https://vstorm-co.github.io/agenticos/licenses/): every third-party component the images ship, its licence and evidence, the obligations and how they are met, the findings still open, and the release checklist.
-- [Security](https://vstorm-co.github.io/agenticos/security/): the threat model, what data leaves the deployment, what is encrypted where, and a controls matrix mapped to mechanisms and tests.
-- [The deployment](https://vstorm-co.github.io/agenticos/deployment/): its identity, sign-up policy and notices.
-- [Configuration](https://vstorm-co.github.io/agenticos/configuration/): every setting, and the production checklist.
+- [Environments](https://os.t3.group/help/environments/): named pointers at versions, so publishing and releasing are two decisions.
+- [Surfaces](https://os.t3.group/help/channels/): web chat, hosted pages, widgets, the HTTP API, Slack, Telegram and Mattermost — one runner behind all of them.
+- [Triggers and routines](https://os.t3.group/help/triggers/): a run on a schedule or on an event, with nobody typing.
+- [Governance](https://os.t3.group/help/governance/): budgets that stop a run, approvals, alerts and the audit trail.
+- [Permissions](https://os.t3.group/help/permissions/): the three layers, scopes, and how a grant widens access without promoting anybody.
+- [Secrets](https://os.t3.group/help/secrets/): one vault, sealed per organization, and what never leaves it.
+- [Licences](https://os.t3.group/help/licenses/): every third-party component the images ship, its licence and evidence, the obligations and how they are met, the findings still open, and the release checklist.
+- [Security](https://os.t3.group/help/security/): the threat model, what data leaves the deployment, what is encrypted where, and a controls matrix mapped to mechanisms and tests.
+- [The deployment](https://os.t3.group/help/deployment/): its identity, sign-up policy and notices.
+- [Configuration](https://os.t3.group/help/configuration/): every setting, and the production checklist.
 
 ## For developers
 
-- [The HTTP API](https://vstorm-co.github.io/agenticos/api/): authenticating, the organization header, running an agent, streaming, and the error envelope.
-- [Architecture](https://vstorm-co.github.io/agenticos/architecture/): routes to services to repositories, and why.
-- [The console's code](https://vstorm-co.github.io/agenticos/frontend/): the Next.js application, its registries and its guards.
-- [Adding a feature](https://vstorm-co.github.io/agenticos/adding_features/): endpoints, CLI commands, tools and migrations.
-- [Add a capability](https://vstorm-co.github.io/agenticos/howto/add-capability/): how a new tool reaches a model — through the capability registry, never a decorator.
-- [Testing](https://vstorm-co.github.io/agenticos/testing/): the four layers and what belongs in each.
+- [The HTTP API](https://os.t3.group/help/api/): authenticating, the organization header, running an agent, streaming, and the error envelope.
+- [Architecture](https://os.t3.group/help/architecture/): routes to services to repositories, and why.
+- [The console's code](https://os.t3.group/help/frontend/): the Next.js application, its registries and its guards.
+- [Adding a feature](https://os.t3.group/help/adding_features/): endpoints, CLI commands, tools and migrations.
+- [Add a capability](https://os.t3.group/help/howto/add-capability/): how a new tool reaches a model — through the capability registry, never a decorator.
+- [Testing](https://os.t3.group/help/testing/): the four layers and what belongs in each.
 
 ## For people deciding
 
-- [Rolling it out](https://vstorm-co.github.io/agenticos/rollout/): who does what, a realistic first ninety days, what it costs, the questions a security review asks, and where to get help - Vstorm deploys it inside client infrastructure, stands up local models, and adapts it to one process.
-- [About](https://vstorm-co.github.io/agenticos/about/): why it exists, what it deliberately is not, and where it is not yet finished.
-- [Compare AgenticOS](https://vstorm-co.github.io/agenticos/about/comparison/): how it compares with assistant apps, cloud-suite builders, self-hosted builders, a teammate service, a delivered platform and coding agents, and what it does not do yet.
+- [Rolling it out](https://os.t3.group/help/rollout/): who does what, a realistic first ninety days, what it costs, the questions a security review asks, and where to get help - Vstorm deploys it inside client infrastructure, stands up local models, and adapts it to one process.
+- [About](https://os.t3.group/help/about/): why it exists, what it deliberately is not, and where it is not yet finished.
+- [Compare AgenticOS](https://os.t3.group/help/about/comparison/): how it compares with assistant apps, cloud-suite builders, self-hosted builders, a teammate service, a delivered platform and coding agents, and what it does not do yet.
 
 ## Comparisons
 
 Each guide cites the vendor's own pages, checked on 25 September 2026, and says when the other product is the better fit.
 
-- [AgenticOS vs Claude](https://vstorm-co.github.io/agenticos/about/claude-apps/): Claude Team and Enterprise are seats for employees on Claude models in Anthropic's cloud; AgenticOS publishes agents on any model, on your infrastructure, with per-agent budgets and no seat fee.
-- [AgenticOS vs ChatGPT](https://vstorm-co.github.io/agenticos/about/chatgpt/): ChatGPT Business, Enterprise and workspace agents run on OpenAI models in OpenAI's cloud; AgenticOS agents run anywhere, on any model, and answer through an API that returns the result.
-- [AgenticOS vs Copilot Studio](https://vstorm-co.github.io/agenticos/about/copilot-studio/): Microsoft's builder bills Copilot Credits per feature in Microsoft's cloud; AgenticOS meters model cost against each agent's budget on your own servers.
-- [AgenticOS vs Gemini Enterprise](https://vstorm-co.github.io/agenticos/about/gemini-enterprise/): Google's employee agent platform uses Gemini in its app and builder; AgenticOS uses any model in every agent, with no seat fee or build quota.
-- [AgenticOS vs Dify](https://vstorm-co.github.io/agenticos/about/dify/): Dify's licence restricts multi-tenant operation and puts SSO and audit in its Enterprise edition; AgenticOS is Apache-2.0 and multi-tenant with both included.
-- [AgenticOS vs n8n](https://vstorm-co.github.io/agenticos/about/n8n/): n8n is workflow automation under the Sustainable Use License, priced by executions; AgenticOS is an Apache-2.0 agent platform with per-agent budgets, and the two work together.
-- [AgenticOS vs Viktor](https://vstorm-co.github.io/agenticos/about/viktor/): Viktor is one shared AI teammate per Slack or Teams workspace; AgenticOS runs many agents with their own access, knowledge and budgets.
-- [AgenticOS vs Wonderful](https://vstorm-co.github.io/agenticos/about/wonderful/): Wonderful delivers a closed enterprise platform with its own teams; AgenticOS is a platform the client owns, with implementation help from Vstorm agreed separately.
-- [AgenticOS vs Claude Code](https://vstorm-co.github.io/agenticos/about/claude-code/), [vs OpenAI Codex](https://vstorm-co.github.io/agenticos/about/codex/) and [vs OpenCode](https://vstorm-co.github.io/agenticos/about/opencode/): coding agents for developers; AgenticOS is for the agents everyone else uses, and these tools help extend it.
+- [AgenticOS vs Claude](https://os.t3.group/help/about/claude-apps/): Claude Team and Enterprise are seats for employees on Claude models in Anthropic's cloud; AgenticOS publishes agents on any model, on your infrastructure, with per-agent budgets and no seat fee.
+- [AgenticOS vs ChatGPT](https://os.t3.group/help/about/chatgpt/): ChatGPT Business, Enterprise and workspace agents run on OpenAI models in OpenAI's cloud; AgenticOS agents run anywhere, on any model, and answer through an API that returns the result.
+- [AgenticOS vs Copilot Studio](https://os.t3.group/help/about/copilot-studio/): Microsoft's builder bills Copilot Credits per feature in Microsoft's cloud; AgenticOS meters model cost against each agent's budget on your own servers.
+- [AgenticOS vs Gemini Enterprise](https://os.t3.group/help/about/gemini-enterprise/): Google's employee agent platform uses Gemini in its app and builder; AgenticOS uses any model in every agent, with no seat fee or build quota.
+- [AgenticOS vs Dify](https://os.t3.group/help/about/dify/): Dify's licence restricts multi-tenant operation and puts SSO and audit in its Enterprise edition; AgenticOS is Apache-2.0 and multi-tenant with both included.
+- [AgenticOS vs n8n](https://os.t3.group/help/about/n8n/): n8n is workflow automation under the Sustainable Use License, priced by executions; AgenticOS is an Apache-2.0 agent platform with per-agent budgets, and the two work together.
+- [AgenticOS vs Viktor](https://os.t3.group/help/about/viktor/): Viktor is one shared AI teammate per Slack or Teams workspace; AgenticOS runs many agents with their own access, knowledge and budgets.
+- [AgenticOS vs Wonderful](https://os.t3.group/help/about/wonderful/): Wonderful delivers a closed enterprise platform with its own teams; AgenticOS is a platform the client owns, with implementation help from Vstorm agreed separately.
+- [AgenticOS vs Claude Code](https://os.t3.group/help/about/claude-code/), [vs OpenAI Codex](https://os.t3.group/help/about/codex/) and [vs OpenCode](https://os.t3.group/help/about/opencode/): coding agents for developers; AgenticOS is for the agents everyone else uses, and these tools help extend it.
 
-- [Workflows](https://vstorm-co.github.io/agenticos/workflows/): visual canvas with typed steps, including explicit MCP calls without model-driven tool selection.
-- [Virtual Tables](https://vstorm-co.github.io/agenticos/virtual-tables/): structured records for people, agents and workflows.
-- [Muse](https://vstorm-co.github.io/agenticos/about/muse/) and [Claude Duet](https://vstorm-co.github.io/agenticos/about/claude-duet/): documented personal cloud-agent alternatives, checked 2 November 2026.
+- [Workflows](https://os.t3.group/help/workflows/): visual canvas with typed steps, including explicit MCP calls without model-driven tool selection.
+- [Virtual Tables](https://os.t3.group/help/virtual-tables/): structured records for people, agents and workflows.
+- [Muse](https://os.t3.group/help/about/muse/) and [Claude Duet](https://os.t3.group/help/about/claude-duet/): documented personal cloud-agent alternatives, checked 2 November 2026.
