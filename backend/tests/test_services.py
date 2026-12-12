@@ -20,22 +20,29 @@ from app.core.exceptions import (
 from app.db.models.user import User
 from app.schemas.user import UserCreate, UserUpdate
 from app.services.user import _DUMMY_HASH, UserService, _LockedAccount
+from tests.network_connection_fixtures import network_row
 
 
 def _lock_phase(
-    service: UserService, user: MockUser, *, app_admins: tuple[UUID, ...] = ()
+    service: UserService,
+    user: MockUser,
+    *,
+    app_admins: tuple[UUID, ...] = (),
+    mock_network_cleanup: bool = True,
 ) -> AbstractContextManager[AsyncMock]:
     """`_lock_account` patched to hold `user`: what it locks is tested on its own
-    in `tests/test_account_delete_lock_order.py`."""
+    in `tests/test_account_delete_lock_order.py`. Network cleanup is mocked
+    unless a test asks to run the real `prepare_user_deletion` (#221)."""
     locked = _LockedAccount(user=cast(User, user), heirs=frozenset(), app_admins=app_admins)
     stack = ExitStack()
     stack.enter_context(patch.object(service, "_lock_account", new=AsyncMock(return_value=locked)))
-    stack.enter_context(
-        patch(
-            "app.services.user.NetworkConnectionService.prepare_user_deletion",
-            new=AsyncMock(),
+    if mock_network_cleanup:
+        stack.enter_context(
+            patch(
+                "app.services.user.NetworkConnectionService.prepare_user_deletion",
+                new=AsyncMock(),
+            )
         )
-    )
     stack.enter_context(
         patch(
             "app.services.whatsapp_personal_linking.WhatsAppPersonalLinkingService.prepare_user_removal",
@@ -562,6 +569,57 @@ class TestUserServicePostgresql:
             result = await user_service.delete(mock_user.id)
 
             assert result == mock_user
+
+    @pytest.mark.anyio
+    async def test_deleting_an_account_cleans_up_its_network_connections(
+        self, user_service: UserService, mock_user: MockUser
+    ):
+        """The real `prepare_user_deletion` runs here, not its mock (#221):
+        only the repository under it is stubbed, so dropping the cleanup call
+        from `delete` — or breaking the revoke/erase path — fails this test
+        even though the facade's own tests would still pass."""
+        row = network_row(owner_user_id=mock_user.id)
+        order: list[str] = []
+
+        async def updated(_db: object, *, changes: dict[str, object], **_kwargs: object):
+            for key, value in changes.items():
+                setattr(row, key, value)
+            return row
+
+        async def erased(_db: object, *, user_id: UUID) -> int:
+            assert user_id == mock_user.id
+            order.append("network-cleaned")
+            return 1
+
+        async def deleted(_db: object, _user_id: UUID) -> MockUser:
+            order.append("user-deleted")
+            return mock_user
+
+        repo = "app.services.network_connections.facade.network_connection_repo"
+        with (
+            patch("app.services.user.user_repo") as mock_repo,
+            patch("app.services.user.personal_data_repo") as mock_personal,
+            patch("app.services.user.PersonalDataService") as mock_purge,
+            patch("app.services.user.GeneratedMediaService") as mock_generated,
+            _lock_phase(user_service, mock_user, mock_network_cleanup=False),
+            patch.object(user_service, "_release_owned_rows", new=AsyncMock()),
+            patch(f"{repo}.list_personal_for_user", new=AsyncMock(return_value=[row])) as listed,
+            patch(f"{repo}.update", new=AsyncMock(side_effect=updated)),
+            patch(f"{repo}.settle_inactive", new=AsyncMock(return_value=row)),
+            patch(f"{repo}.delete_inactive_personal", new=AsyncMock(side_effect=erased)) as erase,
+        ):
+            mock_personal.attachment_paths_of = AsyncMock(return_value=[])
+            mock_purge.return_value.purge = AsyncMock()
+            mock_generated.return_value.forget_user = AsyncMock()
+            mock_repo.delete = AsyncMock(side_effect=deleted)
+
+            result = await user_service.delete(mock_user.id)
+
+        assert result == mock_user
+        listed.assert_awaited_once_with(user_service.db, user_id=mock_user.id)
+        assert row.desired_state == "revoked"
+        erase.assert_awaited_once_with(user_service.db, user_id=mock_user.id)
+        assert order == ["network-cleaned", "user-deleted"]
 
     @pytest.mark.anyio
     async def test_deleting_an_account_unlinks_the_files_it_uploaded(

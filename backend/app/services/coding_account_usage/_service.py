@@ -44,6 +44,14 @@ def request_key(request_id: UUID) -> str:
 
 
 def supported(row: CodingAccount) -> bool:
+    """Refresh eligibility, not provider acceptance.
+
+    Only a Codex ChatGPT sign-in may attempt the bounded native read; every
+    other account reports telemetry_unsupported. Eligibility is what lets the
+    owner produce the live acceptance receipt in issue #130, and the snapshot
+    stays unknown until a real observation lands, so this flag alone never
+    claims the adapter is verified against a real provider account.
+    """
     return row.harness == "codex" and row.secret_kind == "openai_codex"
 
 

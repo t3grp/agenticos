@@ -49,7 +49,7 @@ Download the package for your computer from the [GitHub release](https://github.
 
 The first launch guides you through connecting to a server or creating a local instance. Docker is needed only for a local instance; the wizard detects it and offers a download when missing. Installation does not grant screen or microphone access.
 
-[If macOS still shows a warning](https://vstorm-co.github.io/agenticos/howto/macos-warning/).
+[If macOS still shows a warning](https://os.t3.group/help/howto/macos-warning/).
 
 ### Desktop widgets on macOS
 
@@ -418,7 +418,7 @@ given to an agent holds for that agent (see **Whole computer**).
 
 **Only your own runs.** A chat reaches your computer only when it is your own -
 never an API key, a widget visitor or someone else's chat - and a
-[trigger](https://vstorm-co.github.io/agenticos/triggers/) only when it acts as its creator, who points it at a folder
+[trigger](https://os.t3.group/help/triggers/) only when it acts as its creator, who points it at a folder
 of their computer under the trigger's **Work on**.
 
 **When the computer is away.** An interactive chat run that asked for this computer and finds the app
@@ -463,7 +463,7 @@ agent. Internal attachment snapshots use file listings rather than running a she
 
 ## The screen
 
-[Computer use](https://vstorm-co.github.io/agenticos/reference/capabilities/) can drive this computer's own screen. In
+[Computer use](https://os.t3.group/help/reference/capabilities/) can drive this computer's own screen. In
 a chat working on this computer, its `auto` desktop - the default - is this screen;
 `local` asks for nothing else.
 
@@ -776,7 +776,7 @@ While local coding sessions run, `[session:api] Use the EU numbers` redirects th
 
  Sandbox coding tasks in the same toolset queue so their workspace snapshots do not overlap; independent local sessions still run in parallel.
 
-Custom installed ACP programs can be registered under **External ACP agents**. See [External ACP agent](https://vstorm-co.github.io/agenticos/reference/capabilities/#external-acp) for registration, permissions, session identity and billing limits.
+Custom installed ACP programs can be registered under **External ACP agents**. See [External ACP agent](https://os.t3.group/help/reference/capabilities/#external-acp) for registration, permissions, session identity and billing limits.
 
 ## Codex as the conversation runtime { #codex-conversation }
 

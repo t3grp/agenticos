@@ -193,13 +193,47 @@ async def test_unbound_and_retargeted_sessions_are_refused(
         ["café.txt", "cafe\u0301.txt"],
     ],
 )
-async def test_unsafe_and_normalized_colliding_names_refuse_the_whole_listing(
+async def test_unsafe_and_normalized_colliding_names_are_skipped_and_reported(
     config: dict[str, object], share: FakeShare, names: list[str]
 ) -> None:
-    share.entries[""] = [entry(name) for name in names]
+    share.entries[""] = [entry(name) for name in names] + [entry("keep.txt")]
     connector = await bound(config)
-    with pytest.raises(BadRequestError, match=r"unsafe|colliding"):
-        await connector.list_files(config, None)
+    listing = await connector.list_files(config, None)
+    # The good file still syncs; every bad entry (both sides of a collision)
+    # is reported, and the listing is incomplete so removals are held.
+    assert [file.name for file in listing.files] == ["keep.txt"]
+    assert not listing.complete
+    assert len(listing.problems) == len(names)
+    assert all(problem.startswith("Skipped ") for problem in listing.problems)
+    assert connector.skipped_unsafe_count == len(names)
+    assert len(connector.skipped_unsafe_sample) == len(names)
+
+
+async def test_unsafe_folder_is_not_descended_and_sample_is_sanitized(
+    config: dict[str, object], share: FakeShare
+) -> None:
+    share.entries = {
+        "": [entry("bad\x01dir", directory=True), entry("keep.txt")],
+        "bad\x01dir": [entry("hidden.txt")],
+    }
+    connector = await bound(config)
+    listing = await connector.list_files(config, None)
+    assert share.listed == [""]
+    assert [file.name for file in listing.files] == ["keep.txt"]
+    assert connector.skipped_unsafe_sample == ["bad�dir"]
+    assert "\x01" not in listing.problems[0]
+
+
+async def test_skipped_sample_is_bounded_but_count_is_exact(
+    config: dict[str, object], share: FakeShare
+) -> None:
+    share.entries[""] = [entry(f"bad:{index}.txt") for index in range(7)]
+    connector = await bound(config)
+    listing = await connector.list_files(config, None)
+    assert listing.files == []
+    assert len(listing.problems) == 7
+    assert connector.skipped_unsafe_count == 7
+    assert len(connector.skipped_unsafe_sample) == 5
 
 
 async def test_truncated_listing_does_not_claim_missing_files_were_deleted(

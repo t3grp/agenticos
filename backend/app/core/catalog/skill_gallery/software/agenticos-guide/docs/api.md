@@ -33,7 +33,7 @@ authority, narrowed twice:
 
 - **To the permissions it was issued with.** Pick a preset — *Read-only*,
   *Knowledge ingest*, *Full access* — or tick permissions from the
-  [catalog](https://vstorm-co.github.io/agenticos/permissions/). You can only grant what you hold.
+  [catalog](https://os.t3.group/help/permissions/). You can only grant what you hold.
 - **To what the issuer may do now.** Every request re-reads the issuer's
   membership, so demoting them narrows each of their keys at once. Removing them
   from the organization, or their leaving it, revokes every key they issued and
@@ -68,7 +68,7 @@ creation state. A refused revocation keeps its confirmation open for retry.
 
 **A key is not its issuer's person.** A run it starts is owned, budgeted and
 audited as the issuer, but it reaches none of their personal state: no
-[memory](https://vstorm-co.github.io/agenticos/reference/capabilities/#whose-notes-and-who-may-hear-them), no search
+[memory](https://os.t3.group/help/reference/capabilities/#whose-notes-and-who-may-hear-them), no search
 of their past conversations, no sites they kept signed in for the browser, and
 no user-scoped sandbox workspace. Whoever holds the key is a script, not the
 person, so the run answers as it would on a public widget.
@@ -77,14 +77,14 @@ Approving personal routines and watches requires the explicit `personal:consent`
 
 **Setting up work that acts as you is yours to do with a key you issued.** A
 key you created, or an MCP client's token you authorized, may create and change
-your own [routines](https://vstorm-co.github.io/agenticos/triggers/) that act as you (`runs_as_creator`) and your
-[watches](https://vstorm-co.github.io/agenticos/console/), review a routine's access, and publish an agent without
+your own [routines](https://os.t3.group/help/triggers/) that act as you (`runs_as_creator`) and your
+[watches](https://os.t3.group/help/console/), review a routine's access, and publish an agent without
 withdrawing the consent of routines you made to act as you. The run those
 routines start is still the routine's, under its access review, current permissions and budget.
 An agent's own run credential cannot do this outside your private chat, and
 neither can an administrator impersonating you.
 
-Creating a routine reviews its access within the creator's authority; it does not approve later source growth. `GET /agents/{agent_id}/triggers/{trigger_id}/access` returns the routine's [access review](https://vstorm-co.github.io/agenticos/governance/#routine-access): its sources, each tool's setting and a `review_token`. `PUT` the same path with that token saves a new one, and is refused with 409 if the sources, tools or routine changed since. A key you issued with `personal:consent` may set `ask`, `off` and `allow` on reads. `allow` on a tool that changes something, `delegates: allow` and `mode: trust_agent` need a console session, so a routine created through a key starts with those tools set to ask. The review separates `required_unavailable_sources` from optional MCP gaps in `unavailable_sources`.
+Creating a routine reviews its access within the creator's authority; it does not approve later source growth. `GET /agents/{agent_id}/triggers/{trigger_id}/access` returns the routine's [access review](https://os.t3.group/help/governance/#routine-access): its sources, each tool's setting and a `review_token`. `PUT` the same path with that token saves a new one, and is refused with 409 if the sources, tools or routine changed since. A key you issued with `personal:consent` may set `ask`, `off` and `allow` on reads. `allow` on a tool that changes something, `delegates: allow` and `mode: trust_agent` need a console session, so a routine created through a key starts with those tools set to ask. The review separates `required_unavailable_sources` from optional MCP gaps in `unavailable_sources`.
 
 Conversations are public too: `GET /api/v1/conversations` lists the issuer's
 chats (`runs:view`), and `POST /api/v1/conversations` with a `title` and
@@ -256,7 +256,7 @@ An API key cannot confirm, so it is refused too, except when inviting people.
 ### An unconfirmed address { #an-unconfirmed-address }
 
 Where the deployment [requires confirmed email
-addresses](https://vstorm-co.github.io/agenticos/deployment/#confirmed-email-addresses), an account whose address is
+addresses](https://os.t3.group/help/deployment/#confirmed-email-addresses), an account whose address is
 not confirmed is refused with `403` and `EMAIL_CONFIRMATION_REQUIRED` - at sign-in,
 on a refresh, with an access token and with an API key it issued. Opening the
 sign-in link mailed to the address confirms it; the same requests then succeed.
@@ -318,7 +318,7 @@ their only one — a script that forgets the header acts there, with whatever
 agents, grants and budget that organization has, and gets no error. A caller who
 belongs to several and has neither gets a `400` with
 `details.header = "X-Organization-Id"` rather than a guess
-([where a new account starts](https://vstorm-co.github.io/agenticos/deployment/#where-a-new-account-starts)). Send
+([where a new account starts](https://os.t3.group/help/deployment/#where-a-new-account-starts)). Send
 the wrong one and you get a refusal that looks exactly like the resource not
 existing — deliberately, so ids stay unprobeable.
 
@@ -332,7 +332,7 @@ curl -X POST "$BASE/api/v1/agents/$AGENT_ID/run" \
 ```
 
 The response carries the run id, the output, the status, the tokens and the cost.
-`environment_id` in the body picks [which environment](https://vstorm-co.github.io/agenticos/environments/) answers.
+`environment_id` in the body picks [which environment](https://os.t3.group/help/environments/) answers.
 An agent with an [answer format](concepts.md#spec) answers with an object: it is in
 `structured`, already validated against the agent's `output_schema`, and `output`
 shows the same object as a JSON block.
@@ -402,7 +402,7 @@ read) and on the result of a resume and of an answer. It is always false on
 `POST /agents/{id}/run`, and for an API key. On a person's decision about a web
 chat run it is true, while that run's own `AgentRunRead` keeps it false: there is
 no other chat to post to. When it is true, do not call `/resume`. A `/resume`
-that arrives second gets the existing `400`, with the run's `status`. See [Decided outside the chat](https://vstorm-co.github.io/agenticos/channels/#decided-outside-the-chat).
+that arrives second gets the existing `400`, with the run's `status`. See [Decided outside the chat](https://os.t3.group/help/channels/#decided-outside-the-chat).
 
 `GET /api/v1/conversations/{id}/transcript` reads one of the issuer's
 conversations turn by turn, with the tools each turn called and what it cost,
@@ -483,7 +483,7 @@ into spending it twice.
 
 The route carries a **rate limit rather than a permission gate**. Permission is
 decided inside the service, against that specific agent's grants — a role gate
-on a per-resource route [cannot see them](https://vstorm-co.github.io/agenticos/permissions/).
+on a per-resource route [cannot see them](https://os.t3.group/help/permissions/).
 
 `PATCH /api/v1/agents/{id}/metadata` sets an agent's **categories** and **tags**
 with a body like `{"categories": [...], "tags": [...]}`, where an empty list
@@ -530,7 +530,7 @@ curl -X POST "$BASE/api/v1/workflow-runs" \
 
 This starts a run of the workflow's published version and answers `201` at
 once; the nodes run in the background. `input` is what the graph's
-[`core.input`](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#core-input) trigger hands on, at most
+[`core.input`](https://os.t3.group/help/reference/workflow-nodes/#core-input) trigger hands on, at most
 `WORKFLOW_RUN_MAX_INPUT_BYTES` as JSON (`413` past it). Only a version that starts
 from that trigger, or from none, is started here: any other answers `409
 WORKFLOW_TRIGGER_MISMATCH`, because a webhook, a schedule, a chat message or a
@@ -552,7 +552,7 @@ Ordinary JSON Schema cannot assert this token distinction, so schema validation
 alone is insufficient for those legacy fields; server admission remains authoritative.
 Raw JSON Schema contracts use standard integer semantics instead.
 
-The optional [JSON Schema input contract](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#json-schema-input-contracts)
+The optional [JSON Schema input contract](https://os.t3.group/help/reference/workflow-nodes/#json-schema-input-contracts)
 is checked before admission. A mismatch answers `422 WORKFLOW_RUN_INPUT_INVALID`
 with field paths and messages in `error.details.fields`; no run is created.
 Each entry has `field` and `message`; nested request paths include array indices,
@@ -589,12 +589,12 @@ node already running, or a run parked on an approval, is not interrupted by it. 
 answering `429` with `Retry-After` past the allowance.
 
 `GET /api/v1/workflow-runs/{id}` returns the run's status, `spent_cost`,
-`error` and, once its [`core.output`](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#core-output)
+`error` and, once its [`core.output`](https://os.t3.group/help/reference/workflow-nodes/#core-output)
 node has run, its `output`, and `POST /api/v1/workflow-runs/{id}/cancel` stops it. `GET
 /api/v1/workflow-runs/{id}/events?after=<cursor>` returns the run's event stream
 oldest first, with a `next_cursor` to pass back as `after`: it stays the same
 while nothing newer exists, so polling with it tails a live run. Who may do each
-of these is in [Permissions](https://vstorm-co.github.io/agenticos/permissions/#workflow-runs).
+of these is in [Permissions](https://os.t3.group/help/permissions/#workflow-runs).
 
 `GET /api/v1/workflow-runs/{id}/nodes` lists every step the run took, loop
 iterations included, each with its `scope_path`, status, tries, cost and the typed
@@ -717,7 +717,7 @@ another id, however late it is replayed. A signature that does not verify is a
 `403`, a delivery with no id or with a body that is not a JSON object a `400`, and
 a paused or unknown webhook a `404`.
 
-A graph with a [Respond to webhook](https://vstorm-co.github.io/agenticos/reference/workflow-nodes/#webhook-respond)
+A graph with a [Respond to webhook](https://os.t3.group/help/reference/workflow-nodes/#webhook-respond)
 step answers with that step's status, headers and JSON body instead, and a retry
 of the delivery gets the same answer. The request waits for it for up to
 `WORKFLOW_WEBHOOK_RESPONSE_TIMEOUT_SECONDS`, then answers `202` as above; a run
@@ -778,7 +778,7 @@ curl -X POST "$BASE/api/v1/a2a/$AGENT_ID" \
 ```
 
 The answer is a `Task` whose id is the run's and whose `contextId` continues the
-conversation. `tasks/get` reads one again. [Channels](https://vstorm-co.github.io/agenticos/channels/#a2a) has the
+conversation. `tasks/get` reads one again. [Channels](https://os.t3.group/help/channels/#a2a) has the
 rest.
 
 Remote agents this organization delegates to are registered at
@@ -792,7 +792,7 @@ one (`agents:edit` for all three).
 Four of the platform's services answer on their own, with no conversation and no
 agent behind them: document analysis, OCR, speech to text and personal data
 detection. They are gated on `ml:invoke` rather than `agents:run`, and
-[The ML services](https://vstorm-co.github.io/agenticos/ml-services/) is their reference.
+[The ML services](https://os.t3.group/help/ml-services/) is their reference.
 
 ```bash
 curl -X POST "$BASE/api/v1/ml/privacy/pii" \
@@ -891,14 +891,14 @@ Two WebSocket endpoints, for two audiences.
   turn on this socket is a person at the keyboard, with their personal
   connections. Integrations run agents with `POST /api/v1/agents/{id}/run`.
 - **`/api/v1/embed/{public_key}/ws`** — the public one behind an
-  [embed](https://vstorm-co.github.io/agenticos/channels/), for a visitor who has no account.
+  [embed](https://os.t3.group/help/channels/), for a visitor who has no account.
 
 Both stream tokens as they arrive (an agent with an output guardrail streams a step
-at a time, see [Guardrails](https://vstorm-co.github.io/agenticos/reference/capabilities/#guardrails)) and both produce
+at a time, see [Guardrails](https://os.t3.group/help/reference/capabilities/#guardrails)) and both produce
 an ordinary run, with the same books as everything else.
 
 A third, **`/api/v1/ws/events`**, only listens. It is how an open console
-[keeps up with changes made elsewhere](https://vstorm-co.github.io/agenticos/console/#changes-made-elsewhere):
+[keeps up with changes made elsewhere](https://os.t3.group/help/console/#changes-made-elsewhere):
 authenticated the same way, with the organization in `?organization_id=`, it
 sends one JSON frame per successful public write in that organization —
 `resource`, `id`, `action` (`created`, `updated` or `deleted`), `surface`
@@ -909,10 +909,10 @@ such as a knowledge gaps grouping pass.
 
 ## Voice calls
 
-A [voice call](https://vstorm-co.github.io/agenticos/voice/) has a socket of its own, because a call is not a turn
+A [voice call](https://os.t3.group/help/voice/) has a socket of its own, because a call is not a turn
 loop: **`/api/v1/ws/voice`** for a member, and
 **`/api/v1/embed/{public_key}/voice/ws`** for a visitor on a widget or a hosted
-page ([admission](https://vstorm-co.github.io/agenticos/channels/#the-call-socket)). Both speak the same frames,
+page ([admission](https://os.t3.group/help/channels/#the-call-socket)). Both speak the same frames,
 defined in `backend/app/schemas/voice.py`.
 
 The console socket authenticates as `/ws/agent` does: the token as a
@@ -1086,7 +1086,7 @@ to one of them is additive — a new route, a new optional field, a new response
 field or enum value — and a client must ignore response fields it does not know.
 Removing or renaming something there happens only after it has been marked
 `deprecated` in that document for at least 90 days and listed in the
-[release notes](https://vstorm-co.github.io/agenticos/release-notes/); a change that cannot be made that way goes into
+[release notes](https://os.t3.group/help/release-notes/); a change that cannot be made that way goes into
 `/api/v2`, beside v1.
 
 The console reads the same document as a page: **Settings → API → API reference** lists every endpoint with its parameters, body, responses and a ready `curl` call.
@@ -1107,7 +1107,7 @@ What the public API does not do yet, so a client is not built on it:
 - **No streaming for a key.** The chat socket takes a person's session only.
 - **No idempotency keys and no revisions**, as above.
 
-The [agent spec](https://vstorm-co.github.io/agenticos/reference/spec/) carries its own promise: it is versioned and
+The [agent spec](https://os.t3.group/help/reference/spec/) carries its own promise: it is versioned and
 only moves forward.
 
 ## Recap

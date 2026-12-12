@@ -31,13 +31,46 @@ async function settleEntrances(page: Page) {
   });
 }
 
-/** Click where a person clicks, without Playwright scrolling around an overlay. */
-async function clickCenter(page: Page, control: Locator) {
-  await expect(control).toBeVisible();
-  await expect(control).toBeEnabled();
+/**
+ * Click where a person clicks, without Playwright scrolling around an overlay.
+ *
+ * The raw mouse click uses coordinates sampled once, so a layout shift or a
+ * transient layer over the center between sampling and clicking lands the
+ * click elsewhere - and the next assertion then reports a missing element
+ * (an open dialog also takes the rest of the page out of the accessibility
+ * tree, so a missed Cancel makes the page's buttons unfindable by role).
+ * Wait until the box is unchanged across two samples and the center's hit
+ * target is the control itself; a layer that never leaves still fails here,
+ * naming the control, instead of surfacing as `element(s) not found` later.
+ */
+async function clickCenter(page: Page, control: Locator, label = "control") {
+  await expect(control, `${label} should be visible`).toBeVisible();
+  await expect(control, `${label} should be enabled`).toBeEnabled();
   await settleEntrances(page);
+  let previous = "";
+  await expect
+    .poll(
+      async () => {
+        const box = await control.boundingBox();
+        if (!box) return false;
+        const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        const hit = await control.evaluate((element, point) => {
+          const target = document.elementFromPoint(point.x, point.y);
+          return target !== null && element.contains(target);
+        }, center);
+        const sampled = JSON.stringify(box);
+        const stable = hit && sampled === previous;
+        previous = sampled;
+        return stable;
+      },
+      {
+        message: `${label} center should be stable and receive its own pointer events`,
+        timeout: 15_000,
+      },
+    )
+    .toBe(true);
   const box = await control.boundingBox();
-  if (!box) throw new Error("The control has no visible bounds");
+  if (!box) throw new Error(`The ${label} has no visible bounds`);
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 
@@ -121,17 +154,39 @@ test.describe("desktop pointer controls", () => {
     const items = listingItems(await response.json());
     expect(items.length).toBeGreaterThan(0);
     await expect(page.locator("main")).toContainText(listingText(items[0]?.name));
+    // Both header controls render only once permissions load, and stay
+    // disabled until the agent ceiling is known; the listing answering says
+    // neither has happened. Wait for the controls themselves so the
+    // reachable-buttons sweep below actually covers them.
+    const newAgent = page.getByRole("button", { name: "New agent", exact: true });
+    const templates = page.getByRole("button", { name: "Agent templates", exact: true });
+    await expect(newAgent).toBeEnabled();
+    await expect(templates).toBeEnabled();
     await expectReachableButtons(page);
-    await clickCenter(page, page.getByRole("button", { name: "New agent", exact: true }));
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("textbox", { name: "Name", exact: true })).toBeVisible();
-    await clickCenter(page, dialog.getByRole("button", { name: "Cancel", exact: true }));
-    await expect(dialog).toBeHidden();
-    await clickCenter(page, page.getByRole("button", { name: "Agent templates", exact: true }));
-    await expect(dialog).toBeVisible();
-    await clickCenter(page, dialog.getByRole("button", { name: "Close", exact: true }));
-    await expect(dialog).toBeHidden();
+    await clickCenter(page, newAgent, "New agent button");
+    const createDialog = page.getByRole("dialog", { name: "New agent", exact: true });
+    await expect(createDialog).toBeVisible();
+    await expect(createDialog.getByRole("textbox", { name: "Name", exact: true })).toBeVisible();
+    await clickCenter(
+      page,
+      createDialog.getByRole("button", { name: "Cancel", exact: true }),
+      "Cancel button",
+    );
+    await expect(createDialog).toBeHidden();
+    // An open dialog takes the rest of the page out of the accessibility
+    // tree; the header button resolving again is the signal that closing
+    // finished and the page is back, rather than assuming it from the
+    // dialog's own absence.
+    await expect(newAgent).toBeVisible();
+    await clickCenter(page, templates, "Agent templates button");
+    const templatesDialog = page.getByRole("dialog", { name: "Agent templates", exact: true });
+    await expect(templatesDialog).toBeVisible();
+    await clickCenter(
+      page,
+      templatesDialog.getByRole("button", { name: "Close", exact: true }),
+      "templates Close button",
+    );
+    await expect(templatesDialog).toBeHidden();
   });
 
   for (const width of [1440, 900]) {

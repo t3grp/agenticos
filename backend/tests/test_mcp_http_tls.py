@@ -1,4 +1,4 @@
-"""The actual direct and CONNECT paths keep the checked IP and TLS hostname."""
+"""The actual direct, CONNECT and plain-proxy paths keep the checked IP."""
 
 import asyncio
 import socket
@@ -200,3 +200,98 @@ async def test_the_numeric_dial_and_connect_tunnel_preserve_real_tls_verificatio
     else:
         assert len(requests) == 1
         assert f"Host: {hostname}:{port}\r\n".encode() in requests[0]
+
+
+@asynccontextmanager
+async def _http_endpoint(
+    requests: list[bytes],
+) -> AsyncIterator[int]:
+    """A plain HTTP endpoint that records each request head and answers `ok`."""
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            requests.append(await reader.readuntil(b"\r\n\r\n"))
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    try:
+        yield server.sockets[0].getsockname()[1]
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+@pytest.mark.parametrize("no_proxy", [False, True])
+async def test_a_plain_http_proxy_is_asked_for_the_pinned_address(
+    monkeypatch: pytest.MonkeyPatch, no_proxy: bool
+) -> None:
+    """`HTTP_PROXY` gets the absolute-form pinned address, `NO_PROXY` bypasses it.
+
+    The HTTPS path is covered above through CONNECT; plain HTTP is the other
+    mount shape a proxied deployment uses, and it must neither resolve the
+    name again nor lose the original `Host`. Naming the host in `NO_PROXY`
+    must still match before the pinned address is substituted, so the
+    request goes direct instead of to the proxy.
+    """
+    origin_requests: list[bytes] = []
+    proxy_requests: list[bytes] = []
+    dials: list[str] = []
+    real_resolve = socket.getaddrinfo
+    real_connect = AutoBackend.connect_tcp
+
+    def resolve(host: str, port: int, *args: object, **kwargs: object) -> list[tuple[object, ...]]:
+        if host == HOST:
+            return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (PUBLIC, port))]
+        assert host == "127.0.0.1"
+        return real_resolve(host, port, *args, **kwargs)
+
+    async def connect(
+        self: AutoBackend, host: str, port: int, **kwargs: object
+    ) -> AsyncNetworkStream:
+        dials.append(host)
+        return await real_connect(self, "127.0.0.1", port, **kwargs)
+
+    for variable in (
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+    async with (
+        _http_endpoint(origin_requests) as port,
+        _http_endpoint(proxy_requests) as proxy_port,
+    ):
+        monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{proxy_port}")
+        if no_proxy:
+            monkeypatch.setenv("NO_PROXY", HOST)
+        monkeypatch.setattr("app.core.sanitize.socket.getaddrinfo", resolve)
+        monkeypatch.setattr(AutoBackend, "connect_tcp", connect)
+        url = f"http://{HOST}:{port}/mcp"
+        client = McpHttpClientFactory(url, 2)()
+        async with client:
+            assert (await client.get(url)).text == "ok"
+        assert client.is_closed
+
+    if no_proxy:
+        assert proxy_requests == []
+        assert dials == [PUBLIC]
+        assert len(origin_requests) == 1
+        assert origin_requests[0].startswith(b"GET /mcp HTTP/1.1\r\n")
+    else:
+        assert origin_requests == []
+        assert dials == ["127.0.0.1"]
+        assert len(proxy_requests) == 1
+        assert proxy_requests[0].startswith(
+            f"GET http://{PUBLIC}:{port}/mcp HTTP/1.1\r\n".encode()
+        )
+    sent = (origin_requests or proxy_requests)[0]
+    assert f"Host: {HOST}:{port}\r\n".encode() in sent
