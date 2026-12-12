@@ -199,7 +199,6 @@ def convert_page(
     for key, source in (
         ("__source_created_at", page.get("created_time")),
         ("__source_edited_at", page.get("last_edited_time")),
-        ("__source_url", page.get("url")),
     ):
         if source and plan.column(key) is not None:
             record.values[key] = _datetime(str(source)) if "T" in str(source) else str(source)
