@@ -224,6 +224,7 @@ async def get_served_over_a2a(db: AsyncSession, agent_id: UUID) -> Agent | None:
             Agent.status == AgentStatus.PUBLISHED.value,
             Agent.current_version_id.is_not(None),
             Agent.id.not_in(switched_off),
+            Agent.shipped_template["key"].astext.is_distinct_from("general/platform-assistant"),
         )
     )
     return result.scalar_one_or_none()
