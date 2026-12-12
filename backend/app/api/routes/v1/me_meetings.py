@@ -12,12 +12,21 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from app.api.deps import Auth, MeetingBotSvc, MeetingRecordingSvc, MeetingSvc, key_needs
 from app.api.public_api import PUBLIC
 from app.core.permissions import Perm
 from app.schemas.meeting import (
     BotSettingsRead,
+    ConsentRecordList,
+    LegalHoldUpdate,
+    MeetingNoticeRead,
+    MinutesMappingPreview,
+    MinutesMappingPreviewRead,
+    MinutesTableColumns,
+    MinutesTableList,
+    OptOutRead,
     BotSettingsUpdate,
     MeetingAccountRead,
     MeetingBotList,
@@ -32,6 +41,7 @@ from app.schemas.meeting import (
     RecordingRead,
     RecordingSettingsRead,
     RecordingSettingsUpdate,
+    RecordingSharingUpdate,
 )
 
 router = APIRouter(dependencies=[PUBLIC, Depends(key_needs(Perm.AGENTS_RUN))])
@@ -76,6 +86,28 @@ async def update_recording_settings(
 ) -> Any:
     """Set the Minutes table, its column mapping and audio retention (Owner/Admin)."""
     return await service.update_settings(ctx, data)
+
+
+@router.get("/minutes-tables", response_model=MinutesTableList)
+async def minutes_tables(service: MeetingRecordingSvc, ctx: Auth) -> Any:
+    """Tables minutes may be mapped into, for the mapping editor."""
+    return await service.minutes_tables(ctx)
+
+
+@router.get("/minutes-tables/{table_id}", response_model=MinutesTableColumns)
+async def minutes_table_columns(
+    table_id: UUID, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """One table's columns, with the types a mapping is checked against."""
+    return await service.minutes_table_columns(ctx, table_id)
+
+
+@router.post("/minutes-mapping/preview", response_model=MinutesMappingPreviewRead)
+async def preview_minutes_mapping(
+    data: MinutesMappingPreview, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """Check a proposed Minutes mapping and preview its synthetic record."""
+    return await service.preview_mapping(ctx, data)
 
 
 @router.post(
@@ -131,6 +163,67 @@ async def retry_recording(
     return await service.retry(ctx, recording_id)
 
 
+@router.get("/recordings/{recording_id}/download")
+async def download_recording_audio(
+    recording_id: UUID, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """Download the audio, if the caller may read the recording."""
+    stream, mime_type, filename = await service.download_audio(ctx, recording_id)
+    safe = filename.replace('"', "").replace("\\", "").replace("/", "_")
+    return StreamingResponse(
+        stream,
+        media_type=mime_type,
+        headers={"Content-Disposition": f'attachment; filename="{safe}"'},
+    )
+
+
+@router.get("/recordings/{recording_id}/transcript")
+async def download_recording_transcript(
+    recording_id: UUID, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """Download the transcript, if the caller may read the recording."""
+    text, filename = await service.download_transcript(ctx, recording_id)
+    return PlainTextResponse(
+        text,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.put("/recordings/{recording_id}/sharing", response_model=RecordingRead)
+async def update_recording_sharing(
+    recording_id: UUID,
+    data: RecordingSharingUpdate,
+    service: MeetingRecordingSvc,
+    ctx: Auth,
+) -> Any:
+    """Set who may read one recording. Its owner alone."""
+    return await service.update_sharing(ctx, recording_id, data)
+
+
+@router.put("/recordings/{recording_id}/legal-hold", response_model=RecordingRead)
+async def set_recording_legal_hold(
+    recording_id: UUID, data: LegalHoldUpdate, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """Place or release a legal hold (Owner/Admin)."""
+    return await service.set_legal_hold(ctx, recording_id, data)
+
+
+@router.post("/recordings/{recording_id}/opt-out", response_model=OptOutRead)
+async def opt_out_recording(
+    recording_id: UUID, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """An attendee excludes this recording; its content is deleted."""
+    return await service.opt_out_recording(ctx, recording_id)
+
+
+@router.post("/recordings/{recording_id}/delete-content", response_model=RecordingRead)
+async def delete_recording_content(
+    recording_id: UUID, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """Delete audio, transcript and minutes now (delete-on-request)."""
+    return await service.delete_content(ctx, recording_id)
+
+
 @router.delete("/recordings/{recording_id}", response_model=RecordingRead)
 async def delete_recording_audio(
     recording_id: UUID, service: MeetingRecordingSvc, ctx: Auth
@@ -179,3 +272,33 @@ async def opt_in_bot(
 async def cancel_bot(bot_id: UUID, service: MeetingBotSvc, ctx: Auth) -> Any:
     """Call one of the caller's bots off."""
     return await service.cancel(ctx, bot_id)
+
+
+@router.get("/{meeting_id}/notice", response_model=MeetingNoticeRead)
+async def meeting_notice(
+    meeting_id: UUID, service: MeetingBotSvc, ctx: Auth
+) -> Any:
+    """The recording notice for one meeting, ready to send or copy."""
+    return await service.notice(ctx, meeting_id)
+
+
+@router.post("/{meeting_id}/opt-out", response_model=OptOutRead)
+async def opt_out_meeting(
+    meeting_id: UUID, service: MeetingBotSvc, ctx: Auth
+) -> Any:
+    """An attendee opts out: the bot leaves or never joins, recording excluded."""
+    return await service.opt_out(ctx, meeting_id)
+
+
+@router.delete("/{meeting_id}/opt-out", response_model=OptOutRead)
+async def withdraw_meeting_opt_out(
+    meeting_id: UUID, service: MeetingBotSvc, ctx: Auth
+) -> Any:
+    """The same attendee withdraws their opt-out."""
+    return await service.withdraw_opt_out(ctx, meeting_id)
+
+
+@router.get("/consent-records", response_model=ConsentRecordList)
+async def consent_records(service: MeetingBotSvc, ctx: Auth) -> Any:
+    """The organization's consent facts (Owner/Admin)."""
+    return await service.consent_records(ctx)

@@ -33,7 +33,12 @@ Two things are versioned separately from this file and worth knowing about:
   it records; its recording is transcribed like an upload. Choosing
   ElevenLabs Scribe as the organization's speech-to-text model labels
   speakers in meeting transcripts and minutes; Groq Whisper Large v3 Turbo
-  remains the recommended default where labels do not matter.
+  remains the recommended default where labels do not matter. Recording
+  notices are customizable per organization (chat and email-ready), an
+  attendee opt-out stops the bot and excludes the recording, recordings
+  can be shared with members, attendees or the organization, audio,
+  transcript and minutes each carry their own retention with a legal
+  hold, and the Minutes table column mapping has an editor with preview.
   See [Meetings](docs/meetings.md).
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent

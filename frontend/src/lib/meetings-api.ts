@@ -78,7 +78,8 @@ export type RecordingStatus =
   | "transcribed"
   | "summarizing"
   | "done"
-  | "failed";
+  | "failed"
+  | "excluded";
 
 export interface MeetingAction {
   task: string;
@@ -92,6 +93,8 @@ export interface MeetingMinutes {
   actions: MeetingAction[];
   open_questions: string[];
 }
+
+export type RecordingVisibility = "owner" | "attendees" | "org";
 
 export interface MeetingRecording {
   id: string;
@@ -113,6 +116,16 @@ export interface MeetingRecording {
   minutes_record_id: string | null;
   minutes_error: string | null;
   source: string;
+  visibility: RecordingVisibility;
+  attendee_emails: string[];
+  shared_user_ids: string[];
+  legal_hold: boolean;
+  legal_hold_reason: string;
+  excluded_at: string | null;
+  transcript_delete_after: string | null;
+  minutes_delete_after: string | null;
+  transcript_deleted_at: string | null;
+  minutes_deleted_at: string | null;
   error_stage: string | null;
   error_reason: string | null;
   audio_deleted_at: string | null;
@@ -129,6 +142,9 @@ export interface RecordingSettings {
   minutes_table_id: string | null;
   minutes_columns: Record<string, string>;
   retention_days: number;
+  transcript_retention_days: number | null;
+  minutes_retention_days: number | null;
+  default_visibility: RecordingVisibility;
   max_upload_mb: number;
   transcription_configured: boolean;
   transcription_provider: string | null;
@@ -142,7 +158,15 @@ export async function getRecordingSettings(): Promise<RecordingSettings> {
 
 export async function updateRecordingSettings(
   update: Partial<
-    Pick<RecordingSettings, "minutes_table_id" | "minutes_columns" | "retention_days">
+    Pick<
+      RecordingSettings,
+      | "minutes_table_id"
+      | "minutes_columns"
+      | "retention_days"
+      | "transcript_retention_days"
+      | "minutes_retention_days"
+      | "default_visibility"
+    >
   >,
 ): Promise<RecordingSettings> {
   return apiClient.put<RecordingSettings>("/me/meetings/recording-settings", update);
@@ -215,6 +239,8 @@ export interface MeetingBot {
   title: string;
   bot_name: string;
   notice: string;
+  notice_email: string;
+  opt_out_at: string | null;
   join_at: string;
   recording_id: string | null;
   error_reason: string | null;
@@ -231,6 +257,10 @@ export interface BotSettings {
   webhook_secret_id: string | null;
   configured: boolean;
   webhook_path: string;
+  notice_chat_template: string;
+  notice_email_template: string;
+  notice_chat_preview: string;
+  notice_email_preview: string;
 }
 
 export async function getBotSettings(): Promise<BotSettings> {
@@ -260,4 +290,125 @@ export async function optInBot(meetingId: string): Promise<MeetingBot> {
 
 export async function cancelBot(botId: string): Promise<MeetingBot> {
   return apiClient.delete<MeetingBot>(`/me/meetings/bots/${botId}`);
+}
+
+
+export const MINUTES_ROLES = [
+  "title",
+  "date",
+  "attendees",
+  "speakers",
+  "transcript",
+  "summary",
+  "actions",
+] as const;
+export type MinutesRole = (typeof MINUTES_ROLES)[number];
+
+export interface MinutesTable {
+  id: string;
+  name: string;
+}
+
+export interface MinutesColumn {
+  id: string;
+  label: string;
+  type: string;
+  archived: boolean;
+}
+
+export async function listMinutesTables(): Promise<MinutesTable[]> {
+  return (await apiClient.get<Listed<MinutesTable>>("/me/meetings/minutes-tables")).items;
+}
+
+export async function getMinutesTableColumns(
+  tableId: string,
+): Promise<{ table_id: string; name: string; columns: MinutesColumn[] }> {
+  return apiClient.get(`/me/meetings/minutes-tables/${tableId}`);
+}
+
+export interface MappingPreview {
+  errors: string[];
+  cells: Record<string, string>;
+  body: string;
+}
+
+export async function previewMinutesMapping(
+  tableId: string,
+  minutesColumns: Record<string, string>,
+): Promise<MappingPreview> {
+  return apiClient.post<MappingPreview>("/me/meetings/minutes-mapping/preview", {
+    table_id: tableId,
+    minutes_columns: minutesColumns,
+  });
+}
+
+export async function updateRecordingSharing(
+  id: string,
+  visibility: RecordingVisibility,
+  sharedUserIds: string[],
+): Promise<MeetingRecording> {
+  return apiClient.put<MeetingRecording>(`/me/meetings/recordings/${id}/sharing`, {
+    visibility,
+    shared_user_ids: sharedUserIds,
+  });
+}
+
+export async function setRecordingLegalHold(
+  id: string,
+  held: boolean,
+  reason: string,
+): Promise<MeetingRecording> {
+  return apiClient.put<MeetingRecording>(`/me/meetings/recordings/${id}/legal-hold`, {
+    held,
+    reason,
+  });
+}
+
+export interface OptOutResult {
+  action: string;
+  bot_status: string | null;
+  recording_excluded: boolean;
+}
+
+export async function optOutMeeting(meetingId: string): Promise<OptOutResult> {
+  return apiClient.post<OptOutResult>(`/me/meetings/${meetingId}/opt-out`, {});
+}
+
+export async function withdrawOptOutMeeting(meetingId: string): Promise<OptOutResult> {
+  return apiClient.delete<OptOutResult>(`/me/meetings/${meetingId}/opt-out`);
+}
+
+export async function optOutRecording(id: string): Promise<OptOutResult> {
+  return apiClient.post<OptOutResult>(`/me/meetings/recordings/${id}/opt-out`, {});
+}
+
+export async function deleteRecordingContent(id: string): Promise<MeetingRecording> {
+  return apiClient.post<MeetingRecording>(`/me/meetings/recordings/${id}/delete-content`, {});
+}
+
+export interface MeetingNotice {
+  bot_name: string;
+  chat_notice: string;
+  email_notice: string;
+}
+
+export async function getMeetingNotice(meetingId: string): Promise<MeetingNotice> {
+  return apiClient.get<MeetingNotice>(`/me/meetings/${meetingId}/notice`);
+}
+
+/** Download audio or transcript through the org-scoped client, audited server-side. */
+export async function downloadRecording(
+  id: string,
+  kind: "download" | "transcript",
+): Promise<void> {
+  const response = await apiClient.raw(`/me/meetings/recordings/${id}/${kind}`);
+  const blob = await response.blob();
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "recording";
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }

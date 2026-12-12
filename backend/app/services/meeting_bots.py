@@ -40,12 +40,21 @@ from app.db.models.meeting import (
     BOT_TERMINAL_STATUSES,
     CONSENT_VERSION,
     MeetingBot,
+    MeetingConsentRecord,
     MeetingRecording,
 )
 from app.db.models.organization import Organization
 from app.db.session import get_worker_db_context
 from app.repositories import meeting_repo
-from app.schemas.meeting import BotSettingsRead, BotSettingsUpdate, MeetingBotRead
+from app.schemas.meeting import (
+    BotSettingsRead,
+    BotSettingsUpdate,
+    ConsentRecordList,
+    ConsentRecordRead,
+    MeetingBotRead,
+    MeetingNoticeRead,
+    OptOutRead,
+)
 from app.services import speech_to_text
 from app.services.background_jobs import enqueue
 from app.services.file_storage import get_file_storage
@@ -60,6 +69,14 @@ from app.services.meeting_bot_provider import (
     parse_bot_event,
     verify_webhook_signature,
 )
+from app.services.meeting_consent import (
+    attendee_hash,
+    normalize_email,
+    opt_out_action,
+    render_notice,
+    template_errors,
+    template_fingerprint,
+)
 from app.services.meeting_recordings import (
     ACCEPTED_TYPES,
     CONSENT_REQUIRED,
@@ -67,6 +84,7 @@ from app.services.meeting_recordings import (
     NOT_CONFIGURED,
     MeetingRecordingService,
     accepted_type,
+    exclude_recording,
 )
 from app.services.organization_secret import OrganizationSecretService
 from app.worker.jobs import (
@@ -102,9 +120,47 @@ def bot_display_name(organization: Organization) -> str:
 
 
 def bot_notice(bot_name: str) -> str:
+    return render_notice(
+        "",
+        channel="chat",
+        bot_name=bot_name,
+        organization="",
+        meeting_title="",
+        starts_at=None,
+        organizer="",
+        retention_days=30,
+    )
+
+
+def meeting_notices(
+    organization: Organization,
+    *,
+    meeting_title: str = "",
+    starts_at: datetime | None = None,
+    organizer: str = "",
+) -> tuple[str, str, str]:
+    """(bot name, chat notice, email notice) as participants read them."""
+    name = bot_display_name(organization)
+    common = {
+        "bot_name": name,
+        "organization": getattr(organization, "name", "") or "this organization",
+        "meeting_title": meeting_title,
+        "starts_at": starts_at,
+        "organizer": organizer,
+        "retention_days": organization.meeting_recording_retention_days,
+    }
     return (
-        f"{bot_name} is recording this meeting for transcription and minutes. "
-        "Leave the meeting if you do not consent to being recorded."
+        name,
+        render_notice(
+            getattr(organization, "meeting_notice_chat_template", "") or "",
+            channel="chat",
+            **common,
+        ),
+        render_notice(
+            getattr(organization, "meeting_notice_email_template", "") or "",
+            channel="email",
+            **common,
+        ),
     )
 
 
@@ -157,6 +213,18 @@ class MeetingBotService:
             webhook_secret_id=organization.meeting_bot_webhook_secret_id,
             configured=await self._configured(organization),
             webhook_path=webhook_path(organization.id),
+            notice_chat_template=getattr(
+                organization, "meeting_notice_chat_template", ""
+            ),
+            notice_email_template=getattr(
+                organization, "meeting_notice_email_template", ""
+            ),
+            notice_chat_preview=meeting_notices(
+                organization, meeting_title="Weekly planning"
+            )[1],
+            notice_email_preview=meeting_notices(
+                organization, meeting_title="Weekly planning"
+            )[2],
         )
 
     async def update_settings(
@@ -207,6 +275,23 @@ class MeetingBotService:
                         ),
                         details={"reason": "invalid_secret"},
                     )
+        chat_template = (
+            data.notice_chat_template.strip()
+            if data.notice_chat_template is not None
+            else getattr(organization, "meeting_notice_chat_template", "")
+        )
+        email_template = (
+            data.notice_email_template.strip()
+            if data.notice_email_template is not None
+            else getattr(organization, "meeting_notice_email_template", "")
+        )
+        for template, channel in ((chat_template, "chat"), (email_template, "email")):
+            if template:
+                errors = template_errors(template, channel=channel)
+                if errors:
+                    raise BadRequestError(
+                        message=errors[0], details={"reason": "invalid_notice"}
+                    )
         await meeting_repo.set_bot_settings(
             self.db,
             organization,
@@ -224,6 +309,8 @@ class MeetingBotService:
             ),
             api_key_secret_id=api_key_secret_id,
             webhook_secret_id=webhook_secret_id,
+            notice_chat_template=chat_template,
+            notice_email_template=email_template,
         )
         await record_audit(
             self.db,
@@ -238,6 +325,7 @@ class MeetingBotService:
                 "region": region,
                 "api_key_named": api_key_secret_id is not None,
                 "webhook_secret_named": webhook_secret_id is not None,
+                "notice_customized": bool(chat_template or email_template),
             },
         )
         return await self.settings(ctx)
@@ -272,12 +360,24 @@ class MeetingBotService:
                 message="This meeting has no join link the bot can use.",
                 details={"reason": "no_join_url"},
             )
+        if await meeting_repo.active_opt_out_hashes(
+            self.db, organization_id=ctx.organization_id, meeting_id=meeting.id
+        ):
+            raise BadRequestError(
+                message="An attendee opted out of recording this meeting.",
+                details={"reason": "opted_out"},
+            )
         now = datetime.now(UTC)
         if meeting.ends_at is not None and meeting.ends_at <= now:
             raise BadRequestError(
                 message="This meeting has already ended.", details={"reason": "ended"}
             )
-        name = bot_display_name(organization)
+        name, chat_notice, email_notice = meeting_notices(
+            organization,
+            meeting_title=meeting.subject,
+            starts_at=meeting.starts_at,
+            organizer=getattr(meeting, "organizer", ""),
+        )
         bot = await meeting_repo.get_bot_for_meeting(
             self.db,
             organization_id=ctx.organization_id,
@@ -296,7 +396,9 @@ class MeetingBotService:
             "status": "scheduled",
             "title": meeting.subject[:512],
             "bot_name": name,
-            "notice": bot_notice(name),
+            "notice": chat_notice,
+            "notice_email": email_notice,
+            "opt_out_at": None,
             "join_at": max(meeting.starts_at - JOIN_LEAD, now),
             "consent_attested_by": ctx.subject_id,
             "consent_attested_at": now,
@@ -329,6 +431,29 @@ class MeetingBotService:
             target_id=str(bot.id),
             details={"provider": bot.provider, "consent_version": CONSENT_VERSION},
         )
+        for kind, channel, template in (
+            ("attestation", "bot", ""),
+            ("notice", "email", getattr(organization, "meeting_notice_email_template", "")),
+            ("notice", "chat", getattr(organization, "meeting_notice_chat_template", "")),
+        ):
+            await meeting_repo.add_consent_record(
+                self.db,
+                MeetingConsentRecord(
+                    organization_id=ctx.organization_id,
+                    meeting_id=meeting.id,
+                    bot_id=bot.id,
+                    kind=kind,
+                    channel=channel,
+                    actor_user_id=ctx.subject_id,
+                    consent_version=CONSENT_VERSION,
+                    template_fingerprint=(
+                        template_fingerprint(template or "", channel=channel)
+                        if kind == "notice"
+                        else ""
+                    ),
+                    details={"state": "prepared" if kind == "notice" else "attested"},
+                ),
+            )
         return MeetingBotRead.model_validate(bot)
 
     async def cancel(self, ctx: AuthContext, bot_id: UUID) -> MeetingBotRead:
@@ -366,6 +491,167 @@ class MeetingBotService:
             self.db, organization_id=ctx.organization_id, user_id=ctx.subject_id
         )
         return [MeetingBotRead.model_validate(row) for row in rows]
+
+    async def notice(self, ctx: AuthContext, meeting_id: UUID) -> MeetingNoticeRead:
+        """The notice for one of the caller's meetings, ready to send."""
+        organization = await self._organization(ctx)
+        meeting = await meeting_repo.get_meeting(
+            self.db,
+            organization_id=ctx.organization_id,
+            user_id=ctx.subject_id,
+            meeting_id=meeting_id,
+        )
+        if meeting is None:
+            raise NotFoundError(message="Meeting not found")
+        name, chat, email = meeting_notices(
+            organization,
+            meeting_title=meeting.subject,
+            starts_at=meeting.starts_at,
+            organizer=getattr(meeting, "organizer", ""),
+        )
+        return MeetingNoticeRead(bot_name=name, chat_notice=chat, email_notice=email)
+
+    async def consent_records(self, ctx: AuthContext) -> ConsentRecordList:
+        """The organization's consent facts. Owner/Admin only."""
+        if ctx.permissions.get(Perm.ORG_SETTINGS, Scope.NONE) is Scope.NONE:
+            raise AuthorizationError(
+                message="Only an Owner or Admin can read consent records."
+            )
+        rows = await meeting_repo.list_consent_records(
+            self.db, organization_id=ctx.organization_id
+        )
+        items = [ConsentRecordRead.model_validate(row) for row in rows]
+        return ConsentRecordList(items=items, total=len(items))
+
+    async def _attendee_meeting(self, ctx: AuthContext, meeting_id: UUID):
+        """A meeting the caller owns, organizes or attends, else not found."""
+        meeting = await meeting_repo.get_meeting_in_org(
+            self.db, organization_id=ctx.organization_id, meeting_id=meeting_id
+        )
+        if meeting is None:
+            raise NotFoundError(message="Meeting not found")
+        email = await meeting_repo.get_user_email(self.db, ctx.subject_id)
+        people = {
+            normalize_email(item)
+            for item in [getattr(meeting, "organizer", ""), *(meeting.attendees or [])]
+            if item
+        }
+        if meeting.user_id != ctx.subject_id and normalize_email(email) not in people:
+            raise NotFoundError(message="Meeting not found")
+        return meeting, email
+
+    async def opt_out(self, ctx: AuthContext, meeting_id: UUID) -> OptOutRead:
+        """An attendee opts out: bot off or out, recording excluded.
+
+        Before joining the bot is cancelled and nothing is sent. In the
+        meeting it is told to leave and a recording delivered later is
+        excluded at the webhook/import, never transcribed. A recording
+        that already exists has its content deleted (legal hold
+        quarantines it instead). The opt-out blocks re-opt-in and
+        linked uploads until the same attendee withdraws it.
+        """
+        meeting, email = await self._attendee_meeting(ctx, meeting_id)
+        bot = await meeting_repo.get_bot_for_meeting_in_org(
+            self.db, organization_id=ctx.organization_id, meeting_id=meeting_id
+        )
+        recordings = await meeting_repo.list_recordings_for_meeting(
+            self.db, organization_id=ctx.organization_id, meeting_id=meeting_id
+        )
+        action = opt_out_action(
+            bot_status=bot.status if bot else None,
+            has_recording=bool(recordings) or bool(bot and bot.recording_id),
+        )
+        await meeting_repo.add_consent_record(
+            self.db,
+            MeetingConsentRecord(
+                organization_id=ctx.organization_id,
+                meeting_id=meeting.id,
+                bot_id=bot.id if bot else None,
+                recording_id=recordings[0].id if recordings else None,
+                kind="opt_out",
+                channel="console",
+                actor_user_id=ctx.subject_id,
+                attendee_hash=attendee_hash(email) if email else None,
+                consent_version=CONSENT_VERSION,
+                details={"action": action},
+            ),
+        )
+        excluded = False
+        if bot is not None and bot.status not in BOT_TERMINAL_STATUSES:
+            if bot.provider_bot_id:
+                organization = await self._organization(ctx)
+                try:
+                    provider = await _provider_for(self.db, organization)
+                    await provider.cancel_bot(bot.provider_bot_id)
+                except BotProviderError:
+                    logger.warning(
+                        "meeting_bot_opt_out_unreachable", extra={"bot_id": str(bot.id)}
+                    )
+            bot = await meeting_repo.update_bot(
+                self.db, bot, status="cancelled", opt_out_at=datetime.now(UTC)
+            )
+        elif bot is not None and getattr(bot, "opt_out_at", None) is None:
+            bot = await meeting_repo.update_bot(
+                self.db, bot, opt_out_at=datetime.now(UTC)
+            )
+        for recording in recordings:
+            if recording.status != "excluded":
+                excluded = (
+                    await exclude_recording(
+                        self.db, recording, actor_user_id=ctx.subject_id
+                    )
+                    or excluded
+                )
+            else:
+                excluded = True
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="meeting.opted_out",
+            target_type="meeting",
+            target_id=str(meeting.id),
+            details={"action": action, "recording_excluded": excluded},
+        )
+        return OptOutRead(
+            action=action,
+            bot_status=bot.status if bot else None,
+            recording_excluded=excluded,
+        )
+
+    async def withdraw_opt_out(
+        self, ctx: AuthContext, meeting_id: UUID
+    ) -> OptOutRead:
+        """The same attendee withdraws their opt-out; capture may resume.
+
+        Content already deleted stays deleted; this only lifts the
+        block on a future bot or upload for the meeting.
+        """
+        meeting, email = await self._attendee_meeting(ctx, meeting_id)
+        await meeting_repo.add_consent_record(
+            self.db,
+            MeetingConsentRecord(
+                organization_id=ctx.organization_id,
+                meeting_id=meeting.id,
+                kind="opt_out_withdrawn",
+                channel="console",
+                actor_user_id=ctx.subject_id,
+                attendee_hash=attendee_hash(email) if email else None,
+                consent_version=CONSENT_VERSION,
+                details={},
+            ),
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="meeting.opt_out_withdrawn",
+            target_type="meeting",
+            target_id=str(meeting.id),
+            details={},
+        )
+        return OptOutRead(action="record_only")
+
 
 
 async def _provider_for(db: AsyncSession, organization: Organization) -> MeetingBotProvider:
@@ -422,6 +708,7 @@ async def _send_bot(bot_id: UUID, organization_id: UUID) -> bool:
             or not organization.meetings_enabled
             or not organization.meeting_bot_enabled
             or meeting is None
+            or getattr(bot, "opt_out_at", None) is not None
             or meeting.status != "scheduled"
             or not meeting.join_url.startswith("https://")
             or (meeting.ends_at is not None and meeting.ends_at <= datetime.now(UTC))
@@ -506,6 +793,22 @@ async def handle_webhook(
             return True
         now = datetime.now(UTC)
         if event.kind == "recording_ready":
+            if getattr(bot, "opt_out_at", None) is not None:
+                # Opted out while recording: the provider file is never
+                # imported, transcribed or filed.
+                await meeting_repo.update_bot(
+                    db, bot, status="cancelled", last_event_at=now
+                )
+                await record_audit(
+                    db,
+                    actor_user_id=None,
+                    organization_id=organization_id,
+                    action="meeting.bot_recording_excluded",
+                    target_type="meeting_bot",
+                    target_id=str(bot.id),
+                    details={"reason": "opted_out"},
+                )
+                return True
             if bot.status in ("importing", "done", "cancelled"):
                 return True
             await meeting_repo.update_bot(
@@ -546,6 +849,32 @@ async def handle_webhook(
             try:
                 provider = await _provider_for(db, organization)
                 await provider.send_notice(event.provider_bot_id, bot.notice)
+                await meeting_repo.add_consent_record(
+                    db,
+                    MeetingConsentRecord(
+                        organization_id=organization_id,
+                        meeting_id=bot.meeting_id,
+                        bot_id=bot.id,
+                        kind="notice",
+                        channel="chat",
+                        consent_version=bot.consent_version,
+                        template_fingerprint=template_fingerprint(
+                            getattr(organization, "meeting_notice_chat_template", "")
+                            or "",
+                            channel="chat",
+                        ),
+                        details={"state": "sent"},
+                    ),
+                )
+                await record_audit(
+                    db,
+                    actor_user_id=None,
+                    organization_id=organization_id,
+                    action="meeting.bot_notice_sent",
+                    target_type="meeting_bot",
+                    target_id=str(bot.id),
+                    details={},
+                )
             except BotProviderError:
                 logger.warning(
                     "meeting_bot_notice_failed", extra={"bot_id": str(bot.id)}
@@ -605,6 +934,9 @@ async def _import_recording(bot_id: UUID, organization_id: UUID) -> None:
         bot = await meeting_repo.get_bot(db, organization_id=organization_id, bot_id=bot_id)
         if bot is None or bot.status != "importing" or not bot.provider_bot_id:
             return
+        if getattr(bot, "opt_out_at", None) is not None:
+            await meeting_repo.update_bot(db, bot, status="cancelled")
+            return
         organization = await meeting_repo.get_organization(db, organization_id)
         if organization is None:
             return
@@ -632,10 +964,39 @@ async def _import_recording(bot_id: UUID, organization_id: UUID) -> None:
             created_by_api_key_id=bot.created_by_api_key_id,
             provider_bot_id=bot.provider_bot_id,
             retention_days=organization.meeting_recording_retention_days,
+            transcript_retention_days=getattr(
+                organization, "meeting_transcript_retention_days", None
+            ),
+            minutes_retention_days=getattr(
+                organization, "meeting_minutes_retention_days", None
+            ),
+            visibility=getattr(organization, "meeting_recording_visibility", "owner"),
+            attendee_emails=[],
             provider=resolved.provider,
             model=resolved.model,
         )
 
+    if snapshot.meeting_id is not None:
+        async with get_worker_db_context() as db:
+            meeting = await meeting_repo.get_meeting_in_org(
+                db, organization_id=organization_id, meeting_id=snapshot.meeting_id
+            )
+            if meeting is not None:
+                snapshot = _BotSnapshot(
+                    **{
+                        **snapshot.__dict__,
+                        "attendee_emails": sorted(
+                            {
+                                normalize_email(email)
+                                for email in [
+                                    getattr(meeting, "organizer", ""),
+                                    *(meeting.attendees or []),
+                                ]
+                                if "@" in email
+                            }
+                        ),
+                    }
+                )
     recording_file = await provider.fetch_recording(snapshot.provider_bot_id)
     limit = settings.MEETING_MAX_UPLOAD_SIZE_MB * 1024 * 1024
     staged = await _stage_chunks(recording_file, limit=limit)
@@ -673,6 +1034,19 @@ async def _import_recording(bot_id: UUID, organization_id: UUID) -> None:
             model=snapshot.model,
             diarized=speech_to_text.diarizes(snapshot.provider, snapshot.model),
             retention_delete_after=now + timedelta(days=snapshot.retention_days),
+            visibility=snapshot.visibility,
+            attendee_emails=snapshot.attendee_emails,
+            shared_user_ids=[],
+            transcript_delete_after=(
+                now + timedelta(days=snapshot.transcript_retention_days)
+                if snapshot.transcript_retention_days
+                else None
+            ),
+            minutes_delete_after=(
+                now + timedelta(days=snapshot.minutes_retention_days)
+                if snapshot.minutes_retention_days
+                else None
+            ),
             created_by_api_key_id=snapshot.created_by_api_key_id,
             source="bot",
             provider_recording_id=provider_recording_id,
@@ -682,7 +1056,11 @@ async def _import_recording(bot_id: UUID, organization_id: UUID) -> None:
                 bot = await meeting_repo.get_bot(
                     db, organization_id=organization_id, bot_id=bot_id
                 )
-                if bot is None or bot.status != "importing":
+                if (
+                    bot is None
+                    or bot.status != "importing"
+                    or getattr(bot, "opt_out_at", None) is not None
+                ):
                     await get_file_storage().delete(storage_path)
                     return
                 existing = await meeting_repo.get_recording_by_provider_id(
@@ -741,6 +1119,10 @@ class _BotSnapshot:
     created_by_api_key_id: UUID | None
     provider_bot_id: str
     retention_days: int
+    transcript_retention_days: int | None
+    minutes_retention_days: int | None
+    visibility: str
+    attendee_emails: list[str]
     provider: str
     model: str
 

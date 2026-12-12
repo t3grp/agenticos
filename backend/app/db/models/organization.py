@@ -148,6 +148,28 @@ class Organization(Base, TimestampMixin):
     meeting_recording_retention_days: Mapped[int] = mapped_column(
         Integer, nullable=False, default=30, server_default=text("30")
     )
+    # Transcript and minutes retention (#457, slice 5). Null keeps that
+    # part indefinitely, the behaviour before this slice; a number is
+    # days from capture. Deadlines are stamped on each recording.
+    meeting_transcript_retention_days: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
+    meeting_minutes_retention_days: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
+    # Who may read a new recording besides its owner, and the recording
+    # notice wording (#457, slice 5). Blank templates are the defaults;
+    # a custom one must still disclose recording (and, for email, the
+    # opt-out) or it is refused at save.
+    meeting_recording_visibility: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="owner", server_default=text("'owner'")
+    )
+    meeting_notice_chat_template: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    meeting_notice_email_template: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
     # The meeting bot (#457, slice 3), off until an Owner or Admin turns it
     # on here and a person opts a meeting in. The provider keys are vault
     # references only - organization-visible `api_key` secrets whose purpose
@@ -411,6 +433,20 @@ class Organization(Base, TimestampMixin):
         CheckConstraint(
             "meeting_bot_provider IN ('recall', 'fake')",
             name="ck_organization_meeting_bot_provider",
+        ),
+        CheckConstraint(
+            "meeting_transcript_retention_days IS NULL"
+            " OR meeting_transcript_retention_days >= 1",
+            name="ck_organization_meeting_transcript_retention",
+        ),
+        CheckConstraint(
+            "meeting_minutes_retention_days IS NULL"
+            " OR meeting_minutes_retention_days >= 1",
+            name="ck_organization_meeting_minutes_retention",
+        ),
+        CheckConstraint(
+            "meeting_recording_visibility IN ('owner', 'attendees', 'org')",
+            name="ck_organization_meeting_visibility",
         ),
         CheckConstraint("proactive_limit_usd >= 0", name="ck_organization_proactive_limit"),
         CheckConstraint("proactive_hour BETWEEN 0 AND 23", name="ck_organization_proactive_hour"),
