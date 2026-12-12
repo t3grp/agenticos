@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""Deploy one T3OS environment on Coolify to a release tag.
+
+Used by .github/workflows/deploy.yml for staging, then production.
+Order per environment: assert service identity, database backup to
+Azure Blob with SHA-256 download-back verification, save current
+compose for rollback, switch backend/frontend image tags, restart,
+verify containers/Alembic/health/login/logs. Any failure before the
+switch leaves the environment untouched; verification failure after
+the switch restores the saved compose and restarts. The database
+backup is never restored automatically.
+
+Secrets arrive only via environment variables and are never printed.
+The Azure upload uses a short-lived, write-only, single-blob user
+delegation SAS minted in the workflow via OIDC; it is split across
+Coolify scheduled-task commands (255 char limit), the tasks are
+deleted afterwards, and the SAS expires within the hour.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+
+TAG_RE = re.compile(r"^v[0-9][A-Za-z0-9._-]*-t3\.[0-9]+$")
+IMAGE_RE = re.compile(
+    r"(?P<indent>^[ \t]*)image:[ \t]*[\"']?"
+    r"ghcr\.io/(?:t3grp|vstorm-co)/agenticos-(?P<kind>backend|frontend)"
+    r":(?P<old>[A-Za-z0-9._-]+?)(?P<bridge>-whatsapp-bridge)?"
+    r"(?:@sha256:[0-9a-f]+)?[\"']?[ \t]*$",
+    re.MULTILINE,
+)
+
+
+def log(message: str) -> None:
+    print(f"[deploy] {message}", flush=True)
+
+
+def fail(message: str) -> SystemExit:
+    return SystemExit(f"[deploy] ERROR: {message}")
+
+
+class Coolify:
+    def __init__(self, base_url: str, token: str, service_uuid: str) -> None:
+        self.base = base_url.rstrip("/")
+        self.token = token
+        self.uuid = service_uuid
+
+    def call(self, method: str, path: str, body: dict | None = None) -> object:
+        request = urllib.request.Request(
+            f"{self.base}{path}",
+            method=method,
+            data=json.dumps(body).encode() if body is not None else None,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                raw = response.read().decode()
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode(errors="replace")[:300]
+            raise fail(f"Coolify {method} {path} -> HTTP {error.code}: {detail}")
+        except urllib.error.URLError as error:
+            raise fail(f"Coolify {method} {path} unreachable: {error.reason}")
+        return json.loads(raw) if raw.strip() else {}
+
+    def service(self) -> dict:
+        result = self.call("GET", f"/services/{self.uuid}")
+        if not isinstance(result, dict):
+            raise fail("Coolify service response was not an object")
+        return result
+
+    def run_task(self, name: str, container: str, command: str, timeout: int = 900) -> str:
+        """Run one command in a container via a one-off scheduled task.
+
+        Returns the execution message (command output) when Coolify
+        exposes it; raises on failure or timeout. The task is always
+        deleted afterwards.
+        """
+        if len(command) > 255:
+            raise fail(f"scheduled-task command over 255 chars ({len(command)})")
+        created = self.call(
+            "POST",
+            f"/services/{self.uuid}/scheduled-tasks",
+            {
+                "name": name,
+                "command": command,
+                "frequency": "* * * * *",
+                "container": container,
+                "timeout": timeout,
+                "enabled": True,
+            },
+        )
+        task_uuid = created.get("uuid") if isinstance(created, dict) else None
+        if not task_uuid:
+            raise fail("Coolify did not return a scheduled-task uuid")
+        try:
+            deadline = time.monotonic() + timeout + 180
+            while time.monotonic() < deadline:
+                executions = self.call(
+                    "GET", f"/services/{self.uuid}/scheduled-tasks/{task_uuid}/executions"
+                )
+                if isinstance(executions, list) and executions:
+                    latest = executions[0]
+                    status = str(latest.get("status", "")).lower()
+                    if status == "success":
+                        return str(latest.get("message") or "")
+                    if status in {"failed", "failure", "error"}:
+                        raise fail(f"scheduled task {name} failed in {container}")
+                time.sleep(15)
+            raise fail(f"scheduled task {name} did not finish in time")
+        finally:
+            try:
+                self.call("DELETE", f"/services/{self.uuid}/scheduled-tasks/{task_uuid}")
+            except SystemExit:
+                log(f"WARNING: could not delete scheduled task {name}; delete it manually")
+
+
+def rewrite_compose(compose: str, tag: str) -> tuple[str, list[str]]:
+    """Point backend/frontend images at tag; return (compose, old images)."""
+    old_images: list[str] = []
+
+    def replace(match: re.Match) -> str:
+        old_images.append(match.group(0).strip())
+        bridge = match.group("bridge") or ""
+        return (
+            f"{match.group('indent')}image: "
+            f"ghcr.io/t3grp/agenticos-{match.group('kind')}:{tag}{bridge}"
+        )
+
+    updated = IMAGE_RE.sub(replace, compose)
+    if not old_images:
+        raise fail("no backend/frontend image lines found in compose; refusing to switch")
+    # Add pull_policy: missing under each rewritten image line unless the
+    # same service block already sets pull_policy.
+    lines = updated.splitlines()
+    out: list[str] = []
+    for index, line in enumerate(lines):
+        out.append(line)
+        if IMAGE_RE.match(line):
+            indent = line[: len(line) - len(line.lstrip())]
+            block_has_policy = False
+            for following in lines[index + 1 :]:
+                if following.strip() and len(following) - len(following.lstrip()) < len(indent):
+                    break
+                if following.strip().startswith("pull_policy:"):
+                    block_has_policy = True
+                    break
+            if not block_has_policy:
+                out.append(f"{indent}pull_policy: missing")
+    return "\n".join(out) + "\n", old_images
+
+
+def azure_blob_download(account: str, container: str, blob: str, dest: str) -> None:
+    subprocess.run(
+        [
+            "az", "storage", "blob", "download",
+            "--account-name", account,
+            "--container-name", container,
+            "--name", blob,
+            "--file", dest,
+            "--auth-mode", "login",
+            "--only-show-errors",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, str]:
+    account = os.environ.get("AZURE_STORAGE_ACCOUNT", "")
+    container = os.environ.get("AZURE_STORAGE_CONTAINER", "")
+    sas_url = os.environ.get("AZURE_BACKUP_SAS_URL", "")
+    if not (account and container and sas_url):
+        raise fail(
+            "Azure backup is not configured (AZURE_STORAGE_ACCOUNT, "
+            "AZURE_STORAGE_CONTAINER, AZURE_BACKUP_SAS_URL); refusing to "
+            "switch images without a verified backup"
+        )
+    prefix_dir = "agenticos-demo" if env_name == "staging" else "agenticos-production"
+    # The workflow mints the SAS for one exact blob and passes its name.
+    blob = os.environ.get("AZURE_BACKUP_BLOB") or f"{prefix_dir}/{stamp}-predeploy.dump"
+    if not blob.startswith(f"{prefix_dir}/"):
+        raise fail(f"backup blob {blob!r} is outside {prefix_dir}/; refusing")
+    prefix = f"deploy-{env_name}-{stamp}"
+    log("checking curl exists in database container")
+    coolify.run_task(f"{prefix}-preflight", "agenticos-db", "command -v curl >/dev/null")
+    log("dumping database")
+    output = coolify.run_task(
+        f"{prefix}-dump",
+        "agenticos-db",
+        'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB" '
+        "-f /tmp/predeploy.dump && sha256sum /tmp/predeploy.dump",
+        timeout=1800,
+    )
+    match = re.search(r"\b[0-9a-f]{64}\b", output)
+    if not match:
+        raise fail(
+            "could not read dump SHA-256 from task output (token may lack "
+            "read:sensitive); refusing to switch without verified backup"
+        )
+    expected_sha = match.group(0)
+    log("uploading backup to Azure Blob")
+    coolify.run_task(f"{prefix}-url0", "agenticos-db", "rm -f /tmp/up.url")
+    for index in range(0, len(sas_url), 180):
+        part = sas_url[index : index + 180].replace("'", "'\\''")
+        coolify.run_task(
+            f"{prefix}-url{index // 180 + 1}",
+            "agenticos-db",
+            f"printf %s '{part}' >> /tmp/up.url",
+        )
+    coolify.run_task(
+        f"{prefix}-upload",
+        "agenticos-db",
+        "curl -fsS -T /tmp/predeploy.dump -H 'x-ms-blob-type: BlockBlob' "
+        '"$(cat /tmp/up.url)" && rm -f /tmp/predeploy.dump /tmp/up.url',
+        timeout=1800,
+    )
+    log("downloading backup back to verify SHA-256")
+    dest = f"/tmp/{env_name}-predeploy-download.dump"
+    try:
+        azure_blob_download(account, container, blob, dest)
+    except subprocess.CalledProcessError as error:
+        raise fail(f"backup download-back failed: {error.stderr.strip()[:300]}")
+    digest = hashlib.sha256()
+    with open(dest, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    os.unlink(dest)
+    if digest.hexdigest() != expected_sha:
+        raise fail("backup SHA-256 mismatch after download-back; refusing to switch")
+    log(f"backup verified: {container}/{blob} sha256={expected_sha}")
+    return blob, expected_sha
+
+
+def poll_url(url: str, needle: str, timeout: int, label: str) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=15) as response:
+                body = response.read().decode(errors="replace")
+                if response.status == 200 and needle.lower() in body.lower():
+                    log(f"{label} OK")
+                    return True
+        except Exception:
+            pass
+        time.sleep(15)
+    log(f"{label} did not become ready within {timeout}s")
+    return False
+
+
+def verify(coolify: Coolify, env_name: str, tag: str, stamp: str) -> list[str]:
+    problems: list[str] = []
+    service = coolify.service()
+    status = str(service.get("status", ""))
+    log(f"service status: {status or 'unknown'}")
+    if "running" not in status:
+        problems.append(f"service status is {status or 'unknown'}, not running")
+    compose = service.get("docker_compose_raw") or ""
+    if f"agenticos-backend:{tag}" not in compose or f"agenticos-frontend:{tag}" not in compose:
+        problems.append("compose does not reference the new backend/frontend tag")
+    api_host = os.environ["DEPLOY_API_HOST"]
+    app_host = os.environ["DEPLOY_APP_HOST"]
+    if not poll_url(f"https://{api_host}/api/v1/health", "healthy", 600, "health endpoint"):
+        problems.append("health endpoint not healthy")
+    if not poll_url(f"https://{app_host}/login", "login", 300, "login page"):
+        problems.append("login page did not load")
+    try:
+        output = coolify.run_task(
+            f"deploy-{env_name}-{stamp}-alembic",
+            "agenticos-api",
+            "python -m alembic heads && python -m alembic current",
+            timeout=300,
+        )
+        revisions = re.findall(r"\b[0-9a-f]{4,}_[a-z0-9_]+\b|\b[0-9a-f]{12}\b", output)
+        log(f"alembic output revisions: {revisions or 'unparsed'}")
+        if len(revisions) < 2 or revisions[0] != revisions[-1]:
+            problems.append("Alembic current does not match head (or output unreadable)")
+    except SystemExit as error:
+        problems.append(str(error))
+    check_logs(coolify, service)
+    return problems
+
+
+def check_logs(coolify: Coolify, service: dict) -> None:
+    """Best-effort: log access needs read:sensitive; warn, never gate."""
+    applications = service.get("applications") or []
+    for app in applications:
+        if not isinstance(app, dict) or not app.get("uuid"):
+            continue
+        try:
+            result = coolify.call(
+                "GET",
+                f"/services/{coolify.uuid}/applications/{app['uuid']}/logs?lines=100",
+            )
+        except SystemExit:
+            log("WARNING: logs unreadable with this token; check manually in Coolify")
+            return
+        text = json.dumps(result)
+        errors = len(re.findall(r"\b(ERROR|CRITICAL|Traceback)\b", text))
+        log(f"logs for {app.get('name', app['uuid'])}: {errors} error markers in last 100 lines")
+
+
+def switch(coolify: Coolify, compose: str) -> None:
+    encoded = base64.b64encode(compose.encode()).decode()
+    coolify.call("PATCH", f"/services/{coolify.uuid}", {"docker_compose_raw": encoded})
+    coolify.call("POST", f"/services/{coolify.uuid}/restart?latest=true")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--env", choices=["staging", "production"], required=True)
+    parser.add_argument("--tag", required=True)
+    args = parser.parse_args()
+    if not TAG_RE.match(args.tag):
+        raise fail(f"tag {args.tag!r} does not match v<upstream>-t3.<n>")
+    token = os.environ.get("COOLIFY_TOKEN", "")
+    service_uuid = os.environ.get("COOLIFY_SERVICE_UUID", "")
+    expected_name = os.environ.get("COOLIFY_EXPECTED_SERVICE_NAME", "")
+    if not (token and service_uuid and expected_name):
+        raise fail(
+            "COOLIFY_TOKEN, COOLIFY_SERVICE_UUID and "
+            "COOLIFY_EXPECTED_SERVICE_NAME must be set; refusing to deploy"
+        )
+    coolify = Coolify(
+        os.environ.get("COOLIFY_API_URL", "https://cc.t3.group/api/v1"),
+        token,
+        service_uuid,
+    )
+    service = coolify.service()
+    actual_name = str(service.get("name", ""))
+    if actual_name != expected_name:
+        raise fail(
+            f"service identity mismatch: expected {expected_name!r}, "
+            f"got {actual_name!r}; aborting before any change"
+        )
+    log(f"deploying {args.env} ({actual_name}) to {args.tag}")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    original_compose = service.get("docker_compose_raw") or ""
+    if not original_compose:
+        raise fail("service has no docker_compose_raw; refusing to switch")
+    rollback_path = f"/tmp/{args.env}-compose-rollback.yml"
+    with open(rollback_path, "w") as handle:
+        handle.write(original_compose)
+    os.chmod(rollback_path, 0o600)
+    compose_sha = hashlib.sha256(original_compose.encode()).hexdigest()
+    log(f"current compose saved for rollback (sha256={compose_sha})")
+    new_compose, old_images = rewrite_compose(original_compose, args.tag)
+    log(f"previous images: {old_images}")
+    backup_database(coolify, args.env, stamp)
+    log("switching images and restarting")
+    switch(coolify, new_compose)
+    problems = verify(coolify, args.env, args.tag, stamp)
+    if problems:
+        log(f"verification failed: {problems}; rolling back to previous compose")
+        switch(coolify, original_compose)
+        if not poll_url(
+            f"https://{os.environ['DEPLOY_API_HOST']}/api/v1/health",
+            "healthy",
+            600,
+            "health endpoint after rollback",
+        ):
+            log("WARNING: health endpoint still not healthy after rollback; intervene manually")
+        raise fail(
+            f"{args.env} verification failed for {args.tag}; rolled back to "
+            "previous tag. Database backup was not restored."
+        )
+    log(f"{args.env} deployed to {args.tag} and verified")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as handle:
+            handle.write(
+                f"### {args.env} deployed to `{args.tag}`\n"
+                f"- service: {actual_name}\n"
+                f"- previous images: {old_images}\n"
+                f"- rollback compose sha256: `{compose_sha}`\n"
+            )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
