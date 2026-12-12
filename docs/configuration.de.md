@@ -1873,6 +1873,69 @@ Sicherungen. Testen Sie die Wiederherstellung zunächst auf einer Wegwerf-Instal
 Mehrere Hosts, eigene Compose-Overlays und externer Dateispeicher benötigen Ihre
 Pipeline: `UPDATE_PIPELINE_URL` zeigt nur deren HTTPS-Link und startet kein Deployment.
 
+## React-Artefakt-Builder { #react-artifact-builder }
+
+Er baut von Agents eingereichte React-Artefaktprojekte (TSX) mit Bun und
+Tailwind auf Basis der festgelegten Vorlage unter
+`integrations/artifact-builder/` zu einem HTML-Dokument und veröffentlicht
+dieses als React-Artefaktversion unter der üblichen Sandbox-Policy. Standardmäßig
+ist er ausgeschaltet. Nicht vertrauenswürdiger Quellcode wird geparst und
+gebündelt, niemals ausgeführt; Zeit, CPU, Speicher und Ausgabe sind begrenzt,
+die Umgebung wird bereinigt. Jedes Tool startet über einen vertrauenswürdigen
+Python-Launcher, der vor `exec` einen Linux-Seccomp-Filter installiert, der
+ausgewählte Socket-, io_uring- und `process-FD`-Systemaufrufe verweigert. Kann
+der Filter nicht eingerichtet werden, wird der Prozess nicht gestartet.
+
+Der Syscall-Filter ist eine zusätzliche Schutzschicht, aber weder ein eigener
+Netzwerk-Namespace noch eine vollständige Grenze für ausgehenden Verkehr: API
+und Worker behalten ihre normale Netzwerk- und Dateisystemsicht. Lassen Sie
+die Option ausgeschaltet, bis Builds in einem eigenen Dienst mit
+`network_mode: none` laufen. Alle Aktivierungsbedingungen müssen erfüllt sein:
+Die Vorlage ist schreibgeschützt eingebunden (`docker-compose.artifact-builder.yml`,
+Profil `artifact-builder`, kopiert die festgelegte Vorlage und Bun aus einem
+netzwerkfreien Init-Dienst in ein gemeinsames Volume); der eigene netzwerkfreie
+Builder-Dienst ist bereitgestellt; und die Migration für den React-Medientyp
+ist ausgeführt. Bis dahin lehnt `publish_artifact` React-Projekte mit dem
+Fehler `builder_disabled` ab; HTML/Markdown-Veröffentlichungen bleiben
+unverändert.
+
+| Variable | Bedeutung |
+|---|---|
+| `ARTIFACT_REACT_BUILDER_ENABLED` | Schaltet den Builder ein. Standard `false`. |
+| `ARTIFACT_BUILDER_TEMPLATE_DIR` | Installiertes Verzeichnis der festgelegten Vorlage. Bei Aktivierung erforderlich. |
+| `ARTIFACT_BUILDER_BUN_PATH` | Bun-Programmdatei. Standard `bun`. |
+| `ARTIFACT_BUILDER_TIMEOUT_SECONDS` | Zeitlimit für den gesamten Build. Standard 30. |
+
+Aktivierungscheckliste für Lead/Betreiber, in dieser Reihenfolge. Durch das
+Ausliefern des Codes wird keiner dieser Punkte erledigt; die Option bleibt für
+das jeweilige Deployment ausgeschaltet, bis alle erfüllt sind:
+
+1. Die Migration für den React-Medientyp ist ausgeführt, und API und Worker
+   laufen mit einem Image, das den Builder-Code enthält.
+2. Das Vorlagen-Volume ist aus dem festgelegten Image
+   `integrations/artifact-builder/` befüllt und in API und Worker
+   schreibgeschützt eingebunden (`docker-compose.artifact-builder.yml`, Profil
+   `artifact-builder`); `ARTIFACT_BUILDER_TEMPLATE_DIR` und
+   `ARTIFACT_BUILDER_BUN_PATH` verweisen darauf.
+3. Ein eigener Builder-Dienst mit `network_mode: none` ist bereitgestellt
+   (Entwurf: `docs/design/artifact-react-apps.md`). Der Seccomp-Filter des
+   Kindprozesses ist nur eine zusätzliche Schutzschicht; er ersetzt diesen
+   Dienst nicht als Netzwerkgrenze für API und Worker.
+4. Ressourcenreserven sind vorhanden: Ein Build ist begrenzt (30 s, CPU,
+   Speicher und Ausgabe) und wurde für eine App in Vorlagengröße mit etwa
+   250–450 ms und 273 KB gemessen. Bemessen Sie API-/Worker-Container für
+   gleichzeitige Veröffentlichungen.
+5. Setzen Sie `ARTIFACT_REACT_BUILDER_ENABLED=true` in `backend/.env` (API und
+   Worker lesen den Wert), starten Sie neu und prüfen Sie mit einem
+   synthetischen Projekt: veröffentlichen Sie es, prüfen Sie die Vorschau auf
+   Desktop und Telefon in hellem und dunklem Modus, bestätigen Sie, dass eine
+   neue HTML-Veröffentlichung ohne `format: html` zu React geleitet wird und
+   ein vorhandenes HTML-Artefakt weiterhin als HTML aktualisiert wird.
+6. Für den Rollback setzen Sie die Option wieder auf `false` und starten neu:
+   bereits veröffentlichte React-Versionen liefern ihr gebautes Dokument
+   weiterhin aus, neue React-Veröffentlichungen werden abgelehnt und
+   HTML-Veröffentlichungen bleiben unverändert.
+
 ## Abonnement-Konten { #subscription-accounts }
 
 Der Dienst `subscription-gateway` betreibt die eigenen Abonnement-Anmeldungen
