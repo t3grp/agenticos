@@ -453,3 +453,7 @@ v1_router.include_router(
 from app.api.routes.v1 import solutions
 
 v1_router.include_router(solutions.router, prefix="/solutions", tags=["solutions"])
+
+from app.api.routes.v1 import marketplace
+
+v1_router.include_router(marketplace.router, prefix="/marketplace", tags=["marketplace"])

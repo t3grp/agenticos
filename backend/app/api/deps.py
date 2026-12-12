@@ -3263,6 +3263,16 @@ def get_solution_service(db: DBSession) -> SolutionService:
 SolutionSvc = Annotated[SolutionService, Depends(get_solution_service)]
 
 
+from app.services.marketplace.install import MarketplaceService
+
+
+def get_marketplace_service(db: DBSession) -> MarketplaceService:
+    return MarketplaceService(db)
+
+
+MarketplaceSvc = Annotated[MarketplaceService, Depends(get_marketplace_service)]
+
+
 from app.services.console_experience import ConsoleExperienceService
 
 

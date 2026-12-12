@@ -15,6 +15,7 @@ NavigationEntry = Literal[
     "inbox",
     "agentMessages",
     "allApps",
+    "marketplace",
     "agents",
     "workflows",
     "routines",

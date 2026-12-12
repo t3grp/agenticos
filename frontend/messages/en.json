@@ -6263,7 +6263,8 @@
     "helpReportVersion": "Reports include console version {version}",
     "subscriptions": "Subscriptions",
     "eventSources": "Event sources",
-    "reports": "Reports"
+    "reports": "Reports",
+    "marketplace": "Marketplace"
   },
   "navigation": {
     "dashboard": "Dashboard",
@@ -33628,5 +33629,17 @@
     "unexpectedEnd": "Line {line}, column {column}: the JSON ends early. A bracket, brace or quote isn't closed.",
     "unexpectedCharacter": "Line {line}, column {column}: unexpected character.",
     "format": "Format JSON"
+  },
+  "marketplace": {
+    "title": "Marketplace",
+    "view": "View",
+    "install": "Install",
+    "installed": "Installed",
+    "creates": "Creates",
+    "selectModel": "Select a model",
+    "connection": "Connection",
+    "secret": "Secret",
+    "seedRows": "Include {count} sample rows",
+    "openApp": "Open app"
   }
 }

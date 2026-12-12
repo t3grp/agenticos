@@ -1,0 +1,42 @@
+export interface MarketplaceRequirements {
+  connections: { key: string; catalog_key: string; tools: string[]; scope: string }[];
+  secrets: { key: string; kind: string; label: string }[];
+  models: { key: string; label: string; provider?: string | null; model?: string | null; vision: boolean }[];
+  permissions: string[];
+}
+
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  version: string;
+  publisher: string;
+  summary: string;
+  category: string;
+  license: string;
+  attribution: string;
+  contents: string[];
+  requirements: MarketplaceRequirements;
+  manifest_sha256: string;
+  installed: boolean;
+}
+
+export interface InstallPlan {
+  package_id: string;
+  version: string;
+  manifest_sha256: string;
+  created: string[];
+  requirements: MarketplaceRequirements;
+  permissions: string[];
+  seed_rows: number;
+  fingerprint: string;
+}
+
+export interface InstallReceipt {
+  package_id: string;
+  version: string;
+  manifest_sha256: string;
+  resources: { key: string; kind: string; id: string; name: string }[];
+  app_id: string | null;
+  notes: string[];
+  replayed: boolean;
+}
