@@ -19,6 +19,11 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Changed
+
+- Project files live acceptance runs on manual dispatch only; it no longer
+  runs automatically on pull requests.
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
