@@ -14,7 +14,7 @@ from app.api import deps
 from app.core.config import settings
 from app.core.permissions import AuthContext, OrgRoleName
 from app.main import app
-from app.services.conversation_search import FoundConversation
+from app.services.conversation_search import ConversationSearchTimeoutError, FoundConversation
 
 pytestmark = pytest.mark.anyio
 PERSON, ORG, THREAD = uuid4(), uuid4(), uuid4()
@@ -89,3 +89,15 @@ async def test_message_search_bounds_the_query_and_result_window(
             response = await client.get(ENDPOINT, params=params)
     assert response.status_code == 422
     search.assert_not_awaited()
+
+
+async def test_a_timed_out_search_answers_a_clear_retryable_error() -> None:
+    """#339: a search past its deadline is a named 503 in the usual envelope,
+    not an unbounded wait or a bare 500."""
+    search = AsyncMock(side_effect=ConversationSearchTimeoutError(details={"timeout_seconds": 4.0}))
+    with patch("app.services.conversation_search.search", new=search):
+        async with caller() as client:
+            response = await client.get(ENDPOINT, params={"query": "slow"})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "CONVERSATION_SEARCH_TIMEOUT"
+    assert response.json()["error"]["details"] == {"timeout_seconds": 4.0}
