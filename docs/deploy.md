@@ -521,6 +521,16 @@ only services that check their own credential.
 when a listed range covers the database or Redis, and warns about a range wider
 than /16 (IPv4) or /48 (IPv6).
 
+Existing private MCP connections are not grandfathered. Every remote HTTP and
+SSE connect and reconnect is checked again, so before upgrading, list each
+private MCP server's host in `MCP_ALLOWED_HOSTS` (MCP only) or
+`OUTBOUND_PRIVATE_ALLOWLIST` (also workflow HTTP steps, connectors and A2A),
+in a form that admits that host. A connection saved earlier, or saved while
+its host was listed, carries no exemption of its own: without an entry that
+admits its host at connect time it is refused, and removing an entry breaks
+the next connect or reconnect as well as OAuth token renewal. See
+[a connection](mcp.md#a-connection).
+
 ### Turning the sandbox on
 
 The service that runs an agent's code is behind a compose profile, because it is
