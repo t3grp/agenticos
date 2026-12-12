@@ -87,11 +87,12 @@ const GATE_TABLE: Record<WidgetId, Permission | "app_admin" | "everyone"> = {
   "sandbox-policy": Perm.connectionsView,
   notifications: "everyone",
   suggestions: Perm.agentsRun,
+  "waiting-on-me": Perm.agentsRun,
 };
 
 describe("the widget catalog", () => {
-  it("holds all sixty-one widgets", () => {
-    expect(WIDGET_IDS).toHaveLength(61);
+  it("holds all sixty-two widgets", () => {
+    expect(WIDGET_IDS).toHaveLength(62);
   });
 
   it.each(WIDGET_IDS)("%s has a title and a description under its own id", (id) => {

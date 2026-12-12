@@ -29,6 +29,9 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Changed
 
+- **Command center home.** The personal dashboard is a status board: waiting, approvals, runs and spend first, controls as buttons, then Needs you, Latest activity, Your apps and Spend panels.
+
+
 - **The AI Architect is internal.** Only an authorized operator - the owner,
   admin and operator roles - can see or talk to it; builder, member and
   viewer no longer reach it through the widget, the agent listing, a share

@@ -308,23 +308,39 @@ const DEFAULT_SECTIONS: SectionDef[] = [
 ];
 
 /**
- * A person's own page: their agents, their threads, their runs, and what is
- * waiting on them. The view a member without `runs:view` opens on, and one
- * click away for everybody else.
+ * A person's own page, as a command center: status first, then panels -
+ * what needs them, what happened, their apps, what it cost. The page renders
+ * one panel per section, not the widget grid: entries are each section's gate
+ * set. Recent visuals stays a widget below the panels.
  */
 const ME_SECTIONS: SectionDef[] = [
   {
-    id: "workspace",
-    titleKey: null,
+    id: "needs",
+    titleKey: "needs",
+    entries: [{ widget: "waiting-on-me", span: "s12", rows: "r4" }],
+  },
+  {
+    id: "activity",
+    titleKey: "activity",
+    entries: [{ widget: "conversations", span: "s12", rows: "r3" }],
+  },
+  {
+    id: "apps",
+    titleKey: "apps",
     entries: [
-      { widget: "my-summary", span: "s12", rows: "r3" },
-      { widget: "conversations", span: "s12", rows: "r3" },
-      // One agents card: "Agents you use most" beside "Your agents" listed the
-      // same agents twice, so the one left is sorted by runs.
-      { widget: "projects", span: "s6", rows: "r3" },
+      { widget: "my-top-agents", span: "s6", rows: "r3" },
       { widget: "my-agents", span: "s6", rows: "r3" },
-      { widget: "recent-visuals", span: "s12", rows: "r6" },
     ],
+  },
+  {
+    id: "spend",
+    titleKey: "spend",
+    entries: [{ widget: "my-summary", span: "s12", rows: "r3" }],
+  },
+  {
+    id: "visuals",
+    titleKey: null,
+    entries: [{ widget: "recent-visuals", span: "s12", rows: "r6" }],
   },
 ];
 

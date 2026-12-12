@@ -9,11 +9,12 @@ import { toast } from "sonner";
 
 import { Spinner } from "@/components/ui/spinner";
 import { useStart } from "@/hooks/use-start";
-import { useSuggestions } from "@/hooks/use-suggestions";
 import { DashboardEditor } from "@/components/dashboard/dashboard-editor";
 import { DashboardPresetMenu } from "@/components/dashboard/dashboard-preset-menu";
 import { PeriodControl } from "@/components/dashboard/period-control";
-import { DashboardHeader, MeHeader } from "@/components/dashboard/me-header";
+import { DashboardHeader } from "@/components/dashboard/me-header";
+import { CommandCenter } from "@/components/dashboard/me-command/command-center";
+import { CommandHeader } from "@/components/dashboard/me-command/command-header";
 import { MeOpening } from "@/components/dashboard/me-opening";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { DiscoverTips } from "@/components/dashboard/discover-tips";
@@ -21,8 +22,10 @@ import { QuietGroup } from "@/components/dashboard/quiet-group";
 import { StartChecklist } from "@/components/dashboard/start-checklist";
 import { ViewSwitcher } from "@/components/dashboard/view-switcher";
 import { WIDGET_COMPONENTS } from "@/components/dashboard/widgets";
-import { MySummaryWidget } from "@/components/dashboard/widgets/my-summary";
-import { RECENT_VISUALS_SHOWN } from "@/components/dashboard/widgets/recent-visuals";
+import {
+  RECENT_VISUALS_SHOWN,
+  RecentVisualsWidget,
+} from "@/components/dashboard/widgets/recent-visuals";
 import { useRecentVisuals } from "@/hooks/use-recent-visuals";
 import { Button } from "@/components/ui";
 import { useConsolePresentation } from "@/components/settings/console-experience-provider";
@@ -32,7 +35,6 @@ import {
   useDashboardPresets,
   useGroups,
   usePermissions,
-  useUsageStats,
 } from "@/hooks";
 import type { DashboardPreset } from "@/lib/dashboard-preset-api";
 import { useOrgStore } from "@/stores";
@@ -139,21 +141,11 @@ export default function DashboardPage() {
   const groupParam = searchParams.get("group");
   const personal = (viewParam === null && !configuredHome) || viewParam === "me";
   const start = useStart(personal);
-  const briefing = useSuggestions(personal && can(Perm.agentsRun));
-  // The same question the summary card asks, so it is one request: a person
-  // with nothing run yet sees what the product does before empty figures.
-  const own = useUsageStats(
-    { from: period.from, to: period.to },
-    { scope: "own", enabled: personal && can(Perm.agentsRun) },
-  );
-  const nothingRunYet = own.usage !== null && own.usage.total_runs === 0;
   // The same question the Recent visuals card asks. Until something has been
   // drawn the card is left out: empty, it was 600px saying so at the foot of Me.
   const visuals = useRecentVisuals(RECENT_VISUALS_SHOWN, personal);
   const noVisuals = !visuals.error && visuals.visuals.length === 0;
-  const openingLoading =
-    personal &&
-    ((activeOrgId !== null && start.isLoading) || (can(Perm.agentsRun) && briefing.isLoading));
+  const openingLoading = personal && activeOrgId !== null && start.isLoading;
 
   // can() answers false while permissions load; resolving the audience from
   // that would flash a viewer-shaped page at a steward. Wait for the saved
@@ -183,7 +175,7 @@ export default function DashboardPage() {
     return (
       <div className="space-y-4">
         {personal ? (
-          <MeHeader period={period} canRun={!isLoading && can(Perm.agentsRun)} />
+          <CommandHeader />
         ) : (
           <DashboardHeader description={t("views.me.description")} />
         )}
@@ -203,7 +195,7 @@ export default function DashboardPage() {
   if (layoutLoadError) {
     return (
       <div className="space-y-4">
-        {personal ? <MeHeader period={period} canRun={false} /> : <PageHeader title={t("title")} />}
+        {personal ? <CommandHeader /> : <PageHeader title={t("title")} />}
         <ErrorState
           title={t("layoutError.title")}
           description={t("layoutError.description")}
@@ -380,26 +372,7 @@ export default function DashboardPage() {
 
   const sections = visible;
 
-  const personalSummary =
-    view === "me"
-      ? sections
-          .flatMap((section) => section.entries)
-          .find((entry) => entry.widget === "my-summary")
-      : undefined;
-
-  const bandSections =
-    view === "me"
-      ? sections
-          .map((section) => ({
-            ...section,
-            entries: section.entries.filter(
-              (entry) =>
-                !(personalSummary && entry.widget === "my-summary") &&
-                !(noVisuals && entry.widget === "recent-visuals"),
-            ),
-          }))
-          .filter((section) => section.entries.length > 0)
-      : sections;
+  const bandSections = sections;
 
   const bands = (
     <div className={cn(BAND_GAP, "mt-6")}>
@@ -504,7 +477,7 @@ export default function DashboardPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {view === "me" ? (
-        <MeHeader period={period} canRun={can(Perm.agentsRun)} actions={headerActions} />
+        <CommandHeader actions={headerActions} />
       ) : (
         <DashboardHeader description={t(`views.${view}.description`)} actions={headerActions} />
       )}
@@ -550,31 +523,28 @@ export default function DashboardPage() {
           own view or the organization's - not beside a group's or the host's
           numbers. */}
             {activeOrgId && view === "org" && <StartChecklist orgId={activeOrgId} />}
-            {view === "me" && nothingRunYet && <DiscoverTips />}
-            {personalSummary && (
-              <div className="min-h-40">
-                <MySummaryWidget
-                  title={t(personalSummary.titleKey ?? "widgets.my-summary.title")}
-                  hint={t("widgets.my-summary.description")}
-                  period={
-                    personalSummary.options?.period
-                      ? resolvePreset(personalSummary.options.period)
-                      : period
-                  }
-                  options={personalSummary.options}
-                  seeAll={WIDGETS["my-summary"].seeAll}
-                />
-              </div>
-            )}
             {view === "me" && (
-              <MeOpening orgId={activeOrgId} period={period} pending={openingLoading} />
+              <>
+                <CommandCenter sections={visible} period={period} can={can} isAppAdmin={isAppAdmin} />
+                <MeOpening orgId={activeOrgId} pending={openingLoading} />
+                {!noVisuals && visible.some((section) => section.id === "visuals") && (
+                  <div className="min-h-40">
+                    <RecentVisualsWidget
+                      title={t("widgets.recent-visuals.title")}
+                      hint={t("widgets.recent-visuals.description")}
+                      period={period}
+                      seeAll={WIDGETS["recent-visuals"].seeAll}
+                    />
+                  </div>
+                )}
+                <DiscoverTips />
+              </>
             )}
-            {view === "me" && !nothingRunYet && <DiscoverTips />}
             {/* The bands own a rhythm of their own, four times the gap between two
           cards, which is what makes a band read as a band. The header and the
           control strip stays 16px above the first surface; the panel owns
           24px between its rendered children, even when an optional one disappears. */}
-            {view === "group" && group !== null ? (
+            {view === "me" ? null : view === "group" && group !== null ? (
               <QuietGroup
                 group={group}
                 period={period}
