@@ -123,6 +123,42 @@ PARSE_STDERR_MAX_BYTES = 64 * 1024
 _PARSE_CPU_GRACE_SECONDS = 5
 _PARSE_WORKER_PATH = Path(__file__).with_name("_parse_worker.py")
 
+_PARSE_CHILD_ENV_PASSTHROUGH: tuple[str, ...] = (
+    # Finding `libreoffice`/`soffice` and any helper the native parsers exec.
+    "PATH",
+    # Locale and timezone, so conversion and OCR behave as the operator set.
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    # A private CA bundle, for a parser/OCR endpoint the settings name.
+    "SSL_CERT_DIR",
+    "SSL_CERT_FILE",
+)
+"""The only parent environment variables a parser child inherits.
+
+The child parses untrusted files, so it must not see the deployment's
+database or provider secrets. Everything else it needs is set explicitly
+in `_parse_child_env`; adding a name here is a decision to expose that
+variable to untrusted-file parsing.
+"""
+
+_PARSE_CHILD_FORWARDED_SETTINGS: tuple[str, ...] = (
+    # Read in the child through `app.core.config` by the office converter,
+    # the archive guard and the file-I/O pool. All are plain numeric limits
+    # an operator may tune; none is a credential. Forwarding the resolved
+    # parent values keeps that tuning without forwarding the environment
+    # (or `ENVIRONMENT`, whose production value would make the child's
+    # defaulted secret settings fail validation at import).
+    "CHAT_ARCHIVE_MAX_MEMBERS",
+    "CHAT_ARCHIVE_MEMBER_MAX_BYTES",
+    "CHAT_ARCHIVE_TOTAL_MAX_BYTES",
+    "CHAT_CONVERT_KILL_GRACE_SECONDS",
+    "CHAT_CONVERT_MAX_CONCURRENCY",
+    "FILE_IO_MAX_WORKERS",
+)
+
 DEFAULT_CHUNK_SIZE = 512
 DEFAULT_CHUNK_OVERLAP = 50
 
@@ -317,6 +353,31 @@ async def _parse_in_child(settings: RAGSettings, path: Path) -> Document:
     return _parse_child_response(response)
 
 
+def _parse_child_env(path: Path) -> dict[str, str]:
+    """Build the parser child's environment from an explicit allowlist.
+
+    Scratch variables point at the parse's own temporary directory, which
+    is also the child's working directory (see `_spawn_parse_child`), so
+    `app.core.config` cannot discover a `.env` file beside the parent's
+    working directory and load the deployment's secrets from disk either.
+    """
+    scratch = str(path.parent)
+    env = {name: os.environ[name] for name in _PARSE_CHILD_ENV_PASSTHROUGH if name in os.environ}
+    env.update(
+        {
+            "HOME": scratch,
+            "TMPDIR": scratch,
+            "TMP": scratch,
+            "TEMP": scratch,
+            # LiteParse's default Tokio pool scales with host CPUs and can
+            # exhaust this process's address-space budget before parsing.
+            "TOKIO_WORKER_THREADS": "1",
+        }
+    )
+    env.update({name: str(getattr(app_settings, name)) for name in _PARSE_CHILD_FORWARDED_SETTINGS})
+    return env
+
+
 async def _spawn_parse_child(path: Path, deadline: float) -> asyncio.subprocess.Process:
     """Start the isolated parser within its wall budget, reaping spawn races."""
     remaining = max(deadline - asyncio.get_running_loop().time(), 0.0)
@@ -332,15 +393,8 @@ async def _spawn_parse_child(path: Path, deadline: float) -> asyncio.subprocess.
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
-            env={
-                **os.environ,
-                "TMPDIR": str(path.parent),
-                "TMP": str(path.parent),
-                "TEMP": str(path.parent),
-                # LiteParse's default Tokio pool scales with host CPUs and can
-                # exhaust this process's address-space budget before parsing.
-                "TOKIO_WORKER_THREADS": "1",
-            },
+            cwd=str(path.parent),
+            env=_parse_child_env(path),
         )
     )
     try:
