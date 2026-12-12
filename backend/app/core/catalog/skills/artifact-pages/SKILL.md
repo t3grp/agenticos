@@ -31,5 +31,6 @@ Read only the resource needed for this task:
 - `templates/decision-workbench.html`: editable criteria, sortable options and an inspectable recommendation.
 - `templates/report.html`: an executive report on kit 4 with a callout answer, a chart, an exact source table and next steps.
 - `templates/analytics-dashboard.html`, `templates/records-list.html`: monitoring and record-work patterns on kit 4, with no custom CSS.
+- `templates/react-app/`: the React artifact project template (Tailwind + shadcn, issue #411). The runtime build/serve slices are not live yet; do not publish a project until the publishing tool accepts one.
 
 Render the actual published App, exercise its primary interaction and inspect phone and desktop layouts before calling it verified. Check both success and refusal/error states for real bindings or actions. Deliver the real link and explain what can be tried; report any unverified part precisely. Use the image-generation capability for a raster asset when it helps the subject, and a diagram/vector for precise relationships; preserve the exact values and labels as code-native text.
