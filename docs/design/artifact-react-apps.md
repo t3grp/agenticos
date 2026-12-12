@@ -1,6 +1,6 @@
 # Artifact React apps (issue #411)
 
-Status: slice 4 — skill/templates rewrite and Arc UI registry. Builder still off by default.
+Status: slice 5 — React default behind the flag, measured. Builder still off by default; enabling it anywhere is a Lead/Infra decision, not part of this slice.
 Lead direction (2026-12-12): artifacts like Claude artifacts. The agent
 writes a React app (TSX, multi-file project); the platform builds it and
 serves it sandboxed. Not a single static HTML file.
@@ -172,8 +172,79 @@ Reuse the current isolation, which is already strong
    the React path at publish (extra stylesheet, own selectors, `<style>`,
    look-setting inline style), with the declared-brand exception; the HTML
    lint stays warn-only so existing pages keep publishing.
-5. Rollout: default new artifacts to React, old HTML path kept; measure
-   build time/cost and design quality against the audit scores.
+5. Rollout (this slice): default new artifacts to React where the
+   builder is enabled, old HTML path kept; measure build time/cost and
+   design quality against the audit scores. The page contract is
+   flag-aware (`page_contract`): flag on, it names React the default and
+   HTML the explicit `format="html"` fallback; flag off, it is the HTML
+   contract alone and no guidance steers toward a refused publish. The
+   publish tool enforces the same default: flag on, a new artifact sent
+   as HTML without `format="html"` is steered to a React project
+   (last attempt: published with the advice as a warning); updating an
+   existing HTML artifact stays HTML; edits keep their format; flag
+   off, the block never runs. The skill states the same conditional.
+
+## Measurement (slice 5)
+
+`scripts/measure_artifact_design.py` re-renders the specimens - the
+seven HTML templates (before) and the React template plus its three
+patterns, really built with Bun + Tailwind against the pinned template
+(after) - and scores evidence counts against the audit dimensions,
+expanded. No dimension scores 10 from specimens alone; the last point
+needs live deployment evidence. Measured 2026-12-12:
+
+| Dimension | Before | After | Evidence |
+|---|---|---|---|
+| Enforcement | 3.0 | 8.0 | Warn-only lint vs validator + build gate + steer probes all present |
+| Guidance | 4.0 | 8.0 | Three voices vs contract/skill/docstring agreeing, flag-conditional |
+| Hierarchy | 7.4 | 8.8 | Heading levels, title, tabular numbers, landmarks |
+| Typography | 5.0 | 6.2 | Distinct text sizes; patterns use few - the weakest gain |
+| Color | 3.9 | 9.0 | 4 of 7 HTML templates use no kit at all; React specimens are token-only with dark mode |
+| Spacing | 4.9 | 9.0 | Scale steps, no arbitrary values in React specimens |
+| Components | 4.4 | 5.2 | Families per specimen; patterns are deliberately small |
+| Motion | 5.0 | 9.0 | Transitions present and `motion-safe:` guarded |
+| A11y | 6.8 | 8.5 | Labels, focus-visible, semantic landmarks |
+| DX | 2.9 | 8.5 | Real builds 247-454 ms, built documents 272-276 KB, structured errors |
+
+Build cost: four specimens built in 247-454 ms each (first build
+includes template warm-up), output 272-276 KB against the 2 MiB ceiling.
+Cache behaviour and concurrent-publish sizing are deployment
+measurements, not specimen ones. Typography and components are the
+honest weak spots: the patterns are small on purpose, and nothing yet
+forces a richer type scale - guidance, not enforcement, carries those.
+
+## Dedicated builder service (design, not yet built)
+
+Slice 3 runs builds as subprocesses in the API/worker containers; the
+network-less init service only populates the template volume. The
+dedicated service removes the egress condition from enablement:
+
+- One `artifact-builder` service from the pinned template image,
+  `network_mode: none`, read-only root, `cap_drop: [ALL]`,
+  `no-new-privileges`, non-root, CPU/memory/pids caps, no published
+  ports, no secrets in its environment.
+- Transport: the API/worker send the validated file map over a Unix
+  socket on a shared volume (no TCP, so `network_mode: none` holds);
+  the service runs the same `artifact_builder.build_project` code and
+  returns the built document or structured errors. Request size and
+  build timeout caps match today's; one build at a time per replica,
+  scale by replicas behind the socket directory.
+- The template and bun live in the image, not a shared volume; a
+  template bump is an image bump, reviewed like a dependency update.
+- Until this lands, enablement keeps the egress condition in
+  `docs/configuration.md#react-artifact-builder`. The compose profile
+  in `docker-compose.artifact-builder.yml` is the current placement;
+  this service replaces its init+mount wiring, not the flag.
+
+## Enablement checklist (Lead/Infra)
+
+The exact checklist lives in
+`docs/configuration.md#react-artifact-builder`: migration run,
+template volume mounted read-only in API and worker, egress decided
+explicitly, resource headroom, flag set in `backend/.env` and restart,
+synthetic-project verification (publish, four-way preview, HTML steer,
+existing-HTML update), and flag-off rollback. This slice flips no flag
+in any deployed environment and deploys nothing.
 
 ## Risks / decisions for the Lead
 

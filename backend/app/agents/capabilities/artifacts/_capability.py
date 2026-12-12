@@ -9,7 +9,8 @@ from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.tools import AgentDepsT
 from pydantic_ai.toolsets import AbstractToolset
 
-from app.agents.capabilities.artifacts._toolset import PAGE_CONTRACT, build_artifacts_toolset
+from app.agents.capabilities.artifacts._toolset import build_artifacts_toolset, page_contract
+from app.core.config import settings
 
 
 @dataclass
@@ -34,9 +35,10 @@ class Artifacts(AbstractCapability[AgentDepsT]):
 
         The tool text alone reached a model that skipped the `artifact-pages` skill,
         and every page it wrote looked broken; this reaches it whether or not the
-        skill is bound. Static, so the cached prompt prefix keeps it.
+        skill is bound. Deployment-static (the builder flag does not change
+        mid-run), so the cached prompt prefix keeps it either way.
         """
-        return PAGE_CONTRACT
+        return page_contract(react_builder_enabled=settings.ARTIFACT_REACT_BUILDER_ENABLED)
 
     def get_toolset(self) -> AbstractToolset[Any]:
         if self._toolset is None:

@@ -1505,6 +1505,43 @@ async def _notify_followers(
     )
 
 
+async def current_format(
+    *,
+    organization_id: UUID,
+    agent_id: UUID,
+    reader_user_id: UUID | None,
+    run_id: UUID | None,
+    name: str,
+) -> ArtifactMediaType | None:
+    """The format of the version this run is served under `name`, or None.
+
+    The cheap existence check behind the React-default steer (#411 slice 5):
+    same identity and serving rules as :func:`read_source`, without loading
+    the version's bytes. None covers no such artifact, an archived one, one
+    this person may not open, and one with no version served to them yet -
+    the publish that follows refuses those on its own terms.
+    """
+    async with get_db_context() as db:
+        environment_id = await _environment_of_run(
+            db, run_id=run_id, organization_id=organization_id, agent_id=agent_id
+        )
+        artifact = await artifact_repo.get_by_identity(
+            db,
+            organization_id=organization_id,
+            agent_id=agent_id,
+            environment_id=environment_id,
+            name=name,
+        )
+        if (
+            artifact is None
+            or artifact.archived_at is not None
+            or not await _may(db, artifact, reader_user_id, Perm.ARTIFACTS_VIEW)
+        ):
+            return None
+        version = (await _served_to(db, artifact, reader_user_id, room=False)).version
+    return ArtifactMediaType(version.media_type) if version is not None else None
+
+
 async def read_source(
     *,
     organization_id: UUID,

@@ -58,7 +58,12 @@ Two things are versioned separately from this file and worth knowing about:
   teaches React apps as the default path, with shadcn-pattern components
   and vendored Arc UI free MIT components in the template; publish refuses
   custom CSS in the React path unless a supplied brand is declared, and
-  the HTML templates are deprecated for new work.
+  the HTML templates are deprecated for new work. Where the builder is
+  enabled, new artifacts default to React in guidance and in the publish
+  tool itself: HTML needs the explicit `format: html` fallback, updating
+  an existing HTML artifact stays HTML, and with the flag off the HTML
+  path is unchanged. The flag remains off by default; enabling it is an
+  operator decision with a checklist in the configuration docs.
 
 - **Pause an agent without archiving it.** An operator who may edit an agent can
   pause it from the agent's page, with a reason: new runs and triggers are

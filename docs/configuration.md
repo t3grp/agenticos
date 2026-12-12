@@ -1785,6 +1785,35 @@ error and HTML/Markdown publishing is unchanged.
 | `ARTIFACT_BUILDER_BUN_PATH` | Bun executable. Default `bun`. |
 | `ARTIFACT_BUILDER_TIMEOUT_SECONDS` | Whole-build wall-clock cap. Default 30. |
 
+Enablement checklist for the Lead/operator, in order. Nothing here is
+done by shipping the code; the flag stays off until every box is true
+for that deployment:
+
+1. The migration adding the React media type has run, and the API and
+   worker run an image containing the builder code.
+2. The template volume is populated from the pinned
+   `integrations/artifact-builder/` image and mounted read-only in both
+   API and worker (`docker-compose.artifact-builder.yml`, profile
+   `artifact-builder`); `ARTIFACT_BUILDER_TEMPLATE_DIR` and
+   `ARTIFACT_BUILDER_BUN_PATH` point at it.
+3. Egress is decided explicitly: builds run as subprocesses inside the
+   API and worker containers, so either those containers have no
+   uncontrolled egress, or the operator accepts their network as the
+   builder's. The dedicated network-less builder service (design in
+   `docs/design/artifact-react-apps.md`) removes this condition when it
+   lands; until then this box is the gate.
+4. Resource headroom: a build is capped (30 s, CPU/memory/output caps)
+   and measured at roughly 250-450 ms and 273 KB per template-sized
+   app; size the API/worker containers for concurrent publishes.
+5. Set `ARTIFACT_REACT_BUILDER_ENABLED=true` in `backend/.env` (both
+   API and worker read it), restart, and verify with a synthetic
+   project: publish, preview desktop and phone in light and dark,
+   confirm a new HTML publish without `format: html` is steered to
+   React and an existing HTML artifact still updates as HTML.
+6. Rollback is setting the flag back to `false` and restarting: React
+   versions already published keep serving their built document, new
+   React publishes are refused, and HTML publishing is unchanged.
+
 ## Subscription accounts { #subscription-accounts }
 
 The `subscription-gateway` service runs people's own subscription sign-ins
