@@ -58,6 +58,8 @@ from app.api.deps import (
 from app.api.public_api import PUBLIC
 from app.api.routes.v1._path_convertors import ANYTEXT
 from app.api.routes.v1._table_responses import answer
+from app.api.routes.v1._workspace_bytes import streamed_file_response
+from app.core.exceptions import NotFoundError
 from app.core.permissions import Perm
 from app.schemas.table_record_access import RecordAccessRead, RecordGrantUpdate
 from app.schemas.virtual_table import (
@@ -65,6 +67,7 @@ from app.schemas.virtual_table import (
     OperationKey,
     RecordBatchCreate,
     RecordBatchResult,
+    RecordAttachmentRead,
     RecordBodyRead,
     RecordBodyUpdate,
     RecordCount,
@@ -90,6 +93,7 @@ from app.schemas.virtual_table import (
     TableUpdate,
 )
 from app.schemas.virtual_table_relation import BacklinkQuery
+from app.services.virtual_tables.attachments import attachment_url
 from app.services.virtual_tables.media import MAX_IMAGE_BYTES, media_url
 
 router = APIRouter(dependencies=[PUBLIC])
@@ -541,6 +545,107 @@ async def discard_record_body_image(
 ) -> Any:
     """Discard an abandoned page upload; referenced images are retained."""
     await service.discard_body_image(ctx, table_id, record_id, media_id)
+
+
+@router.post(
+    "/{table_id}/records/{record_id}/body/attachments",
+    status_code=201,
+    response_model=RecordAttachmentRead,
+    responses={
+        **_STORING_REFUSALS,
+        400: {"model": ErrorEnvelope, "description": "Unsupported or oversized file"},
+    },
+    dependencies=[Depends(limit_table_write)],
+)
+async def upload_record_body_attachment(
+    table_id: UUID, record_id: UUID, file: UploadFile, ctx: Auth, service: VirtualTableSvc
+) -> Any:
+    """Attach a video/file (at most 50 MiB) to one record's page.
+
+    Record-write authority, as for a pasted image. The type is decided by
+    extension and magic bytes, never the declared content type; script-
+    bearing types are refused. Bytes land in general file storage, counted
+    in the organization storage quota.
+    """
+    try:
+        attachment, validated = await service.upload_body_attachment(
+            ctx, table_id, record_id, filename=file.filename or "file", source=file.file
+        )
+    finally:
+        await file.close()
+    return RecordAttachmentRead(
+        id=attachment.id,
+        url=attachment_url(
+            organization_id=ctx.organization_id,
+            table_id=table_id,
+            record_id=record_id,
+            attachment_id=attachment.id,
+            filename=attachment.filename,
+        ),
+        filename=attachment.filename,
+        mime_type=attachment.mime_type,
+        size=attachment.size,
+        kind=validated.kind,
+    )
+
+
+@router.get(
+    "/{table_id}/records/{record_id}/body/attachments/{attachment_id}/{filename}",
+    response_model=None,
+    responses=_REFUSALS,
+)
+async def read_record_body_attachment(
+    table_id: UUID,
+    record_id: UUID,
+    attachment_id: UUID,
+    filename: str,
+    ctx: Auth,
+    service: VirtualTableSvc,
+    download: bool = Query(False, description="Force a download rather than a preview"),
+    range_header: str | None = Header(
+        None, alias="Range", description="One byte range, for a player"
+    ),
+) -> Any:
+    """Read an attachment under its record's current authority; never cache it.
+
+    A `Range` request is answered `206` with that slice, reading only the
+    span asked for. Video, audio and PDF display inline; everything else
+    downloads. The filename leaf names the download - the stored name is
+    authoritative, so a renamed link still serves the same file.
+    """
+    attachment = await service.read_body_attachment(ctx, table_id, record_id, attachment_id)
+    try:
+        response = await streamed_file_response(
+            attachment.storage_path,
+            size=attachment.size,
+            path=attachment.filename,
+            download=download,
+            byte_range=range_header,
+        )
+    except FileNotFoundError as exc:
+        raise NotFoundError(
+            message="Attachment not found", details={"attachment_id": attachment_id}
+        ) from exc
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@router.delete(
+    "/{table_id}/records/{record_id}/body/attachments/{attachment_id}",
+    response_model=None,
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=_WRITE_REFUSALS,
+    dependencies=[Depends(limit_table_write)],
+)
+async def discard_record_body_attachment(
+    table_id: UUID,
+    record_id: UUID,
+    attachment_id: UUID,
+    ctx: Auth,
+    service: VirtualTableSvc,
+) -> Any:
+    """Discard an abandoned page upload; referenced attachments are retained."""
+    await service.discard_body_attachment(ctx, table_id, record_id, attachment_id)
 
 
 @router.get(

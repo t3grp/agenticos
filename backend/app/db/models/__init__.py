@@ -174,6 +174,7 @@ from app.db.models.primary_conversation import PrimaryConversation
 from app.db.models.system_agent_profile import SystemAgentProfile
 from app.db.models.virtual_table import (
     VirtualTable,
+    VirtualTableBodyAttachment,
     VirtualTableMedia,
     VirtualTableOutbox,
     VirtualTableReceipt,
@@ -517,6 +518,7 @@ __all__ = [
     "PrimaryConversation",
     "SystemAgentProfile",
     "VirtualTable",
+    "VirtualTableBodyAttachment",
     "VirtualTableMedia",
     "VirtualTableOutbox",
     "VirtualTableReceipt",

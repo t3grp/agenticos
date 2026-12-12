@@ -8,7 +8,7 @@ import remarkMath from "remark-math";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
-import { ExternalLink, ImageOff } from "lucide-react";
+import { ExternalLink, ImageOff, Paperclip } from "lucide-react";
 import { AppIcon as PanelsTopLeft } from "@/components/icons/product-icons";
 import { useTranslations } from "next-intl";
 
@@ -44,6 +44,19 @@ export function pictureAddress(src: string, organizationId: string | null): stri
   if (!found) return src;
   const base = `/api/rag/pictures/${found[1]}`;
   return organizationId ? `${base}?organization_id=${encodeURIComponent(organizationId)}` : base;
+}
+
+/**
+ * A record page attachment, written `[name](url "video" | "audio" | "file")`.
+ * The title is the kind the upload answered; the path alone is enough for a
+ * download chip where a title was lost in an edit.
+ */
+const ATTACHMENT_PATH =
+  /^\/api\/tables\/[^/]+\/records\/[^/]+\/body\/attachments\/[^/]+\/[^/?#]+(?:\?[^#]*)?$/;
+
+/** The same attachment, saved rather than played or shown inline. */
+function downloadAddress(href: string): string {
+  return `${href}${href.includes("?") ? "&" : "?"}download=true`;
 }
 
 const REMARK_PLUGINS: Options["remarkPlugins"] = [
@@ -326,6 +339,51 @@ export const MarkdownContent = memo(function MarkdownContent({
       },
       a({ href, children, node: _node, ...props }) {
         if (inertLinks) return <InertReference label={children} address={href} />;
+        if (documentMedia && href && ATTACHMENT_PATH.test(href)) {
+          const label = textOf(children) || href;
+          if (props.title === "video") {
+            return (
+              <span className="my-4 block">
+                <video
+                  src={href}
+                  controls
+                  preload="none"
+                  className="max-h-[32rem] w-full rounded-xl"
+                  aria-label={label}
+                >
+                  <a href={href}>{children}</a>
+                </video>
+                <a
+                  href={downloadAddress(href)}
+                  download
+                  className="text-muted-foreground hover:text-foreground mt-1 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-[3px]"
+                >
+                  <Paperclip className="h-3 w-3 shrink-0" aria-hidden />
+                  {t("download")}
+                </a>
+              </span>
+            );
+          }
+          if (props.title === "audio") {
+            return (
+              <span className="my-4 block">
+                <audio src={href} controls preload="none" className="w-full" aria-label={label}>
+                  <a href={href}>{children}</a>
+                </audio>
+              </span>
+            );
+          }
+          return (
+            <a
+              href={href}
+              download
+              className="text-foreground hover:text-brand-hover border-border my-1 inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-sm font-medium"
+            >
+              <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{children}</span>
+            </a>
+          );
+        }
         if (
           documentMedia &&
           href &&

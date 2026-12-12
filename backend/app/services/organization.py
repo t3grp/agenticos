@@ -1263,6 +1263,7 @@ class OrganizationService:
         # only record of the bytes left. One prefix, which also takes the files
         # written before they were recorded - and why the job is now always queued.
         from app.services.generated_media import organization_directory
+        from app.services.virtual_tables.attachments import attachment_prefix
         from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
 
         await queue_external_state_cleanup(
@@ -1270,7 +1271,7 @@ class OrganizationService:
             [],
             [],
             restamps,
-            prefixes=[organization_directory(org.id)],
+            prefixes=[organization_directory(org.id), attachment_prefix(org.id)],
             organization_id=org.id,
             base_purges=[],
         )

@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { MarkdownCellEditor } from "./markdown-cell-editor";
@@ -66,4 +67,45 @@ it("starts an empty document from its configured column template", async () => {
   render(<MarkdownCellEditor {...props} value="" template="# Default" onChange={change} />);
   await userEvent.click(screen.getByRole("button", { name: "Use column template" }));
   expect(change).toHaveBeenCalledWith("# Default");
+});
+
+it("shows the attach button only with attachments and inserts through the picker", async () => {
+  const { rerender } = render(<MarkdownCellEditor {...props} value="" onChange={vi.fn()} />);
+  expect(screen.queryByRole("button", { name: "Attach file" })).not.toBeInTheDocument();
+  const uploadAttachment = vi.fn().mockResolvedValue({
+    id: "att-1",
+    url: "/api/tables/table/records/record/body/attachments/att-1/report.pdf?organization_id=org",
+    filename: "report.pdf",
+    mime_type: "application/pdf",
+    size: 3,
+    kind: "file",
+  });
+  const commit = vi.fn();
+  function Page() {
+    const [value, setValue] = useState("");
+    return (
+      <MarkdownCellEditor
+        {...props}
+        value={value}
+        onChange={setValue}
+        onCommitValue={commit}
+        uploadAttachment={uploadAttachment}
+        discardAttachment={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+  }
+  rerender(<Page />);
+  await userEvent.click(screen.getByRole("button", { name: "Attach file" }));
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  expect(picker.accept).toContain(".pdf");
+  expect(picker.accept).toContain("image/png");
+  fireEvent.change(picker, {
+    target: { files: [new File(["pdf"], "report.pdf", { type: "application/pdf" })] },
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Notes" })).toHaveValue(
+      expect.stringContaining('[report.pdf](/api/tables/table/records/record/body/attachments/att-1/report.pdf?organization_id=org "file")'),
+    ),
+  );
+  expect(commit).toHaveBeenCalledWith(expect.stringContaining('"file")'));
 });

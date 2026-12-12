@@ -21,6 +21,13 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Record pages take video and file attachments.** Attach, paste or drop a
+  video, audio file, PDF, document or ZIP up to 50 MiB into a record's page;
+  it plays or downloads in place under the record's own access, streams by
+  byte range, counts in the storage quota, and is deleted with the record.
+  Script-bearing types (HTML, SVG) are refused. Migration
+  `0436_record_body_attachments`.
+
 - **Record pages autosave, with hardened page images.** A record's page
   saves itself as you type, pauses on a conflict instead of overwriting,
   and accepts dragged-in images. Page images upload under the record's own

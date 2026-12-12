@@ -8,9 +8,11 @@ import { Button, Label } from "@/components/ui";
 import { isRevisionConflict } from "@/hooks/use-record-mutation";
 import { getErrorMessage } from "@/lib/api-error";
 import {
+  discardRecordBodyAttachment,
   discardRecordBodyImage,
   getRecordBody,
   updateRecordBody,
+  uploadRecordBodyAttachment,
   uploadRecordBodyImage,
 } from "@/lib/tables-api";
 import { MarkdownCellEditor } from "./markdown-cell-editor";
@@ -22,8 +24,9 @@ import { MarkdownCellEditor } from "./markdown-cell-editor";
  * it - and autosaved, debounced, against its own body revision; blur and
  * unmount flush. A refused write keeps the draft on screen and pauses
  * autosave: a conflict offers saving the local text over the latest revision
- * or discarding it, never a silent overwrite either way. Page images upload
- * under the record's authority, so a record-grant writer can paste one.
+ * or discarding it, never a silent overwrite either way. Page images and
+ * attachments upload under the record's authority, so a record-grant writer
+ * can paste one; an insert commits at once, like an image.
  */
 export function RecordBodySection({
   tableId,
@@ -188,6 +191,10 @@ export function RecordBodySection({
             }}
             uploadImage={(file) => uploadRecordBodyImage(tableId, recordId, file)}
             discardImage={(mediaId) => discardRecordBodyImage(tableId, recordId, mediaId)}
+            uploadAttachment={(file) => uploadRecordBodyAttachment(tableId, recordId, file)}
+            discardAttachment={(attachmentId) =>
+              discardRecordBodyAttachment(tableId, recordId, attachmentId)
+            }
             onCommitValue={(next) => {
               setDraft(next);
               void commit(next);

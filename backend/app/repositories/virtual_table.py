@@ -62,6 +62,7 @@ from app.db.base import Base
 from app.db.models.resource_grant import Visibility
 from app.db.models.virtual_table import (
     VirtualTable,
+    VirtualTableBodyAttachment,
     VirtualTableMedia,
     VirtualTableOutbox,
     VirtualTableReceipt,
@@ -90,6 +91,9 @@ async def storage_bytes(db: AsyncSession, *, organization_id: UUID) -> int:
         select(
             func.coalesce(func.sum(func.octet_length(VirtualTableMedia.data)), 0).label("bytes")
         ).where(VirtualTableMedia.organization_id == organization_id),
+        select(
+            func.coalesce(func.sum(VirtualTableBodyAttachment.size), 0).label("bytes")
+        ).where(VirtualTableBodyAttachment.organization_id == organization_id),
         select(
             func.coalesce(
                 func.sum(
@@ -1592,3 +1596,116 @@ async def delete_unused_media(
         )
     )
     await db.flush()
+
+
+async def create_body_attachment(
+    db: AsyncSession,
+    *,
+    attachment_id: UUID,
+    organization_id: UUID,
+    table_id: UUID,
+    record_id: UUID,
+    filename: str,
+    mime_type: str,
+    size: int,
+    storage_path: str,
+    created_by: UUID | None,
+) -> VirtualTableBodyAttachment:
+    """Persist an attachment row in its quota admission transaction.
+
+    The id is the caller's: it names the storage object, which is written
+    after quota admission, so the row and the object agree by construction.
+    """
+    attachment = VirtualTableBodyAttachment(
+        id=attachment_id,
+        organization_id=organization_id,
+        table_id=table_id,
+        record_id=record_id,
+        filename=filename,
+        mime_type=mime_type,
+        size=size,
+        storage_path=storage_path,
+        created_by=created_by,
+    )
+    db.add(attachment)
+    await db.flush()
+    await db.refresh(attachment)
+    return attachment
+
+
+async def get_body_attachment(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    table_id: UUID,
+    record_id: UUID,
+    attachment_id: UUID,
+) -> VirtualTableBodyAttachment | None:
+    """Resolve an attachment only inside its tenant, table and record."""
+    return await db.scalar(
+        select(VirtualTableBodyAttachment).where(
+            VirtualTableBodyAttachment.organization_id == organization_id,
+            VirtualTableBodyAttachment.table_id == table_id,
+            VirtualTableBodyAttachment.record_id == record_id,
+            VirtualTableBodyAttachment.id == attachment_id,
+        )
+    )
+
+
+async def delete_unused_body_attachment(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    table_id: UUID,
+    record_id: UUID,
+    attachment_id: UUID,
+) -> str | None:
+    """Discard an abandoned attachment upload; return its storage path.
+
+    Referenced attachments are retained and `None` comes back, as with
+    table images: a UUID substring match over the record's cells, body and
+    history is conservative, so an incidental mention retains the file.
+    The caller queues the returned path in the durable cleanup job, in
+    this transaction, so the object goes exactly when the row does.
+    """
+    attachment = await get_body_attachment(
+        db,
+        organization_id=organization_id,
+        table_id=table_id,
+        record_id=record_id,
+        attachment_id=attachment_id,
+    )
+    if attachment is None:
+        return None
+    needle = f"%{attachment_id}%"
+    records = (
+        select(VirtualTableRecord.id)
+        .where(
+            VirtualTableRecord.organization_id == organization_id,
+            VirtualTableRecord.table_id == table_id,
+            or_(
+                cast(VirtualTableRecord.values, Text).ilike(needle),
+                VirtualTableRecord.body_markdown.ilike(needle),
+            ),
+        )
+        .exists()
+    )
+    history = (
+        select(VirtualTableRecordHistory.id)
+        .where(
+            VirtualTableRecordHistory.organization_id == organization_id,
+            VirtualTableRecordHistory.table_id == table_id,
+            or_(
+                cast(VirtualTableRecordHistory.before, Text).ilike(needle),
+                cast(VirtualTableRecordHistory.after, Text).ilike(needle),
+            ),
+        )
+        .exists()
+    )
+    referenced = await db.scalar(select(or_(records, history)))
+    if referenced:
+        return None
+    storage_path = attachment.storage_path
+    await db.delete(attachment)
+    await db.flush()
+    return storage_path

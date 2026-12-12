@@ -269,7 +269,7 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0435_react_artifact_versions"]
+    assert chain.get_heads() == ["0436_record_body_attachments"]
     assert chain.get_revision("0415_merge_whatsapp_v11100").down_revision == (
         "0412_merge_whatsapp_v11080",
         "0414_merge_t3_v11100",

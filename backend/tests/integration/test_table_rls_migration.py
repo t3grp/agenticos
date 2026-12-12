@@ -51,7 +51,13 @@ async def test_historical_sql_installs_exact_policies_without_enabling_them(engi
     async with async_sessionmaker(engine)() as db:
         assert not (await table_rls.table_rls_state(db)).active
         await table_rls.require_table_policy_inventory(db)
-        assert module._POLICIES == table_rls.TENANT_POLICIES
+        # 0328 installed the family as of then; later tables (0436 record
+        # page attachments) join it with the same organization expression.
+        assert module._POLICIES.items() <= table_rls.TENANT_POLICIES.items()
+        assert (
+            table_rls.TENANT_POLICIES["virtual_table_body_attachments"]
+            == module._POLICIES["virtual_table_media"]
+        )
 
 
 async def test_sync_migration_fingerprints_are_accepted_by_the_async_runtime(engine):

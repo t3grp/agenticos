@@ -758,3 +758,14 @@ class TableImageRead(BaseModel):
 
     id: UUID
     url: str
+
+
+class RecordAttachmentRead(BaseModel):
+    """One uploaded page attachment, with no storage details in JSON."""
+
+    id: UUID
+    url: str
+    filename: str
+    mime_type: str
+    size: int
+    kind: Literal["video", "audio", "file"]
