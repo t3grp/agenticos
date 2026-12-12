@@ -60,7 +60,9 @@ export function DashboardHeader({
                 month: "long",
               }).format(now)}
           </span>
-          <span>{salutation}</span>
+          {/* The page's one big heading: home is the only page with a
+              display heading. */}
+          <span className="text-2xl sm:text-3xl">{salutation}</span>
         </span>
       }
       description={description}

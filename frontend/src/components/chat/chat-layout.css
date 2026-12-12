@@ -1,6 +1,8 @@
 /* Main chat composition, using the account's light/dark theme. */
 .chat-layout {
-  --chat-content-width: 60rem;
+  /* The same measure as home's me view (max-w-3xl): transcript, composer,
+     prompts and hints read in one narrow column. */
+  --chat-content-width: 48rem;
   color: var(--color-foreground);
   background: var(--color-background);
 }

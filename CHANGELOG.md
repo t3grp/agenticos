@@ -29,6 +29,11 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Changed
 
+- **Green brand shell, narrow home and chat columns.** The brand ramp is
+  green and the primary action is its pill fill; success moved to teal so
+  "go" and "done" stay apart. Home's personal view and the chat frame read
+  in a centred narrow column, and the empty chat lists its openers flat
+  with a "See what ran" link to Activity.
 - **The AI Architect is internal.** Only an authorized operator - the owner,
   admin and operator roles - can see or talk to it; builder, member and
   viewer no longer reach it through the widget, the agent listing, a share

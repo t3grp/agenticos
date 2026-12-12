@@ -238,6 +238,23 @@ describe("ChatEmptyState", () => {
     expect(screen.queryByText("Plan a trip on a map")).toBeNull();
   });
 
+  it("lists the default openers flat, with no Ask, Do or Track headings, and Track linking to Activity", () => {
+    render(<ChatEmptyState onPick={vi.fn()} />);
+
+    expect(screen.queryByRole("heading", { name: "Ask" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Do" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Track" })).toBeNull();
+    for (const title of [
+      "What can you do?",
+      "Summarize my docs",
+      "Set up a routine",
+      "Draft an email",
+    ]) {
+      expect(screen.getByText(title)).toBeInTheDocument();
+    }
+    expect(screen.getByRole("link", { name: /See what ran/ })).toHaveAttribute("href", "/runs");
+  });
+
   it("opens on one starter per kind of interactive answer for an agent that draws", async () => {
     env.agents = env.agents.map((agent) => ({ ...agent, published_capabilities: ["visuals"] }));
     const onPick = vi.fn();
