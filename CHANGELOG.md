@@ -19,6 +19,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- **Conversation search now has a time limit.** A slow message search is
+  cancelled after four seconds and answers with a clear, retryable timeout
+  error instead of waiting without limit and holding its database connection.
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
