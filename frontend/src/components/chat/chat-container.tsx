@@ -2396,7 +2396,7 @@ function ChatUIContent({
   const renderActions = (root: string | null, scopeReadOnly = false) => (
     <>
       {pendingApproval && onResumeDecisions && matchesAction(actionThreadRoots.approval, root) && (
-        <div className="pointer-events-auto mx-auto w-full max-w-4xl min-w-0 px-4 pb-2 sm:px-6">
+        <div className="pointer-events-auto mx-auto w-full max-w-3xl min-w-0 px-4 pb-2 sm:px-6">
           <ToolApprovalDialog
             savedDecisions={pendingApproval.savedDecisions}
             actionRequests={pendingApproval.actionRequests}
@@ -2410,7 +2410,7 @@ function ChatUIContent({
       {pendingConnection &&
         onConnectionResponse &&
         matchesAction(actionThreadRoots.connection, root) && (
-          <div className="pointer-events-auto mx-auto w-full max-w-4xl min-w-0 px-4 pb-2 sm:px-6">
+          <div className="pointer-events-auto mx-auto w-full max-w-3xl min-w-0 px-4 pb-2 sm:px-6">
             <ConnectAccountPrompt
               request={pendingConnection}
               disabled={scopeReadOnly || actionsDisabled || (root !== null && !isRoom)}
@@ -2424,7 +2424,7 @@ function ChatUIContent({
         // A personal transcript shows its question inline; rooms and threads use this dock.
         (root !== null || isRoom) &&
         matchesAction(actionThreadRoots.questions, root) && (
-          <div className="pointer-events-auto mx-auto w-full max-w-4xl min-w-0 px-4 pb-2 sm:px-6">
+          <div className="pointer-events-auto mx-auto w-full max-w-3xl min-w-0 px-4 pb-2 sm:px-6">
             <QuestionPrompt
               questions={pendingQuestions}
               disabled={scopeReadOnly || actionsDisabled || (root !== null && !isRoom)}
@@ -2437,7 +2437,7 @@ function ChatUIContent({
         pendingSecretRequests.length > 0 &&
         onSubmitSecretRequest &&
         onDeclineSecretRequest && (
-          <div className="pointer-events-auto mx-auto w-full max-w-4xl min-w-0 px-4 pb-2 sm:px-6">
+          <div className="pointer-events-auto mx-auto w-full max-w-3xl min-w-0 px-4 pb-2 sm:px-6">
             <SecretRequestCard
               requests={pendingSecretRequests}
               disabled={scopeReadOnly || actionsDisabled || (root !== null && !isRoom)}
@@ -2450,7 +2450,7 @@ function ChatUIContent({
   );
   const threadNotices =
     isRoom && otherActions.length > 0 ? (
-      <div className="pointer-events-auto mx-auto max-w-4xl space-y-2 px-4 pb-2 text-xs sm:px-6">
+      <div className="pointer-events-auto mx-auto max-w-3xl space-y-2 px-4 pb-2 text-xs sm:px-6">
         {otherActions.map((root) => (
           <button
             key={root ?? "main"}
@@ -3371,7 +3371,7 @@ function ChatUIContent({
             !(showDailyBriefing && phoneLayout) && (
               <div
                 ref={setHomeHintsSlot}
-                className="chat-home-hints mx-auto min-h-40 w-full max-w-4xl min-w-0 shrink-0 px-4 pb-4 sm:px-6"
+                className="chat-home-hints mx-auto min-h-40 w-full max-w-3xl min-w-0 shrink-0 px-4 pb-4 sm:px-6"
               />
             )}
         </div>

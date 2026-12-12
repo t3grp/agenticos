@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useLocalClock } from "@/hooks/use-local-clock";
 
 import {
+  Activity,
   CalendarClock,
   Calculator,
   Compass,
@@ -18,6 +19,7 @@ import { TableIcon as Table2 } from "@/components/icons/product-icons";
 import { useTranslations } from "next-intl";
 
 import { STARTER_ICONS } from "@/lib/starter-icons";
+import { ROUTES } from "@/lib/constants";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { useAgents, useAuth } from "@/hooks";
@@ -166,6 +168,18 @@ function Welcome({
         description: agent?.starter_titles?.[starter]?.trim() ? starter : "",
       }))
     : defaults;
+  // Track is not a prompt - it is a door to `/runs`, where what ran already
+  // lives. It sits in the same flat list as the four openers.
+  if (!starters.length && !draws) {
+    suggestions.push({
+      key: "track",
+      icon: Activity,
+      title: t("trackTitle"),
+      prompt: "",
+      description: "",
+      href: ROUTES.RUNS,
+    });
+  }
 
   return (
     <div className="w-full">

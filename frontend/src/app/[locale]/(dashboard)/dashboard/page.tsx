@@ -62,7 +62,7 @@ import {
   resolvePreset,
   type Period,
 } from "@/lib/dashboard/period";
-import { BAND_GAP, HEADING_GAP } from "@/lib/dashboard/system";
+import { BAND_GAP, HEADING_GAP, ME_VIEW_WIDTH } from "@/lib/dashboard/system";
 import { sectionLabel } from "@/lib/dashboard/sections";
 import { accentDecoration, isAccentColour, WIDGETS } from "@/lib/dashboard/registry";
 import { ROUTES } from "@/lib/constants";
@@ -181,7 +181,7 @@ export default function DashboardPage() {
     (viewParam === "group" && groupsLoading)
   ) {
     return (
-      <div className="space-y-4">
+      <div className={cn(personal && ME_VIEW_WIDTH, "space-y-4")}>
         {personal ? (
           <MeHeader period={period} canRun={!isLoading && can(Perm.agentsRun)} />
         ) : (
@@ -202,7 +202,7 @@ export default function DashboardPage() {
   // confirms there is nothing saved (a 404 is not an error).
   if (layoutLoadError) {
     return (
-      <div className="space-y-4">
+      <div className={cn(personal && ME_VIEW_WIDTH, "space-y-4")}>
         {personal ? <MeHeader period={period} canRun={false} /> : <PageHeader title={t("title")} />}
         <ErrorState
           title={t("layoutError.title")}
@@ -368,7 +368,7 @@ export default function DashboardPage() {
     // Wrapping, because three buttons are wider than a phone (#2075).
     <div className="flex flex-wrap items-center gap-2">
       {can(Perm.agentsRun) ? (
-        <Button asChild className="gap-1.5">
+        <Button asChild size="lg" className="gap-1.5">
           <Link href={ROUTES.CHAT}>
             <MessageSquarePlus className="size-4" aria-hidden />
             {t("actions.newChat")}
@@ -501,8 +501,10 @@ export default function DashboardPage() {
     </div>
   );
 
+  // The "me" view reads in a centred narrow column; every other view keeps
+  // the wide grid.
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className={cn("flex min-h-0 flex-1 flex-col", view === "me" && ME_VIEW_WIDTH)}>
       {view === "me" ? (
         <MeHeader period={period} canRun={can(Perm.agentsRun)} actions={headerActions} />
       ) : (
