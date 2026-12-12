@@ -265,6 +265,7 @@ retranslated is how a stale translation stops being visible.
 | Built-in Google, Microsoft, Slack and IMAP accounts across tools, workflows, triggers and watches | `docs/integrations.md` |
 | MCP connections, the server catalog, OAuth, managed Composio apps | `docs/mcp.md` |
 | Tailscale connections and user-device access: design | `docs/design/tailscale-device-connections.md` (repo only) |
+| SAP Business One fixed-scope read connection: design and inert policy | `docs/design/sap-b1-read-connection.md` (repo only) |
 | Tailscale enrollment, device snapshots, deployment and cleanup | `docs/mcp.md#tailscale-device-connections`; `docs/design/tailscale-enrollment-implementation.md` and `docs/design/tailscale-smb-runbook.md` (repo only) |
 | AI client plugin, lifecycle operations and solution bundles | `docs/howto/operate-with-ai.md` |
 | Providers, model profiles, fallbacks, cost | `docs/models.md` |
