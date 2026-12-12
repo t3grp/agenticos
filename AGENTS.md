@@ -298,6 +298,7 @@ retranslated is how a stale translation stops being visible.
 | Surfaces: widget, WebSocket, Slack, Telegram | `docs/channels.md` |
 | Voice conversations: calls, realtime models, limits, hang-up | `docs/voice.md` |
 | Published pages: artifacts, versions, public links, isolation | `docs/artifacts.md` |
+| React artifact apps: project format, build, sandbox design | `docs/design/artifact-react-apps.md` (repo only) |
 | The desktop app: the console, blobby, quick ask, local work and the screen | `docs/desktop.md` |
 | macOS Gatekeeper warnings, install verification and release signing | `docs/howto/macos-warning.md` |
 | The phone app: live activities, widgets, push, offline | `docs/mobile.md` |
