@@ -22,6 +22,7 @@ NavigationEntry = Literal[
     "eventSources",
     "datasets",
     "activity",
+    "activityFeed",
     "failureLearning",
     "backgroundWork",
     "allProjects",

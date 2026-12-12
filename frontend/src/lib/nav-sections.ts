@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   MessagesSquare,
   Plug,
+  ScrollText,
   Settings,
   ShieldCheck,
   UsersRound,
@@ -169,6 +170,12 @@ export const NAV_GROUPS: NavGroup[] = [
       // What was the Monitoring group. It shared Build's hue, so folding it in
       // changes a heading and no page colour.
       { labelKey: "activity", href: ROUTES.RUNS, icon: Activity, permission: Perm.runsView },
+      {
+        labelKey: "activityFeed",
+        href: ROUTES.ACTIVITY,
+        icon: ScrollText,
+        permission: Perm.auditRead,
+      },
       {
         labelKey: "failureLearning",
         href: ROUTES.FAILURE_LEARNING,

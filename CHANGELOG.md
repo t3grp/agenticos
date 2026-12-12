@@ -21,6 +21,8 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- The console has an Activity feed (Build → Activity feed, `audit:read`) that reads the audit trail in plain sentences: what each agent did, who approved it, and what its run cost, with search, agent and day filters, fifty rows per page and export. Each tool call a run executes now writes an `agent.tool_executed` audit entry — agent, tool, the approval it rode on and the run's cost; arguments and results are never recorded there. `GET /audit` also returns the actor's name and the sentence per entry.
+
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent
   and page, with model, connection and secret needs declared rather than

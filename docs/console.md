@@ -1327,6 +1327,16 @@ chat answer. Hover it for the reason (see
 Partial row for these; the completed shares in the Summary and Activity cards
 count clean completions only.
 
+### Activity feed { #activity-feed }
+
+**Activity feed** reads the same trail in plain sentences, to a holder of
+`audit:read`: what each agent did, who approved it, and what its run cost.
+Search narrows the sentences, the agent filter narrows to one agent, and the
+day filter to one day; the list pages fifty rows at a time, and export takes
+the selected day, or the last seven days. An approval decision that
+authorised a tool call is shown on that call's row rather than as a row of
+its own.
+
 ## What each area is for
 
 **Overview** (Dashboard), **Chat** and **Inbox** lead the sidebar. **Build & manage**
@@ -1339,7 +1349,7 @@ navigation choices still apply.
 sidebar. Below them are the items you pinned, in the order you pinned them; every
 account starts with none. **More** opens everything you may see, grouped as Pages,
 Build, Projects, Knowledge, Connections and Organization, with Admin last for
-platform admins.
+platform admins. Activity and Activity feed sit under Build.
 
 Choose the pin beside an item in More to add or remove it. Choosing the item opens
 it and closes the panel; pinning does neither. Esc closes the panel and the arrow
