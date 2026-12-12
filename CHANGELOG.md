@@ -19,6 +19,13 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- **One bad filename no longer blocks a network share sync.** A share entry with an
+  unsafe or colliding name is skipped and reported in the sync log (with the skipped
+  count and a sample in the audit record) while the other files sync; removals are
+  held for that run, and a truncated listing still fails outright.
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
