@@ -79,6 +79,16 @@ Two things are versioned separately from this file and worth knowing about:
 - PDF ingest counts a repeated picture's bytes once toward the image budget,
   however many pages place it, instead of once per placement.
 
+### Added
+
+- **A bounded acceptance receipt tool for coding account pools.** Operators
+  recording the real-provider check for Codex pool usage telemetry now get an
+  allowlisted receipt shape plus a validator and renderer
+  (`scripts/coding_pool_acceptance_receipt.py`) that refuses secret-like
+  values, unbounded request counts and snapshot values, so the receipt
+  attached to the tracking issue carries field names only. The live check
+  itself still needs the account owner's approval.
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
