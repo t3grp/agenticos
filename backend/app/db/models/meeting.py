@@ -1,6 +1,7 @@
-"""Meetings detected on a person's connected calendar (#457, slice 1).
+"""Meetings detected on a person's connected calendar (#457).
 
-Detection only: nothing here joins, records or transcribes. A `MeetingSync` is
+Slice 1 detects; slice 2 takes a recording a person uploads themselves.
+Nothing here joins a meeting or records one. A `MeetingSync` is
 one person's opt-in for one connected calendar account in one organization -
 off until they switch it on, and the organization has its own switch
 (`Organization.meetings_enabled`, also off by default) above it. A `Meeting`
@@ -138,3 +139,117 @@ class Meeting(Base, TimestampMixin):
 
     def __repr__(self) -> str:
         return f"<Meeting(provider={self.provider}, starts_at={self.starts_at})>"
+
+
+RecordingStatus = Literal[
+    "uploaded", "transcribing", "transcribed", "summarizing", "done", "failed"
+]
+
+CONSENT_VERSION = "2026-12-13"
+"""The consent wording an uploader attested to, versioned so a later wording
+never rewrites what an earlier upload agreed to."""
+
+
+class MeetingRecording(Base, TimestampMixin):
+    """One uploaded meeting recording and what was made of it (#457, slice 2).
+
+    The audio is the uploader's own file, kept under file storage until its
+    retention passes; the transcript and minutes are this row's, and stay
+    after the audio goes. `chunk_texts` is the resume point: each chunk's
+    text lands as it is transcribed, so a retry never pays for a chunk twice.
+    No speaker labels: the transcription catalog has no diarization, and a
+    guessed speaker is worse than none.
+    """
+
+    __tablename__ = "meeting_recordings"
+    __table_args__ = (
+        Index(
+            "ix_meeting_recordings_org_user_created",
+            "organization_id",
+            "user_id",
+            "created_at",
+        ),
+        Index("ix_meeting_recordings_retention", "retention_delete_after"),
+        CheckConstraint(
+            "status IN ('uploaded', 'transcribing', 'transcribed', 'summarizing',"
+            " 'done', 'failed')",
+            name="ck_meeting_recordings_status",
+        ),
+        CheckConstraint("size_bytes > 0", name="ck_meeting_recordings_size"),
+        CheckConstraint(
+            "chunks_total >= 0 AND chunks_done >= 0 AND chunks_done <= chunks_total",
+            name="ck_meeting_recordings_chunks",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # The detected meeting this recording belongs to, when the uploader said
+    # so. SET NULL: pruning a past meeting never takes its recording with it.
+    meeting_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    meeting_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    filename: Mapped[str] = mapped_column(String(512), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    duration_seconds: Mapped[float | None] = mapped_column(nullable=True)
+    # Null once the audio is deleted (retention, or by hand); the row stays.
+    storage_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[RecordingStatus] = mapped_column(
+        String(16), nullable=False, default="uploaded", server_default=text("'uploaded'")
+    )
+    consent_attested_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    consent_attested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consent_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
+    chunks_total: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    chunks_done: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    # [{"index": 0, "start_seconds": 0, "text": "..."}] in chunk order.
+    chunk_texts: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    # The engine that heard it, as resolved at upload and refreshed by the job.
+    provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The minutes agent's answer, kept whether or not a Minutes table is set.
+    summary: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    minutes_table_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("virtual_tables.id", ondelete="SET NULL"), nullable=True
+    )
+    minutes_record_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # Why no Minutes record was written, when the minutes themselves are done.
+    minutes_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Which stage failed (`transcription`, `summarizing`, ...) and why, in
+    # words the uploader can act on. Never provider text, never content.
+    error_stage: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    error_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retention_delete_after: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    audio_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Who queued it, rebuilt as authority when a job runs (see `job_context`).
+    created_by_api_key_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+
+    def __repr__(self) -> str:
+        return f"<MeetingRecording(status={self.status}, size={self.size_bytes})>"

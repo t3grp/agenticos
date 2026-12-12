@@ -122,6 +122,8 @@ SCHEDULES: tuple[Schedule, ...] = (
     Schedule("watch-sweep", jobs.WATCH_SWEEP, _MINUTE),
     # Read opted-in calendars for upcoming meetings (#457).
     Schedule("sync-meetings", jobs.SYNC_MEETINGS, timedelta(minutes=5)),
+    # Daily: recording audio retention is measured in days (#457).
+    Schedule("sweep-meeting-recordings", jobs.SWEEP_MEETING_RECORDINGS, _DAY),
     # A customer is nudged 20 hours into a 24-hour window: every five minutes keeps
     # the nudge well inside the four hours left, and a missed tick costs one more.
     Schedule("whatsapp-nudges", jobs.WHATSAPP_NUDGES, timedelta(minutes=5)),

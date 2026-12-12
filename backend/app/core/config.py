@@ -259,6 +259,11 @@ class Settings(BaseSettings):
     # 20MB attachment passed the client, crossed the wire and was refused by a
     # limit no configuration produced (#498).
     CHAT_MAX_UPLOAD_SIZE_MB: int = 10
+    # An uploaded meeting recording (#457): an hour of speech at a recorder's
+    # bitrate, or a video call export, is far past the chat cap, and it is
+    # transcribed in chunks rather than pasted into a prompt. 200 MiB holds
+    # roughly three hours of typical exports; raise it for longer meetings.
+    MEETING_MAX_UPLOAD_SIZE_MB: int = Field(default=200, gt=0)
     # An App task keeps its own copies of its input files, the snapshot each result
     # was made from, for as long as the task exists (#3712). An operator who wants
     # abandoned tasks cleaned sets this many idle days, after which the copies go;

@@ -24,8 +24,11 @@ Two things are versioned separately from this file and worth knowing about:
 - **Meetings.** Upcoming events from a person's connected Google or Outlook
   calendar, with join links, under **Meetings**. Off until an Owner or Admin
   enables it for the organization and each person opts in per calendar
-  account; detection only, nothing joins or records. See
-  [Meetings](docs/meetings.md).
+  account; nothing joins or records. A person can also upload a recording
+  they made themselves, attesting participants consented, and get a
+  transcript and minutes from it - filed into a Minutes table the
+  organization names, when it names one. Audio is kept 30 days by default.
+  See [Meetings](docs/meetings.md).
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent
   and page, with model, connection and secret needs declared rather than

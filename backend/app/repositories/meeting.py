@@ -12,7 +12,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.meeting import Meeting, MeetingSync
+from app.db.models.meeting import Meeting, MeetingRecording, MeetingSync
 from app.db.models.organization import Organization
 
 
@@ -200,3 +200,107 @@ async def delete_for_connection(
     )
     await db.flush()
     return result.rowcount or 0
+
+
+# --- Uploaded recordings (#457, slice 2) -------------------------------------
+# Same rule as meetings: organization and user together on every read a
+# person makes. The worker reads by id and organization, the scope its job
+# payload carries.
+
+
+
+async def get_meeting(
+    db: AsyncSession, *, organization_id: UUID, user_id: UUID, meeting_id: UUID
+) -> Meeting | None:
+    result = await db.execute(
+        select(Meeting).where(
+            Meeting.id == meeting_id,
+            Meeting.organization_id == organization_id,
+            Meeting.user_id == user_id,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def add_recording(db: AsyncSession, recording: MeetingRecording) -> MeetingRecording:
+    db.add(recording)
+    await db.flush()
+    await db.refresh(recording)
+    return recording
+
+
+async def get_recording(
+    db: AsyncSession, *, organization_id: UUID, recording_id: UUID, user_id: UUID | None = None
+) -> MeetingRecording | None:
+    query = select(MeetingRecording).where(
+        MeetingRecording.id == recording_id,
+        MeetingRecording.organization_id == organization_id,
+    )
+    if user_id is not None:
+        query = query.where(MeetingRecording.user_id == user_id)
+    result = await db.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def list_recordings(
+    db: AsyncSession, *, organization_id: UUID, user_id: UUID, limit: int = 50
+) -> list[MeetingRecording]:
+    result = await db.execute(
+        select(MeetingRecording)
+        .where(
+            MeetingRecording.organization_id == organization_id,
+            MeetingRecording.user_id == user_id,
+        )
+        .order_by(MeetingRecording.created_at.desc())
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def update_recording(
+    db: AsyncSession, recording: MeetingRecording, **values: Any
+) -> MeetingRecording:
+    for name, value in values.items():
+        setattr(recording, name, value)
+    await db.flush()
+    await db.refresh(recording)
+    return recording
+
+
+async def list_retention_due(
+    db: AsyncSession, *, now: datetime, limit: int = 200
+) -> list[MeetingRecording]:
+    """Recordings whose audio retention has passed and whose audio remains.
+
+    Only once a transcript exists or the recording has ended: a 0-day
+    retention means "delete after transcription", never before it.
+    """
+    result = await db.execute(
+        select(MeetingRecording)
+        .where(
+            MeetingRecording.storage_path.is_not(None),
+            MeetingRecording.retention_delete_after.is_not(None),
+            MeetingRecording.retention_delete_after <= now,
+            (MeetingRecording.transcript.is_not(None))
+            | (MeetingRecording.status.in_(("done", "failed"))),
+        )
+        .order_by(MeetingRecording.retention_delete_after)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def set_recording_settings(
+    db: AsyncSession,
+    org: Organization,
+    *,
+    minutes_table_id: UUID | None,
+    minutes_columns: dict[str, str],
+    retention_days: int,
+) -> Organization:
+    org.meeting_minutes_table_id = minutes_table_id
+    org.meeting_minutes_columns = minutes_columns
+    org.meeting_recording_retention_days = retention_days
+    await db.flush()
+    await db.refresh(org)
+    return org

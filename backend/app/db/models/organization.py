@@ -128,6 +128,26 @@ class Organization(Base, TimestampMixin):
     meetings_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # Where meeting minutes land (#457, slice 2): a table this organization
+    # already keeps, named by an Owner or Admin - there is no seeded Minutes
+    # table, because its columns are the organization's own. The mapping names
+    # column ids by role (`title`, `date`, `transcript`, `summary`, `actions`);
+    # an unmapped role is simply not written. Null table = minutes stay on the
+    # recording alone, and the recording says so.
+    meeting_minutes_table_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("virtual_tables.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    meeting_minutes_columns: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    # How long an uploaded meeting recording's audio is kept, in days (#457).
+    # 0 deletes the audio as soon as its transcript is stored; the transcript
+    # and minutes stay either way.
+    meeting_recording_retention_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=30, server_default=text("30")
+    )
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Default-avatar colour slot 1..10 (`--avatar-*` ramp); null = auto from the id.
     avatar_color: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
@@ -355,6 +375,10 @@ class Organization(Base, TimestampMixin):
         CheckConstraint(
             "monthly_budget_usd IS NULL OR monthly_budget_usd > 0",
             name="ck_organization_budget_positive",
+        ),
+        CheckConstraint(
+            "meeting_recording_retention_days >= 0",
+            name="ck_organization_meeting_recording_retention",
         ),
         CheckConstraint("proactive_limit_usd >= 0", name="ck_organization_proactive_limit"),
         CheckConstraint("proactive_hour BETWEEN 0 AND 23", name="ck_organization_proactive_hour"),

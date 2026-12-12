@@ -53,7 +53,7 @@ class MLCallStatus(StrEnum):
     FAILED = "failed"
 
 
-TranscriptionSurface = Literal["chat", "channel", "api", "hosted", "widget"]
+TranscriptionSurface = Literal["chat", "channel", "api", "hosted", "widget", "meeting"]
 """Where a transcription arrived: dictation in `/chat`, a channel bot's voice
 note, `POST /ml/audio/transcriptions`, or a visitor dictating on a hosted page or
 in a website widget. A string column rather than an enum, which is how the last
