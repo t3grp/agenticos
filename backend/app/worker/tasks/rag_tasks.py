@@ -2485,6 +2485,8 @@ async def _sync_source(source_id: str, sync_log_id: str | None) -> dict[str, Any
                         "skipped": skipped,
                         "removed": removed,
                         "failed": failed,
+                        "skipped_unsafe": connector.skipped_unsafe_count,
+                        "skipped_unsafe_sample": connector.skipped_unsafe_sample,
                         "bytes": connector.download_bytes_used,
                         "duration_seconds": (
                             datetime.now(UTC) - attempt_started_at

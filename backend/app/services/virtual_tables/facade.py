@@ -1,5 +1,6 @@
 """The public face of Virtual Tables: one class, whatever surface calls it."""
 
+from app.services.virtual_tables.body import BodyOperations
 from app.services.virtual_tables.media import MediaOperations
 from app.services.virtual_tables.record_grants import RecordAccessOperations
 from app.services.virtual_tables.records import RecordOperations
@@ -9,7 +10,12 @@ from app.services.virtual_tables.tables import TableOperations
 
 
 class VirtualTableService(
-    TableOperations, RecordOperations, MediaOperations, RecordAccessOperations, RelationOperations
+    TableOperations,
+    RecordOperations,
+    BodyOperations,
+    MediaOperations,
+    RecordAccessOperations,
+    RelationOperations,
 ):
     """Tables, schemas and records for the caller's organization.
 

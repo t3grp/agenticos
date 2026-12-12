@@ -1,6 +1,7 @@
 import createMiddleware from "next-intl/middleware";
 import { NextRequest, NextResponse } from "next/server";
 
+import { helpContentSecurityPolicy, isHelpPath } from "./lib/help-routing";
 import {
   LOCALE_COOKIE_MAX_AGE,
   LOCALE_COOKIE_NAME,
@@ -110,6 +111,10 @@ function withContentSecurityPolicy(response: NextResponse, csp: string): NextRes
 }
 
 export default function middleware(request: NextRequest): NextResponse {
+  if (isHelpPath(request.nextUrl.pathname)) {
+    return withContentSecurityPolicy(NextResponse.next(), helpContentSecurityPolicy);
+  }
+
   const nonce = generateNonce();
   const { value: csp } = contentSecurityPolicyHeader(readPublicConfig(process.env), nonce);
 

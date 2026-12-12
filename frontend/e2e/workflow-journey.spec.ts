@@ -52,7 +52,15 @@ test("a workflow publishes, returns output and keeps run controls reachable on a
   await expect
     .poll(
       async () => {
-        const read = await page.request.get(`/api/workflow-runs/${run.id}`);
+        let read;
+        try {
+          read = await page.request.get(`/api/workflow-runs/${run.id}`);
+        } catch {
+          // A dropped connection (e.g. ECONNRESET) while polling is transient:
+          // report "not yet" so expect.poll retries until its timeout instead
+          // of failing the test. HTTP error statuses still surface below.
+          return "unreachable";
+        }
         expect(read.ok()).toBe(true);
         return (await read.json()).status;
       },

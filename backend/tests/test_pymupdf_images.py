@@ -233,6 +233,28 @@ async def test_extracted_image_bytes_stop_at_the_document_budget(illustrated_pdf
     assert caught.value.maximum == 1000
 
 
+@pytest.mark.security
+async def test_repeated_picture_bytes_count_once_toward_the_budget(
+    illustrated_pdf: Path,
+) -> None:
+    # Six placements of one picture (#384): a budget holding the picture once
+    # must pass, where counting every placement would exceed it sixfold.
+    document = await PyMuPDFParser(image_describer=RecordingDescriber()).parse(illustrated_pdf)
+    unique = {
+        id(image.image_bytes): len(image.image_bytes)
+        for page in document.pages
+        for image in page.images
+    }
+    assert sum(len(page.images) for page in document.pages) == 6
+    assert len(unique) == 1
+
+    parser = PyMuPDFParser(
+        image_describer=RecordingDescriber(), max_image_bytes=sum(unique.values())
+    )
+    document = await parser.parse(illustrated_pdf)
+    assert [len(page.images) for page in document.pages] == [2, 2, 2]
+
+
 @pytest.mark.parametrize("failure", [RuntimeError, asyncio.CancelledError])
 async def test_pdf_is_closed_when_parsing_fails_or_is_cancelled(
     illustrated_pdf: Path, failure: type[BaseException]

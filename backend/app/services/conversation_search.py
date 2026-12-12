@@ -17,6 +17,7 @@ Everything returned is data. How a transcript is written out for a model - the
 the thing that knows it is writing a prompt.
 """
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -24,6 +25,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import AppException
 from app.db.models.agent import Agent
 from app.db.models.conversation import Conversation
 from app.db.session import get_db_context
@@ -35,6 +37,33 @@ from app.repositories import user as user_repo
 from app.services.channels import membership as channel_membership
 from app.services.conversation import ConversationService
 from app.services.room_thread_context_access import RoomThreadContextAccessService
+
+SEARCH_TIMEOUT_SECONDS = 4.0
+"""How long one search may take, access resolution included (#339).
+
+Result limits bound what a search returns, not how long it runs: a slow
+full-text query held its pooled connection past `DB_POOL_TIMEOUT` (five
+seconds by default), so requests queued behind it were refused while the
+search itself waited without limit. Four seconds gives the connection back
+before a queued waiter expires, and is far above what the indexed search
+needs. On expiry the search is cancelled - the session context unwinds and
+rolls back - and the caller gets `ConversationSearchTimeoutError` instead of
+an unbounded wait."""
+
+
+class ConversationSearchTimeoutError(AppException):
+    """A search outlived `SEARCH_TIMEOUT_SECONDS` and was cancelled (503).
+
+    Busy, not broken - the same reading the pool-exhausted handler gives -
+    and retryable with a narrower query, which is what the message says.
+    The 503 also classifies as a transient failure for agent tools, so a
+    model is told to retry rather than that the outcome is unknown.
+    """
+
+    message = "Conversation search took too long. Try a more specific search."
+    code = "CONVERSATION_SEARCH_TIMEOUT"
+    status_code = 503
+
 
 MAX_TURNS_PER_READ = 60
 """How many turns one `read_conversation` call returns.
@@ -123,7 +152,32 @@ async def search(
 
     `literal=True` treats punctuation and operator-like words as ordinary query
     text, for the console's search box. Agent tools retain web-search operators.
+
+    The whole path - resolving access, then querying - runs under
+    `SEARCH_TIMEOUT_SECONDS`. Expiry cancels it and raises
+    `ConversationSearchTimeoutError`; a caller's own cancellation still
+    propagates as cancellation, because `asyncio.timeout` converts only its
+    own expiry. Either way the session context unwinds first, so no
+    connection or transaction outlives the deadline.
     """
+    try:
+        async with asyncio.timeout(SEARCH_TIMEOUT_SECONDS):
+            return await _search(
+                query=query,
+                organization_id=organization_id,
+                user_id=user_id,
+                limit=limit,
+                literal=literal,
+            )
+    except TimeoutError:
+        raise ConversationSearchTimeoutError(
+            details={"timeout_seconds": SEARCH_TIMEOUT_SECONDS}
+        ) from None
+
+
+async def _search(
+    *, query: str, organization_id: UUID, user_id: UUID, limit: int, literal: bool
+) -> list[FoundConversation]:
     async with get_db_context() as db:
         readable = await _readable(db, user_id=user_id, organization_id=organization_id)
         hits = await search_repo.search(
