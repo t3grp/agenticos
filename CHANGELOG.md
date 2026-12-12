@@ -100,6 +100,11 @@ Two things are versioned separately from this file and worth knowing about:
   tools render generically in the console until the fork adds its own catalog
   rows. See [Add a capability](docs/howto/add-capability.md).
 
+### Changed
+
+- Project files live acceptance runs on manual dispatch only; it no longer
+  runs automatically on pull requests.
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
