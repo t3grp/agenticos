@@ -1,10 +1,9 @@
 # Automated staging and production deploy on release tag
 
 Pushing a `v<upstream>-t3.<n>` tag builds images (`images.yml`), then
-`deploy.yml` deploys staging, verifies it, and only then deploys
-production. There is no approval gate. Manual dispatch of the Deploy
-workflow with a named tag runs the same path. A staging failure stops
-the pipeline with production untouched.
+`deploy.yml` deploys and verifies staging automatically. Production deploys
+only when the Deploy workflow is manually dispatched with a named tag, after
+staging succeeds. A staging failure leaves production untouched.
 
 Per environment, in order: assert the Coolify service identity by
 name, dump the database and upload it to Azure Blob with SHA-256
@@ -41,8 +40,8 @@ Repository variables:
 - `AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_CONTAINER`
 
 The `staging-deploy` and `production-deploy` GitHub environments
-exist only to scope secrets; do not add required reviewers, or the
-no-gate rollout becomes a manual one. Actions secrets deviate from
+scope secrets. Production also requires a manual workflow dispatch.
+Actions secrets deviate from
 the build-agent guide's private mode-600 token-file rule for manual
 deploys; that deviation is intentional for automation and recorded in
 issue #391.

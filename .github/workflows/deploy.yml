@@ -1,7 +1,5 @@
-# Deploy a release tag to staging, verify, then production. No approval
-# gate: a v*-t3.* tag that builds images successfully rolls out on its
-# own. Production runs only after staging verification passes for the
-# same tag. Manual dispatch deploys a named existing tag the same way.
+# Deploy release tags to staging automatically after images build.
+# Production deploys only on manual dispatch, after staging verification.
 #
 # Required repository configuration (names only; values never in repo):
 #   secrets: COOLIFY_STAGING_TOKEN, COOLIFY_PRODUCTION_TOKEN
@@ -131,6 +129,7 @@ jobs:
   deploy-production:
     name: Deploy production
     needs: deploy-staging
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment: production-deploy
