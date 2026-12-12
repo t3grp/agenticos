@@ -32,7 +32,8 @@ Two things are versioned separately from this file and worth knowing about:
 - **Pause an agent without archiving it.** An operator who may edit an agent can
   pause it from the agent's page, with a reason: new runs and triggers are
   refused while it is paused, and a run already in progress stops at its next
-  tool call. Resuming restores the agent exactly as it was - no republish, and
+  tool call after a one-second state cache expires. Resuming restores the agent
+  exactly as it was - no republish, and
   its triggers were never disabled. Pause and resume are recorded in the audit
   log. The API is `POST /agents/{id}/pause` (with an optional `reason`) and
   `POST /agents/{id}/resume`; agent reads carry `paused_at`,
