@@ -18,6 +18,7 @@ from app.schemas.table_record_access import RecordGrantUpdate
 from app.schemas.virtual_table import (
     ColumnInput,
     RecordBatchCreate,
+    RecordBodyUpdate,
     RecordCountQuery,
     RecordCreate,
     RecordFilter,
@@ -139,6 +140,31 @@ async def test_read_and_write_are_distinct_and_share_neither_schema_nor_deletion
     )
     with pytest.raises(NotFoundError):
         await service.upsert_record(reader, table.id, "new", RecordUpsert(values={}))
+
+
+async def test_body_search_follows_the_same_grants_as_the_record(rows):
+    """A page-body match must not reveal a record the searcher may not see:
+    under the grants policy, list and count find a body term only on a record
+    the reader holds a grant for."""
+    service, table, reader = rows.service, rows.table, rows.reader
+    for record, body in ((rows.first, "shared zebra page"), (rows.second, "hidden zebra page")):
+        await service.update_record_body(
+            rows.owner,
+            table.id,
+            record.id,
+            RecordBodyUpdate(body_markdown=body, expected_revision=0),
+        )
+
+    async def found(term: str) -> list[RecordRead]:
+        page = await service.list_records(reader, table.id, RecordQuery(search=term))
+        counted = await service.count_records(reader, table.id, RecordCountQuery(search=term))
+        assert counted.count == len(page.items)
+        return page.items
+
+    assert await found("zebra") == []
+    await grant(rows, "read")
+    assert [item.id for item in await found("zebra")] == [rows.first.id]
+    assert await found("hidden") == []
 
 
 async def test_group_grants_track_membership_and_expiry_without_promoting_the_group(db, rows):

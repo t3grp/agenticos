@@ -32,6 +32,38 @@ The `user` and `agent` column types reference one organization member or accessi
 
 **Document templates** in a Markdown field opens that column's reusable library. Save the current document, customize a starter, edit or delete named templates and choose a default. A selected default supplies new records automatically; editing it never rewrites existing documents. Each column holds up to 10 templates with at most 100,000 characters in total. Ordinary record properties stay above document bodies in the record panel.
 
+Every record also has a **page**: free-form Markdown below its fields, in
+every table, without adding a column. It uses the same editor, slash blocks
+and paste or drag-and-drop image upload as a rich-text field, autosaves with
+a saved/saving status, follows the record's own access (including row
+grants), and keeps its own revision, so editing a page never moves the
+record's revision or fires its triggers. A conflicting edit pauses autosave
+until the person keeps or discards their text. Page images upload under the
+record's authority (`POST /tables/{table_id}/records/{record_id}/body/media`),
+and an image a record names is readable only by someone who may see a
+referencing record when a row policy hides rows. A page also takes video
+and file attachments up to 50 MiB (MP4/WebM, MP3/WAV/M4A/OGG, PDF, text,
+office documents and ZIP; script-bearing types such as HTML and SVG are
+refused, and the type is checked against the file's bytes, not its name):
+attach, paste or drop one and it is inserted as a player or a download.
+Attachments upload, read and discard under the record's own access
+(`POST`/`GET`/`DELETE .../body/attachments`), stream by byte range, count
+in the organization storage quota, and are deleted with the record -
+unlike page images they are not retained for record history, so a deleted
+record's attachment links stop working. An archived table's pages and
+attachments stay readable and refuse writes. The table's search reads page
+text as it reads text columns - under the same table access, row policy and
+record grants as the listing, so a match never reveals a record the
+searcher may not see - and a search term also selects records for a count
+or an export. The page itself is in no list, query or export payload:
+matching returns the record, never its body. Read and write one through
+`GET`/`PUT /tables/{table_id}/records/{record_id}/body`, or through the
+platform MCP tools `get_virtual_table_record_body` and
+`update_virtual_table_record_body`, which carry the same authority, body
+revision check and limits; the write always asks for approval, as a
+whole-page replacement. Editing a page fires no record trigger - autosave
+would storm record-update workflows - and does not reschedule a task.
+
 Selecting records shows a floating bar at the bottom of the grid, without shifting it: how many records are selected, a control that clears the selection, and **Delete**. Escape clears the selection too, unless a menu, dialog or field being typed in takes it first.
 
 The first column numbers the rows; in a table you can edit, a row's number turns into its checkbox when you point at the row, and every row shows its checkbox once one is ticked. The record opener stays pinned beside it, even in a horizontally scrolled table, and appears on hover on a desktop.

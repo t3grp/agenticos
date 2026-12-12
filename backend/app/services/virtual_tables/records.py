@@ -401,7 +401,10 @@ def _search(columns: list[ColumnDef], term: str | None) -> SearchClause | None:
     """What a search box's `term` looks for in this table, or `None` for no search.
 
     Only live columns are searched: an archived one is not on anyone's screen,
-    and a match found there would look like a record matching nothing.
+    and a match found there would look like a record matching nothing. The
+    record's page body is searched whatever the columns are, for the same
+    reason in reverse: it is on the record's screen, so a term only the page
+    holds still finds the record - without the page entering the payload.
     """
     if not term:
         return None

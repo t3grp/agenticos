@@ -138,9 +138,9 @@ These refuse an organization API key; they need an OAuth connection.
 
 | Tool | Needs | Changes something |
 |---|---|---|
-| `list_virtual_tables`, `get_virtual_table`, `query_virtual_table`, `get_virtual_table_record`, `virtual_table_record_exists`, `list_virtual_table_views` | `tables:view` | no |
+| `list_virtual_tables`, `get_virtual_table`, `query_virtual_table`, `get_virtual_table_record`, `get_virtual_table_record_body`, `virtual_table_record_exists`, `list_virtual_table_views` | `tables:view` | no |
 | `create_virtual_table` | `tables:create` | yes |
-| `update_virtual_table_schema`, `add_virtual_table_record`, `update_virtual_table_record`, `upsert_virtual_table_record`, `delete_virtual_table_record` | edit access to the table | yes |
+| `update_virtual_table_schema`, `add_virtual_table_record`, `update_virtual_table_record`, `update_virtual_table_record_body`, `upsert_virtual_table_record`, `delete_virtual_table_record` | edit access to the table (or a per-record write grant, for the body) | yes |
 
 ## Projects and Apps
 

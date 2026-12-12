@@ -176,6 +176,7 @@ def test_every_catalog_write_has_an_explicit_approval_classification() -> None:
         "change_skill_version",
         "draft_knowledge_topic",
         "update_virtual_table_schema",
+        "update_virtual_table_record_body",
     } <= ALWAYS_ASKS
 
 

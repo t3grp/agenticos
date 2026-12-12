@@ -69,6 +69,7 @@ ALWAYS_ASKS: frozenset[str] = frozenset(
         "update_proactivity_settings",
         "update_routine",
         "update_skill",
+        "update_virtual_table_record_body",
         "update_virtual_table_schema",
         "update_watch",
         "use_attempt",

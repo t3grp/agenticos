@@ -21,6 +21,16 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Record pages are searchable, and agents can read and write them.** A
+  table's search now matches page text under the same table access, row
+  policy and record grants as the listing - a match returns the record,
+  never the page, which stays out of list, query and export payloads. The
+  platform MCP tools `get_virtual_table_record_body` and
+  `update_virtual_table_record_body` read and replace a page at its body
+  revision under the record's own authority; the write always asks for
+  approval. Editing a page fires no record trigger, so autosave cannot
+  storm record-update workflows.
+
 - **Record pages take video and file attachments.** Attach, paste or drop a
   video, audio file, PDF, document or ZIP up to 50 MiB into a record's page;
   it plays or downloads in place under the record's own access, streams by

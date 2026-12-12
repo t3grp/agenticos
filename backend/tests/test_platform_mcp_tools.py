@@ -713,6 +713,24 @@ CALLS.extend(
             ("GET", f"/tables/{KB}/records/{RUN}", {}),
         ),
         (
+            "get_virtual_table_record_body",
+            {"table_id": str(KB), "record_id": str(RUN)},
+            ("GET", f"/tables/{KB}/records/{RUN}/body", {}),
+        ),
+        (
+            "update_virtual_table_record_body",
+            {
+                "table_id": str(KB),
+                "record_id": str(RUN),
+                "update": {"body_markdown": "# Notes", "expected_revision": 2},
+            },
+            (
+                "PUT",
+                f"/tables/{KB}/records/{RUN}/body",
+                {"json": {"body_markdown": "# Notes", "expected_revision": 2}},
+            ),
+        ),
+        (
             "virtual_table_record_exists",
             {"table_id": str(KB), "external_id": "crm/1"},
             ("GET", f"/tables/{KB}/records/exists", {"params": {"external_id": "crm/1"}}),
@@ -1378,6 +1396,8 @@ class TestHowTheBuilderGroupsTheTools:
             "upsert_virtual_table_record",
             "delete_virtual_table_record",
             "query_virtual_table",
+            "get_virtual_table_record_body",
+            "update_virtual_table_record_body",
         ):
             assert tools[name].group is PlatformToolGroup.TABLES
         assert tools["run_workflow"].group is PlatformToolGroup.WORKFLOWS
@@ -1933,9 +1953,15 @@ def test_workflow_and_table_mcp_writes_wait_for_approval():
     tools = {tool.name: tool for tool in platform_tool_catalog()}
     assert all(
         tools[name].writes
-        for name in ["run_workflow", "upsert_virtual_table_record", "delete_virtual_table_record"]
+        for name in [
+            "run_workflow",
+            "upsert_virtual_table_record",
+            "delete_virtual_table_record",
+            "update_virtual_table_record_body",
+        ]
     )
     assert not tools["get_virtual_table_record"].writes
+    assert not tools["get_virtual_table_record_body"].writes
 
 
 async def test_domain_errors_retain_safe_fields_in_the_recorded_tool_answer():

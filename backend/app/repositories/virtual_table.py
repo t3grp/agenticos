@@ -189,6 +189,10 @@ class SearchClause:
     itself. A select cell holds option ids, not what anyone typed, so it is
     searched through `options`: for each live select column, the ids of the
     options whose label contains the term, and whether the column holds many.
+    The record's page body is always searched too: it is text a person reads,
+    and matching it never returns it - the column stays deferred, so no list,
+    query or export payload carries it. Callers AND this with the caller's
+    row visibility, so a body match cannot reveal a record they may not see.
     """
 
     term: str
@@ -899,7 +903,7 @@ def _predicate(clause: FilterClause) -> ColumnElement[bool]:
 
 
 def _search_predicate(search: SearchClause) -> ColumnElement[bool]:
-    matches = [
+    matches = [contains_ci(VirtualTableRecord.body_markdown, search.term)] + [
         contains_ci(_cell(column_id).astext, search.term) for column_id in search.text_columns
     ]
     for column_id, many, option_ids in search.options:
@@ -907,7 +911,7 @@ def _search_predicate(search: SearchClause) -> ColumnElement[bool]:
             matches.append(_cell(column_id).has_any(array(option_ids)))
         else:
             matches.append(_cell(column_id).astext.in_(option_ids))
-    # Nothing searchable, or no option labelled that way: a search nothing can meet.
+    # The body is always searchable, so `matches` is never empty in practice.
     return or_(*matches) if matches else false()
 
 

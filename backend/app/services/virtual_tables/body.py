@@ -1,8 +1,11 @@
 """A record's page body: free-form Markdown below its fields, on every table.
 
 The body is not a column. It needs no schema change to exist, cannot be
-renamed or archived away, and never enters `values`, list, query, search or
-export payloads - it is read and written only through these two operations,
+renamed or archived away, and never enters `values` or list, query or
+export payloads. In-table search matches its text - under the same row
+visibility as the listing, so a match cannot reveal a hidden record - but
+returns only the record. The body itself is read and written only through
+these operations (the HTTP routes and the platform MCP body tools),
 behind the same authority as the record itself: table access, the row policy
 and per-record grants, including a record-grant writer who cannot create or
 delete records. An archived table's bodies stay readable and refuse writes.
@@ -10,8 +13,10 @@ delete records. An archived table's bodies stay readable and refuse writes.
 A body write is deliberately not a record update. It moves only
 `body_revision`, writes no history row, queues no trigger event and does not
 touch the record's revision or timestamps, so a task board's lifecycle never
-reschedules because somebody edited a task's page. Search, triggers, MCP and
-export stay out until a later slice decides them.
+reschedules because somebody edited a task's page. That is also the trigger
+decision: no trigger event fires on a body edit, deliberately - autosave
+would storm record-update workflows, and a watched-body option can revisit
+it if a workflow ever needs page changes. Export stays out.
 """
 
 import asyncio
