@@ -216,3 +216,75 @@ def test_dry_run_report_counts_and_explicit_exclude() -> None:
     config = ImportConfig(exclude_database_ids=frozenset({"db-projects"}))
     table = map_database(census()["databases"][0], config)
     assert table.action == "excluded" and table.exclude_reason == "explicit exclude list"
+
+
+def test_provenance_hidden_and_no_source_url_column() -> None:
+    plan = planned()
+    for table in plan.tables:
+        labels = [c.label for c in table.columns]
+        assert "Source URL" not in labels
+        for column in table.columns:
+            if column.notion_type == "provenance":
+                assert column.hidden
+                assert column.as_column_input()["archived"] is True
+    assert all("__source_url" not in r.values for r in plan.records)
+
+
+def test_link_pass_resolves_forward_relations_internally() -> None:
+    databases = [
+        {"id": "db-projects", "title": [{"plain_text": "Projects"}], "properties": {
+            "Name": {"id": "p-title", "name": "Name", "type": "title", "title": {}},
+            "Tasks": {"id": "p-tasks", "name": "Tasks", "type": "relation",
+                      "relation": {"database_id": "db-tasks"}},
+        }},
+        {"id": "db-tasks", "title": [{"plain_text": "Tasks"}], "properties": {
+            "Name": {"id": "t-title", "name": "Name", "type": "title", "title": {}},
+        }},
+    ]
+    pages = {
+        "db-projects": [{"id": "page-proj", "url": "https://example.invalid/proj",
+                         "properties": {
+                             "Name": {"id": "p-title", "type": "title",
+                                      "title": [{"plain_text": "Proj"}]},
+                             "Tasks": {"id": "p-tasks", "type": "relation",
+                                       "relation": [{"id": "page-task"}]},
+                         }}],
+        "db-tasks": [{"id": "page-task", "properties": {
+            "Name": {"id": "t-title", "type": "title",
+                     "title": [{"plain_text": "Task"}]},
+        }}],
+    }
+    config = ImportConfig(dry_run=False, write_enabled=True)
+    plan = plan_import(databases, pages, {}, config, run_id="links")
+
+    class FakeTarget:
+        def __init__(self) -> None:
+            self.links: dict[str, dict[str, list[str]]] = {}
+            self.created: list[str] = []
+
+        def create_table(self, table: Any, link_table_ids: dict[str, str]) -> str:
+            self.created.append(table.database_id)
+            if table.database_id == "db-projects":
+                # dependency order: Tasks table exists before Projects links to it
+                assert link_table_ids == {"p-tasks": "table-db-tasks"}
+            return f"table-{table.database_id}"
+
+        def upsert_record(self, table_id: str, table: Any, record: Any) -> str:
+            return f"record-{record.page_id}"
+
+        def set_links(self, table_id: str, record_id: str,
+                      links: dict[str, list[str]]) -> list[str]:
+            self.links[record_id] = links
+            return []
+
+        def set_body(self, table_id: str, record_id: str, markdown: str) -> None:
+            pass
+
+    target = FakeTarget()
+    result = execute_plan(plan, config, target)
+    assert target.created == ["db-tasks", "db-projects"]
+    # project written before its task target existed in plan order, yet the
+    # mandatory link pass recreates the relation as an internal link
+    assert target.links == {"record-page-proj": {"p-tasks": ["record-page-task"]}}
+    assert result["links_set"] == 1
+    assert result["links_unresolved"] == 0
