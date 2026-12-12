@@ -1,5 +1,5 @@
 ---
-source_sha: "99083acac729"
+source_sha: "d83e9d6022e5"
 ---
 
 # Dodaj capability { #add-a-capability }
@@ -262,6 +262,26 @@ schemat:
   `json_schema_extra={"x-multiline": True}` daje mu ten edytor Markdowna, który
   dostają własne instrukcje agenta — źródło albo podgląd, z odmową podpiętą do
   pola. Ten sam kształt rozszerzenia, ten sam powód.
+
+## Capability we własnym pakiecie { #a-capability-in-your-own-package }
+
+Fork albo moduł downstream trzyma swoje capability we własnym pakiecie, poza
+`backend/app/agents/capabilities/`, i nie edytuje `load_builtins()`. Operator
+wskazuje pakiet w `EXTRA_CAPABILITY_PACKAGES` — liście JSON ścieżek importu,
+na przykład `["acme_capabilities.weather"]` — a rejestr importuje go obok
+wbudowanych. Rejestracja to ten sam `@register` w `__init__.py` pakietu, a
+pakiet musi być importowalny przez backend: zainstalowany albo na
+`PYTHONPATH`. Wskazany pakiet, który się nie importuje albo importuje się bez
+zarejestrowania capability, jest głośno odrzucany przy pierwszym odczycie
+rejestru, zamiast po cichu zniknąć z Buildera. Pusta wartość, domyślna, to
+dokładnie zestaw wbudowany.
+
+Odkryta capability nie dostaje prezentacji tego repozytorium: wiersza w
+katalogu narzędzi frontendu, wpisu w przewodniku konsoli ani przetłumaczonych
+tekstów ustawień. Jej wywołania narzędzi renderują się generycznie pod
+zhumanizowaną nazwą, Builder pokazuje nazwę i opis z rejestru, a formularz
+ustawień czyta tytuły pól ze schematu — które nadal są wymagane. Dodanie
+dopracowanej prezentacji to własna edycja forka, w jego własnym drzewie.
 
 ## Dodanie narzędzia do istniejącej capability { #adding-a-tool-to-an-existing-capability }
 

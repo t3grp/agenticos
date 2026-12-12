@@ -744,6 +744,13 @@ async def list_approvals(
         list[UUID] | None,
         Query(max_length=50, description="Only the calls these runs parked on"),
     ] = None,
+    agent_id: UUID | None = Query(None, description="Only calls this agent's runs parked on"),
+    tool: str | None = Query(
+        None,
+        min_length=1,
+        max_length=64,
+        description="Only calls for this capability tool id",
+    ),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
 ) -> Any:
@@ -774,6 +781,8 @@ async def list_approvals(
             created_to=created_to,
             outside_live_calls=outside_live_calls,
             run_ids=run_id,
+            agent_id=agent_id,
+            tool=tool,
         ),
         oldest_first=oldest_first,
         skip=skip,
@@ -794,6 +803,13 @@ async def export_approvals(
     created_to: datetime | None = Query(None, description="Parked at or before. Required"),
     status: Annotated[list[ApprovalStatus] | None, Query()] = None,
     triggered_by_user_id: UUID | None = Query(None),
+    agent_id: UUID | None = Query(None, description="Only calls this agent's runs parked on"),
+    tool: str | None = Query(
+        None,
+        min_length=1,
+        max_length=64,
+        description="Only calls for this capability tool id",
+    ),
     oldest_first: bool = Query(True),
 ) -> Any:
     """The approvals record as CSV, over exactly the rows `GET /approvals` lists.
@@ -811,6 +827,8 @@ async def export_approvals(
             triggered_by_user_id=triggered_by_user_id,
             created_from=created_from,
             created_to=created_to,
+            agent_id=agent_id,
+            tool=tool,
         ),
         oldest_first=oldest_first,
     )

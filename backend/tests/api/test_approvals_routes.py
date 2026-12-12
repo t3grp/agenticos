@@ -85,6 +85,33 @@ class TestNarrowing:
         assert called["filters"].created_from.isoformat() == "2026-08-01T00:00:00+00:00"
         assert called["filters"].created_to.isoformat() == "2026-08-06T23:59:59+00:00"
 
+    async def test_one_agents_calls(self):
+        agent = uuid4()
+        called = await _called_with(f"?agent_id={agent}")
+
+        assert called["filters"].agent_id == agent
+        assert called["filters"].tool is None
+        assert (await _called_with(""))["filters"].agent_id is None
+
+    async def test_one_tools_calls(self):
+        """`tool` names the capability tool id (#218), passed through as asked."""
+        called = await _called_with("?tool=send_email")
+
+        assert called["filters"].tool == "send_email"
+        assert called["filters"].agent_id is None
+        assert (await _called_with(""))["filters"].tool is None
+
+    async def test_agent_and_tool_together_with_the_existing_filters(self):
+        agent, asker = uuid4(), uuid4()
+        called = await _called_with(
+            f"?agent_id={agent}&tool=send_email&status=approved&triggered_by_user_id={asker}"
+        )
+
+        filters = called["filters"]
+        assert (filters.agent_id, filters.tool) == (agent, "send_email")
+        assert filters.statuses == ["approved"]
+        assert filters.triggered_by_user_id == asker
+
     async def test_the_calls_some_runs_parked_on(self):
         """A workflow run's page asks for its agent steps' calls (#3938)."""
         first, second = uuid4(), uuid4()
@@ -95,7 +122,9 @@ class TestNarrowing:
 
 
 class TestWhatIsRefused:
-    @pytest.mark.parametrize("query", ["?status=maybe", "?created_from=whenever"])
+    @pytest.mark.parametrize(
+        "query", ["?status=maybe", "?created_from=whenever", "?agent_id=not-a-uuid", "?tool="]
+    )
     async def test_a_value_outside_its_type_is_a_422(self, query):
         """`status` is a string column. Unvalidated, `?status=maybe` would answer
         with an empty page - and an empty approvals queue reads as "nothing is

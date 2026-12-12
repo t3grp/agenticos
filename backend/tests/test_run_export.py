@@ -450,6 +450,29 @@ class TestApprovalsExport:
         assert rows[1][header.index("tool_args")] == '{"to": "a@b.co"}'
         assert result.filename.startswith("approvals_export_")
 
+    async def test_agent_and_tool_filters_reach_the_repository_and_the_audit(self, monkeypatch):
+        audit = AsyncMock()
+        monkeypatch.setattr(run_export, "record_audit", audit)
+        service = RunExportService(MagicMock())
+        listed = AsyncMock(return_value=([self._approval()], 1))
+        monkeypatch.setattr(agent_run_repo, "list_approvals", listed)
+        agent = uuid4()
+
+        await service.export_approvals(
+            _ctx(Scope.ALL),
+            filters=ApprovalFilters(
+                created_from=_WINDOW[0],
+                created_to=_WINDOW[1],
+                agent_id=agent,
+                tool="send_email",
+            ),
+            oldest_first=True,
+        )
+
+        filters = listed.await_args.kwargs["filters"]
+        assert (filters.agent_id, filters.tool) == (agent, "send_email")
+        assert audit.await_args.kwargs["details"]["filters"] == ["agent_id", "tool"]
+
     async def test_a_missing_range_is_refused(self, monkeypatch):
         service = _service(monkeypatch)
         with pytest.raises(ValidationError):

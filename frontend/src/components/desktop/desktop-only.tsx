@@ -10,7 +10,7 @@ import { useShell } from "@/hooks/use-shell";
 import type { DesktopState } from "@/lib/desktop/commands";
 import { isDesktopShell } from "@/lib/desktop/shell";
 
-const DESKTOP_DOCS = "https://vstorm-co.github.io/agenticos/desktop/";
+const DESKTOP_DOCS = "https://os.t3.group/help/desktop/";
 
 /**
  * A desktop tab's body: the settings, once the desktop app has said what they

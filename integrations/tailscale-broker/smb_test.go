@@ -400,3 +400,40 @@ func TestSMBPathSegmentsMatchThePythonComponentRules(t *testing.T) {
 		}
 	}
 }
+
+func TestEmitEntriesKeepsMaxLengthEscapedNamesUnderTheFrameCap(t *testing.T) {
+	// 200 names at the segment limit, full of characters JSON HTML-escaping
+	// inflates sixfold (#311): every frame must stay under the cap and every
+	// name must arrive intact.
+	name := strings.Repeat("<>&", 341) + "x"
+	if len(name) != maxSegmentBytes {
+		t.Fatalf("name is %d bytes; want %d", len(name), maxSegmentBytes)
+	}
+	entries := make([]smbEntry, entriesPerFrame)
+	for i := range entries {
+		entries[i] = smbEntry{Name: name, Size: int64(i)}
+	}
+	var out strings.Builder
+	if err := emitEntries(newEventWriter(&out), 7, entries); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+		if len(line)+1 > maxFrameBytes {
+			t.Fatalf("frame is %d bytes; cap is %d", len(line)+1, maxFrameBytes)
+		}
+		var event smbEntriesEvent
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range event.Entries {
+			if entry.Name != name {
+				t.Fatalf("name arrived altered: %q", entry.Name[:16])
+			}
+			seen++
+		}
+	}
+	if seen != entriesPerFrame {
+		t.Fatalf("saw %d entries; want %d", seen, entriesPerFrame)
+	}
+}

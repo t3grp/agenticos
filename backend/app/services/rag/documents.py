@@ -1698,6 +1698,7 @@ class PyMuPDFParser(BaseDocumentParser):
             table_count = 0
             image_references = 0
             image_bytes = 0
+            counted_image_bytes: set[int] = set()
             content_chars = 0
             for page in doc:
                 self._check_deadline(deadline)
@@ -1725,7 +1726,13 @@ class PyMuPDFParser(BaseDocumentParser):
                 if found.numbered:
                     image_references += len(found.numbered)
                     _check_document_limit(image_references, self.max_images, "images")
-                    image_bytes += sum(len(image.image_bytes) for _, image in found.numbered)
+                    # Stored bytes are shared by xref/digest through the cache, so
+                    # identity dedupes repeat placements of one picture (#384);
+                    # each render holds its own bytes and counts separately.
+                    for _, image in found.numbered:
+                        if id(image.image_bytes) not in counted_image_bytes:
+                            counted_image_bytes.add(id(image.image_bytes))
+                            image_bytes += len(image.image_bytes)
                     _check_document_limit(image_bytes, self.max_image_bytes, "image bytes")
                 tokens = {number: picture_token(image.image_id) for number, image in found.numbered}
                 page_lines = _PageLines(page_lines.lines, page_lines.dropped | found.labels)

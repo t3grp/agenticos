@@ -1312,6 +1312,7 @@ SWEEP_RAG_SCRATCH = _sweep("sweep-rag-scratch")
 APPLY_RETENTION = _sweep("apply-retention", timeout=timedelta(hours=2))
 SWEEP_NOTIFICATIONS = _sweep("sweep-notifications")
 SWEEP_BACKGROUND_JOBS = _sweep("sweep-background-jobs")
+SWEEP_WEBHOOK_RECEIPTS = _sweep("sweep-webhook-receipts")
 CONSOLIDATE_MEMORY = _sweep("consolidate-memory", timeout=timedelta(minutes=10))
 REAP_VOICE_CALLS = _sweep("reap-voice-calls")
 CHECK_EVAL_SUITES = _sweep("check-eval-suites")
@@ -1710,6 +1711,7 @@ TASKS: dict[str, TaskKind] = {
         APPLY_RETENTION,
         SWEEP_NOTIFICATIONS,
         SWEEP_BACKGROUND_JOBS,
+        SWEEP_WEBHOOK_RECEIPTS,
         CONSOLIDATE_MEMORY,
         REAP_VOICE_CALLS,
         CHECK_EVAL_SUITES,

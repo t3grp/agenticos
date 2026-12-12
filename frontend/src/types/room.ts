@@ -24,8 +24,8 @@ export interface RoomAgentRequest {
   run_id: string | null;
   error: string | null;
   created_at: string;
-  /** How this request was selected; old rows were explicit responder picks. */
-  dispatch?: "explicit" | "mention" | "automatic";
+  /** How this request was selected. */
+  dispatch: "explicit" | "mention" | "automatic";
   thread_root_message_id?: string | null;
 }
 

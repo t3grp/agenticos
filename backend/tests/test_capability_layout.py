@@ -23,7 +23,11 @@ from pathlib import Path
 
 import pytest
 
-from app.agents.capabilities._registry import all_capabilities, load_builtins
+from app.agents.capabilities._registry import (
+    DISCOVERED_CAPABILITY_IDS,
+    all_capabilities,
+    load_builtins,
+)
 
 CAPABILITY_ROOT = Path(__file__).resolve().parents[1] / "app" / "agents" / "capabilities"
 
@@ -151,7 +155,15 @@ def test_registration_happens_in_init_and_nowhere_else(package: Path):
 def test_every_package_that_registers_is_reachable_from_the_catalog():
     """The other half: a package with a `@register` nobody imports is invisible."""
     load_builtins()
-    registered = {definition.id for definition in all_capabilities()}
+    # Discovered packages (`EXTRA_CAPABILITY_PACKAGES`, #217) live outside
+    # this tree by design, so they are not counted against it - the layout
+    # rules above are for what this repository ships, and a fork's package
+    # answers to its own tests.
+    registered = {
+        definition.id
+        for definition in all_capabilities()
+        if definition.id not in DISCOVERED_CAPABILITY_IDS
+    }
     on_disk = {
         package.name
         for package in packages()
