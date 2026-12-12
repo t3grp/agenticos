@@ -1,5 +1,12 @@
 import { apiClient } from "@/lib/api-client";
-import type { CatalogEntry, InstallPlan, InstallReceipt } from "@/types/marketplace";
+import type {
+  CatalogEntry,
+  ExportPreview,
+  InstallPlan,
+  InstallReceipt,
+  Listing,
+  PublishAppRequest,
+} from "@/types/marketplace";
 
 export const marketplaceApi = {
   list: () => apiClient.get<CatalogEntry[]>("/marketplace/packages"),

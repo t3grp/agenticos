@@ -48,13 +48,8 @@ from app.schemas.virtual_table import (
 from app.schemas.workflow import WorkflowCreate, WorkflowDraftUpdate, WorkflowPublish
 from app.services.agent_registry import AgentRegistryService
 from app.services.artifact import publish_with
-from app.services.marketplace.package import (
-    catalog_packages,
-    get_package,
-    manifest_sha256,
-    scrub_findings,
-    secret_findings,
-)
+from app.services.marketplace.listings import catalog_manifests, listing_state, resolve_manifest
+from app.services.marketplace.package import manifest_sha256, scrub_findings, secret_findings
 from app.services.skills import SkillService
 from app.services.virtual_tables import VirtualTableService
 from app.services.workflow_registry import WorkflowRegistryService
@@ -139,7 +134,7 @@ class MarketplaceService:
 
     async def catalog(self, ctx: AuthContext) -> list[CatalogEntry]:
         entries: list[CatalogEntry] = []
-        for manifest in catalog_packages():
+        for manifest in await catalog_manifests(self.db):
             installed = False
             if ctx.subject_id is not None:
                 installed = (
@@ -169,8 +164,10 @@ class MarketplaceService:
             )
         return entries
 
-    def package_or_404(self, package_id: str) -> PackageManifest:
-        manifest = get_package(package_id)
+    async def package_or_404(
+        self, package_id: str, version: str | None = None
+    ) -> PackageManifest:
+        manifest = await resolve_manifest(self.db, package_id, version)
         if manifest is None:
             raise BadRequestError(message="Package not found", details={"package_id": package_id})
         findings = [*scrub_findings(manifest), *secret_findings(manifest)]
@@ -183,7 +180,9 @@ class MarketplaceService:
     async def install(
         self, ctx: AuthContext, package_id: str, request: InstallRequest
     ) -> InstallReceipt:
-        manifest = self.package_or_404(package_id)
+        manifest = await self.package_or_404(package_id)
+        if await listing_state(self.db, package_id, manifest.package.version) != "listed":
+            raise BadRequestError(message="Package is not listed for install")
         plan = plan_install(manifest)
         if request.fingerprint != plan.fingerprint:
             raise ConflictError(
