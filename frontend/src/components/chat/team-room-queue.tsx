@@ -68,7 +68,7 @@ export function TeamRoomQueue({
                   {t("requestedBy", { agent: agent?.name ?? t("agent"), name: requester })}
                 </p>
                 <p className="text-muted-foreground">
-                  {t(`dispatch.${request.dispatch ?? "explicit"}`)}
+                  {t(`dispatch.${request.dispatch}`)}
                 </p>
                 <p className="text-muted-foreground" role="status">
                   {t(`status.${request.status}`)}
