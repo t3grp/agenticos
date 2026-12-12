@@ -549,6 +549,44 @@ it("renders direct video links in documents without autoplay and leaves chat lin
   );
 });
 
+it("plays page video and audio attachments and chips files, in documents only", () => {
+  const base = "/api/tables/table/records/record/body/attachments/att";
+  const content = [
+    `[clip.mp4](${base}/clip.mp4?organization_id=org "video")`,
+    `[note.mp3](${base}/note.mp3?organization_id=org "audio")`,
+    `[report.pdf](${base}/report.pdf?organization_id=org "file")`,
+    `[plain.txt](${base}/plain.txt?organization_id=org)`,
+  ].join("\n\n");
+  const { container, rerender } = render(<MarkdownContent content={content} documentMedia />);
+  const video = container.querySelector("video");
+  expect(video).toHaveAttribute("controls");
+  expect(video).toHaveAttribute("preload", "none");
+  expect(video).toHaveAttribute("src", `${base}/clip.mp4?organization_id=org`);
+  expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute(
+    "href",
+    `${base}/clip.mp4?organization_id=org&download=true`,
+  );
+  expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("download");
+  const audio = container.querySelector("audio");
+  expect(audio).toHaveAttribute("controls");
+  expect(audio).toHaveAttribute("preload", "none");
+  expect(audio).toHaveAttribute("src", `${base}/note.mp3?organization_id=org`);
+  for (const name of ["report.pdf", "plain.txt"]) {
+    const chip = screen.getByRole("link", { name });
+    expect(chip).toHaveAttribute("download");
+    expect(chip.getAttribute("href")).toContain(`/${name}?organization_id=org`);
+  }
+  // Chat keeps the same Markdown as plain links.
+  rerender(<MarkdownContent content={content} />);
+  expect(container.querySelector("video")).toBeNull();
+  expect(container.querySelector("audio")).toBeNull();
+  expect(screen.getByRole("link", { name: "clip.mp4" })).toHaveAttribute(
+    "href",
+    `${base}/clip.mp4?organization_id=org`,
+  );
+  expect(screen.getByRole("link", { name: "report.pdf" })).not.toHaveAttribute("download");
+});
+
 it("shows an unknown site's own favicon without any MCP connection", () => {
   const { container } = markdown("Read [the article](https://independent.example/post).");
   const icon = container.querySelector("img");

@@ -78,6 +78,7 @@ from app.services.access import TABLE, resolve_access
 from app.services.task_columns import normalize_task_cells
 from app.services.virtual_tables import quotas
 from app.services.virtual_tables._base import Operations
+from app.services.virtual_tables.attachments import attachment_prefix
 from app.services.virtual_tables.computed import (
     LinkedTable,
     linked_cell_keys,
@@ -1623,6 +1624,20 @@ class RecordOperations(Operations):
                 resource_id=record.id,
             )
             await virtual_table_repo.delete_record(self.db, record)
+            # Page attachments die with the record: rows cascade, and the
+            # stored objects go through the durable cleanup job queued in
+            # this transaction, under the record's attachment prefix.
+            from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
+
+            await queue_external_state_cleanup(
+                self.db,
+                [],
+                [],
+                prefixes=[
+                    attachment_prefix(ctx.organization_id, table.id, record.id)
+                ],
+                organization_id=ctx.organization_id,
+            )
             return DeleteOutcome(record_id=record_id)
 
         await run_once(

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type FocusEvent } from "react";
-import { Bold, Italic, Link2, ImagePlus, Video, Eye, Code2 } from "lucide-react";
+import { useRef, useState, type FocusEvent } from "react";
+import { Bold, Italic, Link2, ImagePlus, Video, Eye, Code2, Paperclip } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { MarkdownContent } from "@/components/chat/markdown-content";
@@ -9,8 +9,9 @@ import { Button, ConfirmDialog } from "@/components/ui";
 import { DocumentProperties, type DocumentMetadata } from "./document-properties";
 import { withDocumentBody } from "@/lib/document-properties";
 import { DocumentTemplates } from "./document-templates";
-import { MarkdownInput } from "./markdown-input";
+import { MarkdownInput, type MarkdownInputHandle } from "./markdown-input";
 import { markdownDocument } from "@/lib/markdown-document";
+import type { RecordBodyAttachment } from "@/lib/tables-api";
 
 /** Metadata and Markdown share one buffered cell; body edits preserve the header. */
 export function MarkdownCellEditor({
@@ -30,6 +31,8 @@ export function MarkdownCellEditor({
   describedBy,
   uploadImage,
   discardImage,
+  uploadAttachment,
+  discardAttachment,
 }: {
   tableId?: string;
   columnId?: string;
@@ -47,12 +50,16 @@ export function MarkdownCellEditor({
   describedBy?: string;
   uploadImage?: (file: File) => Promise<{ id: string; url: string }>;
   discardImage?: (mediaId: string) => Promise<void>;
+  /** Opt-in page attachments; only the record page passes these. */
+  uploadAttachment?: (file: File) => Promise<RecordBodyAttachment>;
+  discardAttachment?: (attachmentId: string) => Promise<void>;
 }) {
   const t = useTranslations("tables.markdown");
   const [preview, setPreview] = useState(
     Boolean(disabled) || Boolean(metadata?.created_at && markdownDocument(value).body.trim()),
   );
   const [replacement, setReplacement] = useState<string | null>(null);
+  const input = useRef<MarkdownInputHandle>(null);
   const parts = markdownDocument(value);
 
   const commitOnLeave = (event: FocusEvent<HTMLDivElement>) => {
@@ -139,6 +146,19 @@ export function MarkdownCellEditor({
                   <Icon className="size-4" aria-hidden />
                 </Button>
               ))}
+              {uploadAttachment && (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-8"
+                  aria-label={t("attach")}
+                  title={t("attach")}
+                  onClick={() => input.current?.openAttachmentPicker()}
+                >
+                  <Paperclip className="size-4" aria-hidden />
+                </Button>
+              )}
             </div>
           )}
           <div className="ml-auto flex items-center gap-1">
@@ -179,9 +199,12 @@ export function MarkdownCellEditor({
           </div>
         ) : (
           <MarkdownInput
+            ref={input}
             tableId={tableId}
             uploadImage={uploadImage}
             discardImage={discardImage}
+            uploadAttachment={uploadAttachment}
+            discardAttachment={discardAttachment}
             id={id}
             aria-label={label}
             aria-invalid={invalid}
@@ -197,7 +220,11 @@ export function MarkdownCellEditor({
           />
         )}
       </div>
-      {!preview && <p className="text-muted-foreground text-xs">{t("hint")}</p>}
+      {!preview && (
+        <p className="text-muted-foreground text-xs">
+          {t(uploadAttachment ? "hintAttachments" : "hint")}
+        </p>
+      )}
     </div>
   );
 }

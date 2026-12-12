@@ -41,7 +41,17 @@ record's revision or fires its triggers. A conflicting edit pauses autosave
 until the person keeps or discards their text. Page images upload under the
 record's authority (`POST /tables/{table_id}/records/{record_id}/body/media`),
 and an image a record names is readable only by someone who may see a
-referencing record when a row policy hides rows. Pages are not part of list,
+referencing record when a row policy hides rows. A page also takes video
+and file attachments up to 50 MiB (MP4/WebM, MP3/WAV/M4A/OGG, PDF, text,
+office documents and ZIP; script-bearing types such as HTML and SVG are
+refused, and the type is checked against the file's bytes, not its name):
+attach, paste or drop one and it is inserted as a player or a download.
+Attachments upload, read and discard under the record's own access
+(`POST`/`GET`/`DELETE .../body/attachments`), stream by byte range, count
+in the organization storage quota, and are deleted with the record -
+unlike page images they are not retained for record history, so a deleted
+record's attachment links stop working. An archived table's pages and
+attachments stay readable and refuse writes. Pages are not part of list,
 search or export payloads; read and write one through
 `GET`/`PUT /tables/{table_id}/records/{record_id}/body`.
 

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RecordBodySection } from "./record-body-section";
-import { getRecordBody, updateRecordBody } from "@/lib/tables-api";
+import { getRecordBody, updateRecordBody, uploadRecordBodyAttachment } from "@/lib/tables-api";
 import { ApiError } from "@/lib/api-error";
 
 vi.mock("@/lib/tables-api", () => ({
@@ -9,6 +9,8 @@ vi.mock("@/lib/tables-api", () => ({
   updateRecordBody: vi.fn(),
   uploadRecordBodyImage: vi.fn(),
   discardRecordBodyImage: vi.fn().mockResolvedValue(undefined),
+  uploadRecordBodyAttachment: vi.fn(),
+  discardRecordBodyAttachment: vi.fn().mockResolvedValue(undefined),
 }));
 
 beforeEach(() => {
@@ -59,4 +61,31 @@ it("pauses autosave on conflict and keeps the local text", async () => {
   fireEvent.change(input, { target: { value: "mine, edited" } });
   await act(async () => vi.advanceTimersByTime(1600));
   expect(updateRecordBody).toHaveBeenCalledOnce();
+});
+
+it("uploads a dropped file under the record and commits the insert at once", async () => {
+  vi.mocked(uploadRecordBodyAttachment).mockResolvedValue({
+    id: "att-1",
+    url: "/api/tables/table/records/record/body/attachments/att-1/report.pdf?organization_id=org",
+    filename: "report.pdf",
+    mime_type: "application/pdf",
+    size: 3,
+    kind: "file",
+  });
+  render(<RecordBodySection tableId="table" recordId="record" canEdit />);
+  await act(async () => {});
+  expect(screen.getByRole("button", { name: "Attach file" })).toBeVisible();
+  const input = screen.getByRole("textbox", { name: "Page" });
+  if (input instanceof HTMLTextAreaElement) input.setSelectionRange(3, 3);
+  const file = new File(["pdf"], "report.pdf", { type: "application/pdf" });
+  fireEvent.drop(input, { dataTransfer: { files: [file] } });
+  await act(async () => {});
+  await act(async () => {});
+  await act(async () => {});
+  expect(uploadRecordBodyAttachment).toHaveBeenCalledWith("table", "record", file);
+  expect(updateRecordBody).toHaveBeenCalledWith("table", "record", {
+    body_markdown:
+      'old[report.pdf](/api/tables/table/records/record/body/attachments/att-1/report.pdf?organization_id=org "file")',
+    expected_revision: 2,
+  });
 });

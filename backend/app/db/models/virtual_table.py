@@ -32,6 +32,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -450,3 +451,70 @@ class VirtualTableMedia(Base, TimestampMixin):
 
     def __repr__(self) -> str:
         return f"<VirtualTableMedia(id={self.id}, table={self.table_id})>"
+
+
+class VirtualTableBodyAttachment(Base, TimestampMixin):
+    """One video/file attachment on one record's page body (#388 slice 3).
+
+    Unlike pasted images, the bytes live in general file storage, not BYTEA:
+    a 50 MiB video must stream by range without loading whole, and must not
+    bloat the database. This row is the authority record - organization,
+    table and record are bound by composite foreign key, so a download is
+    decided by the record's own access, never by holding the URL. The row
+    dies with its record (cascade); the stored object is removed by the
+    durable cleanup job the delete queues under the attachment prefix.
+    Attachments are not retained for record history: after a record delete
+    their links answer 404, unlike table images.
+    """
+
+    __tablename__ = "virtual_table_body_attachments"
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    record_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "table_id", "record_id"],
+            [
+                "virtual_table_records.organization_id",
+                "virtual_table_records.table_id",
+                "virtual_table_records.id",
+            ],
+            ondelete="CASCADE",
+            name="virtual_table_body_attachments_record_fkey",
+        ),
+        Index(
+            "virtual_table_body_attachments_record_idx",
+            "organization_id",
+            "table_id",
+            "record_id",
+        ),
+        CheckConstraint("size BETWEEN 1 AND 52428800", name="attachment_size"),
+        CheckConstraint(
+            "mime_type IN ('video/mp4', 'video/webm', 'audio/mpeg', 'audio/wav', "
+            "'audio/mp4', 'audio/ogg', 'application/pdf', 'text/plain', "
+            "'text/markdown', 'text/csv', 'application/msword', "
+            "'application/vnd.ms-excel', 'application/vnd.ms-powerpoint', "
+            "'application/vnd.openxmlformats-officedocument.wordprocessingml.document', "
+            "'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', "
+            "'application/vnd.openxmlformats-officedocument.presentationml.presentation', "
+            "'application/vnd.oasis.opendocument.text', "
+            "'application/vnd.oasis.opendocument.spreadsheet', "
+            "'application/vnd.oasis.opendocument.presentation', 'application/zip')",
+            name="attachment_type",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return f"<VirtualTableBodyAttachment(id={self.id}, record={self.record_id})>"

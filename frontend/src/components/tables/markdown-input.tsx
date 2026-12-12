@@ -1,6 +1,13 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import {
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type Ref,
+} from "react";
 import {
   ListTodo,
   Heading2,
@@ -12,11 +19,12 @@ import {
   ImagePlus,
   Video,
   Link2,
+  Paperclip,
 } from "lucide-react";
 import { TableIcon as Table2 } from "@/components/icons/product-icons";
 import { useTranslations } from "next-intl";
 import { Textarea } from "@/components/ui";
-import { discardTableImage } from "@/lib/tables-api";
+import { discardTableImage, type RecordBodyAttachment } from "@/lib/tables-api";
 import { markdownCaret } from "./markdown-caret";
 import { useTableImageUpload } from "@/hooks/use-table-image-upload";
 
@@ -31,8 +39,27 @@ const BLOCKS = [
   { key: "table", icon: Table2, body: "| Column | Column |\n| --- | --- |\n|  |  |\n" },
   { key: "image", icon: ImagePlus, body: "![](https://)" },
   { key: "video", icon: Video, body: "[Video](https://example.com/video.mp4)" },
+  { key: "file", icon: Paperclip, body: "[File](https://)" },
   { key: "link", icon: Link2, body: "[](https://)" },
 ] as const;
+
+const IMAGE_CAP = 5 * 1024 * 1024;
+const ATTACHMENT_CAP = 50 * 1024 * 1024;
+/** The attachment types the page accepts; images keep their own route and cap. */
+const ATTACHMENT_ACCEPT =
+  ".mp4,.webm,.mp3,.wav,.m4a,.ogg,.pdf,.txt,.md,.csv,.docx,.xlsx,.pptx,.doc,.xls,.ppt,.odt,.ods,.odp,.zip";
+const VIDEO_ACCEPT = ".mp4,.webm,video/mp4,video/webm";
+const ATTACH_ACCEPT = `image/png,image/jpeg,image/gif,image/webp,${ATTACHMENT_ACCEPT}`;
+
+/** A filename is a link label: brackets and backslashes in it are not syntax. */
+function escapeLabel(filename: string): string {
+  return filename.replace(/[\r\n]+/g, " ").replace(/([\\[\]])/g, "\\$1");
+}
+
+export interface MarkdownInputHandle {
+  /** Open the file picker at the caret, for a toolbar outside the input. */
+  openAttachmentPicker: () => void;
+}
 
 type Slash = { start: number; end: number; query: string };
 
@@ -50,8 +77,11 @@ export function MarkdownInput({
   tableId,
   uploadImage,
   discardImage,
+  uploadAttachment,
+  discardAttachment,
+  ref,
   ...props
-}: Omit<ComponentProps<typeof Textarea>, "value" | "onChange"> & {
+}: Omit<ComponentProps<typeof Textarea>, "value" | "onChange" | "ref"> & {
   value: string;
   onValueChange: (value: string) => void;
   onImageInserted: (value: string) => void;
@@ -59,6 +89,13 @@ export function MarkdownInput({
   /** Record-scoped upload/discard, where table edit is not the authority. */
   uploadImage?: (file: File) => Promise<{ id: string; url: string }>;
   discardImage?: (mediaId: string) => Promise<void>;
+  /**
+   * Opt-in page attachments (video, audio, files). Only the record page
+   * passes these; rich-text cells keep paste/drop/slash image-only.
+   */
+  uploadAttachment?: (file: File) => Promise<RecordBodyAttachment>;
+  discardAttachment?: (attachmentId: string) => Promise<void>;
+  ref?: Ref<MarkdownInputHandle>;
 }) {
   const t = useTranslations("tables.markdown");
   const [slash, setSlash] = useState<Slash | null>(null);
@@ -67,16 +104,21 @@ export function MarkdownInput({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const pickerRange = useRef<{ start: number; end: number } | null>(null);
+  const attachments = uploadAttachment !== undefined;
   const tableUpload = useTableImageUpload(tableId);
   const upload = uploadImage ?? tableUpload;
   const current = useRef({ value, onValueChange, onImageInserted });
   useLayoutEffect(() => {
     current.current = { value, onValueChange, onImageInserted };
   }, [value, onValueChange, onImageInserted]);
-  const matches = BLOCKS.filter((block) =>
-    `${block.key} ${t(`blocks.${block.key}`)}`
-      .toLowerCase()
-      .includes(slash?.query.toLowerCase() ?? ""),
+  const matches = BLOCKS.filter(
+    (block) =>
+      (attachments || block.key !== "file") &&
+      `${block.key} ${t(`blocks.${block.key}`)}`
+        .toLowerCase()
+        .includes(slash?.query.toLowerCase() ?? ""),
   );
   useLayoutEffect(() => {
     if (!slash) return;
@@ -103,28 +145,54 @@ export function MarkdownInput({
       input.current?.setSelectionRange(caret, caret);
     });
   };
-  const insertImages = async (
-    images: File[],
+  const insertFiles = async (
+    files: File[],
     element: HTMLTextAreaElement,
     start: number,
     end: number,
   ) => {
-    if (!images.length || props.disabled || props.readOnly || uploading) return;
+    if (!files.length || props.disabled || props.readOnly || uploading) return;
     setSlash(null);
     setError(false);
-    if ((!tableId && !uploadImage) || images.some((file) => file.size > 5 * 1024 * 1024)) {
+    const isImage = (file: File) => file.type.startsWith("image/");
+    if (
+      files.some(
+        (file) =>
+          (isImage(file) && (!tableId && !uploadImage)) ||
+          (!isImage(file) && !uploadAttachment) ||
+          file.size > (isImage(file) ? IMAGE_CAP : ATTACHMENT_CAP),
+      )
+    ) {
       setError(true);
       return;
     }
     setUploading(true);
-    const completed: { id: string; url: string }[] = [];
+    const completed: { markdown: string; discard: (() => Promise<void>) | null }[] = [];
     let committed = false;
     try {
-      for (const image of images) completed.push(await upload(image));
-      const inserted = completed.map((image) => `![](${image.url})`);
+      for (const file of files) {
+        if (isImage(file)) {
+          const image = await upload(file);
+          const discard =
+            discardImage ??
+            (tableId ? (mediaId: string) => discardTableImage(tableId, mediaId) : null);
+          completed.push({
+            markdown: `![](${image.url})`,
+            discard: discard ? () => discard(image.id) : null,
+          });
+        } else {
+          const attachment = await uploadAttachment!(file);
+          completed.push({
+            markdown:
+              `[${escapeLabel(attachment.filename || file.name)}]` +
+              `(${attachment.url} "${attachment.kind}")`,
+            discard: discardAttachment ? () => discardAttachment(attachment.id) : null,
+          });
+        }
+      }
       // A navigation/unmount while uploading must not edit a different record.
       if (!element.isConnected || current.current.value !== value) return;
-      const text = inserted.join("\n\n");
+      const text = completed.map((item) => item.markdown).join("\n\n");
       const next = value.slice(0, start) + text + value.slice(end);
       current.current.onValueChange(next);
       current.current.onImageInserted(next);
@@ -137,19 +205,42 @@ export function MarkdownInput({
       setError(true);
     } finally {
       if (!committed) {
-        const discard =
-          discardImage ??
-          (tableId ? (mediaId: string) => discardTableImage(tableId, mediaId) : null);
-        if (discard) {
-          const cleanup = await Promise.allSettled(
-            completed.map((image) => discard(image.id)),
-          );
-          if (cleanup.some((result) => result.status === "rejected")) setError(true);
-        }
+        const cleanup = await Promise.allSettled(
+          completed.flatMap((item) => (item.discard ? [item.discard()] : [])),
+        );
+        if (cleanup.some((result) => result.status === "rejected")) setError(true);
       }
       setUploading(false);
     }
   };
+  const openPicker = (accept: string, start: number, end: number) => {
+    if (!attachments || props.disabled || props.readOnly || uploading || !picker.current) return;
+    pickerRange.current = { start, end };
+    picker.current.accept = accept;
+    picker.current.click();
+  };
+  useImperativeHandle(ref, () => ({
+    openAttachmentPicker: () => {
+      const element = input.current;
+      openPicker(
+        ATTACH_ACCEPT,
+        element?.selectionStart ?? value.length,
+        element?.selectionEnd ?? value.length,
+      );
+    },
+  }));
+  /** With attachments the video/file blocks pick a file; without, the placeholder. */
+  const chooseBlock = (block: (typeof BLOCKS)[number], at: Slash) => {
+    if (attachments && (block.key === "video" || block.key === "file")) {
+      setSlash(null);
+      openPicker(block.key === "video" ? VIDEO_ACCEPT : ATTACHMENT_ACCEPT, at.start, at.end);
+      return;
+    }
+    insertBlock(block.body, at);
+  };
+  /** Paste/drop take non-images only where attachments are opted in. */
+  const takeFiles = (files: FileList) =>
+    Array.from(files).filter((file) => attachments || file.type.startsWith("image/"));
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Textarea
@@ -181,41 +272,56 @@ export function MarkdownInput({
             );
           } else if (event.key === "Enter" && !event.nativeEvent.isComposing && matches[active]) {
             event.preventDefault();
-            insertBlock(matches[active].body, slash);
+            chooseBlock(matches[active], slash);
           }
         }}
         onPaste={(event) => {
-          const images = Array.from(event.clipboardData.files).filter((file) =>
-            file.type.startsWith("image/"),
-          );
-          if (!images.length || props.disabled || props.readOnly || uploading) return;
+          const files = takeFiles(event.clipboardData.files);
+          if (!files.length || props.disabled || props.readOnly || uploading) return;
           event.preventDefault();
           const element = event.currentTarget;
-          void insertImages(images, element, element.selectionStart, element.selectionEnd);
+          void insertFiles(files, element, element.selectionStart, element.selectionEnd);
         }}
         onDragOver={(event) => {
           if (Array.from(event.dataTransfer.items).some((item) => item.kind === "file"))
             event.preventDefault();
         }}
         onDrop={(event) => {
-          const images = Array.from(event.dataTransfer.files).filter((file) =>
-            file.type.startsWith("image/"),
-          );
-          if (!images.length || props.disabled || props.readOnly || uploading) return;
+          const files = takeFiles(event.dataTransfer.files);
+          if (!files.length || props.disabled || props.readOnly || uploading) return;
           event.preventDefault();
           const element = event.currentTarget;
           element.focus();
-          void insertImages(images, element, element.selectionStart, element.selectionEnd);
+          void insertFiles(files, element, element.selectionStart, element.selectionEnd);
         }}
       />
+      {attachments && (
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          tabIndex={-1}
+          aria-label={t("attach")}
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            const element = input.current;
+            const range = pickerRange.current;
+            if (!files.length || !element || !range) return;
+            element.focus();
+            void insertFiles(files, element, range.start, range.end);
+          }}
+        />
+      )}
       {uploading && (
         <p role="status" className="text-muted-foreground px-6 py-2 text-xs">
-          {t("uploadingImage")}
+          {t("uploading")}
         </p>
       )}
       {error && (
         <p role="alert" className="text-destructive px-6 py-2 text-xs">
-          {t("imageUploadError")}
+          {t("uploadError")}
         </p>
       )}
       {slash && (
@@ -227,25 +333,28 @@ export function MarkdownInput({
           className="bg-popover absolute z-20 max-h-72 w-64 overflow-y-auto rounded-xl border p-1.5 shadow-lg"
         >
           <p className="text-muted-foreground px-2 py-1.5 text-xs">{t("insertBlock")}</p>
-          {matches.map(({ key, body, icon: Icon }, index) => (
-            <div
-              key={key}
-              id={`${props.id}-block-${index}`}
-              role="option"
-              aria-selected={active === index}
-            >
-              <button
-                type="button"
-                tabIndex={-1}
-                className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm ${active === index ? "bg-accent" : "hover:bg-accent"}`}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => insertBlock(body, slash)}
+          {matches.map((block, index) => {
+            const { key, icon: Icon } = block;
+            return (
+              <div
+                key={key}
+                id={`${props.id}-block-${index}`}
+                role="option"
+                aria-selected={active === index}
               >
-                <Icon className="text-muted-foreground size-4 shrink-0" aria-hidden />
-                {t(`blocks.${key}`)}
-              </button>
-            </div>
-          ))}
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm ${active === index ? "bg-accent" : "hover:bg-accent"}`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => chooseBlock(block, slash)}
+                >
+                  <Icon className="text-muted-foreground size-4 shrink-0" aria-hidden />
+                  {t(`blocks.${key}`)}
+                </button>
+              </div>
+            );
+          })}
           {!matches.length && (
             <p className="text-muted-foreground px-3 py-2 text-sm">{t("noBlocks")}</p>
           )}

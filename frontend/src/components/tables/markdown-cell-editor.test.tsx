@@ -194,7 +194,7 @@ it("keeps the document unchanged and explains a failed image upload", async () =
   fireEvent.paste(input, {
     clipboardData: { files: [new File(["PNG"], "clipboard.png", { type: "image/png" })] },
   });
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not paste the image");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not add that file");
   expect(input).toHaveValue("Keep me");
   expect(change).not.toHaveBeenCalled();
 });

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as uploadFile } from "./files/upload/route";
 import { GET as readTableImage } from "./tables/[tableId]/media/[mediaId]/route";
+import { GET as readRecordBodyAttachment } from "./tables/[tableId]/records/[recordId]/body/attachments/[attachmentId]/[filename]/route";
 import { GET as readDocumentPicture } from "./rag/pictures/[pictureId]/route";
 import { GET as readFile } from "./files/[id]/route";
 import { GET as readGeneratedImage } from "./generated/[filename]/route";
@@ -1089,6 +1090,74 @@ it("serves pasted table images with the explicit tenant and session cookie", asy
   expect(options.headers["X-Organization-Id"]).toBe("org");
   expect(options.headers.Authorization).toBe("Bearer at");
   expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
+});
+
+describe("reading a record page attachment back", () => {
+  const params = {
+    params: Promise.resolve({
+      tableId: "table",
+      recordId: "record",
+      attachmentId: "att-1",
+      filename: "clip.mp4",
+    }),
+  };
+
+  it("passes a player's byte range, the tenant and the download flag through", async () => {
+    serve("0123", {
+      status: 206,
+      headers: {
+        "content-type": "video/mp4",
+        "content-range": "bytes 0-3/10",
+        "content-length": "4",
+        "content-disposition": 'inline; filename="clip.mp4"',
+      },
+    });
+    const ranged = new NextRequest(
+      "http://localhost:3000/api/tables/table/records/record/body/attachments/att-1/clip.mp4?organization_id=org&download=true",
+      {
+        headers: { cookie: `${ACCESS_TOKEN_COOKIE}=tok`, range: "bytes=0-3" },
+      },
+    );
+
+    const response = await readRecordBodyAttachment(ranged, params);
+
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      "http://localhost:8000/api/v1/tables/table/records/record/body/attachments/att-1/clip.mp4?organization_id=org&download=true",
+    );
+    const sent = fetchMock.mock.calls[0]![1] as RequestInit;
+    const headers = sent.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer tok");
+    expect(headers["X-Organization-Id"]).toBe("org");
+    expect(headers.Range).toBe("bytes=0-3");
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 0-3/10");
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
+    expect(response.headers.get("content-disposition")).toBe('inline; filename="clip.mp4"');
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+    await expect(response.text()).resolves.toBe("0123");
+  });
+
+  it("passes an unsatisfiable range back as 416 and refuses without a session", async () => {
+    serve(null, { status: 416, headers: { "content-range": "bytes */4" } });
+    const ranged = new NextRequest(
+      "http://localhost:3000/api/tables/table/records/record/body/attachments/att-1/clip.mp4?organization_id=org",
+      { headers: { cookie: `${ACCESS_TOKEN_COOKIE}=tok`, range: "bytes=99-" } },
+    );
+    const response = await readRecordBodyAttachment(ranged, params);
+    expect(response.status).toBe(416);
+    expect(response.headers.get("content-range")).toBe("bytes */4");
+
+    const anonymous = await readRecordBodyAttachment(
+      request(
+        "http://localhost:3000/api/tables/table/records/record/body/attachments/att-1/clip.mp4",
+        { signedIn: false },
+      ),
+      params,
+    );
+    expect(anonymous.status).toBe(401);
+  });
 });
 
 it("serves document pictures with the explicit tenant and session cookie", async () => {

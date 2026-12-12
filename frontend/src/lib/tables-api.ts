@@ -221,5 +221,35 @@ export function discardRecordBodyImage(
   return apiClient.delete(`/tables/${tableId}/records/${recordId}/body/media/${mediaId}`);
 }
 
+/** A page attachment: video, audio or a downloadable file, up to 50 MiB. */
+export interface RecordBodyAttachment {
+  id: string;
+  url: string;
+  filename: string;
+  mime_type: string;
+  size: number;
+  kind: "video" | "audio" | "file";
+}
+
+/** Attachments upload under the record's authority, like page images. */
+export function uploadRecordBodyAttachment(
+  tableId: string,
+  recordId: string,
+  file: File,
+): Promise<RecordBodyAttachment> {
+  return apiClient.upload(`/tables/${tableId}/records/${recordId}/body/attachments`, file);
+}
+
+/** Idempotent cleanup refuses to remove an attachment the page still names. */
+export function discardRecordBodyAttachment(
+  tableId: string,
+  recordId: string,
+  attachmentId: string,
+): Promise<void> {
+  return apiClient.delete(
+    `/tables/${tableId}/records/${recordId}/body/attachments/${attachmentId}`,
+  );
+}
+
 export const getTableAssignees = (tableId: string) =>
   apiClient.get<RecordSource[] | null>(`/tables/${tableId}/assignee-options`);
