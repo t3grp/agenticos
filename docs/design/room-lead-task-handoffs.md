@@ -1,9 +1,14 @@
 # Room lead routing and task handoffs
 
-**Status: implementation candidate, pending integrated CI and deployment acceptance.**
-The candidate adds explicit room lead routing and review controls. The verified
-baseline and design constraints below remain the reference for release review;
-local tests and visual fixtures do not establish deployed runtime acceptance.
+**Status: implemented and merged; deployed acceptance still pending.**
+Room lead routing, bounded proposals, canonical task links and the review
+handoff merged in `658a0398` and first deployed to staging in `v1.76.1-t3.3`
+(19 November 2026) with lead policies off by default. That deploy record is
+not acceptance: no signed-in synthetic multi-user run has been recorded, so
+issue #115 stays open until the procedure under "Deployed acceptance" below
+is executed on a deployed build and its evidence is posted there. The design
+constraints below remain the reference for that review; tests and visual
+fixtures do not establish deployed runtime acceptance.
 
 Baseline: T3OS `080c12941ed06cce2e92b6b03910e94ace36469e`, inspected on
 14 November 2026. Product benchmark:
@@ -36,20 +41,12 @@ A normal human message stays a human message. Choosing a lead does not invoke
 an agent on every post, authorize all specialists or cause agents to respond
 to each other's summaries indefinitely.
 
-## Dependency on active subthreads work
+## Dependency on subthreads work
 
-Implementation depends on the accepted result of
-`feat/multiplayer-subthreads-20261114`, currently an active work branch.
-Rebase against its final reviewed commit before wiring room cards to threads.
-Do not assume the branch is merged or deployed.
-
-That work owns subthread identity, parent-message relationships, room membership
-inheritance and thread navigation. This proposal references its stable thread
-identifier only after its contract is accepted. It does not create another
+The subthreads dependency has merged. Room cards reference its stable thread
+identifier (`thread_root_message_id`); this feature does not create another
 thread table, fork route, reply protocol or attachment implementation.
-
-The current `reply_to_message_id` in room posts is not treated here as proof
-that the new subthread contract is complete.
+Foreign thread ids are refused without disclosing their existence.
 
 ## User flow
 
@@ -244,9 +241,11 @@ draft-hook tests cover explicit intent, immutable retries, acceptance authority,
 canonical review status and audience boundaries. The separate
 `room-routing-screenshots.spec.ts` renders clearly named synthetic policy,
 proposal and task metadata on the actual room page at desktop and mobile widths.
-Those images are fixture-only evidence; they do not prove provider execution,
-task creation, dispatch deduplication or live multi-user authorization. The
-integrated backend/worker acceptance below remains required before release.
+Those images are fixture-only evidence; they do not prove provider execution
+or live multi-user authorization. Task creation, dispatch deduplication and
+authorization boundaries are covered by the integrated tests mapped below;
+the deployed acceptance procedure after the table remains required to close
+issue #115.
 
 | Slice | Result | Required evidence |
 |---|---|---|
@@ -264,6 +263,54 @@ revocation. Include lost-response replay and two concurrent acceptors.
 Do not provision a new task table for every agent or silently install a project
 tracking routine. Existing task boards and reviewed tracking remain the only
 sources of those resources.
+
+### Acceptance evidence map
+
+| #115 criterion | Proof in the repository (tests are added, not a CI result) |
+|---|---|
+| Pinned lead, explicit Ask lead, human posts inert | `test_room_submissions.py::test_posts_and_queue_are_atomic_idempotent_and_tenant_scoped` (human post has no request or job); `test_room_request_worker.py::test_only_explicit_ask_lead_injects_the_run_only_planning_capability`; `test_room_routing.py` policy compare-and-swap and pinned-request tests. |
+| Bounded proposals, human accept/discard | `test_room_lead.py` (proposal tool only, bounded/unforgeable items); integration `test_discard_is_final_idempotent_and_never_starts_work`; room-specific item limit in `test_room_routing.py`. |
+| One canonical task, one durable dispatch | Integration `test_explicit_acceptance_dispatches_once_and_cards_never_expose_working_chat_ids` (sequential replay), `test_concurrent_acceptance_replays_one_task_and_one_dispatch` (two sessions racing one decision), existing-task link and raced-pin rollback tests. |
+| Stale policy/task/proposal revisions conflict | Integration `test_changed_task_revision_refuses_acceptance_and_keeps_the_proposal_pending`, `test_acceptance_rechecks_live_authority_and_review_context`, `test_ask_lead_retries_keep_the_original_intent_after_a_policy_change`. |
+| Unauthorized, foreign, revoked fail without metadata leak | Integration `test_outsider_second_organization_and_revoked_requester_cannot_decide`, `test_database_constraints_refuse_cross_organization_handoff_links`, `test_specialist_pins_resolve_only_runnable_agents_in_the_callers_organization`, foreign-thread refusal in the subthread-cards test; only the original requester may decide. |
+| Review handoff, not self-acceptance | `test_task_execution_boundaries.py` and `tests/integration/test_tasks.py` (completed runs become `waiting_for_user`; the executing agent cannot close its task); integration `test_room_card_follows_canonical_review_and_cancellation`. |
+| Private chats/results stay private | Card serialization assertions in the explicit-acceptance integration test (no working-chat or outcome ids); source-room deletion provenance test. |
+| Lost acknowledgement | Same-decision replay in the explicit-acceptance and concurrent-acceptance integration tests; Ask lead retry keeps the original intent after a policy change. |
+
+### Deployed acceptance (not yet run)
+
+Run this on staging with disposable synthetic accounts only: two authorized
+members of one organization, an outsider, and a second organization, using
+only published agents the requester may run. Record the deployed version and
+each step's result on issue #115; a health check alone is not acceptance.
+
+1. Confirm the deployed version and that `/api/v1/health` returns 200.
+2. In a disposable project room, open **Lead & tasks → Configure lead**, select
+   the published lead and permitted specialists, set the proposal limit
+   (1–3), turn on **Enabled** (the per-room `RoomLeadPolicy.enabled` flag,
+   default off), and save the policy revision.
+3. Post a normal human-only message. Verify it creates no lead request,
+   proposal, task or dispatch.
+4. On a separate message, explicitly choose **Ask lead**. Verify the pinned
+   lead handles it, any proposal is bounded and shown as untrusted text, and
+   no task or specialist starts before human acceptance.
+5. As the requester, accept one selected item. Verify exactly one linked task
+   appears on the existing project board and in the room with canonical status
+   and next actor. Retry the same decision (lost-response replay) and confirm
+   no duplicate task or dispatch.
+6. Let the task run. Confirm successful execution becomes **Waiting for
+   review**, not **Done**. As the authorized reviewer, accept, request changes
+   and cancel in separate cases; verify each room card follows the canonical
+   task state.
+7. With the outsider, a foreign organization/room/thread id, a same-room
+   non-requester and a revoked member, try policy, proposal and task reads and
+   acceptance. Verify refusal without private metadata leakage, and that
+   private working chats and Inbox results never appear in room cards.
+8. Race the same acceptance from two sessions of the requester; verify one
+   task and one dispatch. Submit a stale policy/task revision; verify a
+   conflict and no overwritten update.
+9. Turn **Enabled** off. Verify new proposals and acceptance stop while
+   already accepted tasks continue through their canonical lifecycle.
 
 ## Rollout and rollback
 
