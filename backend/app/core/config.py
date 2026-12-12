@@ -697,6 +697,33 @@ class Settings(BaseSettings):
     # its permissions separate from the runtime key used to create sessions.
     COMPOSIO_CATALOG_API_KEY: SecretStr | None = None
     COMPOSIO_AUTH_CONFIGS: dict[str, str] = Field(default_factory=dict)
+    COMPOSIO_BASE_URL: str = "https://backend.composio.dev/api/v3.1"
+    """Provider API origin. The only alternative is a loopback double for the
+    seeded synthetic journey (#352): the project key is sent to this origin, so
+    a remote override would hand the credential to whoever named it."""
+
+    @field_validator("COMPOSIO_BASE_URL")
+    @classmethod
+    def validate_composio_base_url(cls, value: str) -> str:
+        url = urlsplit(value)
+        loopback = url.hostname in {"127.0.0.1", "localhost", "::1"}
+        provider = url.scheme == "https" and url.hostname == "backend.composio.dev"
+        if (
+            not (provider or (loopback and url.scheme == "http"))
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path.rstrip("/") != "/api/v3.1"
+            or any(ord(char) <= 32 or char == "\\" for char in value)
+        ):
+            raise ValueError(
+                "COMPOSIO_BASE_URL must be https://backend.composio.dev/api/v3.1 "
+                "or a loopback http origin with the same path"
+            )
+        _ = url.port
+        return value.rstrip("/")
+
     COMPOSIO_USER_NAMESPACE: str = Field(
         default="t3os", min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$"
     )

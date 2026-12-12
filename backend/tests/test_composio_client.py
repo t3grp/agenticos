@@ -24,6 +24,9 @@ pytestmark = pytest.mark.anyio
 def provider_settings(monkeypatch):
     monkeypatch.setattr(settings, "COMPOSIO_API_KEY", SecretStr("synthetic-project-secret"))
     monkeypatch.setattr(settings, "COMPOSIO_USER_NAMESPACE", "unit-test")
+    monkeypatch.setattr(
+        settings, "COMPOSIO_BASE_URL", "https://backend.composio.dev/api/v3.1"
+    )
 
 
 def account(**overrides):
@@ -577,3 +580,56 @@ async def test_managed_link_identifiers_cannot_change_provider_paths(session_id,
     ) as http:
         with pytest.raises(ExternalServiceError, match="identifier"):
             await ComposioClient(http).link_session(session_id=session_id, toolkit=toolkit)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://backend.composio.dev/api/v3.1",
+        "http://127.0.0.1:4011/api/v3.1",
+        "http://localhost:4011/api/v3.1/",
+    ],
+)
+def test_provider_origin_accepts_only_composio_or_a_loopback_double(base_url):
+    from app.core.config import Settings
+
+    assert Settings(_env_file=None, COMPOSIO_BASE_URL=base_url).COMPOSIO_BASE_URL == (
+        base_url.rstrip("/")
+    )
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://evil.example/api/v3.1",
+        "http://backend.composio.dev/api/v3.1",
+        "http://127.0.0.1.evil.example/api/v3.1",
+        "http://user@127.0.0.1:4011/api/v3.1",
+        "http://127.0.0.1:4011/other",
+        "http://127.0.0.1:4011/api/v3.1?next=evil",
+    ],
+)
+def test_provider_origin_refuses_to_send_the_project_key_elsewhere(base_url):
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError, match="COMPOSIO_BASE_URL"):
+        Settings(_env_file=None, COMPOSIO_BASE_URL=base_url)
+
+
+async def test_loopback_double_receives_the_same_owner_scoped_query(monkeypatch):
+    """The synthetic journey's seam: same request, loopback origin (#352)."""
+    monkeypatch.setattr(settings, "COMPOSIO_BASE_URL", "http://127.0.0.1:4011/api/v3.1")
+
+    def handler(request):
+        assert str(request.url.copy_with(query=None)) == (
+            "http://127.0.0.1:4011/api/v3.1/connected_accounts"
+        )
+        return httpx.Response(200, json={"items": [account()]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        result = await verify(ComposioClient(http))
+    assert result.id == "ca_expected"
