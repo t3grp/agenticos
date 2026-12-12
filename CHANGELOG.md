@@ -19,6 +19,15 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- **Operators can scope the deployment's own sandbox to named organizations.**
+  `SANDBOX_LOCAL_AUTOPROVISION_ORGS` takes a comma-separated list of organization
+  ids or slugs; empty keeps today's behaviour for every organization. An
+  organization not named gets no auto-created “This deployment's sandbox”
+  connection and no copy of the deployment sandbox token in its vault, and
+  registers a sandbox of its own instead. Existing connections are left alone.
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
