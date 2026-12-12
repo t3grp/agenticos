@@ -1,28 +1,14 @@
-"""Refusing a paused agent's tool calls, checked fresh before each one (#219).
+"""Refuse tool calls for paused agents with a short per-run cache (#219).
 
-Pausing an agent refuses new runs at resolve time, but a run already in
-flight resolved its spec before the pause and would otherwise keep calling
-tools until it finished. This guard wraps tool execution - the same choke
-point the approval gate wraps, for the same reason: enforcement a tool has
-to remember is enforcement a new tool forgets - and re-reads the agent row
-before every call, so a pause lands at the next tool call rather than the
-next run.
-
-The read is a fresh one on its own connection, never the run's session or
-the resolved spec: the pause was committed by another request, and a
-session that has been open since the run started may hold a snapshot - or
-an identity map - from before it. `worker_session_maker` is pool-less for
-exactly this shape of caller, so the check cannot wait on a pool the run
-itself is holding a connection from.
-
-A refusal is returned as the tool's result, not raised: it is bad news the
-model should relay - "this agent is paused" - and a retry prompt or a
-crash would invite it to look for a way around an operator's decision.
+Checks read committed state from a separate connection. A successful result is
+cached for at most one second per run; failures are never cached and fail closed.
 """
 
+import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -67,7 +53,7 @@ async def paused_reason(organization_id: UUID, agent_id: UUID) -> str | None:
 
 @dataclass
 class AgentPauseGuard(AbstractCapability[AgentDeps]):
-    """Stops a paused agent at its next tool call.
+    """Stops a paused agent after the short cache expires.
 
     Attached by the factory to every agent, regardless of its spec: a pause
     an agent could be configured out of would not be an operator's stop.
@@ -78,6 +64,23 @@ class AgentPauseGuard(AbstractCapability[AgentDeps]):
 
     check: PauseCheck = paused_reason
     """Where the fresh pause state comes from; tests answer from memory."""
+
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
+    _cache: tuple[tuple[UUID, UUID, UUID], float, str | None] | None = field(
+        default=None, init=False, repr=False
+    )
+
+    async def _reason(self, organization_id: UUID, agent_id: UUID, run_id: UUID | None) -> str | None:
+        if run_id is None:
+            return await self.check(organization_id, agent_id)
+        key = (organization_id, agent_id, run_id)
+        async with self._lock:
+            cached = self._cache
+            if cached is not None and cached[0] == key and time.monotonic() < cached[1]:
+                return cached[2]
+            reason = await self.check(organization_id, agent_id)
+            self._cache = (key, time.monotonic() + 1.0, reason)
+            return reason
 
     async def wrap_tool_execute(
         self,
@@ -92,7 +95,7 @@ class AgentPauseGuard(AbstractCapability[AgentDeps]):
         agent_id = ctx.deps.agent_id
         if organization_id is not None and agent_id is not None:
             try:
-                refusal = await self.check(organization_id, agent_id)
+                refusal = await self._reason(organization_id, agent_id, ctx.deps.run_id)
             except Exception:
                 # Fail closed: this guard is a safety stop, and a check that
                 # cannot answer must not wave the call through. The run's

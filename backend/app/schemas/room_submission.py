@@ -86,16 +86,11 @@ class RoomAgentRequestRead(BaseSchema):
     requester_id: UUID
     agent_id: UUID
     intent: Literal["message", "ask_lead"] = "message"
-    dispatch: Literal["explicit", "mention", "automatic"] = "explicit"
+    dispatch: Literal["explicit", "mention", "automatic"]
     status: RoomRequestStatus
     run_id: UUID | None = None
     error: str | None = None
     created_at: datetime
-
-    @field_validator("dispatch", mode="before")
-    @classmethod
-    def legacy_dispatch(cls, value: object) -> object:
-        return "explicit" if value is None else value
 
 
 class RoomMessageRead(BaseSchema):

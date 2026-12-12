@@ -41,7 +41,7 @@ from app.schemas.agent_presence import (
     PresenceState,
 )
 from app.services import live_browse
-from app.services.access import AGENT, resolve_access, visible_resource_ids
+from app.services.access import AGENT, may_access_architect, resolve_access, visible_resource_ids
 from app.services.agent_runner import AgentRunnerService
 
 ACTIVE = (
@@ -189,6 +189,7 @@ class AgentPresenceService:
             shared_ids=shared or [],
             only_ids=agent_ids,
             limit=len(agent_ids),
+            hide_architect=not may_access_architect(ctx),
         )
         return {agent.id: agent for agent in agents}
 

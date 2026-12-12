@@ -112,7 +112,7 @@ def production() -> Handlers:
         whatsapp_personal_tasks,
         workflow_tasks,
     )
-    from app.worker.tasks.background_tasks import sweep_background_jobs
+    from app.worker.tasks.background_tasks import sweep_background_jobs, sweep_webhook_receipts
 
     return by_kind(
         [
@@ -236,6 +236,7 @@ def production() -> Handlers:
             Handler(jobs.COLLECT_APP_TASK_RUN, app_task_tasks.collect_run),
             Handler(jobs.EXPIRE_APP_TASK_SCRATCH, _each_tick(app_task_tasks.expire_scratch)),
             Handler(jobs.SWEEP_BACKGROUND_JOBS, _each_tick(sweep_background_jobs)),
+            Handler(jobs.SWEEP_WEBHOOK_RECEIPTS, _each_tick(sweep_webhook_receipts)),
             Handler(jobs.CONSOLIDATE_MEMORY, _each_tick(memory_tasks.consolidate_memory)),
             Handler(jobs.EXTRACT_MEMORY, memory_tasks.extract_memory),
             Handler(jobs.DIAL_PHONE, voice_tasks.dial_phone),

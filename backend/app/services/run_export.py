@@ -435,5 +435,7 @@ def _applied_approval_filters(filters: ApprovalFilters) -> list[str]:
     named = {
         "statuses": bool(filters.statuses),
         "triggered_by_user_id": filters.triggered_by_user_id is not None,
+        "agent_id": filters.agent_id is not None,
+        "tool": filters.tool is not None,
     }
     return sorted(name for name, present in named.items() if present)

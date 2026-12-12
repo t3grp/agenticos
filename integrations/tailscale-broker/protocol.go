@@ -106,8 +106,21 @@ func newEventWriter(w io.Writer) *eventWriter {
 	return &eventWriter{w: w}
 }
 
+// encodeEvent marshals one frame without HTML escaping: escaping <, > and &
+// inflates names sixfold and can push a full listing frame past maxFrameBytes
+// (#311). The parent parses JSON, so the unescaped form is equivalent.
+func encodeEvent(event any) ([]byte, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(event); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buffer.Bytes(), []byte{'\n'}), nil
+}
+
 func (w *eventWriter) emit(event any) error {
-	encoded, err := json.Marshal(event)
+	encoded, err := encodeEvent(event)
 	if err != nil {
 		return errors.New("event encoding failed")
 	}

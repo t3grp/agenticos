@@ -1,0 +1,178 @@
+# Deploy release tags to staging automatically after images build.
+# Production deploys only on manual dispatch, after staging verification.
+#
+# Required repository configuration (names only; values never in repo):
+#   secrets: COOLIFY_STAGING_TOKEN, COOLIFY_PRODUCTION_TOKEN
+#     (scoped per service, never a root token; abilities read,
+#     read:sensitive, write, deploy)
+#   secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+#     (OIDC federated credential for this repo; the identity needs
+#     Storage Blob Data Contributor on the backup container only)
+#   vars: COOLIFY_STAGING_SERVICE_UUID,
+#     COOLIFY_PRODUCTION_SERVICE_NAME, AZURE_STORAGE_ACCOUNT,
+#     AZURE_STORAGE_CONTAINER
+# Production service UUID is pinned below; staging identity is asserted
+# by name (agenticos-demo) before any mutation. If backup credentials
+# are missing the pipeline fails before switching images; it never
+# skips the backup.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [Images]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to deploy (v<upstream>-t3.<n>)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+  id-token: write
+
+concurrency:
+  group: deploy-pipeline
+  cancel-in-progress: false
+
+env:
+  COOLIFY_API_URL: https://cc.t3.group/api/v1
+  AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
+  AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_STORAGE_CONTAINER }}
+
+jobs:
+  deploy-staging:
+    name: Deploy staging
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: staging-deploy
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$RUN_TAG}"
+          case "$tag" in
+            v*-t3.*) ;;
+            *) echo "Refusing to deploy non-release ref: $tag" >&2; exit 1 ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Confirm images exist in GHCR
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker manifest inspect "ghcr.io/t3grp/agenticos-backend:$TAG" >/dev/null
+          docker manifest inspect "ghcr.io/t3grp/agenticos-frontend:$TAG" >/dev/null
+          docker logout ghcr.io
+
+      - name: Azure login via OIDC and mint backup SAS
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AZURE_CLIENT_ID" ] || [ -z "$AZURE_STORAGE_ACCOUNT" ]; then
+            echo "Azure backup credentials are not configured; refusing to deploy without a verified backup." >&2
+            exit 1
+          fi
+          oidc_token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)"
+          az login --service-principal -u "$AZURE_CLIENT_ID" -t "$AZURE_TENANT_ID" \
+            --federated-token "$oidc_token" --only-show-errors >/dev/null
+          az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          expiry="$(date -u -d '+2 hours' +%Y-%m-%dT%H:%MZ)"
+          blob="agenticos-demo/${stamp}-predeploy.dump"
+          sas="$(az storage blob generate-sas --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" --name "$blob" \
+            --permissions w --expiry "$expiry" --https-only \
+            --auth-mode login --as-user -o tsv)"
+          echo "::add-mask::$sas"
+          # The script derives the same blob name from its own timestamp
+          # window; pass the exact blob through the SAS URL only, and pin
+          # the script stamp via the URL path it uploads to.
+          echo "AZURE_BACKUP_SAS_URL=https://${AZURE_STORAGE_ACCOUNT}.blob.core.windows.net/${AZURE_STORAGE_CONTAINER}/${blob}?${sas}" >> "$GITHUB_ENV"
+          echo "AZURE_BACKUP_BLOB=$blob" >> "$GITHUB_ENV"
+
+      - name: Deploy and verify staging
+        env:
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_STAGING_TOKEN }}
+          COOLIFY_SERVICE_UUID: ${{ vars.COOLIFY_STAGING_SERVICE_UUID }}
+          COOLIFY_EXPECTED_SERVICE_NAME: agenticos-demo
+          DEPLOY_API_HOST: agenticos-api.t3.group
+          DEPLOY_APP_HOST: agenticos.t3.group
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: python3 scripts/deploy_coolify.py --env staging --tag "$TAG"
+
+  deploy-production:
+    name: Deploy production
+    needs: deploy-staging
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: production-deploy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Azure login via OIDC and mint backup SAS
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AZURE_CLIENT_ID" ] || [ -z "$AZURE_STORAGE_ACCOUNT" ]; then
+            echo "Azure backup credentials are not configured; refusing to deploy without a verified backup." >&2
+            exit 1
+          fi
+          oidc_token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)"
+          az login --service-principal -u "$AZURE_CLIENT_ID" -t "$AZURE_TENANT_ID" \
+            --federated-token "$oidc_token" --only-show-errors >/dev/null
+          az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          expiry="$(date -u -d '+2 hours' +%Y-%m-%dT%H:%MZ)"
+          blob="agenticos-production/${stamp}-predeploy.dump"
+          sas="$(az storage blob generate-sas --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" --name "$blob" \
+            --permissions w --expiry "$expiry" --https-only \
+            --auth-mode login --as-user -o tsv)"
+          echo "::add-mask::$sas"
+          echo "AZURE_BACKUP_SAS_URL=https://${AZURE_STORAGE_ACCOUNT}.blob.core.windows.net/${AZURE_STORAGE_CONTAINER}/${blob}?${sas}" >> "$GITHUB_ENV"
+          echo "AZURE_BACKUP_BLOB=$blob" >> "$GITHUB_ENV"
+
+      - name: Deploy and verify production
+        env:
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_PRODUCTION_TOKEN }}
+          # Pinned production service identity; asserted by name in the
+          # script before any mutation.
+          COOLIFY_SERVICE_UUID: 0o5v857bp4b90fde5jj41y0s
+          COOLIFY_EXPECTED_SERVICE_NAME: ${{ vars.COOLIFY_PRODUCTION_SERVICE_NAME }}
+          DEPLOY_API_HOST: os-api.t3.group
+          DEPLOY_APP_HOST: os.t3.group
+          TAG: ${{ needs.deploy-staging.outputs.tag }}
+        run: python3 scripts/deploy_coolify.py --env production --tag "$TAG"

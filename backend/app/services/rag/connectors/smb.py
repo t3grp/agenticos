@@ -48,6 +48,16 @@ DEFAULT_SKIP_GLOBS = (
 )
 
 
+# How many skipped names the audit record samples; the count itself is exact.
+SKIPPED_SAMPLE_LIMIT = 5
+
+
+def _shown(path: str) -> str:
+    """A skipped entry's path as a report may quote it: printable and bounded."""
+    cleaned = "".join(char if 32 <= ord(char) != 127 else "�" for char in path)
+    return cleaned[:160]
+
+
 def _component(value: str) -> str:
     if (
         not value
@@ -105,6 +115,10 @@ class SmbConnector(BaseSyncConnector):
     def __init__(self) -> None:
         self._share: SmbShare | None = None
         self._config: SmbConfig | None = None
+        # Entries the last listing skipped as unsafe, colliding or over the
+        # path limits, for the sync's audit record (#310).
+        self.skipped_unsafe_count = 0
+        self.skipped_unsafe_sample: list[str] = []
 
     async def validate_config(self, config: ConnectorConfig) -> ConfigRefusal | None:
         try:
@@ -186,6 +200,9 @@ class SmbConnector(BaseSyncConnector):
         share, parsed = self._bound(config)
         budget = ListingBudget()
         files: list[RemoteFile] = []
+        problems: list[str] = []
+        self.skipped_unsafe_count = 0
+        self.skipped_unsafe_sample = []
         directories = [""]
         async with asyncio.timeout(MAX_LISTING_SECONDS):
             while directories:
@@ -196,27 +213,46 @@ class SmbConnector(BaseSyncConnector):
                     raise BadRequestError(
                         message="The share listing is incomplete. Use a smaller dedicated share."
                     )
-                names: set[str] = set()
+                # One stray name must not block the whole share (#310): an
+                # unsafe, colliding or over-limit entry is skipped and
+                # reported, and the listing is incomplete so nothing it
+                # might have held is removed. Every entry of a colliding
+                # group goes, since picking one would let broker order
+                # decide which content the collection holds. A truncated
+                # listing above still fails the run outright.
+                normalized_counts: dict[str, int] = {}
                 for entry in entries:
                     try:
                         _component(entry.name)
                     except ValueError:
-                        raise BadRequestError(
-                            message="The share contains an unsafe file or folder name."
-                        ) from None
+                        continue
                     normalized = unicodedata.normalize("NFC", entry.name).casefold()
-                    if normalized in names:
-                        raise BadRequestError(
-                            message="The share contains colliding file or folder names."
-                        )
-                    names.add(normalized)
+                    normalized_counts[normalized] = normalized_counts.get(normalized, 0) + 1
+                for entry in entries:
                     relative = f"{path}/{entry.name}" if path else entry.name
+                    normalized = unicodedata.normalize("NFC", entry.name).casefold()
+                    reason: str | None = None
                     try:
-                        _relative(relative)
+                        _component(entry.name)
                     except ValueError:
-                        raise BadRequestError(
-                            message="The share contains a path beyond the supported limits."
-                        ) from None
+                        reason = "an unsafe file or folder name"
+                    if reason is None and normalized_counts.get(normalized, 0) > 1:
+                        reason = "a name colliding with another entry"
+                    if reason is None:
+                        try:
+                            _relative(relative)
+                        except ValueError:
+                            reason = "a path beyond the supported limits"
+                    if reason is not None:
+                        budget.observe(entry.size, downloadable=False)
+                        self.skipped_unsafe_count += 1
+                        if len(self.skipped_unsafe_sample) < SKIPPED_SAMPLE_LIMIT:
+                            self.skipped_unsafe_sample.append(_shown(relative))
+                        problems.append(
+                            f"Skipped {_shown(relative)}: it has {reason}. "
+                            "Rename it on the share to sync it."
+                        )
+                        continue
                     skipped = entry.reparse or any(
                         fnmatchcase(normalized, pattern.casefold())
                         or fnmatchcase(
@@ -242,7 +278,7 @@ class SmbConnector(BaseSyncConnector):
                                 source_path=self._source_path(parsed, relative),
                             )
                         )
-        return RemoteListing(files=files)
+        return RemoteListing(files=files, complete=not problems, problems=problems)
 
     async def download_file(
         self,

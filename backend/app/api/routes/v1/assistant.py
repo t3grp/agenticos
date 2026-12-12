@@ -23,7 +23,7 @@ router = APIRouter()
 
 @router.get("", response_model=AssistantRead)
 async def get_assistant(service: AssistantSvc, ctx: Auth) -> Any:
-    """The assistant every member of the organization can talk to, installed on first look."""
+    """The internal assistant an authorized operator can talk to, installed on first look."""
     return await service.state(ctx)
 
 

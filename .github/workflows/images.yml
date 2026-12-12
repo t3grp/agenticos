@@ -91,7 +91,7 @@ jobs:
           elif [ "$MATRIX_IMAGE" = whatsapp-bridge ]; then
             set -- --build-arg NODE_IMAGE=docker.io/library/node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 --build-arg BUN_IMAGE=docker.io/oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 -f integrations/whatsapp-bridge/Dockerfile .
           else
-            set -- frontend
+            set -- -f frontend/Dockerfile .
           fi
           docker build \
             --label "org.opencontainers.image.source=$SOURCE" \

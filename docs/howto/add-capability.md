@@ -256,6 +256,26 @@ schema:
   agent's own instructions get — source or preview, and a refusal wired to the
   field. Same extension shape, same reason.
 
+## A capability in your own package
+
+A fork or downstream module keeps its capabilities in its own package, outside
+`backend/app/agents/capabilities/`, and does not edit `load_builtins()`. The
+operator names the package in `EXTRA_CAPABILITY_PACKAGES` — a JSON list of
+dotted import paths, such as `["acme_capabilities.weather"]` — and the registry
+imports it beside the built-ins. Registration is the same `@register` in the
+package's `__init__.py`, and the package must be importable by the backend:
+installed, or on `PYTHONPATH`. A named package that does not import, or imports
+without registering a capability, is refused loudly at the first registry
+lookup rather than quietly missing from the Builder. Empty, the default, is
+exactly the built-in set.
+
+What a discovered capability does not get is this repository's presentation: no
+row in the frontend tool catalog, no console guide entry and no translated
+settings copy. Its tool calls render generically under a humanized name, the
+Builder shows the registry's own name and description, and its settings form
+reads the schema's field titles — which are still required. Adding the
+polished presentation is the fork's own edit, in its own tree.
+
 ## Adding a tool to an existing capability
 
 Usually the right move when the new behaviour belongs to a decision somebody has

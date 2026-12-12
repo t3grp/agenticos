@@ -2,6 +2,7 @@ import { NextRequest, type NextResponse } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import middleware from "@/middleware";
+import { helpContentSecurityPolicy } from "@/lib/help-routing";
 import { LOCALE_COOKIE_NAME } from "@/lib/locale-routing";
 
 function request(
@@ -123,4 +124,29 @@ describe("the content security policy", () => {
     expect(nonceOf(first)).toBeTruthy();
     expect(nonceOf(first)).not.toBe(nonceOf(second));
   });
+});
+
+
+describe("help bypasses only application locale and nonce routing", () => {
+  it.each(["/help", "/help/channels", "/help/search/search_index.json", "/help/LICENSE"])(
+    "serves %s without rewriting it or setting a locale cookie",
+    (path) => {
+      const response = middleware(request(path, { locale: "pl" }));
+      expect(redirectedTo(response)).toBeNull();
+      expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+      expect(cookieSetTo(response)).toBeNull();
+      expect(response.headers.get("content-security-policy")).toBe(helpContentSecurityPolicy);
+      expect(response.headers.get("x-middleware-request-x-nonce")).toBeNull();
+    },
+  );
+
+  it.each(["/helpful", "/help-api", "/orgs", "/login", "/pl/help"])(
+    "keeps the console nonce policy on %s",
+    (path) => {
+      const policy = middleware(request(path)).headers.get("content-security-policy") ?? "";
+      expect(policy).toContain("'nonce-");
+      expect(policy).not.toBe(helpContentSecurityPolicy);
+      expect(/script-src ([^;]*)/.exec(policy)?.[1]).not.toContain("'unsafe-inline'");
+    },
+  );
 });

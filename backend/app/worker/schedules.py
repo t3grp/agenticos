@@ -163,6 +163,8 @@ SCHEDULES: tuple[Schedule, ...] = (
     Schedule("apply-retention", jobs.APPLY_RETENTION, _DAY),
     Schedule("sweep-notifications", jobs.SWEEP_NOTIFICATIONS, _DAY),
     Schedule("sweep-background-jobs", jobs.SWEEP_BACKGROUND_JOBS, _DAY),
+    # Signed-delivery receipts past `TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS` (#282).
+    Schedule("sweep-webhook-receipts", jobs.SWEEP_WEBHOOK_RECEIPTS, _DAY),
     Schedule("expire-case-key-drafts", jobs.EXPIRE_CASE_KEY_DRAFTS, _DAY),
     Schedule("workflow-run-retention", jobs.WORKFLOW_RUN_RETENTION, _DAY),
     Schedule("source-delivery-retention", jobs.SOURCE_DELIVERY_RETENTION, _DAY),
