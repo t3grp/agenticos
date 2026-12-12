@@ -175,6 +175,10 @@ async def export_app(
     package_id: str,
     version: str,
     publisher_name: str,
+    summary: str = "",
+    category: str = "general",
+    license: str = "proprietary",
+    attribution: str = "",
 ) -> PackageManifest:
     artifact = await db.scalar(
         select(Artifact).where(
@@ -373,8 +377,10 @@ async def export_app(
                 "name": artifact.title,
                 "version": version,
                 "publisher": {"display_name": publisher_name, "org": str(ctx.organization_id)},
-                "summary": "",
-                "category": "general",
+                "summary": summary,
+                "category": category,
+                "license": license,
+                "attribution": attribution,
             },
             "app_key": app_key,
             "resources": [resource.model_dump(mode="json") for resource in resources],

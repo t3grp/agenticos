@@ -17,3 +17,11 @@ and a page. Choose a vision-capable model at install. Upload a PDF or image
 on the page, review the extracted fields, correct them, and save or approve.
 Corrections write back to Extracted records. Field definitions list the
 fields expected per document type and can be edited after install.
+
+## Publishing
+
+Deployment admins publish curated packages from the Marketplace page:
+choose an app, name the package and version, preview the disclosure scan,
+attest the package contains no client data, then publish. Versions are
+immutable; a fix is a new version. The catalog shows the latest listed
+version of each package.
