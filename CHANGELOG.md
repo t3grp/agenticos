@@ -74,6 +74,11 @@ Two things are versioned separately from this file and worth knowing about:
   longer HTML-escape names, so a full page of long names cannot exceed the
   frame cap and kill the session.
 
+### Fixed
+
+- PDF ingest counts a repeated picture's bytes once toward the image budget,
+  however many pages place it, instead of once per placement.
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
