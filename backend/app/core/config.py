@@ -1240,6 +1240,12 @@ class Settings(BaseSettings):
     WORKER_HEALTH_FILE: str = "/tmp/agenticos-worker-alive"  # noqa: S108 - per-container
     # Finished jobs kept for the panel; older ones are deleted daily.
     BACKGROUND_JOB_RETENTION_DAYS: int = Field(default=14, ge=1)
+    # How long a signed agent-trigger webhook receipt blocks a replay of that
+    # delivery; older receipts are deleted daily. Several providers sign
+    # without a timestamp, so this window is the replay protection: a captured
+    # delivery replayed after it fires again. Shortening it trades replay
+    # protection for a smaller table (one small row per signed delivery).
+    TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS: int = Field(default=365, ge=1)
 
     # Nothing about embeddings or parsing is a setting. The model, the provider
     # and the vault key that pays are recorded on the collection; where a local

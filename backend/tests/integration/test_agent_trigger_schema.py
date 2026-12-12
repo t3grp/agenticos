@@ -382,6 +382,40 @@ class TestAuthenticatedWebhookReceipts:
         receipts = (await db.scalars(select(AgentTriggerWebhookReceipt))).all()
         assert {receipt.signed_digest for receipt in receipts} == {"a" * 64, "b" * 64}
 
+    async def test_receipts_past_the_retention_cutoff_are_swept(self, db):
+        """Only receipts older than the cutoff go; the replay window holds (#282)."""
+        org = await _org(db)
+        agent = await _agent(db, org)
+        trigger = _event(org, agent)
+        db.add(trigger)
+        await db.flush()
+        now = datetime.now(UTC)
+        db.add_all(
+            [
+                AgentTriggerWebhookReceipt(
+                    organization_id=org.id,
+                    trigger_id=trigger.id,
+                    signed_digest="c" * 64,
+                    created_at=now - timedelta(days=366),
+                ),
+                AgentTriggerWebhookReceipt(
+                    organization_id=org.id,
+                    trigger_id=trigger.id,
+                    signed_digest="d" * 64,
+                    created_at=now - timedelta(days=364),
+                ),
+            ]
+        )
+        await db.flush()
+
+        removed = await agent_trigger_repo.delete_webhook_receipts_before(
+            db, cutoff=now - timedelta(days=365), limit=5000
+        )
+
+        assert removed == 1
+        receipts = (await db.scalars(select(AgentTriggerWebhookReceipt))).all()
+        assert {receipt.signed_digest for receipt in receipts} == {"d" * 64}
+
 
 class TestTheClaimReturnsTheRightRows:
     async def test_the_due_active_triggers_are_claimed_orphans_included(self, db):

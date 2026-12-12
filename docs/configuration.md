@@ -542,6 +542,7 @@ reaches the database the API does. Every setting below is per worker process.
 | `WORKER_HEALTH_FILE` | `/tmp/agenticos-worker-alive` | The file the container probe reads |
 | `WORKER_MEMORY_LIMIT` | `4g`, `2560M` in production compose | The container's own memory limit - a compose variable, not a setting |
 | `BACKGROUND_JOB_RETENTION_DAYS` | `14` | Finished jobs kept for the Background jobs page |
+| `TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS` | `365` | How long a signed agent-trigger webhook receipt is kept (one small row per signed delivery, deleted daily past this age). The window is also the replay protection: several providers sign without a timestamp, so a captured delivery replayed after its receipt is swept fires the trigger again. Shorten only if that trade is acceptable |
 
 **Size memory from the children, not from the job count.** A worker holds
 about 450 MB for its imported application, and each ingest child as much again
@@ -1399,6 +1400,15 @@ minute, as the worker's `reap-voice-calls` schedule.
 
 Production validation: `CORS_ORIGINS` cannot contain `"*"` in
 `ENVIRONMENT=production`.
+
+`CORS_ORIGINS` also decides cookie-authenticated WebSockets: the console's
+`agenticos_access_token` cookie is accepted on a socket handshake only when the
+request's `Origin` header exactly matches one entry in `CORS_ORIGINS`. A `"*"`
+entry does not match any origin for this check, and neither does an unlisted
+console origin — in both cases the cookie fallback is refused and the client
+must authenticate with the `access_token.<JWT>` subprotocol instead. List every
+console origin explicitly, scheme included, e.g.
+`["https://console.example.com"]`.
 
 ## Rate limiting
 

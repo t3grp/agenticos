@@ -19,6 +19,21 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- **Signed webhook receipts expire.** Agent-trigger webhook receipts
+  (`agent_trigger_webhook_receipts`) are now deleted daily once older than
+  `TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS` (default 365), instead of being kept
+  for the trigger's whole life. The window is also the replay protection for
+  providers that sign without a timestamp, so shortening it lets a captured
+  delivery replayed after the window fire again. No migration: the sweep uses
+  the existing `created_at`.
+- **Cookie WebSockets need an exact `CORS_ORIGINS` entry**, now documented in
+  [configuration](docs/configuration.md#cors): a `"*"` entry or an unlisted
+  console origin refuses the cookie fallback (the `access_token.<JWT>`
+  subprotocol still works). This is the existing behaviour, pinned by a test;
+  no code change.
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
