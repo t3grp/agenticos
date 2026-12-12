@@ -13,11 +13,13 @@ three times.
 
 import enum
 import uuid
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    DateTime,
     ForeignKey,
     Index,
     Integer,
@@ -136,6 +138,18 @@ class Agent(Base, TimestampMixin):
         String(16), nullable=False, default=AgentStatus.DRAFT.value, index=True
     )
 
+    # Paused is orthogonal to status (#219): a published agent stays published
+    # while paused, so resuming needs no republish and unarchiving cannot
+    # silently unpause. Set together by pause, cleared together by resume;
+    # `paused_at` alone decides, the other two say who and why.
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paused_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    pause_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     # The spec being edited. Always present; equals the published version's spec
     # right after a publish, and diverges as soon as someone edits.
     draft_spec: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
@@ -219,6 +233,11 @@ class Agent(Base, TimestampMixin):
             postgresql_where="workflow_id IS NOT NULL",
         ),
     )
+
+    @property
+    def is_paused(self) -> bool:
+        """Whether an operator has paused this agent (#219)."""
+        return self.paused_at is not None
 
     @property
     def has_avatar(self) -> bool:

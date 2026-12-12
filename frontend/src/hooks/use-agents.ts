@@ -316,6 +316,25 @@ export function useAgents({
     },
   });
 
+  const pause = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason?: string | null }) =>
+      apiClient.post<Agent>(`/agents/${id}/pause`, { reason: reason ?? null }),
+    onSuccess: async () => {
+      await invalidate();
+      toast.success(t("paused"));
+    },
+    onError: (error) => toast.error(getErrorMessage(error, tErrors)),
+  });
+
+  const resume = useMutation({
+    mutationFn: (id: string) => apiClient.post<Agent>(`/agents/${id}/resume`, {}),
+    onSuccess: async () => {
+      await invalidate();
+      toast.success(t("resumed"));
+    },
+    onError: (error) => toast.error(getErrorMessage(error, tErrors)),
+  });
+
   const remove = useMutation({
     mutationFn: (id: string) => apiClient.delete<void>(`/agents/${id}`),
     onSuccess: async () => {
@@ -347,6 +366,8 @@ export function useAgents({
     promote,
     archive,
     unarchive,
+    pause,
+    resume,
     remove,
   };
 }

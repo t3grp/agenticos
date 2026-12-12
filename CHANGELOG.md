@@ -27,6 +27,15 @@ Two things are versioned separately from this file and worth knowing about:
   copied. Document Extraction reads uploaded PDFs and images into reviewable
   records. See [Marketplace](docs/marketplace.md).
 
+### Changed
+
+- **The AI Architect is internal.** Only an authorized operator - the owner,
+  admin and operator roles - can see or talk to it; builder, member and
+  viewer no longer reach it through the widget, the agent listing, a share
+  or a direct run, and it is not served over A2A. Other agents are
+  unchanged.
+
+
 
 ### Fixed
 
@@ -36,6 +45,16 @@ Two things are versioned separately from this file and worth knowing about:
   held for that run, and a truncated listing still fails outright.
 
 ### Added
+
+- **Pause an agent without archiving it.** An operator who may edit an agent can
+  pause it from the agent's page, with a reason: new runs and triggers are
+  refused while it is paused, and a run already in progress stops at its next
+  tool call after a one-second state cache expires. Resuming restores the agent
+  exactly as it was - no republish, and
+  its triggers were never disabled. Pause and resume are recorded in the audit
+  log. The API is `POST /agents/{id}/pause` (with an optional `reason`) and
+  `POST /agents/{id}/resume`; agent reads carry `paused_at`,
+  `paused_by_user_id` and `pause_reason`.
 
 - **Operators can scope the deployment's own sandbox to named organizations.**
   `SANDBOX_LOCAL_AUTOPROVISION_ORGS` takes a comma-separated list of organization
