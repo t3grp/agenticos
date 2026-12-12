@@ -78,6 +78,7 @@ export type WidgetId =
   | "knowledge-gaps"
   | "needs-attention"
   | "improvements-waiting"
+  | "waiting-on-me"
   | "tables"
   | "workflows"
   | "approval-outcomes"
@@ -347,6 +348,17 @@ export const WIDGETS: Record<WidgetId, WidgetDef> = {
     defaultRows: "r3",
     category: "attention",
     seeAll: ROUTES.AGENT_MESSAGES,
+  },
+  // Everything waiting on the reader, fanned in from the four places that hold
+  // it - approvals, unread agent threads, unread notifications, background
+  // tasks. Gated on running agents; approvals half is permission-safe alone.
+  "waiting-on-me": {
+    id: "waiting-on-me",
+    gate: holds(Perm.agentsRun),
+    defaultSpan: "s12",
+    defaultRows: "r4",
+    category: "attention",
+    seeAll: ROUTES.INBOX,
   },
   notifications: {
     id: "notifications",
