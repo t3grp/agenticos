@@ -2,7 +2,7 @@
  * The signed-in person's detected meetings (#457).
  *
  * Read from their own opted-in calendar accounts, plus recordings they
- * upload themselves; nothing joins or records a meeting.
+ * upload themselves and bots they opt into a meeting.
  */
 
 import { apiClient } from "./api-client";
@@ -111,6 +111,7 @@ export interface MeetingRecording {
   minutes_table_id: string | null;
   minutes_record_id: string | null;
   minutes_error: string | null;
+  source: string;
   error_stage: string | null;
   error_reason: string | null;
   audio_deleted_at: string | null;
@@ -188,4 +189,71 @@ export async function uploadRecording(
     onPercent,
     failed,
   })) as MeetingRecording;
+}
+
+export type BotStatus =
+  | "scheduled"
+  | "joining"
+  | "waiting_room"
+  | "recording"
+  | "importing"
+  | "done"
+  | "join_failed"
+  | "waiting_room_timeout"
+  | "provider_error"
+  | "cancelled";
+
+export interface MeetingBot {
+  id: string;
+  meeting_id: string | null;
+  provider: string;
+  status: BotStatus;
+  title: string;
+  bot_name: string;
+  notice: string;
+  join_at: string;
+  recording_id: string | null;
+  error_reason: string | null;
+  created_at: string;
+}
+
+export interface BotSettings {
+  meetings_enabled: boolean;
+  bot_enabled: boolean;
+  provider: string;
+  region: string;
+  bot_name: string;
+  api_key_secret_id: string | null;
+  webhook_secret_id: string | null;
+  configured: boolean;
+  webhook_path: string;
+}
+
+export async function getBotSettings(): Promise<BotSettings> {
+  return apiClient.get<BotSettings>("/me/meetings/bot-settings");
+}
+
+export async function updateBotSettings(
+  update: Partial<
+    Pick<
+      BotSettings,
+      "bot_enabled" | "provider" | "region" | "bot_name" | "api_key_secret_id" | "webhook_secret_id"
+    >
+  >,
+): Promise<BotSettings> {
+  return apiClient.put<BotSettings>("/me/meetings/bot-settings", update);
+}
+
+export async function listBots(): Promise<MeetingBot[]> {
+  return (await apiClient.get<Listed<MeetingBot>>("/me/meetings/bots")).items;
+}
+
+export async function optInBot(meetingId: string): Promise<MeetingBot> {
+  return apiClient.post<MeetingBot>(`/me/meetings/${meetingId}/bot`, {
+    consent_attested: true,
+  });
+}
+
+export async function cancelBot(botId: string): Promise<MeetingBot> {
+  return apiClient.delete<MeetingBot>(`/me/meetings/bots/${botId}`);
 }

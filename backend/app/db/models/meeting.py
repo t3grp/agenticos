@@ -1,7 +1,7 @@
 """Meetings detected on a person's connected calendar (#457).
 
-Slice 1 detects; slice 2 takes a recording a person uploads themselves.
-Nothing here joins a meeting or records one. A `MeetingSync` is
+Slice 1 detects; slice 2 takes a recording a person uploads themselves;
+slice 3 sends a bot to a meeting its owner opted in, per meeting. A `MeetingSync` is
 one person's opt-in for one connected calendar account in one organization -
 off until they switch it on, and the organization has its own switch
 (`Organization.meetings_enabled`, also off by default) above it. A `Meeting`
@@ -170,12 +170,16 @@ class MeetingRecording(Base, TimestampMixin):
             "created_at",
         ),
         Index("ix_meeting_recordings_retention", "retention_delete_after"),
+        UniqueConstraint(
+            "provider_recording_id", name="uq_meeting_recordings_provider_recording"
+        ),
         CheckConstraint(
             "status IN ('uploaded', 'transcribing', 'transcribed', 'summarizing',"
             " 'done', 'failed')",
             name="ck_meeting_recordings_status",
         ),
         CheckConstraint("size_bytes > 0", name="ck_meeting_recordings_size"),
+        CheckConstraint("source IN ('upload', 'bot')", name="ck_meeting_recordings_source"),
         CheckConstraint(
             "chunks_total >= 0 AND chunks_done >= 0 AND chunks_done <= chunks_total",
             name="ck_meeting_recordings_chunks",
@@ -246,6 +250,14 @@ class MeetingRecording(Base, TimestampMixin):
     audio_deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # How it arrived: a person's own upload, or a bot's recording imported
+    # from the provider. The provider recording id is the import's
+    # idempotency key - one recording row per provider recording, however
+    # many times its webhook arrives.
+    source: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="upload", server_default=text("'upload'")
+    )
+    provider_recording_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Who queued it, rebuilt as authority when a job runs (see `job_context`).
     created_by_api_key_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
@@ -253,3 +265,94 @@ class MeetingRecording(Base, TimestampMixin):
 
     def __repr__(self) -> str:
         return f"<MeetingRecording(status={self.status}, size={self.size_bytes})>"
+
+
+BotStatus = Literal[
+    "scheduled",
+    "joining",
+    "waiting_room",
+    "recording",
+    "importing",
+    "done",
+    "join_failed",
+    "waiting_room_timeout",
+    "provider_error",
+    "cancelled",
+]
+BOT_TERMINAL_STATUSES = ("done", "join_failed", "waiting_room_timeout", "provider_error", "cancelled")
+
+
+class MeetingBot(Base, TimestampMixin):
+    """One bot opted into one detected meeting (#457, slice 3).
+
+    Opting in is per meeting and carries the same consent attestation as an
+    upload: the person sending the bot attests participants were told. The
+    bot joins under a display name that says it records and posts the notice
+    in chat when it is admitted. One bot per meeting; opting out before it
+    joins cancels it, and the row stays as the record of what happened.
+    """
+
+    __tablename__ = "meeting_bots"
+    __table_args__ = (
+        UniqueConstraint("meeting_id", name="uq_meeting_bots_meeting"),
+        UniqueConstraint(
+            "provider", "provider_bot_id", name="uq_meeting_bots_provider_bot"
+        ),
+        Index("ix_meeting_bots_org_user_created", "organization_id", "user_id", "created_at"),
+        Index("ix_meeting_bots_due", "status", "join_at"),
+        CheckConstraint("provider IN ('recall', 'fake')", name="ck_meeting_bots_provider"),
+        CheckConstraint(
+            "status IN ('scheduled', 'joining', 'waiting_room', 'recording',"
+            " 'importing', 'done', 'join_failed', 'waiting_room_timeout',"
+            " 'provider_error', 'cancelled')",
+            name="ck_meeting_bots_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # SET NULL when the detected meeting is pruned; the bot's record stays.
+    meeting_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True
+    )
+    provider: Mapped[str] = mapped_column(String(16), nullable=False)
+    provider_bot_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    provider_recording_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[BotStatus] = mapped_column(
+        String(32), nullable=False, default="scheduled", server_default=text("'scheduled'")
+    )
+    # What participants see: the display name and the chat notice, kept as
+    # sent so a later settings change never rewrites what a meeting was told.
+    title: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    bot_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    notice: Mapped[str] = mapped_column(Text, nullable=False)
+    join_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consent_attested_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    consent_attested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consent_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    # The slice-2 recording the import made, once it lands.
+    recording_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("meeting_recordings.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    # Why it failed, in words the owner can act on. Never provider text with
+    # a URL in it, never meeting content.
+    error_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by_api_key_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+
+    def __repr__(self) -> str:
+        return f"<MeetingBot(provider={self.provider}, status={self.status})>"

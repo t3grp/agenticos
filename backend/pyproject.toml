@@ -1839,7 +1839,10 @@ include = [
     "app/schemas/meeting.py",
     "app/services/meetings.py",
     "app/services/meeting_recordings.py",
+    "app/services/meeting_bot_provider.py",
+    "app/services/meeting_bots.py",
     "app/api/routes/v1/me_meetings.py",
+    "app/api/routes/v1/meeting_bot_webhook.py",
     "app/worker/tasks/meeting_tasks.py",
     # How much of a run's input is tool output sent again.
     "app/repositories/tool_output_report.py",
@@ -3126,7 +3129,10 @@ include = [
     "app/schemas/meeting.py",
     "app/services/meetings.py",
     "app/services/meeting_recordings.py",
+    "app/services/meeting_bot_provider.py",
+    "app/services/meeting_bots.py",
     "app/api/routes/v1/me_meetings.py",
+    "app/api/routes/v1/meeting_bot_webhook.py",
     "app/worker/tasks/meeting_tasks.py",
     # How much of a run's input is tool output sent again.
     "app/repositories/tool_output_report.py",

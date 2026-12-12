@@ -953,6 +953,47 @@ class OrganizationSecretService:
                 return value.api_key.get_secret_value()
         return None
 
+    async def usable_api_key(
+        self, organization_id: UUID, secret_id: UUID, *, purpose: str, shared: bool = True
+    ) -> OrganizationSecret | None:
+        """The named key, if it may be sent to `purpose` - never opened.
+
+        The generic form of `usable_transcription_key`: an organization
+        config names a vault secret by id, and the key is usable only while
+        it is still this organization's, an API key, issued for that purpose,
+        and (when shared) organization-visible.
+        """
+        row = await organization_secret_repo.get(
+            self.db, secret_id, organization_id=organization_id
+        )
+        if (
+            row is None
+            or row.usage_scope == "personal"
+            or row.kind != SecretKind.API_KEY.value
+            or row.purpose != purpose
+        ):
+            return None
+        if shared and row.visibility != Visibility.ORG.value:
+            return None
+        return row
+
+    async def api_key(
+        self, organization_id: UUID, secret_id: UUID, *, purpose: str, shared: bool = True
+    ) -> str | None:
+        """The named key's value for one call to `purpose`, or None if unusable."""
+        row = await self.usable_api_key(
+            organization_id, secret_id, purpose=purpose, shared=shared
+        )
+        if row is None:
+            return None
+        value = unseal_secret(
+            row.sealed_secret,
+            kind=SecretKind.API_KEY,
+            scope=VaultScope.organization(organization_id),
+            key_version=row.key_version,
+        )
+        return cast(ApiKeySecret, value).api_key.get_secret_value()
+
     async def usable_transcription_key(
         self, organization_id: UUID, secret_id: UUID, *, provider: str, shared: bool
     ) -> OrganizationSecret | None:

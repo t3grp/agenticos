@@ -211,7 +211,7 @@ from app.db.models.external_agent import ExternalAgent
 from app.db.models.project import Project
 from app.db.models.project_filesystem import ProjectFilesystemBinding, ProjectFilesystemLease
 from app.db.models.suggestion import RoutineFindingRevision, Suggestion
-from app.db.models.meeting import Meeting, MeetingRecording, MeetingSync
+from app.db.models.meeting import Meeting, MeetingBot, MeetingRecording, MeetingSync
 from app.db.models.watch import Watch
 from app.db.models.whatsapp_customer import WhatsAppCustomer, WhatsAppHeldRun
 from app.db.models.teams_conversation import TeamsConversation
@@ -338,6 +338,7 @@ __all__ = [
     "RoutineFindingRevision",
     "Suggestion",
     "Meeting",
+    "MeetingBot",
     "MeetingRecording",
     "MeetingSync",
     "Watch",

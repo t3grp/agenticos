@@ -4,8 +4,9 @@ Meetings lists upcoming events from a person's connected Google or Outlook
 calendar, with the join link when the event carries one (Meet, Zoom, Teams or
 another https link).
 
-AgenticOS does not join or record a meeting. A person can upload a
-recording they made themselves and have it transcribed into minutes.
+A person can upload a recording they made themselves and have it
+transcribed into minutes. An organization can also configure a meeting
+bot that joins meetings their owner opts in.
 
 ## Turning it on
 
@@ -37,10 +38,12 @@ WebM or FLAC audio, or an MP4, WebM or MOV video whose audio track is used -
 up to `MEETING_MAX_UPLOAD_SIZE_MB` (200 MiB by default). Uploading requires
 attesting that everyone recorded consented to the recording and its
 transcription; the attestation, who made it and the wording version are kept
-on the recording. AgenticOS still never joins or records a meeting.
+on the recording.
 
 Transcription uses the organization's speech-to-text provider, model and key;
 there is no default provider, and uploads are refused until one is set up.
+Groq Whisper Large v3 Turbo is the recommended pair for meetings - the
+cheapest in the catalog - with ElevenLabs Scribe when speaker labels matter.
 Audio a provider accepts in one piece (25 MiB at most) goes as it is; longer
 recordings and video are cut by ffmpeg into ten-minute segments, so the
 worker image needs ffmpeg (the shipped backend image includes it). Each
@@ -62,3 +65,18 @@ Recording audio is kept for the organization's retention - 30 days by
 default, set under **Meetings**; 0 deletes the audio as soon as its
 transcript is stored. The uploader can delete the audio at any time after
 transcription. Transcripts and minutes are kept either way.
+
+## Meeting bot
+
+An Owner or Admin can configure a meeting bot under **Meetings**: the
+provider account (Recall.ai), its region, the bot's name, and the vault
+secrets holding its API key and webhook secret, named by id. The bot is off
+until that switch is on, and a person still opts each meeting in, attesting
+everyone in it was told a bot will record and transcribe it.
+
+The bot joins two minutes before the meeting under a name that says it
+records, posts a recording notice in chat when admitted, and leaves if it
+is not admitted from the waiting room within ten minutes. Its recording is
+imported and transcribed like an upload, under the same retention. A bot
+that could not join, was not admitted, or hit a provider error says so on
+the meeting; cancelling before it joins sends nothing anywhere.

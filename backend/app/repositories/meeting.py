@@ -12,7 +12,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.meeting import Meeting, MeetingRecording, MeetingSync
+from app.db.models.meeting import Meeting, MeetingBot, MeetingRecording, MeetingSync
 from app.db.models.organization import Organization
 
 
@@ -301,6 +301,132 @@ async def set_recording_settings(
     org.meeting_minutes_table_id = minutes_table_id
     org.meeting_minutes_columns = minutes_columns
     org.meeting_recording_retention_days = retention_days
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
+
+# --- Meeting bots (#457, slice 3) -------------------------------------------
+# Same rule as meetings: organization and user together on every read a
+# person makes. The webhook and the worker read by provider bot id and
+# organization, the scope their payloads carry.
+
+
+async def add_bot(db: AsyncSession, bot: MeetingBot) -> MeetingBot:
+    db.add(bot)
+    await db.flush()
+    await db.refresh(bot)
+    return bot
+
+
+async def get_bot_for_meeting(
+    db: AsyncSession, *, organization_id: UUID, user_id: UUID, meeting_id: UUID
+) -> MeetingBot | None:
+    result = await db.execute(
+        select(MeetingBot).where(
+            MeetingBot.meeting_id == meeting_id,
+            MeetingBot.organization_id == organization_id,
+            MeetingBot.user_id == user_id,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def get_bot(
+    db: AsyncSession, *, organization_id: UUID, bot_id: UUID, user_id: UUID | None = None
+) -> MeetingBot | None:
+    query = select(MeetingBot).where(
+        MeetingBot.id == bot_id,
+        MeetingBot.organization_id == organization_id,
+    )
+    if user_id is not None:
+        query = query.where(MeetingBot.user_id == user_id)
+    result = await db.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def get_bot_by_provider_id(
+    db: AsyncSession, *, organization_id: UUID, provider: str, provider_bot_id: str
+) -> MeetingBot | None:
+    result = await db.execute(
+        select(MeetingBot).where(
+            MeetingBot.organization_id == organization_id,
+            MeetingBot.provider == provider,
+            MeetingBot.provider_bot_id == provider_bot_id,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def list_bots(
+    db: AsyncSession, *, organization_id: UUID, user_id: UUID, limit: int = 50
+) -> list[MeetingBot]:
+    result = await db.execute(
+        select(MeetingBot)
+        .where(
+            MeetingBot.organization_id == organization_id,
+            MeetingBot.user_id == user_id,
+        )
+        .order_by(MeetingBot.join_at.desc())
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def list_due_bots(db: AsyncSession, *, now: datetime, limit: int = 100) -> list[MeetingBot]:
+    """Scheduled bots whose join time is near, in organizations still on."""
+    result = await db.execute(
+        select(MeetingBot)
+        .join(Organization, Organization.id == MeetingBot.organization_id)
+        .where(
+            MeetingBot.status == "scheduled",
+            MeetingBot.join_at <= now,
+            Organization.meetings_enabled.is_(True),
+            Organization.meeting_bot_enabled.is_(True),
+        )
+        .order_by(MeetingBot.join_at)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def update_bot(db: AsyncSession, bot: MeetingBot, **values: Any) -> MeetingBot:
+    for name, value in values.items():
+        setattr(bot, name, value)
+    await db.flush()
+    await db.refresh(bot)
+    return bot
+
+
+async def get_recording_by_provider_id(
+    db: AsyncSession, *, provider_recording_id: str
+) -> MeetingRecording | None:
+    result = await db.execute(
+        select(MeetingRecording).where(
+            MeetingRecording.provider_recording_id == provider_recording_id
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def set_bot_settings(
+    db: AsyncSession,
+    org: Organization,
+    *,
+    bot_enabled: bool,
+    provider: str,
+    region: str,
+    bot_name: str,
+    api_key_secret_id: UUID | None,
+    webhook_secret_id: UUID | None,
+) -> Organization:
+    org.meeting_bot_enabled = bot_enabled
+    org.meeting_bot_provider = provider
+    org.meeting_bot_region = region
+    org.meeting_bot_name = bot_name
+    org.meeting_bot_api_key_secret_id = api_key_secret_id
+    org.meeting_bot_webhook_secret_id = webhook_secret_id
     await db.flush()
     await db.refresh(org)
     return org

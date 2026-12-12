@@ -1,9 +1,9 @@
-"""Detected meetings, the per-account opt-in and uploaded recordings (#457)."""
+"""Detected meetings, recordings and the meeting bot (#457)."""
 
 from datetime import datetime
 from uuid import UUID
 
-from app.db.models.meeting import JoinProvider, MeetingProvider, MeetingStatus
+from app.db.models.meeting import BotStatus, JoinProvider, MeetingProvider, MeetingStatus
 from app.schemas.base import BaseSchema
 
 
@@ -96,6 +96,7 @@ class RecordingRead(BaseSchema):
     minutes_table_id: UUID | None
     minutes_record_id: UUID | None
     minutes_error: str | None
+    source: str = "upload"
     error_stage: str | None
     error_reason: str | None
     audio_deleted_at: datetime | None
@@ -131,3 +132,57 @@ class RecordingSettingsUpdate(BaseSchema):
     minutes_table_id: UUID | None = None
     minutes_columns: dict[str, str] | None = None
     retention_days: int | None = None
+
+
+class BotSettingsRead(BaseSchema):
+    """The organization's meeting bot, and whether it can actually join.
+
+    Secret fields are vault references (ids) only; `configured` says both
+    named keys are still usable, without opening either.
+    """
+
+    meetings_enabled: bool
+    bot_enabled: bool
+    provider: str
+    region: str
+    bot_name: str
+    api_key_secret_id: UUID | None
+    webhook_secret_id: UUID | None
+    configured: bool
+    webhook_path: str
+
+
+class BotSettingsUpdate(BaseSchema):
+    """An Owner or Admin's bot settings; absent fields stay as they are."""
+
+    bot_enabled: bool | None = None
+    provider: str | None = None
+    region: str | None = None
+    bot_name: str | None = None
+    api_key_secret_id: UUID | None = None
+    webhook_secret_id: UUID | None = None
+
+
+class MeetingBotRead(BaseSchema):
+    id: UUID
+    meeting_id: UUID | None
+    provider: str
+    status: BotStatus
+    title: str
+    bot_name: str
+    notice: str
+    join_at: datetime
+    recording_id: UUID | None
+    error_reason: str | None
+    created_at: datetime
+
+
+class MeetingBotList(BaseSchema):
+    items: list[MeetingBotRead]
+    total: int
+
+
+class MeetingBotOptIn(BaseSchema):
+    """Send the bot to this meeting; consent attested, as for an upload."""
+
+    consent_attested: bool = False

@@ -264,6 +264,10 @@ class Settings(BaseSettings):
     # transcribed in chunks rather than pasted into a prompt. 200 MiB holds
     # roughly three hours of typical exports; raise it for longer meetings.
     MEETING_MAX_UPLOAD_SIZE_MB: int = Field(default=200, gt=0)
+    # The fake meeting-bot provider joins nothing and imports synthetic
+    # audio (#457). Off unless a deployment turns it on for proof or staging
+    # checks; a real organization uses a real provider account.
+    MEETING_BOT_FAKE_ENABLED: bool = False
     # An App task keeps its own copies of its input files, the snapshot each result
     # was made from, for as long as the task exists (#3712). An operator who wants
     # abandoned tasks cleaned sets this many idle days, after which the copies go;
