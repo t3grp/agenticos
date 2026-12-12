@@ -425,17 +425,17 @@ async def build_project(
     title, errors = _preflight(files)
     if errors:
         return done(BuildResult(ok=False, errors=tuple(errors)))
+    if template_dir is None and settings.ARTIFACT_BUILDER_TEMPLATE_DIR:
+        template_dir = Path(settings.ARTIFACT_BUILDER_TEMPLATE_DIR)
+    problem = _template_problem(template_dir)
+    if problem is not None or template_dir is None:
+        return done(BuildResult(ok=False, errors=(BuildError("builder_misconfigured", problem or ""),)))
     hit = _cache.get(key)
     if hit is not None:
         return done(BuildResult(
             ok=True, html=hit.html, cached=True,
             js_bytes=hit.js_bytes, css_bytes=hit.css_bytes,
         ))
-    if template_dir is None and settings.ARTIFACT_BUILDER_TEMPLATE_DIR:
-        template_dir = Path(settings.ARTIFACT_BUILDER_TEMPLATE_DIR)
-    problem = _template_problem(template_dir)
-    if problem is not None or template_dir is None:
-        return done(BuildResult(ok=False, errors=(BuildError("builder_misconfigured", problem or ""),)))
     bun = bun_path or settings.ARTIFACT_BUILDER_BUN_PATH
     if shutil.which(bun) is None and not Path(bun).is_file():
         return done(BuildResult(ok=False, errors=(BuildError(
