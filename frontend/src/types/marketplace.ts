@@ -19,6 +19,7 @@ export interface CatalogEntry {
   manifest_sha256: string;
   installed: boolean;
   state: string;
+  state_reason: string | null;
   installed_version: string | null;
   update_available: boolean;
 }
@@ -101,5 +102,14 @@ export interface UpdateReceipt {
   to_version: string;
   applied: string[];
   kept: string[];
+  notes: string[];
+}
+
+export interface UninstallReceipt {
+  package_id: string;
+  version: string;
+  removed: string[];
+  kept: string[];
+  rows_kept: number;
   notes: string[];
 }
