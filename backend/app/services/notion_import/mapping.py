@@ -60,10 +60,13 @@ PROPERTY_TYPE_MAP: dict[str, str] = {
     # date, formula and rollup are resolved per database/value below.
 }
 
+# Provenance is importer bookkeeping, not record content: these columns are
+# created archived (hidden from the record UI, values retained for dedupe).
+# There is deliberately no Source URL column: a link back to Notion is
+# useless once the record lives here; relations recreate as internal links.
 PROVENANCE_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("__source_created_at", "Source created", "datetime"),
     ("__source_edited_at", "Source edited", "datetime"),
-    ("__source_url", "Source URL", "url"),
 )
 
 
@@ -76,6 +79,7 @@ class ColumnPlan:
     options: tuple[str, ...] = ()
     link_target_database_id: str | None = None
     note: str | None = None
+    hidden: bool = False  # created archived: hidden in UI, values retained
 
     def as_column_input(self, link_table_id: str | None = None) -> dict[str, Any]:
         """The ``ColumnInput`` shape a writer submits to VirtualTableService."""
@@ -84,6 +88,8 @@ class ColumnPlan:
             data["options"] = [{"label": option[:64]} for option in self.options]
         if self.column_type == "link" and link_table_id:
             data["link_table_id"] = link_table_id
+        if self.hidden:
+            data["archived"] = True
         return data
 
 
@@ -204,7 +210,7 @@ def map_database(database: dict[str, Any], config: ImportConfig) -> TablePlan:
     labels = {c.label.casefold() for c in plan.columns}
     for key, label, column_type in PROVENANCE_COLUMNS:
         if label.casefold() not in labels:
-            plan.columns.append(ColumnPlan(key, label, column_type, "provenance"))
+            plan.columns.append(ColumnPlan(key, label, column_type, "provenance", hidden=True))
     return plan
 
 
