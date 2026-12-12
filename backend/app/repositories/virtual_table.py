@@ -63,6 +63,7 @@ from app.db.models.resource_grant import Visibility
 from app.db.models.virtual_table import (
     VirtualTable,
     VirtualTableBodyAttachment,
+    VirtualTableBodyHistory,
     VirtualTableMedia,
     VirtualTableOutbox,
     VirtualTableReceipt,
@@ -112,6 +113,11 @@ async def storage_bytes(db: AsyncSession, *, organization_id: UUID) -> int:
                 0,
             ).label("bytes")
         ).where(VirtualTableRecordHistory.organization_id == organization_id),
+        select(
+            func.coalesce(
+                func.sum(func.pg_column_size(VirtualTableBodyHistory.body_markdown)), 0
+            ).label("bytes")
+        ).where(VirtualTableBodyHistory.organization_id == organization_id),
         select(
             func.coalesce(func.sum(func.pg_column_size(VirtualTableReceipt.outcome)), 0).label(
                 "bytes"
@@ -641,6 +647,115 @@ async def update_record_body(
     )
     record.body_markdown = body_markdown
     record.body_revision = body_revision
+
+
+BODY_HISTORY_KEEP = 50
+"""Prior body snapshots kept per record; older ones are pruned on write."""
+
+BODY_HISTORY_COALESCE_SECONDS = 300
+"""One writer's autosave burst inside this window keeps one snapshot."""
+
+
+async def snapshot_record_body(
+    db: AsyncSession,
+    record: VirtualTableRecord,
+    *,
+    organization_id: UUID,
+    table_id: UUID,
+    actor_user_id: UUID | None,
+) -> None:
+    """Keep the record's current body as history before it is replaced.
+
+    Skips the empty never-written body, and skips a burst: when the newest
+    snapshot is this actor's and younger than the coalescing window, that
+    pre-burst snapshot already holds what a restore should return to.
+    Prunes to the newest `BODY_HISTORY_KEEP` snapshots in the same write.
+    """
+    if record.body_revision == 0 and not record.body_markdown:
+        return
+    latest = (
+        await db.execute(
+            select(VirtualTableBodyHistory)
+            .where(VirtualTableBodyHistory.record_id == record.id)
+            .order_by(VirtualTableBodyHistory.body_revision.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if latest is not None and latest.body_revision == record.body_revision:
+        return
+    if (
+        latest is not None
+        and actor_user_id is not None
+        and latest.actor_user_id == actor_user_id
+        and latest.created_at is not None
+    ):
+        age = await db.scalar(
+            select(func.extract("epoch", func.now() - latest.created_at))
+        )
+        if age is not None and float(age) < BODY_HISTORY_COALESCE_SECONDS:
+            return
+    db.add(
+        VirtualTableBodyHistory(
+            organization_id=organization_id,
+            table_id=table_id,
+            record_id=record.id,
+            body_revision=record.body_revision,
+            body_markdown=record.body_markdown,
+            actor_user_id=actor_user_id,
+        )
+    )
+    await db.flush()
+    keep = (
+        select(VirtualTableBodyHistory.id)
+        .where(VirtualTableBodyHistory.record_id == record.id)
+        .order_by(VirtualTableBodyHistory.body_revision.desc())
+        .limit(BODY_HISTORY_KEEP)
+    )
+    await db.execute(
+        delete(VirtualTableBodyHistory).where(
+            VirtualTableBodyHistory.record_id == record.id,
+            VirtualTableBodyHistory.id.not_in(keep),
+        )
+    )
+
+
+async def list_record_body_history(
+    db: AsyncSession, *, organization_id: UUID, table_id: UUID, record_id: UUID
+) -> list[VirtualTableBodyHistory]:
+    """Prior body revisions, newest first, text left deferred."""
+    result = await db.execute(
+        select(VirtualTableBodyHistory)
+        .where(
+            VirtualTableBodyHistory.organization_id == organization_id,
+            VirtualTableBodyHistory.table_id == table_id,
+            VirtualTableBodyHistory.record_id == record_id,
+        )
+        .order_by(VirtualTableBodyHistory.body_revision.desc())
+        .limit(BODY_HISTORY_KEEP)
+    )
+    return list(result.scalars())
+
+
+async def get_record_body_history_entry(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    table_id: UUID,
+    record_id: UUID,
+    body_revision: int,
+) -> VirtualTableBodyHistory | None:
+    """One prior body with its text loaded."""
+    result = await db.execute(
+        select(VirtualTableBodyHistory)
+        .where(
+            VirtualTableBodyHistory.organization_id == organization_id,
+            VirtualTableBodyHistory.table_id == table_id,
+            VirtualTableBodyHistory.record_id == record_id,
+            VirtualTableBodyHistory.body_revision == body_revision,
+        )
+        .options(undefer(VirtualTableBodyHistory.body_markdown))
+    )
+    return result.scalar_one_or_none()
 
 
 async def get_records_by_ids(

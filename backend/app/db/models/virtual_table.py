@@ -518,3 +518,70 @@ class VirtualTableBodyAttachment(Base, TimestampMixin):
 
     def __repr__(self) -> str:
         return f"<VirtualTableBodyAttachment(id={self.id}, record={self.record_id})>"
+
+
+class VirtualTableBodyHistory(Base):
+    """One prior body of one record's page (#388 slice 5).
+
+    A snapshot of the body as it stood at `body_revision`, taken when a
+    later write replaces it. Autosave bursts by one writer inside the
+    coalescing window keep only the pre-burst snapshot, and each record
+    keeps a bounded number of snapshots, so history cannot grow with
+    keystrokes. Rows cascade with the record, like attachments: page
+    history is for restoring a live page, not a trail after deletion
+    (the record history table is that trail, and bodies stay out of it).
+    Attachment bytes are not retained for history; a restored body may
+    name an attachment discarded since, which then answers 404.
+    """
+
+    __tablename__ = "virtual_table_body_history"
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    record_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    body_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    body_markdown: Mapped[str] = mapped_column(Text, nullable=False, deferred=True)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "table_id", "record_id"],
+            [
+                "virtual_table_records.organization_id",
+                "virtual_table_records.table_id",
+                "virtual_table_records.id",
+            ],
+            ondelete="CASCADE",
+            name="virtual_table_body_history_record_fkey",
+        ),
+        UniqueConstraint(
+            "record_id",
+            "body_revision",
+            name="uq_virtual_table_body_history_record_revision",
+        ),
+        Index(
+            "virtual_table_body_history_record_idx",
+            "organization_id",
+            "table_id",
+            "record_id",
+            "body_revision",
+        ),
+        CheckConstraint("body_revision >= 0", name="body_history_revision"),
+        CheckConstraint(
+            "char_length(body_markdown) <= 100000", name="body_history_markdown_length"
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<VirtualTableBodyHistory(record={self.record_id}, "
+            f"body_rev={self.body_revision})>"
+        )

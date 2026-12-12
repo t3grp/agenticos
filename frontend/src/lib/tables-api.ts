@@ -12,6 +12,7 @@ import { saveBlob } from "./file-access";
 import type {
   RecordBatchFailure,
   RecordBatchResult,
+  RecordBodyHistoryList,
   RecordBodyRead,
   RecordBodyUpdate,
   RecordCount,
@@ -172,6 +173,37 @@ export function updateRecordBody(
   data: RecordBodyUpdate,
 ): Promise<RecordBodyRead> {
   return apiClient.put<RecordBodyRead>(`/tables/${tableId}/records/${recordId}/body`, data);
+}
+
+export function listRecordBodyHistory(
+  tableId: string,
+  recordId: string,
+): Promise<RecordBodyHistoryList> {
+  return apiClient.get<RecordBodyHistoryList>(
+    `/tables/${tableId}/records/${recordId}/body/history`,
+  );
+}
+
+export function getRecordBodyHistoryEntry(
+  tableId: string,
+  recordId: string,
+  bodyRevision: number,
+): Promise<RecordBodyRead> {
+  return apiClient.get<RecordBodyRead>(
+    `/tables/${tableId}/records/${recordId}/body/history/${bodyRevision}`,
+  );
+}
+
+export function restoreRecordBody(
+  tableId: string,
+  recordId: string,
+  bodyRevision: number,
+  expectedRevision: number,
+): Promise<RecordBodyRead> {
+  return apiClient.post<RecordBodyRead>(
+    `/tables/${tableId}/records/${recordId}/body/history/${bodyRevision}/restore`,
+    { expected_revision: expectedRevision },
+  );
 }
 
 export function deleteRecord(

@@ -503,6 +503,27 @@ class RecordBodyUpdate(_Request):
     expected_revision: int = Field(ge=0, description="The body revision the caller last read")
 
 
+class RecordBodyHistoryEntry(_Schema):
+    """One prior body revision, without its text; read it by revision."""
+
+    body_revision: int
+    actor_user_id: UUID | None = None
+    created_at: datetime
+
+
+class RecordBodyHistoryList(_Schema):
+    """Prior body revisions of one record, newest first."""
+
+    record_id: UUID
+    entries: list[RecordBodyHistoryEntry]
+
+
+class RecordBodyRestore(_Request):
+    """Restore one prior body revision at the body revision last read."""
+
+    expected_revision: int = Field(ge=0, description="The body revision the caller last read")
+
+
 class RecordCreate(_Request):
     external_id: ExternalId | None = Field(
         default=None, description="Your own key for the record, unique within the table"

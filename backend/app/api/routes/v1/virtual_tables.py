@@ -68,7 +68,9 @@ from app.schemas.virtual_table import (
     RecordBatchCreate,
     RecordBatchResult,
     RecordAttachmentRead,
+    RecordBodyHistoryList,
     RecordBodyRead,
+    RecordBodyRestore,
     RecordBodyUpdate,
     RecordCount,
     RecordCountQuery,
@@ -506,6 +508,60 @@ async def update_record_body(
     triggers do not move.
     """
     return await service.update_record_body(ctx, table_id, record_id, data)
+
+
+@router.get(
+    "/{table_id}/records/{record_id}/body/history",
+    response_model=RecordBodyHistoryList,
+    responses=_REFUSALS,
+)
+async def list_record_body_history(
+    table_id: UUID, record_id: UUID, service: VirtualTableSvc, ctx: Auth
+) -> Any:
+    """Prior page-body revisions, newest first, without their text."""
+    return await service.list_record_body_history(ctx, table_id, record_id)
+
+
+@router.get(
+    "/{table_id}/records/{record_id}/body/history/{body_revision}",
+    response_model=RecordBodyRead,
+    responses=_REFUSALS,
+)
+async def get_record_body_history_entry(
+    table_id: UUID,
+    record_id: UUID,
+    body_revision: int,
+    service: VirtualTableSvc,
+    ctx: Auth,
+) -> Any:
+    """One prior page body, for preview before a restore."""
+    return await service.get_record_body_history_entry(
+        ctx, table_id, record_id, body_revision
+    )
+
+
+@router.post(
+    "/{table_id}/records/{record_id}/body/history/{body_revision}/restore",
+    response_model=RecordBodyRead,
+    responses=_STORING_REFUSALS,
+    dependencies=[Depends(limit_table_write)],
+)
+async def restore_record_body(
+    table_id: UUID,
+    record_id: UUID,
+    body_revision: int,
+    data: RecordBodyRestore,
+    service: VirtualTableSvc,
+    ctx: Auth,
+) -> Any:
+    """Restore a prior page body as a new revision at `expected_revision`.
+
+    The body it replaces is itself kept in history. Archived tables refuse,
+    as for any body write.
+    """
+    return await service.restore_record_body(
+        ctx, table_id, record_id, body_revision, data
+    )
 
 
 @router.post(
