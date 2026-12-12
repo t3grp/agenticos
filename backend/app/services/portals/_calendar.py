@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import urlparse
 
 from app.services.portals.base import PolledEvent
 
@@ -106,3 +107,22 @@ def announce(
                 )
             )
     return events, record
+
+
+def https_url(url: str) -> str:
+    """`url` when it is an https link, else empty - a join link is clicked."""
+    return url if urlparse(url).scheme == "https" and urlparse(url).netloc else ""
+
+
+def join_provider(url: str) -> str | None:
+    """Which service a join link opens, from its host; `None` with no link."""
+    host = urlparse(url).hostname or ""
+    if not host:
+        return None
+    if host == "meet.google.com":
+        return "meet"
+    if host == "zoom.us" or host.endswith(".zoom.us") or host.endswith(".zoom.com"):
+        return "zoom"
+    if host in {"teams.microsoft.com", "teams.live.com"} or host.endswith(".teams.microsoft.com"):
+        return "teams"
+    return "other"

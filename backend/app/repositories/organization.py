@@ -452,6 +452,16 @@ async def set_public_live_data(
     return org
 
 
+async def set_meetings_enabled(
+    db: AsyncSession, org: Organization, *, enabled: bool
+) -> Organization:
+    """Allow or forbid calendar meeting detection here (#457)."""
+    org.meetings_enabled = enabled
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
 async def set_text_to_speech(
     db: AsyncSession, org: Organization, *, defaults: dict[str, str | bool | None] | None
 ) -> Organization:

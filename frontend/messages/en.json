@@ -6266,7 +6266,8 @@
     "subscriptions": "Subscriptions",
     "eventSources": "Event sources",
     "reports": "Reports",
-    "marketplace": "Marketplace"
+    "marketplace": "Marketplace",
+    "meetings": "Meetings"
   },
   "navigation": {
     "dashboard": "Dashboard",
@@ -33647,6 +33648,20 @@
     "unexpectedEnd": "Line {line}, column {column}: the JSON ends early. A bracket, brace or quote isn't closed.",
     "unexpectedCharacter": "Line {line}, column {column}: unexpected character.",
     "format": "Format JSON"
+  },
+  "meetings": {
+    "title": "Meetings",
+    "calendars": "Calendars",
+    "orgOff": "Meetings are off for this organization.",
+    "noAccounts": "No Google or Microsoft calendar account connected.",
+    "empty": "No upcoming meetings.",
+    "syncNow": "Sync now",
+    "join": "Join",
+    "untitled": "Untitled meeting",
+    "google_calendar": "Google Calendar",
+    "outlook_calendar": "Outlook Calendar",
+    "orgToggle": "Meetings",
+    "orgToggleSaved": "Meetings setting saved."
   },
   "marketplace": {
     "title": "Marketplace",

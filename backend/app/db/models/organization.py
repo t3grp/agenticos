@@ -122,6 +122,12 @@ class Organization(Base, TimestampMixin):
     whatsapp_personal_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    # Whether calendar meeting detection may run here (#457). Off until an
+    # Owner or Admin turns it on; each person still opts in per calendar
+    # account, and detection never joins or records a meeting.
+    meetings_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Default-avatar colour slot 1..10 (`--avatar-*` ramp); null = auto from the id.
     avatar_color: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)

@@ -14,6 +14,7 @@ NavigationEntry = Literal[
     "chat",
     "inbox",
     "agentMessages",
+    "meetings",
     "allApps",
     "marketplace",
     "agents",

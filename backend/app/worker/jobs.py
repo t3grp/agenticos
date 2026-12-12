@@ -1341,6 +1341,9 @@ ANALYZE_CHANNEL = Task(
     retry_refusal="Wait for new channel messages; automatic replies are not replayed",
 )
 WATCH_SWEEP = _sweep("watch-sweep")
+# Five minutes: a meeting booked or moved should appear before it starts,
+# and each opted-in calendar is one list read (#457).
+SYNC_MEETINGS = _sweep("sync-meetings", timeout=timedelta(minutes=5))
 # Three attempts, unlike the sweeps above: a sweep's next tick is the same work
 # again, but the next report is a week or a month away and covers another window,
 # so an occurrence lost to a deploy or an outage was never sent. Each occurrence

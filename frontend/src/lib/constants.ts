@@ -14,6 +14,7 @@ export const ROUTES = {
   CHAT_BOARD: "/chat/board",
   INBOX: "/inbox",
   AGENT_MESSAGES: "/agent-messages",
+  MEETINGS: "/meetings",
   PROFILE: "/profile",
   SETTINGS: "/settings",
   SETTINGS_SUBSCRIPTIONS: "/settings/subscriptions",

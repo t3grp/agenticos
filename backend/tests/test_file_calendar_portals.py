@@ -24,9 +24,11 @@ from app.services import trigger_events
 from app.services.portals import PortalUnreachable, _calendar, _files, files_place, get_adapter
 from app.services.portals._api import get_json, nested
 from app.services.portals.google_calendar import GoogleCalendarPortalAdapter
+from app.services.portals.google_calendar import parse_meeting as parse_google_meeting
 from app.services.portals.google_drive import GoogleDrivePortalAdapter
 from app.services.portals.microsoft_files import MicrosoftFilesPortalAdapter
 from app.services.portals.outlook_calendar import OutlookCalendarPortalAdapter
+from app.services.portals.outlook_calendar import parse_meeting as parse_outlook_meeting
 
 pytestmark = pytest.mark.anyio
 
@@ -1083,3 +1085,75 @@ async def test_a_missing_account_identity_does_not_establish_a_file_cursor(
     _install(_Api({"/v1.0/me": {"id": identifier}}), monkeypatch)
     with pytest.raises(PortalUnreachable):
         await MicrosoftFilesPortalAdapter().poll(access_token="t", cursor=None)
+
+
+class TestMeetingDetectionParsing:
+    """The meetings sync (#457) reads the same events with solo ones kept."""
+
+    def test_google_hangout_link_and_solo_event(self) -> None:
+        solo = _gcal_event(attendees=[{"email": "ann@acme.test", "self": True}])
+        assert parse_google_meeting(solo) is None
+        meeting = parse_google_meeting(solo, include_solo=True)
+        assert meeting is not None
+        assert meeting.join_url == "https://meet.google.com/abc"
+        assert meeting.attendees == ()
+
+    def test_google_conference_video_entry_point(self) -> None:
+        event = _gcal_event(
+            hangoutLink=None,
+            conferenceData={
+                "entryPoints": [
+                    {"entryPointType": "phone", "uri": "tel:+1"},
+                    {"entryPointType": "video", "uri": "https://acme.zoom.us/j/1"},
+                ]
+            },
+        )
+        meeting = parse_google_meeting(event)
+        assert meeting is not None
+        assert meeting.join_url == "https://acme.zoom.us/j/1"
+
+    def test_outlook_online_meeting_and_solo_event(self) -> None:
+        solo = _graph_event(
+            attendees=[{"type": "required", "emailAddress": {"address": "ann@acme.test"}}]
+        )
+        assert parse_outlook_meeting(solo, account="ann@acme.test") is None
+        meeting = parse_outlook_meeting(solo, account="ann@acme.test", include_solo=True)
+        assert meeting is not None
+        assert meeting.join_url == "https://teams.test/join"
+        assert meeting.attendees == ()
+
+    def test_cancelled_declined_and_all_day_stay_dropped_for_sync(self) -> None:
+        assert parse_google_meeting(_gcal_event(status="cancelled"), include_solo=True) is None
+        assert (
+            parse_google_meeting(_gcal_event(start={"date": "2027-01-01"}), include_solo=True)
+            is None
+        )
+        declined = _graph_event(responseStatus={"response": "declined"})
+        assert parse_outlook_meeting(declined, account="ann@acme.test", include_solo=True) is None
+        assert (
+            parse_outlook_meeting(
+                _graph_event(isAllDay=True), account="ann@acme.test", include_solo=True
+            )
+            is None
+        )
+
+    @pytest.mark.parametrize(
+        ("url", "provider"),
+        [
+            ("https://meet.google.com/abc", "meet"),
+            ("https://acme.zoom.us/j/1", "zoom"),
+            ("https://zoom.us/j/1", "zoom"),
+            ("https://teams.microsoft.com/l/meetup-join/x", "teams"),
+            ("https://example.test/join", "other"),
+            ("", None),
+        ],
+    )
+    def test_join_provider_from_host(self, url: str, provider: str | None) -> None:
+        assert _calendar.join_provider(url) == provider
+
+    @pytest.mark.parametrize(
+        "url", ["http://meet.google.com/abc", "javascript:alert(1)", "meet.google.com/abc", ""]
+    )
+    def test_only_https_join_links_are_kept(self, url: str) -> None:
+        assert _calendar.https_url(url) == ""
+        assert _calendar.https_url("https://meet.google.com/abc") == "https://meet.google.com/abc"

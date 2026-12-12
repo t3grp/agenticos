@@ -46,27 +46,9 @@ class GoogleCalendarPortalAdapter(PortalAdapter):
             watched = _calendar.leads(places)
             if not watched:
                 return PolledEvents(events=(), cursor=cursor)
-            params = {
-                "timeMin": now.isoformat(),
-                "timeMax": (now + timedelta(minutes=max(watched))).isoformat(),
-                "singleEvents": "true",
-                "orderBy": "startTime",
-                "maxResults": "250",
-            }
-            meetings: list[_calendar.Meeting] = []
-            for _ in range(10):
-                listing = await self._get(client, access_token, "/calendars/primary/events", params)
-                meetings.extend(
-                    meeting
-                    for item in listing.get("items") or []
-                    if (meeting := _meeting(item)) is not None
-                )
-                following = listing.get("nextPageToken")
-                if not isinstance(following, str) or not following:
-                    break
-                params["pageToken"] = following
-            else:
-                raise PortalUnreachable(message="Google Calendar pagination limit reached")
+            meetings = await fetch_meetings(
+                access_token, start=now, end=now + timedelta(minutes=max(watched))
+            )
         events, announced = _calendar.announce(
             meetings,
             watched=watched,
@@ -92,11 +74,57 @@ class GoogleCalendarPortalAdapter(PortalAdapter):
         )
 
 
-def _meeting(item: Any) -> _calendar.Meeting | None:
+async def fetch_meetings(
+    access_token: str,
+    *,
+    start: datetime,
+    end: datetime,
+    include_solo: bool = False,
+) -> list[_calendar.Meeting]:
+    """The primary calendar's meetings in `[start, end)`, recurring ones expanded.
+
+    Shared by the trigger poll (a lead window, somebody else required) and the
+    meetings sync (#457, a fortnight, solo events kept): one reader, so the two
+    cannot disagree about what an event is.
+    """
+    params = {
+        "timeMin": start.isoformat(),
+        "timeMax": end.isoformat(),
+        "singleEvents": "true",
+        "orderBy": "startTime",
+        "maxResults": "250",
+    }
+    meetings: list[_calendar.Meeting] = []
+    async with httpx.AsyncClient(base_url=_API_BASE, timeout=TIMEOUT) as client:
+        for _ in range(10):
+            listing = await get_json(
+                client,
+                "/calendars/primary/events",
+                access_token=access_token,
+                params=params,
+                service="Google Calendar",
+                portal_key="google_calendar",
+            )
+            meetings.extend(
+                meeting
+                for item in listing.get("items") or []
+                if (meeting := parse_meeting(item, include_solo=include_solo)) is not None
+            )
+            following = listing.get("nextPageToken")
+            if not isinstance(following, str) or not following:
+                break
+            params["pageToken"] = following
+        else:
+            raise PortalUnreachable(message="Google Calendar pagination limit reached")
+    return meetings
+
+
+def parse_meeting(item: Any, *, include_solo: bool = False) -> _calendar.Meeting | None:
     """A Google event as a meeting, or `None` for one that is not one to prepare for.
 
-    Not one: cancelled, all day (a `date` rather than a `dateTime`), declined by
-    the account, or with nobody but the account and its rooms on it.
+    Not one: cancelled, all day (a `date` rather than a `dateTime`), or declined
+    by the account. With nobody but the account and its rooms on it is also not
+    one to prepare for, unless `include_solo` - the meetings sync keeps those.
     """
     if not isinstance(item, dict) or item.get("status") == "cancelled":
         return None
@@ -117,7 +145,7 @@ def _meeting(item: Any) -> _calendar.Meeting | None:
         email = attendee.get("email")
         if isinstance(email, str) and email and not attendee.get("resource"):
             others.append(email.casefold())
-    if not others:
+    if not others and not include_solo:
         return None
     organizer = nested(item, "organizer")
     ends_at = parse_time(end.get("dateTime"))

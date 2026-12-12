@@ -139,6 +139,7 @@ def _org_read(
         proactive_timing=org.proactive_timing,
         proactive_watches_enabled=org.proactive_watches_enabled,
         proactive_watch_min_minutes=org.proactive_watch_min_minutes,
+        meetings_enabled=org.meetings_enabled,
         welcome_dm_enabled=org.welcome_dm_enabled,
         welcome_dm_text=org.welcome_dm_text,
         chat_may_waive_approvals=org.chat_may_waive_approvals,
@@ -784,6 +785,11 @@ class OrganizationService:
 
         if data.model_fields_set & _PROACTIVE_FIELDS:
             org = await self._apply_proactivity(org, data)
+
+        if "meetings_enabled" in data.model_fields_set and data.meetings_enabled is not None:
+            org = await organization_repo.set_meetings_enabled(
+                self.db, org, enabled=data.meetings_enabled
+            )
 
         if data.model_fields_set & _WELCOME_FIELDS:
             org = await organization_repo.set_welcome_dm(
