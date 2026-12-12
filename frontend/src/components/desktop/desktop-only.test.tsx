@@ -29,7 +29,7 @@ describe("DesktopOnly", () => {
     env.shell = { ...MAC_MAIN, platform: "android" };
     render(<DesktopOnly>{() => <p>settings</p>}</DesktopOnly>);
     expect(
-      screen.getByText("These settings belong to the AgenticOS desktop app."),
+      screen.getByText("These settings belong to the T3OS desktop app."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "About the desktop app" })).toHaveAttribute(
       "href",
@@ -59,7 +59,7 @@ describe("DesktopPage", () => {
   it("is one screen saying where it opens in a browser, and none of the window", () => {
     env.shell = null;
     render(<DesktopPage>{<p>quick ask</p>}</DesktopPage>);
-    expect(screen.getByRole("main")).toHaveTextContent("This opens in the AgenticOS desktop app.");
+    expect(screen.getByRole("main")).toHaveTextContent("This opens in the T3OS desktop app.");
     expect(screen.getAllByRole("link", { name: "About the desktop app" })).toHaveLength(1);
     expect(screen.queryByText("quick ask")).toBeNull();
   });
@@ -79,7 +79,7 @@ describe("DesktopTab", () => {
   it("is one card in a browser", () => {
     env.shell = null;
     render(<DesktopTab>{<p>sections</p>}</DesktopTab>);
-    expect(screen.getAllByText("These settings belong to the AgenticOS desktop app.")).toHaveLength(
+    expect(screen.getAllByText("These settings belong to the T3OS desktop app.")).toHaveLength(
       1,
     );
     expect(screen.queryByText("sections")).toBeNull();

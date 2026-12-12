@@ -147,6 +147,6 @@ describe("DesktopWelcome", () => {
   it("says it belongs to the app in a browser", () => {
     env.shell = null;
     render(<DesktopWelcome />);
-    expect(screen.getByText("This opens in the AgenticOS desktop app.")).toBeInTheDocument();
+    expect(screen.getByText("This opens in the T3OS desktop app.")).toBeInTheDocument();
   });
 });

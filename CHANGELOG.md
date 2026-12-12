@@ -29,6 +29,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Changed
 
+- **The product now calls itself T3OS.** The built-in name behind the
+  console title, sign-in, onboarding, emails and notifications changed
+  from AgenticOS to T3OS, along with the console copy that named the
+  product. A deployment that set its own name keeps it. Identifiers
+  other systems depend on - the `agenticos` MCP server and tool
+  prefix, environment variables, package and image names - are
+  unchanged; `docs/design/t3os-rebrand-inventory.md` sequences the
+  rest of the rename.
 - **The AI Architect is internal.** Only an authorized operator - the owner,
   admin and operator roles - can see or talk to it; builder, member and
   viewer no longer reach it through the widget, the agent listing, a share

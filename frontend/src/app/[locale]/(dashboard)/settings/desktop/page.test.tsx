@@ -32,7 +32,7 @@ beforeEach(() => {
 
 it("says once, in a browser, that these settings belong to the desktop app", () => {
   render(<DesktopAppPage />);
-  expect(screen.getAllByText("These settings belong to the AgenticOS desktop app.")).toHaveLength(
+  expect(screen.getAllByText("These settings belong to the T3OS desktop app.")).toHaveLength(
     1,
   );
   for (const section of SECTIONS) expect(screen.queryByText(section)).toBeNull();

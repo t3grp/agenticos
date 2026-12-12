@@ -150,7 +150,7 @@ describe("spokenArgs", () => {
 
 it("names a platform operation and its nested task before opaque IDs", () => {
   expect(serviceAction("agenticos_create_task", false)).toEqual({
-    service: "AgenticOS",
+    service: "T3OS",
     action: "Create task",
   });
   expect(

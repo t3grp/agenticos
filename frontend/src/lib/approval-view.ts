@@ -76,7 +76,7 @@ export function quotedPrice(
 export function serviceAction(toolName: string, known: boolean): ServiceAction {
   if (isPlatformTool(toolName)) {
     return {
-      service: "AgenticOS",
+      service: "T3OS",
       action: sentence(toolName.slice("agenticos_".length).split("_")),
     };
   }

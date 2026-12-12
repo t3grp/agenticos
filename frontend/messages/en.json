@@ -1088,7 +1088,7 @@
     "backendComputerLabel": "Computer",
     "backendComputerDetail": "Use the person’s computer, approved once per agent in the desktop app.",
     "backendComputerConsent": "Each person chooses a folder or Whole computer the first time they message this agent in the desktop app; the choice is remembered for the agent. This setting grants no access and stores no personal path. A hosted chat must use the desktop app for this workspace.",
-    "workflowTablesViaMcp": "Workflows and Tables are tools in the AgenticOS MCP server. Add it under MCP servers and select the tools this agent needs. Existing capability bindings keep their saved grants.",
+    "workflowTablesViaMcp": "Workflows and Tables are tools in the T3OS MCP server. Add it under MCP servers and select the tools this agent needs. Existing capability bindings keep their saved grants.",
     "newKindLabel": "What to create",
     "systemKindLabel": "Kind of system agent",
     "systemKind": {
@@ -1592,11 +1592,11 @@
         "computerUseLocal": "Local computer",
         "skills": {
           "title": "My skills and instructions",
-          "help": "Choose local skill sources for AgenticOS in this chat. Files stay on your computer; loaded skill and instruction text reaches the agent's configured model through your server. Off for new chats. Local coding agents retain their own configuration.",
+          "help": "Choose local skill sources for T3OS in this chat. Files stay on your computer; loaded skill and instruction text reaches the agent's configured model through your server. Off for new chats. Local coding agents retain their own configuration.",
           "count": "{count, plural, one {# skill} other {# skills}}",
           "hidden": "{count, plural, one {# skill is hidden by one of the same name in an earlier folder} other {# skills are hidden by ones of the same name in an earlier folder}}.",
           "on": "This chat can load the enabled local skills and follows your global instructions, then the project's AGENTS.md and CLAUDE.md hierarchy.",
-          "off": "Off: AgenticOS does not load your local skills or instructions."
+          "off": "Off: T3OS does not load your local skills or instructions."
         },
         "coding": {
           "title": "Coding agent",
@@ -1627,7 +1627,7 @@
         "primaryRuntime": "Conversation runtime",
         "nativeClaude": "Claude Agent · this computer",
         "nativeCodex": "Codex · this computer",
-        "primaryRuntimeHelp": "The selected runtime answers using its own CLI login and model settings. AgenticOS tool permissions and approvals apply. Text only; disable model setting overrides, Code Mode, reviewers and platform compaction. Native usage remains unpriced.",
+        "primaryRuntimeHelp": "The selected runtime answers using its own CLI login and model settings. T3OS tool permissions and approvals apply. Text only; disable model setting overrides, Code Mode, reviewers and platform compaction. Native usage remains unpriced.",
         "primaryRuntimeAccess": "Runtime tool access",
         "primaryRuntimeEdit": "Allow changes under the agent’s policies",
         "primaryRuntimeModel": "Native model ID (optional)",
@@ -2820,7 +2820,7 @@
       "savedUnchanged": "The page already has exactly this version",
       "savedBadge": "Saved · v{version}",
       "openApp": "Open",
-      "openInConsole": "Shown in AgenticOS",
+      "openInConsole": "Shown in T3OS",
       "followUpLabel": "A follow-up from the drawing",
       "followUpAsks": "The drawing asks to send this as your message:",
       "followUpSend": "Send",
@@ -3089,7 +3089,7 @@
     },
     "turnLost": "The agent stopped before it answered - the server running it went away.",
     "turnLostAskAgain": "Ask again",
-    "waitingForComputer": "Waiting for your computer. Open the AgenticOS app on it and the run carries on…",
+    "waitingForComputer": "Waiting for your computer. Open the T3OS app on it and the run carries on…",
     "browserShownInPanel": "{host} is open in the browser panel",
     "browserOpenPanel": "Open beside the chat",
     "browserDock": "Back beside the chat",
@@ -4926,7 +4926,7 @@
       "agentAsk": "Help me build my first agent. Ask me what I want it to do.",
       "hints": {
         "profile": "Your role and work, so answers fit you.",
-        "chat": "Ask AgenticOS anything about your work.",
+        "chat": "Ask T3OS anything about your work.",
         "routine": "Let an agent do a task on a schedule.",
         "teammate": "Agents are worth more shared.",
         "connection": "Your mail, calendar or files, with your own account.",
@@ -4983,7 +4983,7 @@
       "help": "Your day at a glance: what your agents did, what is waiting on you and what is left to set up. The tabs switch between your own work, the organization and the deployment."
     },
     "discover": {
-      "title": "Discover AgenticOS",
+      "title": "Discover T3OS",
       "subtitle": "Use your own models, bring your tools and turn a chat into useful work.",
       "previous": "Previous tips",
       "next": "More tips",
@@ -5002,7 +5002,7 @@
         },
         "mcp": {
           "title": "Use it from Claude Code or Cursor",
-          "body": "AgenticOS is an MCP server too: connect Claude Code, Codex or Cursor and build agents, run them and read results without leaving them.",
+          "body": "T3OS is an MCP server too: connect Claude Code, Codex or Cursor and build agents, run them and read results without leaving them.",
           "cta": "Connect an app"
         },
         "subagents": {
@@ -5078,7 +5078,7 @@
       "openGroup": "Open the group",
       "widen": "Show the last 90 days"
     },
-    "appSession": "AgenticOS for {platform} {version}",
+    "appSession": "T3OS for {platform} {version}",
     "pushOn": "Push",
     "pushOnHint": "This device receives push notifications",
     "finishSetup": {
@@ -5492,7 +5492,7 @@
     "whoseAccountEachParse": "Whose account each parse is billed to.",
     "checkingEndpointModels": "Asking this endpoint which embedding models it serves…",
     "endpointModelsUnconfirmed": "This endpoint could not be asked which models it serves, so every OpenRouter model is listed. A model it does not serve will fail on the first upload.",
-    "endpointServesNoModel": "This endpoint serves none of the embedding models AgenticOS offers. Leave the endpoint empty, or choose another provider.",
+    "endpointServesNoModel": "This endpoint serves none of the embedding models T3OS offers. Leave the endpoint empty, or choose another provider.",
     "endpointLacksCollectionModel": "This endpoint does not serve {model}, the model this collection's vectors were made with. Leave the endpoint empty, or choose one that serves it.",
     "connectionActive": "Active",
     "serviceConnectionsHint": "Endpoints registered once and chosen per collection: an Ollama that embeds, an OpenAI-compatible gateway with its Vault key, an OCR sidecar for LiteParse.",
@@ -5775,8 +5775,8 @@
     },
     "staleRead": "Part of this page stopped updating and may be out of date. {reason}",
     "install": {
-      "offer": "Install AgenticOS as an app: its own window, notifications and a home-screen icon.",
-      "iosHint": "To install AgenticOS, tap Share, then Add to Home Screen.",
+      "offer": "Install T3OS as an app: its own window, notifications and a home-screen icon.",
+      "iosHint": "To install T3OS, tap Share, then Add to Home Screen.",
       "install": "Install",
       "dismiss": "Don't show again"
     },
@@ -5784,7 +5784,7 @@
     "sessionUnavailableHint": "The server is temporarily unavailable. Your saved session has been kept. Try again when the connection returns.",
     "retrySession": "Try again",
     "desktopInstall": {
-      "title": "AgenticOS on your desktop",
+      "title": "T3OS on your desktop",
       "description": "Quick Ask, voice and your local tools, one shortcut away.",
       "download": "Get the desktop app",
       "dismiss": "Remind me in 14 days"
@@ -6237,7 +6237,7 @@
     "consoleVersion": "Console version {version}",
     "updateAvailable": "Version {version} is available",
     "updateTitle": "Update available",
-    "updateDescription": "You are using {current}. AgenticOS {latest} is available.",
+    "updateDescription": "You are using {current}. T3OS {latest} is available.",
     "viewRelease": "View release",
     "whatsNewTitle": "What’s new in {version}",
     "whatsNewDescription": "Recent changes in the version you are using.",
@@ -6863,7 +6863,7 @@
         "body": "API keys and other credentials live here, encrypted at rest. Agents use them to reach the tools they need, and nobody sees a stored secret again."
       },
       "welcome": {
-        "title": "Welcome to AgenticOS",
+        "title": "Welcome to T3OS",
         "body": "This is where your team builds, runs and governs its AI agents. We'll step through each section and point out what's worth noticing - about a minute, and you can close it whenever you like."
       },
       "workspaces-browser": {
@@ -7264,8 +7264,8 @@
         "body": "Rules that tell people when this log crosses a threshold: how many matching lines, in how long, and who hears. Anyone who can edit the workflow adds, changes or deletes them."
       },
       "org-public-attribution": {
-        "title": "AgenticOS on shared pages",
-        "body": "Show a small floating AgenticOS badge with a GitHub link on public apps, dashboards and reports, and below shared conversations."
+        "title": "T3OS on shared pages",
+        "body": "Show a small floating T3OS badge with a GitHub link on public apps, dashboards and reports, and below shared conversations."
       },
       "org-public-live-data": {
         "title": "Live data on public pages",
@@ -7397,7 +7397,7 @@
       },
       "org-proactivity-model": {
         "title": "Choose the proactivity model",
-        "body": "Choose a provider, model and vault key, then add the model profile. Creating a profile stores it immediately; Save applies it to nightly suggestions and MCP watches. These checks use this model independently of the AgenticOS starter shown in Activity."
+        "body": "Choose a provider, model and vault key, then add the model profile. Creating a profile stores it immediately; Save applies it to nightly suggestions and MCP watches. These checks use this model independently of the T3OS starter shown in Activity."
       },
       "org-proactivity": {
         "title": "Proactivity",
@@ -9199,7 +9199,7 @@
       "tagsHint": "Anything narrower you want to search by later.",
       "labelCount": "{used} of {max}",
       "evals": "Evals",
-      "thisPlatformMcp": "AgenticOS (this platform)",
+      "thisPlatformMcp": "T3OS (this platform)",
       "testPanelOpen": "Test",
       "testPanelShortcut": "Test beside the Builder (T)",
       "firstPublishNext": "It is live in chat and over the API. Next, choose where else people reach it - a website widget, a hosted page, Slack or Telegram.",
@@ -9383,10 +9383,10 @@
       "stepDisplayHint": "A timeline lists each step as it happens; a plan groups them under the question.",
       "stepDisplayTimeline": "A timeline",
       "stepDisplayPlan": "A plan",
-      "slackTransport": "How Slack reaches AgenticOS",
+      "slackTransport": "How Slack reaches T3OS",
       "slackCallsUs": "Slack calls this deployment",
       "slackCallsUsHint": "Slack sends each message to this deployment's public address. Needs the signing secret.",
-      "weConnectToSlack": "AgenticOS connects to Slack",
+      "weConnectToSlack": "T3OS connects to Slack",
       "weConnectToSlackHint": "This deployment opens the connection itself (Socket Mode), so it needs no public address - for a deployment behind a firewall. Needs the app-level token.",
       "mattermostCommandWhy": "To ask with /agent, create a slash command in Mattermost (Integrations - Slash Commands) with the trigger word agent and this request URL, then paste the token Mattermost shows below.",
       "mattermostCommandUrlCopy": "Copy URL",
@@ -9416,7 +9416,7 @@
       "imessageServerUrlHint": "The company Mac’s BlueBubbles HTTP endpoint. Sign in to Messages on that Mac and enable its REST API. Use the server password as the bot token; after saving, register the webhook. Private API is optional for reactions.",
       "botTokenHintImessage": "The BlueBubbles server password. It is stored in the vault; do not put it in the server URL.",
       "imessageRegisterWebhook": "Register iMessage webhook",
-      "imessageWebhookHint": "Save any endpoint or password changes first. This registers an authenticated callback on the saved BlueBubbles server. For an AgenticOS address on a private network, its BlueBubbles administrator must allow API webhooks to reach local addresses.",
+      "imessageWebhookHint": "Save any endpoint or password changes first. This registers an authenticated callback on the saved BlueBubbles server. For an T3OS address on a private network, its BlueBubbles administrator must allow API webhooks to reach local addresses.",
       "imessageWebhookRegistered": "iMessage webhook registered",
       "imessageReactionHint": "Optional. iMessage tapbacks require BlueBubbles Private API; leave this off when using AppleScript only.",
       "botTokenHintDiscord": "The token under Bot in the Discord Developer Portal. Switch on Message Content Intent and switch off Public Bot there, then invite the bot with the bot and applications.commands scopes.",
@@ -10272,7 +10272,7 @@
       "tabRunning": "Running",
       "deleteFailed": "Could not delete the connection",
       "strandedTitle": "{count, plural, one {A sandbox is} other {# sandboxes are}} still on the provider",
-      "strandedBody": "AgenticOS could not remove {count, plural, one {a sandbox} other {# sandboxes}} from the provider behind {name}, and the provider may still be billing for {count, plural, one {it} other {them}}. Delete {count, plural, one {it} other {them}} in the provider's console first, then confirm here to forget {count, plural, one {it} other {them}} and delete the connection.",
+      "strandedBody": "T3OS could not remove {count, plural, one {a sandbox} other {# sandboxes}} from the provider behind {name}, and the provider may still be billing for {count, plural, one {it} other {them}}. Delete {count, plural, one {it} other {them}} in the provider's console first, then confirm here to forget {count, plural, one {it} other {them}} and delete the connection.",
       "strandedConfirm": "I deleted them, delete the connection"
     },
     "settings": {
@@ -10331,7 +10331,7 @@
         "linkedUnavailable": "WhatsApp remains linked, but this feature is disabled. A paused connection may still handle or send a message before it stops.",
         "unlinkPending": "Unlink is pending. A paused connection may still handle or send a message before it stops. Remove this device in WhatsApp's Linked devices and retry cleanup if needed.",
         "unlinkFailed": "WhatsApp logout could not be confirmed. Remove this device in WhatsApp's Linked devices.",
-        "localErasedNoProof": "Local data was erased after your confirmation. AgenticOS could not verify logout on WhatsApp.",
+        "localErasedNoProof": "Local data was erased after your confirmation. T3OS could not verify logout on WhatsApp.",
         "consentTitle": "Before you connect",
         "warningTerms": "Using this unofficial connection may violate WhatsApp's terms and can lead to your number being restricted or banned.",
         "acceptTerms": "I understand the terms and number-ban risk.",
@@ -10361,14 +10361,14 @@
         "cleanupFailedPairing": "Clean up failed pairing",
         "unlinkButton": "Unlink WhatsApp",
         "unlinkConfirmTitle": "Unlink WhatsApp?",
-        "unlinkConfirmBody": "AgenticOS will attempt to log out this device, but cannot confirm the logout. A paused connection may still handle or send a message before it stops. In WhatsApp, open Linked devices and remove this device.",
+        "unlinkConfirmBody": "T3OS will attempt to log out this device, but cannot confirm the logout. A paused connection may still handle or send a message before it stops. In WhatsApp, open Linked devices and remove this device.",
         "unlinkConfirm": "Unlink account",
         "unlinkFailedAction": "Could not request unlink. Try again.",
         "retryUnlink": "Retry unlink",
         "manualRemovalInstructions": "In WhatsApp, open Settings (or Menu) → Linked devices, find this device, and choose Log out. Return here after removing it.",
         "manualRemovalButton": "I removed it; erase local data",
         "eraseConfirmTitle": "Erase local WhatsApp data?",
-        "eraseConfirmBody": "This erases the sealed local retry data. Continue only after you manually logged out this device in WhatsApp. By continuing, you confirm that you removed it. AgenticOS cannot verify the remote logout.",
+        "eraseConfirmBody": "This erases the sealed local retry data. Continue only after you manually logged out this device in WhatsApp. By continuing, you confirm that you removed it. T3OS cannot verify the remote logout.",
         "eraseLocalData": "Erase local data",
         "eraseFailedAction": "Could not erase local data. Try again after confirming device removal.",
         "cancel": "Cancel",
@@ -10479,7 +10479,7 @@
         "noTimeZone": "Not set"
       },
       "prefSuggestion": "Suggestions for you",
-      "prefSuggestionTrigger": "AgenticOS noticed something worth setting up - a request you keep repeating, a role pack, your profile. At most once a day, to you.",
+      "prefSuggestionTrigger": "T3OS noticed something worth setting up - a request you keep repeating, a role pack, your profile. At most once a day, to you.",
       "prefCapabilityRequested": "A capability asked for",
       "prefCapabilityRequestedTrigger": "Somebody asked for a capability one of your agents lacks. Sent to the agent's owner, once per person and capability.",
       "prefFinding": "Findings from your watches",
@@ -10488,9 +10488,9 @@
       "push": {
         "title": "Push notifications in this browser",
         "state": {
-          "unsupported": "This browser cannot receive push notifications. On an iPhone, add AgenticOS to the Home Screen first and open it from there.",
-          "blocked": "This browser blocks notifications from AgenticOS. Allow them in the site settings, then come back here.",
-          "off": "Get notified here when an agent needs you, even with AgenticOS closed. Which events reach you is set below.",
+          "unsupported": "This browser cannot receive push notifications. On an iPhone, add T3OS to the Home Screen first and open it from there.",
+          "blocked": "This browser blocks notifications from T3OS. Allow them in the site settings, then come back here.",
+          "off": "Get notified here when an agent needs you, even with T3OS closed. Which events reach you is set below.",
           "on": "On in this browser. Which events reach you is set below, under Push."
         },
         "turnOn": "Turn on",
@@ -10501,19 +10501,19 @@
         "failed": "Push could not be changed in this browser.",
         "phone": {
           "title": "Notifications while the app is closed",
-          "noDistributor": "AgenticOS delivers these through ntfy, without Google's servers. Install ntfy from the Play Store or F-Droid, open it once, then come back here.",
-          "off": "Get notified when an agent needs you, even with AgenticOS closed. They come through {distributor}.",
+          "noDistributor": "T3OS delivers these through ntfy, without Google's servers. Install ntfy from the Play Store or F-Droid, open it once, then come back here.",
+          "off": "Get notified when an agent needs you, even with T3OS closed. They come through {distributor}.",
           "failed": "{distributor} did not take the registration. Open it, check it can reach its server, and try again.",
           "on": "On, through {distributor}. Which events reach you is set below, under Push.",
           "turnOff": "Turn off on this phone",
           "notRegistered": "ntfy did not hand over an address. Open it and try again.",
-          "denied": "Notifications are disabled in Android settings. Allow them for AgenticOS, then check again."
+          "denied": "Notifications are disabled in Android settings. Allow them for T3OS, then check again."
         },
         "iphone": {
           "title": "Notifications while the app is closed",
           "notConfigured": "Your organization has not set up iPhone notifications yet. An administrator adds the company's APNs key under Admin, Settings.",
-          "denied": "Notifications are off for AgenticOS on this iPhone. Turn them on in Settings, Notifications, AgenticOS, then come back here.",
-          "off": "Get notified when an agent needs you, even with AgenticOS closed.",
+          "denied": "Notifications are off for T3OS on this iPhone. Turn them on in Settings, Notifications, T3OS, then come back here.",
+          "off": "Get notified when an agent needs you, even with T3OS closed.",
           "on": "On for this iPhone. Which events reach you is set below, under Push.",
           "turnOff": "Turn off on this iPhone"
         }
@@ -10545,7 +10545,7 @@
       "notificationSearchHint": "Try an event name or a word from its description.",
       "notificationClearSearch": "Clear search",
       "notificationEventCount": "{count, plural, =1 {1 event} other {# events}}",
-      "mobileAccountHint": "Use AgenticOS on your phone with the same account.",
+      "mobileAccountHint": "Use T3OS on your phone with the same account.",
       "openMobileApp": "Set up mobile app",
       "help": "Settings that belong to you alone: your profile and sign-in, subscriptions, memory, notifications, API keys and how the console and apps behave for you. Nobody else in the organization sees them.",
       "prefRoomMention": "Room mentions",
@@ -11100,7 +11100,7 @@
       "latestInstalled": "No newer stable release reported.",
       "refresh": "Refresh update status",
       "changelog": "Read release notes",
-      "requirements": "Requires the local host updater, Docker Compose, a clean production checkout and local file storage. Infrastructure/image changes outside AgenticOS require your deployment pipeline.",
+      "requirements": "Requires the local host updater, Docker Compose, a clean production checkout and local file storage. Infrastructure/image changes outside T3OS require your deployment pipeline.",
       "downtime": "Allow at least five minutes of maintenance; migration duration depends on the database. Preparation leaves the current version running.",
       "reconnecting": "The API may be restarting. The host updater continues independently; reconnecting…",
       "statusUnavailable": "Cannot read update status. Retry before starting another operation.",
@@ -11396,7 +11396,7 @@
       "network": "Network",
       "notKept": "Removed",
       "perOrganization": "Sandboxes per organization",
-      "readFromServiceItself": "Read from the selected sandbox host and changeable only there, in its operator configuration. This may be another server. There is deliberately no endpoint to write these settings from AgenticOS.",
+      "readFromServiceItself": "Read from the selected sandbox host and changeable only there, in its operator configuration. This may be another server. There is deliberately no endpoint to write these settings from T3OS.",
       "runtimesHeading": "Runtimes an agent may ask for",
       "sandboxdIdleTimeout": "SANDBOXD_IDLE_TIMEOUT",
       "sandboxdMaxSessionsPer": "SANDBOXD_MAX_SESSIONS_PER_TENANT",
@@ -12248,9 +12248,9 @@
         "catalogUnavailable": "Speech models could not be loaded. Try again before changing the provider."
       }
     },
-    "publicAttribution": "AgenticOS on shared pages",
-    "publicAttributionDescription": "Show a small floating AgenticOS badge with a GitHub link on public apps, dashboards and reports, and below shared conversations.",
-    "publicAttributionHint": "Enabled by default. Turn it off to hide AgenticOS branding on this organization's public links.",
+    "publicAttribution": "T3OS on shared pages",
+    "publicAttributionDescription": "Show a small floating T3OS badge with a GitHub link on public apps, dashboards and reports, and below shared conversations.",
+    "publicAttributionHint": "Enabled by default. Turn it off to hide T3OS branding on this organization's public links.",
     "publicAttributionSaved": "Shared-page branding saved",
     "publicAttributionFailed": "Could not update shared-page branding",
     "publicLiveData": "Public pages with live data",
@@ -12331,7 +12331,7 @@
           "what": "Reads a finished chat once and records the durable facts, preferences and decisions in it, in the conversation's own scope. Nothing runs while it is off or has no model."
         }
       },
-      "starterAgentMissing": "This role does nothing right now: the AgenticOS starter agent it is recorded under is missing, unpublished or renamed. Publish it again under the agenticos handle."
+      "starterAgentMissing": "This role does nothing right now: the T3OS starter agent it is recorded under is missing, unpublished or renamed. Publish it again under the agenticos handle."
     },
     "agentsPerChat": "Agents in one chat",
     "agentsPerChatDescription": "How many agents people can bring into one chat with @, counting the one it started with. Each answers as itself and reads what the others said.",
@@ -13310,7 +13310,7 @@
       "dropHere": "Drop it here and I'll start a chat with it."
     },
     "settings": {
-      "onlyInApp": "These settings belong to the AgenticOS desktop app.",
+      "onlyInApp": "These settings belong to the T3OS desktop app.",
       "onlyInAppHint": "Open the console in the desktop app to configure blobby, the window and the global shortcuts.",
       "aboutTheApp": "About the desktop app",
       "unreadable": "The desktop app did not say what its settings are. Restart it, or update it if it is older than this console.",
@@ -13350,7 +13350,7 @@
         "description": "The style and theme of the console are under Profile, Appearance.",
         "launch_at_login": {
           "label": "Open at login",
-          "hint": "Start AgenticOS when you sign in to this computer."
+          "hint": "Start T3OS when you sign in to this computer."
         },
         "keep_running": {
           "label": "Keep running when the window is closed",
@@ -13366,8 +13366,8 @@
         "title": "Global shortcuts",
         "description": "Click a field, then hold the modifiers and press a key. Escape cancels; a combination needs at least one modifier.",
         "open_console": {
-          "label": "Open AgenticOS",
-          "hint": "Bring the main AgenticOS window to the front."
+          "label": "Open T3OS",
+          "hint": "Bring the main T3OS window to the front."
         },
         "quick_ask": {
           "label": "Quick ask",
@@ -13438,8 +13438,8 @@
       },
       "agents": {
         "title": "Coding agents on this computer",
-        "description": "Claude Code and Codex installed here. Sign-in belongs to each agent: AgenticOS opens its own command in Terminal and never reads or copies its credentials.",
-        "installHint": "AgenticOS can prepare {name} for you. No developer tools are needed.",
+        "description": "Claude Code and Codex installed here. Sign-in belongs to each agent: T3OS opens its own command in Terminal and never reads or copies its credentials.",
+        "installHint": "T3OS can prepare {name} for you. No developer tools are needed.",
         "notInstalled": "Not installed",
         "signedIn": "Signed in",
         "signedOut": "Signed out",
@@ -13448,7 +13448,7 @@
         "signInNamed": "Sign in to {name}",
         "signOut": "Sign out",
         "signOutNamed": "Sign out of {name}",
-        "terminalNote": "A browser window opens for sign-in. AgenticOS never reads or stores your coding agent credentials.",
+        "terminalNote": "A browser window opens for sign-in. T3OS never reads or stores your coding agent credentials.",
         "prepare": "Set up",
         "prepareNamed": "Set up {name}",
         "preparing": "Preparing…",
@@ -13456,7 +13456,7 @@
       },
       "externalAgents": {
         "title": "External ACP agents",
-        "description": "Register an installed ACP program for tasks on this computer. It uses its own login and model, can change files and run commands, and may incur charges outside AgenticOS.",
+        "description": "Register an installed ACP program for tasks on this computer. It uses its own login and model, can change files and run commands, and may incur charges outside T3OS.",
         "id": "Agent ID",
         "name": "Display name",
         "program": "Absolute executable path",
@@ -13470,11 +13470,11 @@
         "custom": "Custom ACP program",
         "antigravityHelp": "Use the absolute agy path and the acp argument. Google personal sign-in is enforced; Gemini API keys inherited from the app environment are removed. Run agy acp --login first. In the Builder, use this ID in External ACP agent; inspect_acp_agent reads this account’s model choices. This is delegated execution. Real-account eligibility and plan limits still need verification.",
         "antigravityApi": "Antigravity · Gemini API key",
-        "antigravityKeyHelp": "Use the absolute agy path and the acp argument. A run uses the Gemini key chosen from the vault, otherwise the GEMINI_API_KEY inherited by Desktop, with the gemini-api-key login; a missing key refuses launch and never falls back to the saved Google sign-in. Gemini API pricing and terms apply, not a Google AI subscription; usage stays unpriced in AgenticOS.",
-        "antigravityRisk": "Google's Additional Terms (section 6) restrict using consumer sign-in through third-party tools, and Google may limit or suspend accounts it considers in breach. Using this template with AgenticOS agents is at your own risk; the Gemini API key template avoids it.",
+        "antigravityKeyHelp": "Use the absolute agy path and the acp argument. A run uses the Gemini key chosen from the vault, otherwise the GEMINI_API_KEY inherited by Desktop, with the gemini-api-key login; a missing key refuses launch and never falls back to the saved Google sign-in. Gemini API pricing and terms apply, not a Google AI subscription; usage stays unpriced in T3OS.",
+        "antigravityRisk": "Google's Additional Terms (section 6) restrict using consumer sign-in through third-party tools, and Google may limit or suspend accounts it considers in breach. Using this template with T3OS agents is at your own risk; the Gemini API key template avoids it.",
         "antigravityRiskAccept": "I understand that my Google account may be limited or suspended, and I accept this risk.",
-        "opencodeHelp": "Register the installed opencode executable with acp. Connect providers using opencode auth login or /connect in its TUI. inspect_acp_agent reads the current model snapshot, including delayed updates. Configure custom endpoints in OpenCode itself; AgenticOS does not copy vault keys or overwrite its files. Models may use free access, a subscription or an API balance.",
-        "opencodeGoHelp": "Coding tasks only. Connect the Go key specifically as opencode-go in OpenCode, then select an exact opencode-go/model ID from inspect_acp_agent. Other primary-model namespaces are refused. Go Extra Usage may spend Console credits, and OpenCode auxiliary-model settings can incur other charges. Check those settings separately; runtime usage is unpriced in AgenticOS.",
+        "opencodeHelp": "Register the installed opencode executable with acp. Connect providers using opencode auth login or /connect in its TUI. inspect_acp_agent reads the current model snapshot, including delayed updates. Configure custom endpoints in OpenCode itself; T3OS does not copy vault keys or overwrite its files. Models may use free access, a subscription or an API balance.",
+        "opencodeGoHelp": "Coding tasks only. Connect the Go key specifically as opencode-go in OpenCode, then select an exact opencode-go/model ID from inspect_acp_agent. Other primary-model namespaces are refused. Go Extra Usage may spend Console credits, and OpenCode auxiliary-model settings can incur other charges. Check those settings separately; runtime usage is unpriced in T3OS.",
         "cursorHelp": "Install Cursor CLI, run agent login and check agent status first. Choose the absolute agent executable path. This template uses the CLI account and removes inherited CURSOR_API_KEY and CURSOR_AUTH_TOKEN overrides; it supports no API-key registration. Models and charges depend on your Cursor account. Human questions and plan approvals stop the task for review in the CLI. Register again after changing accounts.",
         "clineApi": "Cline API key",
         "clineHelp": "Install an ACP-capable Cline CLI and choose its absolute path. For the account template, complete cline auth first; inherited keys are removed. The API-key template requires CLINE_API_KEY in the Desktop process environment and refuses a missing key without using saved login. Both fix the provider to Cline and launch --acp directly. Credits, free models and charges depend on your account. Register again after changing credentials.",
@@ -13484,7 +13484,7 @@
         "qwenHelp": "Install Qwen Code and use /auth in qwen to choose Qwen Account with Subscription. Select the absolute qwen path. This template explicitly selects qwen-subscription without calling ACP authenticate or importing tokens, and removes inherited OpenAI key, endpoint and model overrides. Keep External model ID empty; choose a subscription model in Qwen. Older CLIs may not support this mode. Access and quotas depend on your account. Register again after changing accounts.",
         "qwenSubscription": "Qwen subscription",
         "museApi": "Muse API key",
-        "hermesHelp": "Select the Python executable in the documented Hermes environment, with no arguments. Desktop owns the foreground ACP host; it never attaches your shared gateway. Each private conversation has a separate Hermes home. The first launch shows native setup instructions for that home. Complete model/provider setup and Nous Portal login there; do not copy another home or token files. Native tools, API/subscription choice and charges remain Hermes-owned and unpriced in AgenticOS.",
+        "hermesHelp": "Select the Python executable in the documented Hermes environment, with no arguments. Desktop owns the foreground ACP host; it never attaches your shared gateway. Each private conversation has a separate Hermes home. The first launch shows native setup instructions for that home. Complete model/provider setup and Nous Portal login there; do not copy another home or token files. Native tools, API/subscription choice and charges remain Hermes-owned and unpriced in T3OS.",
         "museHelp": "Muse requires CLI 1.4.23 and uses the pinned official SDK through an owned MSP host. Run muse to set up the account first. Environment and saved API keys take priority over browser sign-in; credential status reports the actual source. API-key mode requires META_API_KEY in Desktop. Native tools and extensions retain local access; charges are unpriced.",
         "piHelp": "Pi uses native RPC with its own configured accounts, extensions and model. Run pi, sign in and select the provider/model first. Keep External model ID empty. Native tools and extensions have full local access. Supported human dialogs appear in live chat; no platform tools or vault credentials are forwarded. Charges remain unpriced.",
         "devinHelp": "Install Devin CLI, run devin auth login and check devin auth status. Choose its absolute devin path. This template launches the local ACP agent with normal permissions and requires the advertised devin-browser method. Billing and enterprise CLI permission depend on your account. It does not launch --cloud or call the cloud task API. Keep External model ID empty and choose the model in Devin. Register again after changing accounts.",
@@ -13540,7 +13540,7 @@
         "selection": "Selection from {app}",
         "files": "{count, plural, one {# file} other {# files}} from Finder",
         "clipboard": "Clipboard",
-        "allow": "Let AgenticOS read what you select",
+        "allow": "Let T3OS read what you select",
         "attaching": "Attaching the selected files",
         "attachFailed": "The selected files could not be attached, so nothing was asked. Take them off to ask without them."
       },
@@ -13576,13 +13576,13 @@
       "anAgent": "An agent",
       "approve": "Approve",
       "reject": "Reject",
-      "inboxTitle": "AgenticOS",
+      "inboxTitle": "T3OS",
       "questionBody": "Open the conversation to answer the agent."
     },
     "welcome": {
       "skip": "Skip for now",
       "next": "Continue",
-      "open": "Open AgenticOS",
+      "open": "Open T3OS",
       "blobby": {
         "title": "Meet blobby",
         "body": "It sits on your desktop and tells you when an agent needs you. Pick who it is; you can make it one of your agents later."
@@ -13590,7 +13590,7 @@
       "shortcuts": {
         "title": "Shortcuts that work anywhere",
         "body": "They work whichever application is in front.",
-        "open_console": "Open AgenticOS",
+        "open_console": "Open T3OS",
         "quick_ask": "Ask any agent",
         "screenshot_chat": "Screenshot to a new chat",
         "off": "Off",
@@ -13601,13 +13601,13 @@
       "loop": {
         "title": "Stay in the loop",
         "body": "Approval requests arrive as notifications. To answer most of them there, turn on previews in Settings → Desktop app.",
-        "login": "Open AgenticOS at login",
+        "login": "Open T3OS at login",
         "keepRunning": "Keep running when the window is closed",
         "test": "Notifications",
-        "testHint": "Your computer asks once whether AgenticOS may notify you.",
+        "testHint": "Your computer asks once whether T3OS may notify you.",
         "send": "Send a test",
         "sent": "Sent",
-        "testTitle": "AgenticOS",
+        "testTitle": "T3OS",
         "testBody": "This is where your agents will reach you."
       },
       "done": {
@@ -13624,7 +13624,7 @@
       "askAdmin": "Ask an organization admin to configure a model for this organization.",
       "askAgentAdmin": "Ask an organization admin to publish or share an agent you can use.",
       "permissionNote": "These checks capture no screen, audio or clipboard. Permissions are optional and requested only when you click.",
-      "screenCaptureDenied": "macOS has not granted screen access to this running app. If AgenticOS is already enabled in System Settings, quit and reopen this copy of the app, then refresh. A different installed copy can have different permissions.",
+      "screenCaptureDenied": "macOS has not granted screen access to this running app. If T3OS is already enabled in System Settings, quit and reopen this copy of the app, then refresh. A different installed copy can have different permissions.",
       "retryScreenshot": "Try the screenshot again",
       "welcome": "Finish connecting this desktop",
       "welcomeHint": "Enable the desktop features you want to use. You can finish the optional steps later.",
@@ -13677,7 +13677,7 @@
       "unmuteAll": "{count, plural, one {Unmute # conversation} other {Unmute # conversations}}",
       "mute": "Mute notifications for this conversation",
       "unmute": "Unmute this conversation",
-      "privateTitle": "AgenticOS activity",
+      "privateTitle": "T3OS activity",
       "privateApproval": "An agent needs approval. Open the app to review it.",
       "privateQuestion": "An agent needs your answer.",
       "privateFailed": "A task failed. Open the app for details.",
@@ -13690,7 +13690,7 @@
       "agent": "Agent"
     },
     "onlyInApp": {
-      "title": "This opens in the AgenticOS desktop app.",
+      "title": "This opens in the T3OS desktop app.",
       "hint": "Open the desktop app on your computer to use it; a browser has nothing to show here."
     }
   },
@@ -13700,8 +13700,8 @@
     },
     "addPhone": {
       "title": "Add a phone",
-      "description": "Sign the AgenticOS app in as you by scanning a code. The code works once, for a minute.",
-      "step1": "Install AgenticOS on your phone and open it.",
+      "description": "Sign the T3OS app in as you by scanning a code. The code works once, for a minute.",
+      "step1": "Install T3OS on your phone and open it.",
       "step2": "Choose Scan a code, or point the phone's camera here.",
       "step3": "Scan the code and confirm your account on the phone.",
       "show": "Show a code",
@@ -13709,7 +13709,7 @@
       "expiresIn": "{seconds, plural, =1 {Works for 1 more second} other {Works for # more seconds}}",
       "expired": "That code has expired.",
       "failed": "A code could not be made. Try again.",
-      "qrLabel": "A code that signs the AgenticOS app in as you"
+      "qrLabel": "A code that signs the T3OS app in as you"
     },
     "pair": {
       "failed": "This code no longer works",
@@ -13726,9 +13726,9 @@
       "approve": "Approve",
       "reject": "Reject",
       "runTitle": "{agent} is working",
-      "runBody": "Tap to follow it in AgenticOS.",
+      "runBody": "Tap to follow it in T3OS.",
       "questionTitle": "{agent} has a question for you",
-      "questionBody": "Tap to answer it in AgenticOS.",
+      "questionBody": "Tap to answer it in T3OS.",
       "callTitle": "On a call with {agent}",
       "callBody": "Tap to go back to the call.",
       "callAsking": "It is asking you something - tap to answer.",
@@ -13739,7 +13739,7 @@
     },
     "setup": {
       "title": "Finish setting up this phone",
-      "welcome": "Review this connection, even if you already use AgenticOS elsewhere. You can finish optional settings later.",
+      "welcome": "Review this connection, even if you already use T3OS elsewhere. You can finish optional settings later.",
       "hint": "Your account and this phone’s settings on this server.",
       "account": "Signed-in account",
       "agent": "An agent you can use",
@@ -13780,14 +13780,14 @@
     "toDock": "Pin to Dock",
     "toTray": "Pin to tray",
     "unpin": "Unpin",
-    "dockHint": "Right-click the AgenticOS icon in the Dock for a new chat with this agent.",
-    "trayHint": "A new chat with this agent from the AgenticOS tray menu.",
+    "dockHint": "Right-click the T3OS icon in the Dock for a new chat with this agent.",
+    "trayHint": "A new chat with this agent from the T3OS tray menu.",
     "toHomeScreen": "Add to home screen",
     "onHomeScreen": "On your home screen. Tap it for a new chat.",
-    "inLongPress": "Your launcher cannot pin it, so it is in the AgenticOS icon's long-press list.",
+    "inLongPress": "Your launcher cannot pin it, so it is in the T3OS icon's long-press list.",
     "failed": "The agent could not be added to the home screen.",
     "toWidget": "Pin to widget",
-    "inWidget": "Pinned. Add the Pinned agents widget to your home screen; the agent is also in the AgenticOS icon's menu and in Shortcuts."
+    "inWidget": "Pinned. Add the Pinned agents widget to your home screen; the agent is also in the T3OS icon's menu and in Shortcuts."
   },
   "capabilityChoices": {
     "computer_use": {
@@ -13968,7 +13968,7 @@
         "watch_auto_stopped": "Paused automatically after {failures, plural, one {# unsuccessful check} other {# unsuccessful checks}}. Review Activity and resume when ready."
       },
       "capabilityRequested": "{requester} asked for {capability} in {agent}: {reason}",
-      "suggestionsReady": "AgenticOS has {count, plural, one {a new suggestion} other {# new suggestions}} for you.",
+      "suggestionsReady": "T3OS has {count, plural, one {a new suggestion} other {# new suggestions}} for you.",
       "briefing": "Your watches found {count, plural, one {# new thing} other {# new things}}.",
       "ingestionFailed": "“{file}” failed to ingest: {error}",
       "syncCompleted": "Sync of “{collection}” finished: {ingested} ingested, {updated} updated, {skipped} skipped, {removed} removed, {failed} failed.",
@@ -16233,7 +16233,7 @@
     "disconnected": "Application disconnected",
     "couldNotLoad": "Could not load connected applications",
     "emptyTitle": "No connected applications",
-    "emptyWhy": "Add AgenticOS to Claude Code or another MCP client and sign in; it appears here.",
+    "emptyWhy": "Add T3OS to Claude Code or another MCP client and sign in; it appears here.",
     "deploymentAdminTitle": "Administer the entire installation",
     "deploymentAdminHint": "Allows deployment settings and updates beyond the selected organization. Only a deployment admin can grant deployment:admin. Organization presets do not include this scope.",
     "loadFailed": "The sign-in request could not be read."
@@ -16410,7 +16410,7 @@
     "openBuilder": "Open in Agent Builder",
     "suggestions": {
       "title": "Automatic suggestions",
-      "description": "Choose whether AgenticOS prepares automatic suggestions for you. Review suggestions and restore dismissed items in Inbox.",
+      "description": "Choose whether T3OS prepares automatic suggestions for you. Review suggestions and restore dismissed items in Inbox.",
       "forMe": "Nightly suggestions for me",
       "orgOff": "Your organization has nightly suggestions off, so none are made yet.",
       "turnedOn": "Nightly suggestions are on for you",
@@ -17806,7 +17806,7 @@
       },
       "model_id": {
         "title": "External model ID",
-        "description": "Optional exact ID from inspect_acp_agent on this account. Empty keeps the program's own model. This selects a runtime model, not an AgenticOS model profile."
+        "description": "Optional exact ID from inspect_acp_agent on this account. Empty keeps the program's own model. This selects a runtime model, not an T3OS model profile."
       },
       "api_provider": {
         "title": "Vault-key provider",
@@ -17814,7 +17814,7 @@
       },
       "platform_tools": {
         "title": "Forward platform tools",
-        "description": "Allow this native runtime to call the tools already admitted to this AgenticOS run. Platform permissions, budgets, approvals and result screening still apply. Requires the initiating member's private approved computer."
+        "description": "Allow this native runtime to call the tools already admitted to this T3OS run. Platform permissions, budgets, approvals and result screening still apply. Requires the initiating member's private approved computer."
       }
     },
     "run_limits": {
@@ -32101,7 +32101,7 @@
       "title": "Connect your Copilot account",
       "destination": "Use your account for {model} on GitHub.com Copilot.",
       "privacy": "Only your signed-in web chats can use this connection. Remove it in your personal model connections; revoke the OAuth grant separately in GitHub settings.",
-      "approveOwnCode": "Approve only the code shown in this AgenticOS window.",
+      "approveOwnCode": "Approve only the code shown in this T3OS window.",
       "code": "GitHub device code",
       "openGitHub": "Open GitHub device authorization",
       "pending": "Not approved yet. Wait {seconds} seconds before checking again.",
@@ -33248,7 +33248,7 @@
     "organization": "Organization models / API keys",
     "custom": "Advanced / custom endpoint",
     "gateway": "Subscription gateway (custom endpoint)",
-    "subscriptionHint": "Models from this account use AgenticOS instructions and tools in your own chats.",
+    "subscriptionHint": "Models from this account use T3OS instructions and tools in your own chats.",
     "unavailable": "Subscription sign-in is not enabled on this deployment. Ask a deployment admin to enable it.",
     "loading": "Loading your accounts…",
     "connected": "Connected",
@@ -33278,7 +33278,7 @@
   "agentDelegation": {
     "coding_agent": {
       "name": "Claude Code & Codex",
-      "description": "Delegate coding tasks to Claude Code or Codex in a workspace. Your main AgenticOS agent keeps the conversation."
+      "description": "Delegate coding tasks to Claude Code or Codex in a workspace. Your main T3OS agent keeps the conversation."
     },
     "external_acp": {
       "name": "Other installed agents",
@@ -33352,7 +33352,7 @@
     "importCompleteHint": "Your private drafts are ready to review. Nothing was published or run.",
     "importTitle": "Import agent",
     "mappingHint": "Choose what to create, reuse or leave out. Existing resources are never overwritten.",
-    "importDescription": "Upload an AgenticOS ZIP bundle, YAML or JSON configuration, or paste a configuration below.",
+    "importDescription": "Upload an T3OS ZIP bundle, YAML or JSON configuration, or paste a configuration below.",
     "fileTooLarge": "Configuration files must not exceed 4 MiB.",
     "readError": "The file could not be read. Choose it again.",
     "importCounts": "Created: {created} · reused: {reused} · skipped: {skipped}",
