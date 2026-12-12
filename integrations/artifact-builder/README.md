@@ -24,12 +24,16 @@ ARTIFACT_REACT_BUILDER_ENABLED=true
 ARTIFACT_BUILDER_TEMPLATE_DIR=/template
 ```
 
-Only enable the builder where its subprocesses have no network access.
-The builder itself installs and fetches nothing, refuses URL and
-off-allowlist imports before any subprocess starts, scrubs its environment
-(no deployment secrets are inherited), and caps time, CPU, memory and
-output size — but network isolation is a deployment property. Run it as a
-non-root user with a read-only template and a writable temp directory only.
+Each Bun/Tailwind subprocess starts through a trusted Python launcher that
+applies time, CPU, memory and output limits, closes inherited file descriptors,
+and installs a fail-closed seccomp filter denying socket creation, connection,
+send, io_uring and cross-process descriptor syscalls. The API and worker remain
+on their normal networks; this syscall restriction is defense in depth, not a
+network namespace or a complete egress boundary. Keep the builder disabled
+until a dedicated `network_mode: none` builder service is deployed. The builder
+itself installs and fetches nothing, refuses URL and off-allowlist imports
+before any subprocess starts, and scrubs its environment so deployment secrets
+are not inherited.
 
 For local development, `bun install --ignore-scripts` in this directory
 produces the same template; point `ARTIFACT_BUILDER_TEMPLATE_DIR` at it.

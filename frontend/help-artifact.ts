@@ -9,6 +9,7 @@ export async function checkHelpArtifact(): Promise<void> {
     "help/404.html",
     "help/LICENSE",
     "help/NOTICE",
+    "help/assets/lib/mermaid-12.1.0.min.js",
     "help/search/search_index.json",
     ...redirects.map(({ destination }) => destination.slice(1)),
   ]);
