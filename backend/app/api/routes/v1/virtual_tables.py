@@ -504,6 +504,45 @@ async def update_record_body(
     return await service.update_record_body(ctx, table_id, record_id, data)
 
 
+@router.post(
+    "/{table_id}/records/{record_id}/body/media",
+    status_code=201,
+    response_model=TableImageRead,
+    responses={
+        **_STORING_REFUSALS,
+        400: {"model": ErrorEnvelope, "description": "Unsupported or oversized image"},
+    },
+    dependencies=[Depends(limit_table_write)],
+)
+async def upload_record_body_image(
+    table_id: UUID, record_id: UUID, file: UploadFile, ctx: Auth, service: VirtualTableSvc
+) -> Any:
+    """Paste an image into one record's page, under the record's authority."""
+    try:
+        data = await file.read(MAX_IMAGE_BYTES + 1)
+    finally:
+        await file.close()
+    media = await service.upload_body_image(ctx, table_id, record_id, data)
+    return TableImageRead(
+        id=media.id,
+        url=media_url(organization_id=ctx.organization_id, table_id=table_id, media_id=media.id),
+    )
+
+
+@router.delete(
+    "/{table_id}/records/{record_id}/body/media/{media_id}",
+    response_model=None,
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=_WRITE_REFUSALS,
+    dependencies=[Depends(limit_table_write)],
+)
+async def discard_record_body_image(
+    table_id: UUID, record_id: UUID, media_id: UUID, ctx: Auth, service: VirtualTableSvc
+) -> Any:
+    """Discard an abandoned page upload; referenced images are retained."""
+    await service.discard_body_image(ctx, table_id, record_id, media_id)
+
+
 @router.get(
     "/{table_id}/records/{record_id}/backlinks", response_model=RecordList, responses=_REFUSALS
 )

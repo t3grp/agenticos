@@ -1526,6 +1526,29 @@ async def get_media(
     )
 
 
+async def media_referencing_records(
+    db: AsyncSession, *, organization_id: UUID, table_id: UUID, media_id: UUID
+) -> list[tuple[UUID, dict[str, Any]]]:
+    """Records whose cells or page body name this image, with their values.
+
+    The caller decides visibility per record; values ride along so the row
+    policy can be evaluated without a second read. A UUID substring match is
+    conservative, as in `delete_unused_media`.
+    """
+    needle = f"%{media_id}%"
+    rows = await db.execute(
+        select(VirtualTableRecord.id, VirtualTableRecord.values).where(
+            VirtualTableRecord.organization_id == organization_id,
+            VirtualTableRecord.table_id == table_id,
+            or_(
+                cast(VirtualTableRecord.values, Text).ilike(needle),
+                VirtualTableRecord.body_markdown.ilike(needle),
+            ),
+        )
+    )
+    return [(row.id, row.values) for row in rows]
+
+
 async def delete_unused_media(
     db: AsyncSession, *, organization_id: UUID, table_id: UUID, media_id: UUID
 ) -> None:
@@ -1540,7 +1563,10 @@ async def delete_unused_media(
         .where(
             VirtualTableRecord.organization_id == organization_id,
             VirtualTableRecord.table_id == table_id,
-            cast(VirtualTableRecord.values, Text).ilike(needle),
+            or_(
+                cast(VirtualTableRecord.values, Text).ilike(needle),
+                VirtualTableRecord.body_markdown.ilike(needle),
+            ),
         )
         .exists()
     )

@@ -204,5 +204,22 @@ export function discardTableImage(tableId: string, mediaId: string): Promise<voi
   return apiClient.delete(`/tables/${tableId}/media/${mediaId}`);
 }
 
+/** A page image uploads under the record's authority, not table edit. */
+export function uploadRecordBodyImage(
+  tableId: string,
+  recordId: string,
+  file: File,
+): Promise<{ id: string; url: string }> {
+  return apiClient.upload(`/tables/${tableId}/records/${recordId}/body/media`, file);
+}
+
+export function discardRecordBodyImage(
+  tableId: string,
+  recordId: string,
+  mediaId: string,
+): Promise<void> {
+  return apiClient.delete(`/tables/${tableId}/records/${recordId}/body/media/${mediaId}`);
+}
+
 export const getTableAssignees = (tableId: string) =>
   apiClient.get<RecordSource[] | null>(`/tables/${tableId}/assignee-options`);

@@ -1,0 +1,62 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { RecordBodySection } from "./record-body-section";
+import { getRecordBody, updateRecordBody } from "@/lib/tables-api";
+import { ApiError } from "@/lib/api-error";
+
+vi.mock("@/lib/tables-api", () => ({
+  getRecordBody: vi.fn(),
+  updateRecordBody: vi.fn(),
+  uploadRecordBodyImage: vi.fn(),
+  discardRecordBodyImage: vi.fn().mockResolvedValue(undefined),
+}));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.mocked(getRecordBody).mockResolvedValue({
+    record_id: "record",
+    body_markdown: "old",
+    body_revision: 2,
+    access: "write",
+  });
+  vi.mocked(updateRecordBody).mockImplementation(async (_table, _record, data) => ({
+    record_id: "record",
+    body_markdown: data.body_markdown,
+    body_revision: data.expected_revision + 1,
+    access: "write",
+  }));
+});
+afterEach(() => vi.useRealTimers());
+
+it("autosaves debounced against the body revision and reports saved", async () => {
+  render(<RecordBodySection tableId="table" recordId="record" canEdit />);
+  await act(async () => {});
+  const input = screen.getByRole("textbox", { name: "Page" });
+  fireEvent.change(input, { target: { value: "new" } });
+  expect(screen.getByRole("status")).toHaveTextContent("Unsaved changes");
+  expect(updateRecordBody).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTime(800));
+  expect(updateRecordBody).toHaveBeenCalledWith("table", "record", {
+    body_markdown: "new",
+    expected_revision: 2,
+  });
+  expect(screen.getByRole("status")).toHaveTextContent("Saved");
+});
+
+it("pauses autosave on conflict and keeps the local text", async () => {
+  vi.mocked(updateRecordBody).mockRejectedValue(
+    new ApiError(409, "stale", {
+      error: { code: "REVISION_CONFLICT", message: "stale", details: null },
+    }),
+  );
+  render(<RecordBodySection tableId="table" recordId="record" canEdit />);
+  await act(async () => {});
+  const input = screen.getByRole("textbox", { name: "Page" });
+  fireEvent.change(input, { target: { value: "mine" } });
+  await act(async () => vi.advanceTimersByTime(800));
+  expect(screen.getByText(/Someone else changed this page/)).toBeVisible();
+  expect(input).toHaveValue("mine");
+  fireEvent.change(input, { target: { value: "mine, edited" } });
+  await act(async () => vi.advanceTimersByTime(1600));
+  expect(updateRecordBody).toHaveBeenCalledOnce();
+});

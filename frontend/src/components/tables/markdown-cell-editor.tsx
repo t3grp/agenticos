@@ -28,6 +28,8 @@ export function MarkdownCellEditor({
   disabled,
   invalid,
   describedBy,
+  uploadImage,
+  discardImage,
 }: {
   tableId?: string;
   columnId?: string;
@@ -43,6 +45,8 @@ export function MarkdownCellEditor({
   disabled?: boolean;
   invalid?: boolean;
   describedBy?: string;
+  uploadImage?: (file: File) => Promise<{ id: string; url: string }>;
+  discardImage?: (mediaId: string) => Promise<void>;
 }) {
   const t = useTranslations("tables.markdown");
   const [preview, setPreview] = useState(
@@ -176,6 +180,8 @@ export function MarkdownCellEditor({
         ) : (
           <MarkdownInput
             tableId={tableId}
+            uploadImage={uploadImage}
+            discardImage={discardImage}
             id={id}
             aria-label={label}
             aria-invalid={invalid}
