@@ -1,16 +1,18 @@
-"""The signed-in person's detected meetings (#457).
+"""The signed-in person's detected meetings and uploaded recordings (#457).
 
 Under `/me`, like watches: a meeting is read from one person's own calendar
-and is theirs alone, so there is no view of anybody else's. Detection only -
-nothing here joins or records.
+and is theirs alone, so there is no view of anybody else's. A recording is a
+file the person made and uploads themselves, with their consent attestation;
+nothing here joins or records a meeting.
 """
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 
-from app.api.deps import Auth, MeetingSvc, key_needs
+from app.api.deps import Auth, MeetingRecordingSvc, MeetingSvc, key_needs
 from app.api.public_api import PUBLIC
 from app.core.permissions import Perm
 from app.schemas.meeting import (
@@ -19,6 +21,11 @@ from app.schemas.meeting import (
     MeetingSettingsRead,
     MeetingSyncResult,
     MeetingSyncUpdate,
+    RecordingDetail,
+    RecordingList,
+    RecordingRead,
+    RecordingSettingsRead,
+    RecordingSettingsUpdate,
 )
 
 router = APIRouter(dependencies=[PUBLIC, Depends(key_needs(Perm.AGENTS_RUN))])
@@ -49,3 +56,78 @@ async def set_meeting_sync(
 async def sync_my_meetings(service: MeetingSvc, ctx: Auth) -> Any:
     """Sync the caller's opted-in calendars now."""
     return await service.sync_mine(ctx)
+
+
+@router.get("/recording-settings", response_model=RecordingSettingsRead)
+async def recording_settings(service: MeetingRecordingSvc, ctx: Auth) -> Any:
+    """Where minutes land, how long audio is kept, and whether transcription is set up."""
+    return await service.settings(ctx)
+
+
+@router.put("/recording-settings", response_model=RecordingSettingsRead)
+async def update_recording_settings(
+    data: RecordingSettingsUpdate, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """Set the Minutes table, its column mapping and audio retention (Owner/Admin)."""
+    return await service.update_settings(ctx, data)
+
+
+@router.post(
+    "/recordings", response_model=RecordingRead, status_code=status.HTTP_202_ACCEPTED
+)
+async def upload_recording(
+    service: MeetingRecordingSvc,
+    ctx: Auth,
+    file: UploadFile = File(...),
+    consent_attested: bool = Form(False),
+    title: str = Form(""),
+    meeting_id: UUID | None = Form(None),
+    meeting_at: datetime | None = Form(None),
+) -> Any:
+    """Upload a recording the caller made, attesting participants consented.
+
+    Answers 202 with the recording queued for transcription; poll the list
+    for its status. Refused without the attestation, when meetings are off,
+    or when the organization has no speech-to-text pair with a usable key.
+    """
+    return await service.upload(
+        ctx,
+        filename=file.filename or "recording",
+        content_type=file.content_type,
+        source=file.file,
+        consent_attested=consent_attested,
+        title=title,
+        meeting_id=meeting_id,
+        meeting_at=meeting_at,
+    )
+
+
+@router.get("/recordings", response_model=RecordingList)
+async def list_recordings(service: MeetingRecordingSvc, ctx: Auth) -> Any:
+    """The caller's recordings, newest first, with their processing status."""
+    items = await service.list_mine(ctx)
+    return RecordingList(items=items, total=len(items))
+
+
+@router.get("/recordings/{recording_id}", response_model=RecordingDetail)
+async def get_recording(
+    recording_id: UUID, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """One of the caller's recordings, with its transcript and minutes."""
+    return await service.get_mine(ctx, recording_id)
+
+
+@router.post("/recordings/{recording_id}/retry", response_model=RecordingRead)
+async def retry_recording(
+    recording_id: UUID, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """Queue the stage that failed, without redoing the stages that held."""
+    return await service.retry(ctx, recording_id)
+
+
+@router.delete("/recordings/{recording_id}", response_model=RecordingRead)
+async def delete_recording_audio(
+    recording_id: UUID, service: MeetingRecordingSvc, ctx: Auth
+) -> Any:
+    """Delete the recording's audio now; its transcript and minutes stay."""
+    return await service.delete_audio(ctx, recording_id)

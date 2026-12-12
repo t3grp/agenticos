@@ -505,7 +505,7 @@ class AgentList(BaseSchema):
 
 
 SystemAgentKindLiteral = Literal[
-    "judge", "drafter", "generator", "classifier", "improver", "extractor", "coverage"
+    "judge", "drafter", "generator", "classifier", "improver", "extractor", "coverage", "minutes"
 ]
 
 

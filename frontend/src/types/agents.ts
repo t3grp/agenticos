@@ -21,7 +21,8 @@ export type AgentKind =
   | "classifier"
   | "improver"
   | "extractor"
-  | "coverage";
+  | "coverage"
+  | "minutes";
 
 /** A kind only the platform runs. */
 export type SystemAgentKind = Exclude<AgentKind, "agent">;

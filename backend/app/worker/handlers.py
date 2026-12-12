@@ -94,11 +94,11 @@ def production() -> Handlers:
         key_coverage_tasks,
         knowledge_gap_tasks,
         mcp_tasks,
+        meeting_tasks,
         memory_tasks,
         network_tasks,
         notification_tasks,
         portability_tasks,
-        meeting_tasks,
         proactive_tasks,
         rag_tasks,
         report_tasks,
@@ -271,6 +271,16 @@ def production() -> Handlers:
             Handler(jobs.ANALYZE_CHANNEL, channel_observation_tasks.analyze_channel),
             Handler(jobs.WATCH_SWEEP, proactive_tasks.watch_sweep),
             Handler(jobs.SYNC_MEETINGS, meeting_tasks.sync_meetings),
+            Handler(
+                jobs.TRANSCRIBE_MEETING_RECORDING, meeting_tasks.transcribe_recording
+            ),
+            Handler(
+                jobs.SUMMARIZE_MEETING_RECORDING, meeting_tasks.summarize_recording
+            ),
+            Handler(
+                jobs.SWEEP_MEETING_RECORDINGS,
+                _each_tick(meeting_tasks.sweep_recording_retention),
+            ),
             Handler(jobs.WEEKLY_USAGE_REPORT, report_tasks.weekly_usage_report),
             Handler(jobs.MONTHLY_USAGE_REPORT, report_tasks.monthly_usage_report),
             Handler(jobs.FAILURE_LEDGER_DIGEST, failure_learning_tasks.failure_ledger_digest),
@@ -302,6 +312,7 @@ def _settlers() -> dict[str, Settler]:
         dropbox_tasks,
         eval_tasks,
         key_coverage_tasks,
+        meeting_tasks,
         network_tasks,
         portability_tasks,
         project_tasks,
@@ -364,6 +375,12 @@ def _settlers() -> dict[str, Settler]:
             jobs.COLLECT_APP_TASK_RUN, app_task_tasks.settle_lost_collect
         ),
         jobs.RUN_AGENT.kind: _settler(jobs.RUN_AGENT, run_tasks.settle_lost_run),
+        jobs.TRANSCRIBE_MEETING_RECORDING.kind: _settler(
+            jobs.TRANSCRIBE_MEETING_RECORDING, meeting_tasks.settle_lost_recording
+        ),
+        jobs.SUMMARIZE_MEETING_RECORDING.kind: _settler(
+            jobs.SUMMARIZE_MEETING_RECORDING, meeting_tasks.settle_lost_recording
+        ),
     }
 
 

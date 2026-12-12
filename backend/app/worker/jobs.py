@@ -566,6 +566,13 @@ class ExtractCaseKeys(Payload):
     organization_id: UUID
 
 
+class MeetingRecordingJob(Payload):
+    """One uploaded meeting recording, transcribed or summarized (#457)."""
+
+    recording_id: UUID
+    organization_id: UUID
+
+
 class ReportKeyCoverage(Payload):
     """Which of a dataset's keys an agent's sources cover, judged by the source coverage agent."""
 
@@ -1344,6 +1351,30 @@ WATCH_SWEEP = _sweep("watch-sweep")
 # Five minutes: a meeting booked or moved should appear before it starts,
 # and each opted-in calendar is one list read (#457).
 SYNC_MEETINGS = _sweep("sync-meetings", timeout=timedelta(minutes=5))
+# One attempt each: every chunk and the minutes call are billed. A recording
+# keeps each chunk's text as it lands, so the person's retry resumes where it
+# stopped instead of paying twice; the settler fails a recording whose job
+# ended without its handler (#457).
+TRANSCRIBE_MEETING_RECORDING = Task(
+    kind="transcribe-meeting-recording",
+    payload_type=MeetingRecordingJob,
+    pool=Pool.AGENT,
+    max_attempts=1,
+    timeout=timedelta(hours=1),
+    priority=Priority.INTERACTIVE,
+    cancellable=False,
+)
+SUMMARIZE_MEETING_RECORDING = Task(
+    kind="summarize-meeting-recording",
+    payload_type=MeetingRecordingJob,
+    pool=Pool.AGENT,
+    max_attempts=1,
+    timeout=timedelta(minutes=15),
+    priority=Priority.INTERACTIVE,
+    cancellable=False,
+)
+# Daily: recording retention is measured in days (#457).
+SWEEP_MEETING_RECORDINGS = _sweep("sweep-meeting-recordings", timeout=timedelta(minutes=30))
 # Three attempts, unlike the sweeps above: a sweep's next tick is the same work
 # again, but the next report is a week or a month away and covers another window,
 # so an occurrence lost to a deploy or an outage was never sent. Each occurrence
@@ -1733,6 +1764,10 @@ TASKS: dict[str, TaskKind] = {
         CHANNEL_OBSERVATION_SWEEP,
         ANALYZE_CHANNEL,
         WATCH_SWEEP,
+        SYNC_MEETINGS,
+        TRANSCRIBE_MEETING_RECORDING,
+        SUMMARIZE_MEETING_RECORDING,
+        SWEEP_MEETING_RECORDINGS,
         WEEKLY_USAGE_REPORT,
         MONTHLY_USAGE_REPORT,
         SWEEP_BROWSER_TEACHINGS,

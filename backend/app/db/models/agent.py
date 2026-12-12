@@ -64,7 +64,8 @@ class AgentKind(enum.StrEnum):
     only the platform runs any of them. `IMPROVER` is the authoring assistant,
     which reads an agent's evidence and proposes changes. `EXTRACTOR` lists the
     facts a case's reference answer holds, for its keys check. `COVERAGE` says
-    which of a dataset's keys none of an agent's sources holds.
+    which of a dataset's keys none of an agent's sources holds. `MINUTES`
+    writes a meeting's minutes from its transcript (#457).
     """
 
     AGENT = "agent"
@@ -75,6 +76,7 @@ class AgentKind(enum.StrEnum):
     IMPROVER = "improver"
     EXTRACTOR = "extractor"
     COVERAGE = "coverage"
+    MINUTES = "minutes"
 
 
 class Agent(Base, TimestampMixin):
