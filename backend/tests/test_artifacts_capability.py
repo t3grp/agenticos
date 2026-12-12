@@ -34,6 +34,7 @@ from app.agents.capabilities.artifacts._toolset import (
     PublishedArtifactResult,
     apply_edits,
     build_artifacts_toolset,
+    page_contract,
     parse_published_artifact,
 )
 from app.agents.capabilities.workflows import workflow_ids_of
@@ -579,7 +580,7 @@ class TestThePageContract:
         guide = skill_library.get(PAGES_GUIDE)
         assert guide is not None
         tool = build_artifacts_toolset(table_grants={}).tools["publish_artifact"]
-        voices = [PAGE_CONTRACT, tool.description or "", guide.content]
+        voices = [page_contract(react_builder_enabled=True), tool.description or "", guide.content]
         for voice in voices:
             assert "React" in voice
             assert "custom CSS" in voice.lower() or "Custom CSS" in voice
@@ -621,6 +622,80 @@ class TestThePageContract:
         added = {"ao-stack", "ao-row", "ao-stat-tile", "ao-tabs-line", "ao-chip"}
         named = set(re.findall(r"(?<![\w-])ao-[a-z0-9]+(?:-[a-z0-9]+)*", PAGE_CONTRACT))
         assert added <= named
+
+
+class TestReactDefault:
+    """Slice 5 (#411): flag on steers new artifacts to React; flag off is HTML."""
+
+    def test_contract_follows_the_flag(self) -> None:
+        on = page_contract(react_builder_enabled=True)
+        off = page_contract(react_builder_enabled=False)
+        assert "React apps by default" in on
+        assert 'format="html"' in on
+        assert "React" not in off
+        assert off == PAGE_CONTRACT
+        assert len(on) < 2600 and len(off) < 2600
+
+    async def test_new_html_without_explicit_format_is_steered_to_react(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", True)
+        with (
+            patch(
+                "app.services.artifact.current_format",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(PUBLISH, new=AsyncMock()) as publish,
+            pytest.raises(ModelRetry, match="React apps by default"),
+        ):
+            await _tool()(_ctx(_deps()), name="new-page", content=_page("<p>hi</p>"))
+        publish.assert_not_awaited()
+
+    async def test_explicit_html_fallback_publishes(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", True)
+        with (
+            patch(
+                "app.services.artifact.current_format",
+                new=AsyncMock(return_value=None),
+            ) as current,
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            await _tool()(
+                _ctx(_deps()), name="new-page", content=_page("<p>hi</p>"), format="html"
+            )
+        current.assert_not_awaited()
+        publish.assert_awaited_once()
+
+    async def test_updating_existing_html_stays_html(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", True)
+        with (
+            patch(
+                "app.services.artifact.current_format",
+                new=AsyncMock(return_value=ArtifactMediaType.HTML),
+            ),
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            await _tool()(_ctx(_deps()), name="weekly-report", content=_page("<p>hi</p>"))
+        publish.assert_awaited_once()
+
+    async def test_flag_off_html_path_is_unchanged(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", False)
+        with (
+            patch(
+                "app.services.artifact.current_format",
+                new=AsyncMock(return_value=None),
+            ) as current,
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            await _tool()(_ctx(_deps()), name="new-page", content=_page("<p>hi</p>"))
+        current.assert_not_awaited()
+        publish.assert_awaited_once()
 
 
 def _guide(*, loaded: bool = False, deferred: bool = True) -> dict[str, Any]:

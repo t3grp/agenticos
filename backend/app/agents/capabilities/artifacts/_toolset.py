@@ -131,14 +131,22 @@ _LOAD_THE_GUIDE = (
     "components, then publish again under the same name."
 )
 
-PAGE_CONTRACT = f"""\
-New artifacts are React apps by default: publish a `project` file map from the
-`{PAGES_GUIDE}` guide's React template (Tailwind utilities and components, no
-custom CSS, no helper text), and preview desktop and phone in light and dark.
-HTML pages are the fallback when the deployment has not enabled the builder,
-and for updating an existing HTML page. Every HTML page you publish with
-`publish_artifact` follows this contract.
+_REACT_LEAD = f"""\
+New artifacts are React apps by default here: publish a `project` file map
+from the `{PAGES_GUIDE}` guide's React template (Tailwind utilities and
+components, no custom CSS, no helper text); preview desktop and phone,
+light and dark. HTML is the explicit fallback: pass `format="html"` only
+when the person asked for HTML; updating an existing HTML page stays HTML.
+A new HTML page without `format="html"` is steered back to React. HTML
+pages follow the contract below.
+"""
 
+_HTML_LEAD = """\
+Publish new artifacts as HTML pages on the kit below. Every HTML page you
+publish with `publish_artifact` follows this contract.
+"""
+
+_HTML_CONTRACT = f"""\
 Skeleton, in this order:
 <!doctype html>
 <html lang="en">  <!-- the reader's language -->
@@ -180,6 +188,33 @@ it has the templates and every component.
 Static, so it stays in the cached prefix; short, because it is paid on every
 request. The skill holds the rest, and `tests/test_artifacts_capability.py` holds
 every class named here to `agenticos-4.css`."""
+
+
+def page_contract(*, react_builder_enabled: bool) -> str:
+    """The standing instruction for this deployment's builder state (#411).
+
+    Flag on: new artifacts default to React and HTML is the explicit
+    fallback. Flag off: the HTML contract alone, byte-for-byte the path
+    deployments without the builder have always had - no React steering
+    toward a publish that would be refused. The flag is deployment-static,
+    so either text stays in the cached prompt prefix.
+    """
+    if not react_builder_enabled:
+        return _HTML_LEAD + "\n" + _HTML_CONTRACT
+    # Flag on, the HTML skeleton would be paid on every request for a
+    # fallback path: the guide carries it, and the contract keeps only
+    # the rules that must hold even when the guide is not loaded.
+    return _REACT_LEAD + f"""
+HTML fallback rules: build from kit classes only (`lib/agenticos-4.css`,
+`main.ao-page`, semantic sections, `table.ao-table` in
+`div.ao-table-wrap`), no `<style>` block or class of your own and no
+look-setting inline style, unless the person supplied a brand. Load the
+`{PAGES_GUIDE}` guide before your first artifact either way.
+"""
+
+
+PAGE_CONTRACT = page_contract(react_builder_enabled=False)
+"""The flag-off contract, kept as the importable default for tests and docs."""
 
 READ_LIMIT = 100_000
 """How much of a page `read_artifact` returns, in characters.
@@ -436,7 +471,10 @@ def build_artifacts_toolset(
             format: `html`, `markdown` or `react`. Inferred from `path`'s
                 extension; for `content` it defaults to `html`, and `react`
                 reads `content` (or a `.json` file at `path`) as the project
-                JSON. An edit keeps the page's format.
+                JSON. An edit keeps the page's format. Where the React
+                builder is enabled, a new artifact sent as HTML needs the
+                explicit `format="html"` fallback or it is steered to a
+                React project; updating an existing HTML page needs neither.
             bindings: Live data for an HTML page, as `{name: query}`. A query names a
                 `table` (id or exact name, from `list_tables`) or a saved `view` (id or
                 exact name, from `list_views`), whose filters and sort are copied - later
@@ -594,6 +632,36 @@ def build_artifacts_toolset(
         if problem is not None:
             return steer(ctx, problem)
         warnings: list[str] = []
+        # Slice 5 default (#411): with the builder on, a new artifact sent as
+        # HTML without the explicit `format="html"` fallback is steered to a
+        # React project. Updating an existing HTML page stays HTML, edits
+        # keep their format, and on the last attempt the page goes out with
+        # the advice as a warning. Flag off: this block never runs and the
+        # HTML path is unchanged.
+        if (
+            settings.ARTIFACT_REACT_BUILDER_ENABLED
+            and edits is None
+            and media_type == ArtifactMediaType.HTML
+            and format != "html"
+        ):
+            current = await artifacts.current_format(
+                organization_id=deps.organization_id,
+                agent_id=deps.agent_id,
+                reader_user_id=owner_user_id,
+                run_id=deps.run_id,
+                name=name,
+            )
+            if current != ArtifactMediaType.HTML:
+                advice = (
+                    "New artifacts are React apps by default on this deployment. "
+                    f"Rebuild this as a `project` file map from the `{PAGES_GUIDE}` "
+                    "guide's React template and publish again under the same name. "
+                    "HTML is the explicit fallback: pass `format=\"html\"` only "
+                    "when the person asked for an HTML page."
+                )
+                if not ctx.last_attempt:
+                    return steer(ctx, advice)
+                warnings.append(advice)
         # Once per run, and only for a whole page: an edit changes a page that
         # already exists. On the last attempt a steer would end the call without
         # publishing, so the page goes out and the advice rides along instead.

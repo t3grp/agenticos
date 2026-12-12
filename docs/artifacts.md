@@ -901,7 +901,11 @@ platform builds it server-side, and a build failure publishes nothing.
 Bindings, actions, grants, public links and export behave as they do for
 an HTML version; preview draws a React app desktop and phone, light and
 dark. New artifacts default to the React path where the builder is
-enabled: the agent builds from the `artifact-pages` skill's template
+enabled: the page contract says so, and a new artifact sent as HTML
+without the explicit `format: html` fallback is steered back to a React
+project (updating an existing HTML artifact stays HTML, and where the
+builder is off the HTML path is unchanged). The agent builds from the
+`artifact-pages` skill's template
 (Tailwind and shadcn-pattern components, plus vendored Arc UI free MIT
 components), and publish refuses off-allowlist imports and custom CSS
 unless a supplied brand is declared in the project manifest. The HTML
