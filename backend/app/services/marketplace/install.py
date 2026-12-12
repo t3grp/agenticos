@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.spec import AgentSpec, CapabilityBindingSpec
 from app.agents.table_bindings import TableGrant, TableOperation
 from app.core.audit import record_audit
-from app.core.exceptions import AuthorizationError, BadRequestError, ConflictError
+from app.core.exceptions import AlreadyExistsError, AuthorizationError, BadRequestError, ConflictError
 from app.core.permissions import AuthContext, Perm
 from app.db.models.artifact import ArtifactMediaType
 from app.db.models.resource_grant import Visibility
@@ -231,14 +231,22 @@ class MarketplaceService:
                 }
         for resource in manifest.resources:
             if isinstance(resource, SkillContent):
-                skill = await SkillService(self.db).create(
-                    ctx,
-                    name=resource.name,
-                    description=resource.description,
-                    content=resource.content,
-                    category=resource.category,
-                    visibility=Visibility.PRIVATE,
-                )
+                skill = None
+                for suffix in ("", "-2", "-3", "-4", "-5"):
+                    try:
+                        skill = await SkillService(self.db).create(
+                            ctx,
+                            name=f"{resource.name}{suffix}",
+                            description=resource.description,
+                            content=resource.content,
+                            category=resource.category,
+                            visibility=Visibility.PRIVATE,
+                        )
+                        break
+                    except AlreadyExistsError:
+                        continue
+                if skill is None:
+                    raise AlreadyExistsError(message="Skill name already exists")
                 ids[resource.key] = skill.id
                 names[resource.key] = skill.name
         workflows: dict[str, Any] = {}
@@ -639,8 +647,13 @@ class MarketplaceService:
                 for row in seed.rows[:100]
             ]
             if rows:
-                await service.create_records(
+                result = await service.create_records(
                     ctx,
                     ids[seed.table_key],
                     RecordBatchCreate(records=[RecordCreate(values=row) for row in rows]),
                 )
+                if result.failed:
+                    raise BadRequestError(
+                        message="Seed rows could not be installed",
+                        details={"failed": len(result.failed)},
+                    )
