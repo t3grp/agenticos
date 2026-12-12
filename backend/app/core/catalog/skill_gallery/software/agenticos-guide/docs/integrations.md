@@ -93,7 +93,7 @@ Each watch has an independent durable cursor; it advances only after a successfu
 
 Reconnect from the affected account row to replace credentials in place. The account ID and stable name remain, preserving agent, source and trigger references; its authorization generation changes and existing routines need a source review. Use the same authentication method. Polling errors appear on the account and clear after a successful poll. An inaccessible spreadsheet retains its own cursor while healthy spreadsheets continue. Slack change feeds exclude messages sent by the connected user or bot to prevent reply loops.
 
-See [capabilities](https://vstorm-co.github.io/agenticos/reference/capabilities/), [triggers](https://vstorm-co.github.io/agenticos/triggers/), [governance and watches](https://vstorm-co.github.io/agenticos/governance/#proactive-work) and [MCP](mcp.md) for their existing controls.
+See [capabilities](https://os.t3.group/help/reference/capabilities/), [triggers](https://os.t3.group/help/triggers/), [governance and watches](https://os.t3.group/help/governance/#proactive-work) and [MCP](mcp.md) for their existing controls.
 
 Set a label such as Work when connecting; use the same label for each person’s corresponding account.
 

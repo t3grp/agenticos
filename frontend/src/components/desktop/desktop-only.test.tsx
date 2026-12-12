@@ -33,7 +33,7 @@ describe("DesktopOnly", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "About the desktop app" })).toHaveAttribute(
       "href",
-      "https://vstorm-co.github.io/agenticos/desktop/",
+      "https://os.t3.group/help/desktop/",
     );
     expect(screen.queryByText("settings")).toBeNull();
   });

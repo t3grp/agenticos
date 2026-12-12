@@ -437,18 +437,20 @@ def test_the_guard_asks_about_every_locale_the_site_builds() -> None:
         for plugin in config["plugins"]
         if isinstance(plugin, dict) and "i18n" in plugin
     )
-    built = {language["locale"] for language in i18n["languages"]}
+    built = {language["locale"] for language in i18n["languages"] if language["build"] == "true"}
     assert built == {docs_i18n.DEFAULT_LOCALE, *docs_i18n.LOCALES}
 
 
-def test_published_documentation_links_follow_the_readme_locale(docs: Path) -> None:
+@pytest.mark.parametrize(
+    "base", ["https://os.t3.group/help/", "https://vstorm-co.github.io/agenticos/"]
+)
+def test_published_documentation_links_follow_the_readme_locale(docs: Path, base: str) -> None:
     for name in ("index.md", "mcp.md", "about/index.md"):
         page = docs / name
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text("# Page\n", encoding="utf-8")
         page.with_name(f"{page.stem}.pl.md").write_text("# Strona\n", encoding="utf-8")
     readme = docs.parent / "README.md"
-    base = "https://vstorm-co.github.io/agenticos/"
     targets = [
         base,
         base + "mcp/#tools",
@@ -492,3 +494,11 @@ def test_registered_readme_locale_gets_all_root_guards_without_a_site_locale(
     assert any(locale == "tr" for _, locale, _ in guard.relinked())
     source.unlink()
     assert guard.orphaned() == ["README.tr.md"]
+
+
+def test_retained_translations_are_not_english_sources() -> None:
+    assert docs_i18n.LOCALES == ()
+    assert docs_i18n.locale_of(Path("index.pl.md")) == "pl"
+    assert all(
+        not page.name.endswith((".pl.md", ".de.md", ".es.md")) for page in docs_i18n.english_pages()
+    )
