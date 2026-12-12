@@ -540,6 +540,7 @@ export interface SpeechToTextModel {
   id: string;
   name: string;
   description: string;
+  diarization: boolean;
 }
 
 export interface SpeechToTextProvider {

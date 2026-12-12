@@ -29,9 +29,11 @@ from app.services.transcription import (
     RECORDING_EXTENSIONS,
     RECORDING_TYPE_ALIASES,
     Recording,
+    SpeakerSegment,
     TranscriptionService,
     audio_seconds_of,
     recording_type,
+    speaker_segments_of,
 )
 
 pytestmark = pytest.mark.anyio
@@ -596,3 +598,75 @@ async def test_elevenlabs_scribe_uses_its_header_endpoint_and_multipart_fields(l
     assert found.text == "Cześć"
     # A final word timestamp excludes trailing silence and is not recording duration.
     assert found.audio_seconds is None
+
+
+SCRIBE_WORDS = [
+    {"text": "Ship", "start": 1.0, "end": 1.4, "type": "word", "speaker_id": "speaker_0"},
+    {"text": " ", "start": 1.4, "end": 1.5, "type": "spacing", "speaker_id": "speaker_0"},
+    {"text": "Friday.", "start": 1.5, "end": 2.2, "type": "word", "speaker_id": "speaker_0"},
+    {"text": " ", "start": 2.2, "end": 3.0, "type": "spacing", "speaker_id": "speaker_1"},
+    {"text": "Agreed.", "start": 3.0, "end": 3.6, "type": "word", "speaker_id": "speaker_1"},
+    {"text": "(laughter)", "start": 4.0, "end": 4.8, "type": "audio_event",
+     "speaker_id": "speaker_1"},
+    {"text": "Book", "start": 5.0, "end": 5.3, "type": "word"},
+    {"text": " ", "start": 5.3, "end": 5.4, "type": "spacing"},
+    {"text": "it.", "start": 5.4, "end": 5.8, "type": "word", "speaker_id": "  "},
+]
+
+
+class TestDiarization:
+    """Slice 4 (#457): Scribe labels speakers; nobody else is asked to."""
+
+    def test_words_fold_into_speaker_segments(self) -> None:
+        segments = speaker_segments_of({"text": "...", "words": SCRIBE_WORDS})
+        assert segments == (
+            SpeakerSegment("speaker_0", 1.0, 2.2, "Ship Friday."),
+            SpeakerSegment("speaker_1", 3.0, 3.6, "Agreed."),
+            SpeakerSegment(None, 5.0, 5.8, "Book it."),
+        )
+
+    def test_no_words_no_segments(self) -> None:
+        assert speaker_segments_of({"text": "hello"}) == ()
+        assert speaker_segments_of({"words": "nope"}) == ()
+
+    async def test_scribe_is_asked_to_diarize_and_segments_come_back(self, monkeypatch):
+        client = _responds({"text": "Ship Friday. Agreed. Book it.", "words": SCRIBE_WORDS})
+        with patch("app.services.transcription.httpx.AsyncClient", return_value=client):
+            found = await TranscriptionService(MagicMock()).transcribe(
+                _recording(),
+                organization_id=ORG,
+                secret_id=KEY,
+                shared_key=True,
+                provider="elevenlabs",
+                model="scribe_v3",
+                diarize=True,
+            )
+        call = client.post.await_args
+        assert call.args[0].endswith("/speech-to-text")
+        assert call.kwargs["data"]["diarize"] == "true"
+        assert call.kwargs["data"]["model_id"] == "scribe_v3"
+        assert [segment.speaker for segment in found.segments] == [
+            "speaker_0",
+            "speaker_1",
+            None,
+        ]
+
+    async def test_a_model_that_cannot_label_is_refused_by_name(self, monkeypatch):
+        with pytest.raises(ConfigurationError) as raised:
+            await TranscriptionService(MagicMock()).transcribe(
+                _recording(),
+                organization_id=ORG,
+                secret_id=KEY,
+                shared_key=True,
+                provider="groq",
+                model="whisper-large-v3-turbo",
+                diarize=True,
+            )
+        assert raised.value.details["reason"] == "diarization_not_offered"
+
+    def test_the_catalog_marks_only_scribe_as_diarizing(self) -> None:
+        assert speech_to_text.diarizes("elevenlabs", "scribe_v3")
+        assert speech_to_text.diarizes("elevenlabs", "scribe_v2")
+        assert not speech_to_text.diarizes("elevenlabs", "scribe_v2_medical")
+        assert not speech_to_text.diarizes("groq", "whisper-large-v3-turbo")
+        assert not speech_to_text.diarizes("elevenlabs", "scribe-imaginary")

@@ -36,7 +36,7 @@
       {
         "id": "whisper-large-v3-turbo",
         "name": "Whisper large v3 turbo",
-        "description": "Fastest here by a wide margin, on Groq's hardware. Near large-v3 accuracy."
+        "description": "Fastest here by a wide margin, on Groq's hardware. Near large-v3 accuracy. The recommended default for meetings: $0.04 per audio hour, no speaker labels."
       },
       {
         "id": "whisper-large-v3",
@@ -77,13 +77,15 @@
       {
         "id": "scribe_v3",
         "name": "Scribe v3",
-        "description": "Accurate multilingual transcription for recorded audio, with automatic language detection.",
+        "description": "Accurate multilingual transcription for recorded audio, with speaker labels (diarization) for meetings.",
+        "diarization": true,
         "language_field": "language_code"
       },
       {
         "id": "scribe_v2",
         "name": "Scribe v2",
-        "description": "Multilingual transcription for recordings already using Scribe v2.",
+        "description": "Multilingual transcription with speaker labels (diarization), for recordings already using Scribe v2.",
+        "diarization": true,
         "language_field": "language_code"
       },
       {

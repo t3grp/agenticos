@@ -426,7 +426,15 @@ function DefaultFields(props: FieldsProps) {
                 )}
                 {chosen.models.map((model) => (
                   <SelectItem key={model.id} value={model.id} textValue={model.name}>
-                    <ModelLabel model={model.id} provider={chosen.provider} label={model.name} />
+                    <ModelLabel
+                      model={model.id}
+                      provider={chosen.provider}
+                      label={
+                        model.diarization
+                          ? `${model.name} · ${t("voice.speakerLabels")}`
+                          : model.name
+                      }
+                    />
                   </SelectItem>
                 ))}
               </SelectContent>

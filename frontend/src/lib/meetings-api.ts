@@ -107,6 +107,7 @@ export interface MeetingRecording {
   chunks_done: number;
   provider: string | null;
   model: string | null;
+  diarized: boolean;
   summary: MeetingMinutes | null;
   minutes_table_id: string | null;
   minutes_record_id: string | null;
@@ -130,6 +131,9 @@ export interface RecordingSettings {
   retention_days: number;
   max_upload_mb: number;
   transcription_configured: boolean;
+  transcription_provider: string | null;
+  transcription_model: string | null;
+  transcription_diarization: boolean;
 }
 
 export async function getRecordingSettings(): Promise<RecordingSettings> {

@@ -555,6 +555,7 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
                     {recording.title || recording.filename}
                   </button>
                   <Badge>{statusLabel(recording.status)}</Badge>
+                  {recording.diarized ? <Badge>{t("speakerLabels")}</Badge> : null}
                   {recording.audio_deleted_at ? (
                     <span className="text-sm text-muted-foreground">{t("audioDeleted")}</span>
                   ) : null}
@@ -644,6 +645,16 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
 
         <div className="space-y-3 border-t pt-3">
           <p className="text-sm font-medium">{t("recordingSettings")}</p>
+          {settings.data?.transcription_configured ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <span>
+                {settings.data.transcription_provider} · {settings.data.transcription_model}
+              </span>
+              {settings.data.transcription_diarization ? (
+                <Badge>{t("speakerLabels")}</Badge>
+              ) : null}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
               <Label htmlFor="minutes-table">{t("minutesTableId")}</Label>

@@ -27,9 +27,11 @@ from app.services.meeting_recordings import (
     accepted_type,
     join_transcript,
     minutes_body,
+    minutes_prompt,
     minutes_values,
     needs_ffmpeg,
     plan_chunks,
+    speaker_labels,
 )
 
 pytestmark = pytest.mark.anyio
@@ -84,6 +86,7 @@ def _recording(**overrides: object) -> MeetingRecording:
         "chunk_texts": [],
         "provider": "openai",
         "model": "whisper-1",
+        "diarized": False,
         "summary": None,
         "minutes_table_id": None,
         "minutes_record_id": None,
@@ -139,6 +142,86 @@ class TestChunkPlan:
             ]
         )
         assert transcript == "[00:00] first\n\n[10:00] second\n\n[1:01:01] later"
+
+
+class TestDiarizedTranscript:
+    """Slice 4: Scribe segments become a speaker-labelled transcript."""
+
+    def _chunks(self) -> list[dict[str, object]]:
+        return [
+            {
+                "index": 0,
+                "start_seconds": 0,
+                "text": "Ship Friday. Agreed. (laughter) Book the venue.",
+                "segments": [
+                    {"speaker": "speaker_0", "start_seconds": 1.0, "end_seconds": 3.0,
+                     "text": "Ship Friday."},
+                    {"speaker": "speaker_1", "start_seconds": 4.0, "end_seconds": 5.0,
+                     "text": "Agreed."},
+                    {"speaker": None, "start_seconds": 6.0, "end_seconds": 7.0,
+                     "text": "Book the venue."},
+                ],
+            },
+            {
+                # Identity is scoped to the chunk: speaker_0 here is a new
+                # number, never merged with chunk 0's Speaker 1.
+                "index": 1,
+                "start_seconds": 600,
+                "text": "One more thing.",
+                "segments": [
+                    {"speaker": "speaker_0", "start_seconds": 2.0, "end_seconds": 4.0,
+                     "text": "One more thing."},
+                ],
+            },
+        ]
+
+    def test_segments_render_labelled_at_their_own_times(self) -> None:
+        assert join_transcript(self._chunks()) == (
+            "[00:01] Speaker 1: Ship Friday.\n\n"
+            "[00:04] Speaker 2: Agreed.\n\n"
+            "[00:06] Unknown speaker: Book the venue.\n\n"
+            "[10:02] Speaker 3: One more thing."
+        )
+        assert speaker_labels(self._chunks()) == [
+            "Speaker 1",
+            "Speaker 2",
+            "Unknown speaker",
+            "Speaker 3",
+        ]
+
+    def test_a_chunk_without_segments_keeps_its_text_in_place(self) -> None:
+        chunks = self._chunks()
+        chunks.append({"index": 2, "start_seconds": 1200, "text": "plain tail"})
+        assert join_transcript(chunks).endswith("[20:00] plain tail")
+
+    def test_minutes_prompt_and_body_use_the_labels(self) -> None:
+        chunks = self._chunks()
+        recording = _recording(
+            diarized=True,
+            provider="elevenlabs",
+            model="scribe_v3",
+            chunk_texts=chunks,
+            transcript=join_transcript(chunks),
+        )
+        prompt = minutes_prompt(recording)
+        assert "speakers labelled Speaker 1, Speaker 2, Unknown speaker, Speaker 3" in prompt
+        assert "never merge two labels" in prompt
+        assert "[00:01] Speaker 1: Ship Friday." in prompt
+        minutes = MeetingMinutes.model_validate(
+            {
+                "summary": "Speaker 1 proposed shipping Friday; Speaker 2 agreed.",
+                "decisions": ["Ship Friday"],
+                "actions": [{"task": "Book the venue", "owner": "Speaker 1"}],
+                "open_questions": [],
+            }
+        )
+        body = minutes_body(minutes, speakers=speaker_labels(chunks))
+        assert "## Speakers" in body and "- Speaker 1" in body
+        assert "- [ ] Book the venue — Speaker 1" in body
+
+    def test_undiarized_prompt_says_so(self) -> None:
+        recording = _recording(transcript="[00:00] hello")
+        assert "speakers are not labelled" in minutes_prompt(recording)
 
 
 class TestAcceptedType:
@@ -305,7 +388,7 @@ class TestTranscribePipeline:
         texts = iter(["first part", "", "third part"])
         transcribe = AsyncMock(
             side_effect=lambda *_a, **_k: SimpleNamespace(
-                text=next(texts), audio_seconds=600.0
+                text=next(texts), audio_seconds=600.0, segments=()
             )
         )
         # The middle chunk is silence: the provider refuses it as empty.

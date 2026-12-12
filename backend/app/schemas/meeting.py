@@ -92,6 +92,7 @@ class RecordingRead(BaseSchema):
     chunks_done: int
     provider: str | None
     model: str | None
+    diarized: bool = False
     summary: MeetingMinutes | None
     minutes_table_id: UUID | None
     minutes_record_id: UUID | None
@@ -124,6 +125,12 @@ class RecordingSettingsRead(BaseSchema):
     retention_days: int
     max_upload_mb: int
     transcription_configured: bool
+    transcription_provider: str | None = None
+    transcription_model: str | None = None
+    # Whether the organization's pair labels speakers in meeting
+    # transcripts (ElevenLabs Scribe), as opposed to the recommended
+    # Groq default, which does not.
+    transcription_diarization: bool = False
 
 
 class RecordingSettingsUpdate(BaseSchema):
