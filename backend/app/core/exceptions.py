@@ -215,6 +215,17 @@ class BadRequestError(AppException):
     status_code = 400
 
 
+class AgentPausedError(BadRequestError):
+    """The agent is paused by an operator (#219); resuming restores it (400).
+
+    Distinct from a plain `BadRequestError` so a trigger fire can tell a
+    temporary pause - skip this fire, stay active - from an agent that is no
+    longer runnable at all, which disables the trigger.
+    """
+
+    code = "AGENT_PAUSED"
+
+
 class NoSpendingLimitError(BadRequestError):
     """A run with no member behind it has neither an agent budget nor an organization cap (400).
 
