@@ -39,6 +39,25 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- **Patched JSON dependency runtime.** Mirage and optional Chroma integrations
+  now use MeteorJSON's compatibility package instead of the vulnerable upstream
+  orjson wheel. The four orjson audit exclusions and two withdrawn frontend
+  advisory exclusions are removed. Deployment installs use the checked uv
+  lockfile; plain pip installs do not apply uv's dependency exclusion.
+
+- **Frontend dependency advisories are cleared at every severity.** Updated
+  the affected Vitest, math-rendering, glob-matching and TOML-parsing paths.
+  The dependency audit now includes low and moderate findings by default.
+
+- **Help diagrams load from this deployment.** The public help build reuses the
+  bundled Mermaid runtime and no longer trusts an external script CDN in its
+  Content Security Policy.
+
+- **Artifact build subprocess hardening.** A trusted launcher applies resource
+  limits and Linux network syscall restrictions before starting build tools.
+  The React artifact builder stays disabled until a dedicated network-isolated
+  service is available; these restrictions are not a complete sandbox.
+
 - **One bad filename no longer blocks a network share sync.** A share entry with an
   unsafe or colliding name is skipped and reported in the sync log (with the skipped
   count and a sample in the audit record) while the other files sync; removals are

@@ -17,8 +17,11 @@ it("requires transferred canonical files, error page, legal notices and search",
   ]);
   vi.mocked(stat).mockResolvedValue({ isFile: () => true } as Awaited<ReturnType<typeof stat>>);
   await checkHelpArtifact();
-  expect(stat).toHaveBeenCalledTimes(6);
+  expect(stat).toHaveBeenCalledTimes(7);
   expect(stat).toHaveBeenCalledWith(expect.stringContaining(join("help", "guide.html")));
+  expect(stat).toHaveBeenCalledWith(
+    expect.stringContaining(join("help", "assets", "lib", "mermaid-12.1.0.min.js")),
+  );
   expect(stat).toHaveBeenCalledWith(
     expect.stringContaining(join("help", "search", "search_index.json")),
   );

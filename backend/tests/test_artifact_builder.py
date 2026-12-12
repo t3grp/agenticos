@@ -7,12 +7,17 @@ The end-to-end build runs only where a template is installed
 `node_modules` present) and bun is on PATH.
 """
 
+import errno
 import os
+import platform
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
 
+import app.services._artifact_builder_launcher as artifact_builder_launcher
+import app.services.artifact_builder as artifact_builder
 from app.services.artifact_builder import TEMPLATE_DEPS, build_project, cache_key
 
 pytestmark = pytest.mark.anyio
@@ -97,6 +102,119 @@ def test_cache_key_covers_source_and_is_stable() -> None:
     changed = dict(GOOD)
     changed["src/App.tsx"] += "\n// changed"
     assert cache_key(changed) != cache_key(GOOD)
+
+
+@pytest.mark.security
+@pytest.mark.skipif(
+    sys.platform != "linux" or platform.machine().lower() not in {"x86_64", "aarch64"},
+    reason="the builder network filter supports Linux x86_64 and aarch64",
+)
+async def test_builder_children_and_descendants_cannot_create_network_sockets(tmp_path: Path) -> None:
+    socket_check = (
+        "import errno, socket, sys\n"
+        "try:\n"
+        "    socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+        "except OSError as exc:\n"
+        "    if exc.errno != errno.EPERM:\n"
+        "        raise\n"
+        "else:\n"
+        "    print('socket creation was allowed', file=sys.stderr)\n"
+        "    raise SystemExit(1)\n"
+    )
+    script = (
+        f"{socket_check}\n"
+        "import subprocess, sys\n"
+        f"child = subprocess.run([sys.executable, '-c', {socket_check!r}], check=False)\n"
+        "raise SystemExit(child.returncode)\n"
+    )
+
+    code, stderr = await artifact_builder._run(
+        [sys.executable, "-c", script], tmp_path, timeout=10, max_output=1024 * 1024,
+    )
+
+    assert code == 0, stderr
+
+
+@pytest.mark.security
+@pytest.mark.skipif(
+    sys.platform != "linux" or platform.machine().lower() not in {"x86_64", "aarch64"},
+    reason="the builder network filter supports Linux x86_64 and aarch64",
+)
+def test_builder_launcher_does_not_exec_when_restriction_setup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    def fail_restriction_setup(cpu_seconds: int, max_output: int) -> None:
+        raise OSError(errno.EPERM, "seccomp setup refused")
+
+    def unexpected_exec(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the tool must not exec without the filter")
+
+    monkeypatch.setattr(artifact_builder_launcher, "_apply_builder_limits_and_filter", fail_restriction_setup)
+    monkeypatch.setattr(artifact_builder_launcher.os, "execvpe", unexpected_exec)
+
+    code = artifact_builder_launcher.main([
+        "11", "1024", str(artifact_builder._LAUNCHER_SETUP_EXIT_CODE),
+        artifact_builder._LAUNCHER_RESTRICTIONS_ERROR, "--", sys.executable, "-c", "pass",
+    ])
+
+    assert code == artifact_builder._LAUNCHER_SETUP_EXIT_CODE
+    assert capfd.readouterr().err.strip() == artifact_builder._LAUNCHER_RESTRICTIONS_ERROR
+
+
+@pytest.mark.security
+async def test_builder_reports_restriction_setup_failure_as_misconfiguration(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    class FailedLauncher:
+        returncode = artifact_builder._LAUNCHER_SETUP_EXIT_CODE
+
+        async def communicate(self) -> tuple[bytes, bytes]:
+            return b"", f"{artifact_builder._LAUNCHER_RESTRICTIONS_ERROR}\n".encode()
+
+    async def start_failed_launcher(*args: str, **kwargs: object) -> FailedLauncher:
+        assert args[0] == sys.executable
+        assert args[1:3] == ("-I", "-S")
+        assert args[3].endswith("_artifact_builder_launcher.py")
+        assert Path(args[3]).is_absolute()
+        assert args[6] == str(artifact_builder._LAUNCHER_SETUP_EXIT_CODE)
+        assert args[7] == artifact_builder._LAUNCHER_RESTRICTIONS_ERROR
+        assert args[8] == "--"
+        assert kwargs["close_fds"] is True
+        assert "preexec_fn" not in kwargs
+        return FailedLauncher()
+
+    monkeypatch.setattr(artifact_builder.asyncio, "create_subprocess_exec", start_failed_launcher)
+
+    code, stderr = await artifact_builder._run(
+        ["bun", "build"], tmp_path, timeout=10, max_output=1024 * 1024,
+    )
+
+    assert code == artifact_builder._LAUNCHER_RESTRICTIONS_EXIT_CODE
+    assert stderr == artifact_builder._LAUNCHER_RESTRICTIONS_ERROR
+    assert artifact_builder._tool_errors("bun", stderr, tmp_path)[0].code == "builder_misconfigured"
+
+
+@pytest.mark.security
+async def test_builder_launcher_spawn_failure_is_not_reported_as_filter_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    async def fail_to_spawn(*args: str, **kwargs: object) -> None:
+        raise OSError(errno.ENOENT, "launcher unavailable")
+
+    monkeypatch.setattr(artifact_builder.asyncio, "create_subprocess_exec", fail_to_spawn)
+
+    code, stderr = await artifact_builder._run(
+        ["bun", "build"], tmp_path, timeout=10, max_output=1024 * 1024,
+    )
+
+    assert code == artifact_builder._LAUNCHER_SPAWN_EXIT_CODE
+    assert stderr == artifact_builder._LAUNCHER_SPAWN_ERROR
+    error = artifact_builder._tool_errors("bun", stderr, tmp_path)[0]
+    assert error.code == "builder_misconfigured"
+    assert "seccomp" not in error.message
 
 
 @pytest.mark.skipif(

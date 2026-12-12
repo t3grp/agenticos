@@ -15,17 +15,19 @@ never executed. The boundaries, in order:
   project brings no `package.json`, no install step runs, and no build
   plugin is loaded from the project. A template directory whose
   `package.json` does not match the pins is refused, not repaired.
-- Bun and the Tailwind v4 CLI run as subprocesses with a scrubbed
-  environment (no tokens or secrets are inherited), a wall-clock timeout,
-  CPU/memory/file-size rlimits, and a fresh temp directory as the only
-  writable path. `--reject-unresolved` makes a dynamic import the bundler
-  cannot resolve a build error instead of a runtime fetch.
-- Network isolation is a deployment property, not something this module
-  can grant itself: run the builder where it has no network (the template
-  image in `integrations/artifact-builder/` is built for that) and keep
-  `ARTIFACT_REACT_BUILDER_ENABLED` off until that is true. Nothing here
-  installs, fetches, or resolves a URL: off-allowlist and URL imports are
-  refused before any subprocess starts.
+- Bun and the Tailwind v4 CLI run through a trusted Python launcher with a
+  scrubbed environment (no tokens or secrets are inherited), a wall-clock
+  timeout, CPU/memory/file-size rlimits, and a fresh temp directory for build
+  output. Filesystem access is not OS-confined. The launcher installs a
+  fail-closed Linux seccomp filter before exec: it denies socket creation,
+  connect/send, io_uring, and cross-process descriptor syscalls. Unsupported
+  architectures or filter setup failures refuse the build. The API/worker
+  network namespace and filesystem view remain shared, so this syscall filter
+  is defense in depth rather than a complete egress boundary or sandbox.
+  `--reject-unresolved` makes a dynamic import the bundler cannot resolve a
+  build error instead of a runtime fetch.
+- Nothing here installs, fetches, or resolves a URL: off-allowlist and URL
+  imports are refused before any subprocess starts.
 
 Output is one HTML document with inlined CSS and JS, so the existing
 artifact content route and CSP can serve it unchanged in slice 3. Results
@@ -41,7 +43,6 @@ import html as html_lib
 import json
 import os
 import re
-import resource
 import shutil
 import signal
 import sys
@@ -55,7 +56,7 @@ from pathlib import Path, PurePosixPath
 from app.core.config import settings
 from app.services.artifact_project import TEMPLATE, validate_project
 
-BUILDER_VERSION = "1"
+BUILDER_VERSION = "2"
 """Bump when build behaviour changes; part of every cache key."""
 
 TEMPLATE_DEPS: dict[str, str] = {
@@ -89,8 +90,12 @@ MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 
 _CACHE_MAX_ENTRIES = 32
 _CACHE_MAX_BYTES = 64 * 1024 * 1024
-_MEMORY_LIMIT_BYTES = 1024 * 1024 * 1024
 _STDERR_LIMIT = 64 * 1024
+_LAUNCHER_RESTRICTIONS_ERROR = "builder process restrictions unavailable"
+_LAUNCHER_RESTRICTIONS_EXIT_CODE = -2
+_LAUNCHER_SETUP_EXIT_CODE = 125
+_LAUNCHER_SPAWN_ERROR = "builder launcher could not start"
+_LAUNCHER_SPAWN_EXIT_CODE = -3
 
 _ENTRY = """import { createRoot } from "react-dom/client";
 import App from "./src/App";
@@ -280,24 +285,8 @@ def _template_problem(template_dir: Path | None) -> str | None:
     return None
 
 
-def _limits(cpu_seconds: int, file_bytes: int) -> None:
-    """Rlimits for a builder subprocess; runs in the child before exec."""
-    ceilings = [
-        (resource.RLIMIT_CPU, cpu_seconds),
-        (resource.RLIMIT_FSIZE, file_bytes),
-        (resource.RLIMIT_NOFILE, 256),
-    ]
-    if sys.platform != "darwin":
-        ceilings.append((resource.RLIMIT_AS, _MEMORY_LIMIT_BYTES))
-    for kind, ceiling in ceilings:
-        try:
-            resource.setrlimit(kind, (ceiling, ceiling))
-        except (OSError, ValueError):
-            pass
-
-
 async def _run(argv: list[str], cwd: Path, timeout: float, max_output: int) -> tuple[int, str]:
-    """Run one builder tool scrubbed and capped; return (exit code, stderr)."""
+    """Run one tool through the trusted filter launcher; return (code, stderr)."""
     env = {
         "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
         "HOME": str(cwd / ".home"),
@@ -307,16 +296,29 @@ async def _run(argv: list[str], cwd: Path, timeout: float, max_output: int) -> t
         "NO_COLOR": "1",
     }
     cpu = max(1, int(timeout) + 1)
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        cwd=str(cwd),
-        env=env,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
-        start_new_session=True,
-        preexec_fn=lambda: _limits(cpu, max_output),
-    )
+    launcher = Path(__file__).with_name("_artifact_builder_launcher.py").resolve()
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-I",
+            "-S",
+            str(launcher),
+            str(cpu),
+            str(max_output),
+            str(_LAUNCHER_SETUP_EXIT_CODE),
+            _LAUNCHER_RESTRICTIONS_ERROR,
+            "--",
+            *argv,
+            cwd=str(cwd),
+            env=env,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+            close_fds=True,
+            start_new_session=True,
+        )
+    except OSError:
+        return _LAUNCHER_SPAWN_EXIT_CODE, _LAUNCHER_SPAWN_ERROR
     try:
         _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except TimeoutError:
@@ -326,11 +328,24 @@ async def _run(argv: list[str], cwd: Path, timeout: float, max_output: int) -> t
             proc.kill()
         await proc.wait()
         return -1, "timeout"
-    return proc.returncode or 0, stderr.decode("utf-8", "replace")[:_STDERR_LIMIT]
+    stderr_text = stderr.decode("utf-8", "replace")[:_STDERR_LIMIT]
+    if (
+        proc.returncode == _LAUNCHER_SETUP_EXIT_CODE
+        and stderr_text.strip() == _LAUNCHER_RESTRICTIONS_ERROR
+    ):
+        return _LAUNCHER_RESTRICTIONS_EXIT_CODE, _LAUNCHER_RESTRICTIONS_ERROR
+    return proc.returncode or 0, stderr_text
 
 
 def _tool_errors(tool: str, stderr: str, workdir: Path) -> list[BuildError]:
     """Bun/Tailwind stderr as structured errors, paths made project-relative."""
+    if stderr == _LAUNCHER_RESTRICTIONS_ERROR:
+        return [BuildError(
+            "builder_misconfigured",
+            "The artifact builder could not install its Linux process restrictions.",
+        )]
+    if stderr == _LAUNCHER_SPAWN_ERROR:
+        return [BuildError("builder_misconfigured", "The artifact builder launcher could not start.")]
     if stderr == "timeout":
         return [BuildError("timeout", f"The {tool} build step timed out.")]
     messages = _BUN_ERROR.findall(stderr)
