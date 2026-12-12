@@ -272,6 +272,16 @@ class TestOptIn:
                 bots.meeting_repo, "get_bot_for_meeting", AsyncMock(return_value=None)
             ),
             patch.object(bots.meeting_repo, "add_bot", side_effect=add_bot),
+            patch.object(
+                bots.meeting_repo,
+                "active_opt_out_hashes",
+                AsyncMock(return_value=set()),
+            ),
+            patch.object(
+                bots.meeting_repo,
+                "add_consent_record",
+                AsyncMock(side_effect=lambda _db, record: record),
+            ),
             patch.object(bots, "record_audit", AsyncMock()),
         ):
             read = await service.opt_in(_ctx(), meeting.id, consent_attested=True)

@@ -99,3 +99,57 @@ is not admitted from the waiting room within ten minutes. Its recording is
 imported and transcribed like an upload, under the same retention. A bot
 that could not join, was not admitted, or hit a provider error says so on
 the meeting; cancelling before it joins sends nothing anywhere.
+
+## Consent, notice and opt-out
+
+An Owner or Admin can customize the recording notice under **Meetings**:
+the chat notice the bot posts when admitted, and an email-ready notice
+the organizer can copy and send before the meeting (placeholders
+`{bot_name}`, `{organization}`, `{meeting_title}`, `{starts_at}`,
+`{organizer}`, `{retention_days}`). A custom notice must still say the
+meeting is recorded, and the email notice must say how to opt out, or it
+is refused. The bot name always says it records. What a meeting was told
+is snapshotted on its bot; attestations, prepared/sent notices and
+opt-outs are append-only consent records (an attendee is named by hash,
+never by address), readable by an Owner or Admin.
+
+An attendee can opt out from the meeting or the recording. Before the
+bot joins it is cancelled and nothing is sent; in the meeting it is told
+to leave and a recording delivered afterwards is excluded, never
+imported or transcribed; a recording that already exists has its audio,
+transcript and minutes deleted and its Minutes record removed. An
+opt-out blocks sending the bot again and linked uploads until the same
+attendee withdraws it; content already deleted stays deleted.
+
+## Who can read a recording
+
+A recording is visible to its owner by default. Its owner can share it
+with named members, or set it visible to the meeting's attendees or the
+whole organization; an Owner or Admin can set the default for new
+recordings. Reads and downloads are audited (shape
+only, never content), as are sharing changes, deletes and opt-outs. An
+excluded recording is readable by an Owner or Admin alone.
+
+## Retention and legal hold
+
+Audio, transcript and minutes each have their own retention, set under
+**Meetings** and stamped on a recording at capture: audio 30 days by
+default (0 deletes it once transcribed); transcript and minutes are
+kept until an Owner or Admin sets a number of days. The daily sweep
+deletes each part when its deadline passes - transcript expiry also
+removes the filed Minutes record, which may carry a transcript cell.
+Changing a setting does not rewrite deadlines already stamped. An
+Owner or Admin can place a legal hold on a recording: retention,
+deletion and opt-out exclusion are suspended (excluded content is
+quarantined, Owner/Admin-readable only) until the hold is released,
+when the original deadlines apply at once. Deleting a Minutes record
+leaves the table's own history snapshot, as with any record delete.
+
+## Minutes table mapping
+
+An Owner or Admin picks the Minutes table and maps its columns to roles
+- title, date, attendees, speakers, transcript, summary, actions - in
+the mapping editor under **Meetings**. The mapping is checked against
+the table's live columns (type, archived, one column per role) and can
+be previewed with a synthetic record before saving. Minutes are filed
+with the summary, decisions and actions as the record body.

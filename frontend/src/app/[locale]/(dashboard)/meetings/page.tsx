@@ -21,28 +21,43 @@ import {
   Label,
   NativeSelect,
   Switch,
+  Textarea,
 } from "@/components/ui";
 import { getErrorMessage } from "@/lib/api-error";
 import {
+  MINUTES_ROLES,
   cancelBot,
   deleteRecordingAudio,
+  deleteRecordingContent,
+  downloadRecording,
   getBotSettings,
+  getMeetingNotice,
   getMeetingSettings,
+  getMinutesTableColumns,
   getRecording,
   getRecordingSettings,
   listBots,
   listMeetings,
+  listMinutesTables,
   listRecordings,
   optInBot,
+  optOutMeeting,
+  optOutRecording,
+  previewMinutesMapping,
   retryRecording,
   setMeetingSync,
+  setRecordingLegalHold,
   syncMeetings,
   updateBotSettings,
   updateRecordingSettings,
+  updateRecordingSharing,
   uploadRecording,
+  withdrawOptOutMeeting,
+  type MappingPreview,
   type Meeting,
   type MeetingBot,
   type MeetingRecording,
+  type RecordingVisibility,
 } from "@/lib/meetings-api";
 import { useOrgStore } from "@/stores/org-store";
 
@@ -192,6 +207,27 @@ function MeetingRow({
     onError,
   });
   const callOff = useMutation({ mutationFn: cancelBot, onSuccess: refresh, onError });
+  const optOut = useMutation({
+    mutationFn: () => optOutMeeting(meeting.id),
+    onSuccess: () => {
+      toast.success(t("optedOut"));
+      refresh();
+    },
+    onError,
+  });
+  const withdraw = useMutation({
+    mutationFn: () => withdrawOptOutMeeting(meeting.id),
+    onSuccess: refresh,
+    onError,
+  });
+  const copyNotice = useMutation({
+    mutationFn: async () => {
+      const notice = await getMeetingNotice(meeting.id);
+      await navigator.clipboard.writeText(notice.email_notice);
+    },
+    onSuccess: () => toast.success(t("noticeCopied")),
+    onError,
+  });
   const starts = new Date(meeting.starts_at);
   const ends = meeting.ends_at ? new Date(meeting.ends_at) : null;
   const botActive =
@@ -247,7 +283,37 @@ function MeetingRow({
             ) : null}
           </div>
         ) : null}
-        {botReady && meeting.join_url && !botActive ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => copyNotice.mutate()}
+            disabled={copyNotice.isPending}
+          >
+            {t("copyEmailNotice")}
+          </Button>
+          {bot?.opt_out_at ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => withdraw.mutate()}
+              disabled={withdraw.isPending}
+            >
+              {t("withdrawOptOut")}
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => optOut.mutate()}
+              disabled={optOut.isPending}
+            >
+              {t("optOut")}
+            </Button>
+          )}
+          {bot?.opt_out_at ? <Badge>{t("excluded")}</Badge> : null}
+        </div>
+        {botReady && meeting.join_url && !botActive && !bot?.opt_out_at ? (
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-sm">
               <Checkbox
@@ -279,6 +345,8 @@ function BotSettingsCard() {
   const [name, setName] = useState<string | null>(null);
   const [apiKeyId, setApiKeyId] = useState<string | null>(null);
   const [webhookId, setWebhookId] = useState<string | null>(null);
+  const [chatTemplate, setChatTemplate] = useState<string | null>(null);
+  const [emailTemplate, setEmailTemplate] = useState<string | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["meetings"] });
   const onError = (error: unknown) => toast.error(getErrorMessage(error, tErrors));
   const save = useMutation({
@@ -378,6 +446,45 @@ function BotSettingsCard() {
         <p className="break-all text-sm text-muted-foreground">
           {t("botWebhookPath")}: {data.webhook_path}
         </p>
+        <div className="space-y-1">
+          <Label htmlFor="notice-chat">{t("noticeChatTemplate")}</Label>
+          <Textarea
+            id="notice-chat"
+            value={chatTemplate ?? data.notice_chat_template}
+            placeholder={data.notice_chat_preview}
+            onChange={(event) => setChatTemplate(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="notice-email">{t("noticeEmailTemplate")}</Label>
+          <Textarea
+            id="notice-email"
+            value={emailTemplate ?? data.notice_email_template}
+            placeholder={data.notice_email_preview}
+            onChange={(event) => setEmailTemplate(event.target.value)}
+          />
+        </div>
+        <div className="space-y-1 text-sm">
+          <p className="font-medium">{t("noticePreview")}</p>
+          <p className="whitespace-pre-wrap text-muted-foreground">
+            {data.notice_chat_preview}
+          </p>
+          <p className="whitespace-pre-wrap text-muted-foreground">
+            {data.notice_email_preview}
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          disabled={save.isPending}
+          onClick={() =>
+            save.mutate({
+              notice_chat_template: chatTemplate ?? data.notice_chat_template,
+              notice_email_template: emailTemplate ?? data.notice_email_template,
+            })
+          }
+        >
+          {t("saveSettings")}
+        </Button>
       </CardContent>
     </Card>
   );
@@ -403,6 +510,13 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [tableId, setTableId] = useState<string | null>(null);
   const [retention, setRetention] = useState<string | null>(null);
+  const [transcriptRetention, setTranscriptRetention] = useState<string | null>(null);
+  const [minutesRetention, setMinutesRetention] = useState<string | null>(null);
+  const [visibility, setVisibility] = useState<RecordingVisibility | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string> | null>(null);
+  const [preview, setPreview] = useState<MappingPreview | null>(null);
+  const [shareVisibility, setShareVisibility] = useState<RecordingVisibility>("owner");
+  const [sharedIds, setSharedIds] = useState("");
 
   const settings = useQuery({
     queryKey: ["meetings", "recording-settings"],
@@ -415,6 +529,16 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
       (query.state.data ?? []).some((recording) => ACTIVE.includes(recording.status))
         ? 5000
         : false,
+  });
+  const minutesTables = useQuery({
+    queryKey: ["meetings", "minutes-tables"],
+    queryFn: listMinutesTables,
+  });
+  const selectedTableId = tableId ?? settings.data?.minutes_table_id ?? "";
+  const tableColumns = useQuery({
+    queryKey: ["meetings", "minutes-table", selectedTableId],
+    queryFn: () => getMinutesTableColumns(selectedTableId),
+    enabled: selectedTableId !== "",
   });
   const detail = useQuery({
     queryKey: ["meetings", "recording", openId],
@@ -448,6 +572,52 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
     },
   });
   const retry = useMutation({ mutationFn: retryRecording, onSuccess: refresh, onError });
+  const optOut = useMutation({
+    mutationFn: optOutRecording,
+    onSuccess: () => {
+      toast.success(t("optedOut"));
+      refresh();
+    },
+    onError,
+  });
+  const deleteContent = useMutation({
+    mutationFn: deleteRecordingContent,
+    onSuccess: () => {
+      toast.success(t("contentDeleted"));
+      refresh();
+    },
+    onError,
+  });
+  const legalHold = useMutation({
+    mutationFn: (recording: MeetingRecording) =>
+      setRecordingLegalHold(recording.id, !recording.legal_hold, ""),
+    onSuccess: refresh,
+    onError,
+  });
+  const download = useMutation({
+    mutationFn: ({ id, kind }: { id: string; kind: "download" | "transcript" }) =>
+      downloadRecording(id, kind),
+    onError,
+  });
+  const saveSharing = useMutation({
+    mutationFn: (id: string) =>
+      updateRecordingSharing(
+        id,
+        shareVisibility,
+        sharedIds.split(",").map((item) => item.trim()).filter(Boolean),
+      ),
+    onSuccess: refresh,
+    onError,
+  });
+  const runPreview = useMutation({
+    mutationFn: () =>
+      previewMinutesMapping(
+        selectedTableId,
+        mapping ?? settings.data?.minutes_columns ?? {},
+      ),
+    onSuccess: setPreview,
+    onError,
+  });
   const removeAudio = useMutation({
     mutationFn: deleteRecordingAudio,
     onSuccess: refresh,
@@ -456,8 +626,22 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
   const saveSettings = useMutation({
     mutationFn: () =>
       updateRecordingSettings({
-        minutes_table_id: (tableId ?? settings.data?.minutes_table_id ?? "") || null,
+        minutes_table_id: selectedTableId || null,
+        minutes_columns: mapping ?? settings.data?.minutes_columns ?? {},
         retention_days: Number(retention ?? settings.data?.retention_days ?? 30),
+        transcript_retention_days:
+          (transcriptRetention ??
+            (settings.data?.transcript_retention_days?.toString() ?? "")) === ""
+            ? null
+            : Number(
+                transcriptRetention ?? settings.data?.transcript_retention_days,
+              ),
+        minutes_retention_days:
+          (minutesRetention ??
+            (settings.data?.minutes_retention_days?.toString() ?? "")) === ""
+            ? null
+            : Number(minutesRetention ?? settings.data?.minutes_retention_days),
+        default_visibility: visibility ?? settings.data?.default_visibility ?? "owner",
       }),
     onSuccess: () => {
       toast.success(t("settingsSaved"));
@@ -475,6 +659,7 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
         summarizing: "statusSummarizing",
         done: "statusDone",
         failed: "statusFailed",
+        excluded: "statusExcluded",
       }[status] as "statusDone",
     );
 
@@ -550,7 +735,11 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
                   <button
                     type="button"
                     className="min-w-0 flex-1 truncate text-left text-sm font-medium"
-                    onClick={() => setOpenId(openId === recording.id ? null : recording.id)}
+                    onClick={() => {
+                      setOpenId(openId === recording.id ? null : recording.id);
+                      setShareVisibility(recording.visibility);
+                      setSharedIds(recording.shared_user_ids.join(", "));
+                    }}
                   >
                     {recording.title || recording.filename}
                   </button>
@@ -579,6 +768,54 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
                       {t("deleteAudio")}
                     </Button>
                   ) : null}
+                  {recording.legal_hold ? <Badge>{t("legalHold")}</Badge> : null}
+                  <Badge>{t(`visibility_${recording.visibility}` as "visibility_owner")}</Badge>
+                  {!recording.audio_deleted_at && recording.status !== "excluded" ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => download.mutate({ id: recording.id, kind: "download" })}
+                    >
+                      {t("downloadAudio")}
+                    </Button>
+                  ) : null}
+                  {recording.status !== "excluded" ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          download.mutate({ id: recording.id, kind: "transcript" })
+                        }
+                      >
+                        {t("downloadTranscript")}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => optOut.mutate(recording.id)}
+                        disabled={optOut.isPending}
+                      >
+                        {t("optOut")}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => deleteContent.mutate(recording.id)}
+                        disabled={deleteContent.isPending}
+                      >
+                        {t("deleteContent")}
+                      </Button>
+                    </>
+                  ) : null}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => legalHold.mutate(recording)}
+                    disabled={legalHold.isPending}
+                  >
+                    {recording.legal_hold ? t("releaseLegalHold") : t("placeLegalHold")}
+                  </Button>
                 </div>
                 {recording.error_reason ? (
                   <p className="text-sm text-destructive">{recording.error_reason}</p>
@@ -588,6 +825,41 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
                 ) : null}
                 {openId === recording.id && detail.data ? (
                   <div className="space-y-3 text-sm">
+                    <div className="flex flex-wrap items-end gap-3">
+                      <div className="space-y-1">
+                        <Label htmlFor={`sharing-${recording.id}`}>{t("sharing")}</Label>
+                        <NativeSelect
+                          id={`sharing-${recording.id}`}
+                          value={shareVisibility}
+                          onChange={(event) =>
+                            setShareVisibility(event.target.value as RecordingVisibility)
+                          }
+                        >
+                          {(["owner", "attendees", "org"] as const).map((value) => (
+                            <option key={value} value={value}>
+                              {t(`visibility_${value}` as "visibility_owner")}
+                            </option>
+                          ))}
+                        </NativeSelect>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor={`shared-${recording.id}`}>{t("sharedUserIds")}</Label>
+                        <Input
+                          id={`shared-${recording.id}`}
+                          value={sharedIds}
+                          placeholder={recording.shared_user_ids.join(", ")}
+                          onChange={(event) => setSharedIds(event.target.value)}
+                        />
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => saveSharing.mutate(recording.id)}
+                        disabled={saveSharing.isPending}
+                      >
+                        {t("saveSharing")}
+                      </Button>
+                    </div>
                     {detail.data.summary ? (
                       <>
                         <div>
@@ -657,12 +929,23 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
           ) : null}
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
-              <Label htmlFor="minutes-table">{t("minutesTableId")}</Label>
-              <Input
+              <Label htmlFor="minutes-table">{t("minutesTable")}</Label>
+              <NativeSelect
                 id="minutes-table"
-                value={tableId ?? settings.data?.minutes_table_id ?? ""}
-                onChange={(event) => setTableId(event.target.value)}
-              />
+                value={selectedTableId}
+                onChange={(event) => {
+                  setTableId(event.target.value);
+                  setMapping({});
+                  setPreview(null);
+                }}
+              >
+                <option value="">{t("noMinutesTable")}</option>
+                {(minutesTables.data ?? []).map((table) => (
+                  <option key={table.id} value={table.id}>
+                    {table.name}
+                  </option>
+                ))}
+              </NativeSelect>
             </div>
             <div className="space-y-1">
               <Label htmlFor="retention-days">{t("retentionDays")}</Label>
@@ -674,14 +957,124 @@ function RecordingsCard({ meetings }: { meetings: Meeting[] }) {
                 onChange={(event) => setRetention(event.target.value)}
               />
             </div>
-            <Button
-              variant="outline"
-              onClick={() => saveSettings.mutate()}
-              disabled={saveSettings.isPending}
-            >
-              {t("saveSettings")}
-            </Button>
+            <div className="space-y-1">
+              <Label htmlFor="transcript-retention">{t("transcriptRetentionDays")}</Label>
+              <Input
+                id="transcript-retention"
+                type="number"
+                min={1}
+                value={
+                  transcriptRetention ??
+                  settings.data?.transcript_retention_days?.toString() ??
+                  ""
+                }
+                onChange={(event) => setTranscriptRetention(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="minutes-retention">{t("minutesRetentionDays")}</Label>
+              <Input
+                id="minutes-retention"
+                type="number"
+                min={1}
+                value={
+                  minutesRetention ??
+                  settings.data?.minutes_retention_days?.toString() ??
+                  ""
+                }
+                onChange={(event) => setMinutesRetention(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="default-visibility">{t("defaultVisibility")}</Label>
+              <NativeSelect
+                id="default-visibility"
+                value={visibility ?? settings.data?.default_visibility ?? "owner"}
+                onChange={(event) =>
+                  setVisibility(event.target.value as RecordingVisibility)
+                }
+              >
+                {(["owner", "attendees", "org"] as const).map((value) => (
+                  <option key={value} value={value}>
+                    {t(`visibility_${value}` as "visibility_owner")}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
           </div>
+          {selectedTableId ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-end gap-3">
+                {MINUTES_ROLES.map((role) => (
+                  <div key={role} className="space-y-1">
+                    <Label htmlFor={`role-${role}`}>
+                      {t(`role_${role}` as "role_title")}
+                    </Label>
+                    <NativeSelect
+                      id={`role-${role}`}
+                      value={
+                        (mapping ?? settings.data?.minutes_columns ?? {})[role] ?? ""
+                      }
+                      onChange={(event) => {
+                        const next = {
+                          ...(mapping ?? settings.data?.minutes_columns ?? {}),
+                        };
+                        if (event.target.value) next[role] = event.target.value;
+                        else delete next[role];
+                        setMapping(next);
+                        setPreview(null);
+                      }}
+                    >
+                      <option value="">{t("notMapped")}</option>
+                      {(tableColumns.data?.columns ?? [])
+                        .filter((column) => !column.archived)
+                        .map((column) => (
+                          <option key={column.id} value={column.id}>
+                            {column.label} · {column.type}
+                          </option>
+                        ))}
+                    </NativeSelect>
+                  </div>
+                ))}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => runPreview.mutate()}
+                disabled={runPreview.isPending}
+              >
+                {t("previewMapping")}
+              </Button>
+              {preview ? (
+                <div className="space-y-2 text-sm">
+                  <p className="font-medium">{t("mappingPreview")}</p>
+                  {preview.errors.map((error) => (
+                    <p key={error} className="text-destructive">
+                      {error}
+                    </p>
+                  ))}
+                  {Object.entries(preview.cells).map(([columnId, value]) => (
+                    <p key={columnId} className="text-muted-foreground">
+                      {(tableColumns.data?.columns ?? []).find(
+                        (column) => column.id === columnId,
+                      )?.label ?? columnId}
+                      : {value}
+                    </p>
+                  ))}
+                  <p className="whitespace-pre-wrap text-muted-foreground">
+                    {preview.body}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <Button
+            variant="outline"
+            onClick={() => saveSettings.mutate()}
+            disabled={saveSettings.isPending}
+          >
+            {t("saveSettings")}
+          </Button>
         </div>
       </CardContent>
     </Card>

@@ -142,7 +142,15 @@ class Meeting(Base, TimestampMixin):
 
 
 RecordingStatus = Literal[
-    "uploaded", "transcribing", "transcribed", "summarizing", "done", "failed"
+    "uploaded",
+    "transcribing",
+    "transcribed",
+    "summarizing",
+    "done",
+    "failed",
+    # An attendee opted out: content deleted (or held under legal hold),
+    # readable by an Owner or Admin alone (#457, slice 5).
+    "excluded",
 ]
 
 CONSENT_VERSION = "2026-12-13"
@@ -177,11 +185,15 @@ class MeetingRecording(Base, TimestampMixin):
         ),
         CheckConstraint(
             "status IN ('uploaded', 'transcribing', 'transcribed', 'summarizing',"
-            " 'done', 'failed')",
+            " 'done', 'failed', 'excluded')",
             name="ck_meeting_recordings_status",
         ),
         CheckConstraint("size_bytes > 0", name="ck_meeting_recordings_size"),
         CheckConstraint("source IN ('upload', 'bot')", name="ck_meeting_recordings_source"),
+        CheckConstraint(
+            "visibility IN ('owner', 'attendees', 'org')",
+            name="ck_meeting_recordings_visibility",
+        ),
         CheckConstraint(
             "chunks_total >= 0 AND chunks_done >= 0 AND chunks_done <= chunks_total",
             name="ck_meeting_recordings_chunks",
@@ -269,6 +281,54 @@ class MeetingRecording(Base, TimestampMixin):
         String(16), nullable=False, default="upload", server_default=text("'upload'")
     )
     provider_recording_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Who may read it besides its owner (#457, slice 5): `owner` alone,
+    # the meeting's `attendees`, or the whole `org`; `shared_user_ids`
+    # names members explicitly, whatever the visibility. Attendee emails
+    # are the calendar's, snapshotted at capture so a later calendar edit
+    # never widens or narrows who was in the room.
+    visibility: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="owner", server_default=text("'owner'")
+    )
+    attendee_emails: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    shared_user_ids: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    # Transcript and minutes retention, beside the audio deadline above.
+    # Null keeps that part; a deadline is set at capture from the
+    # organization's settings and is not rewritten when they change.
+    transcript_delete_after: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    minutes_delete_after: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    transcript_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    minutes_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # An Owner or Admin's legal hold suspends retention and deletion;
+    # the deadlines stay, so releasing it makes the sweep owe them.
+    legal_hold: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    legal_hold_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    legal_hold_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    legal_hold_reason: Mapped[str] = mapped_column(
+        String(512), nullable=False, default="", server_default=text("''")
+    )
+    # An attendee opted out: when, and whether content was deleted or is
+    # quarantined under a legal hold (`excluded` status either way).
+    excluded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Who queued it, rebuilt as authority when a job runs (see `job_context`).
     created_by_api_key_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
@@ -360,6 +420,16 @@ class MeetingBot(Base, TimestampMixin):
     # Why it failed, in words the owner can act on. Never provider text with
     # a URL in it, never meeting content.
     error_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The email-ready notice as prepared at opt-in, beside the chat
+    # notice above; the organizer sends it, this row proves its wording.
+    notice_email: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    # An attendee opted out: the bot leaves or never joins, and a
+    # recording delivered afterwards is excluded, never imported.
+    opt_out_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     last_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_by_api_key_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
@@ -367,3 +437,69 @@ class MeetingBot(Base, TimestampMixin):
 
     def __repr__(self) -> str:
         return f"<MeetingBot(provider={self.provider}, status={self.status})>"
+
+
+class MeetingConsentRecord(Base, TimestampMixin):
+    """One consent fact about a meeting, append-only (#457, slice 5).
+
+    Attestations (who said participants consented, under which wording),
+    notices (prepared for email, posted in chat), and attendee opt-outs
+    and their withdrawal. An attendee is named by the hash of their
+    address, never the address; details carry shape only, no content.
+    The latest opt-out/withdrawal per attendee is their current state.
+    """
+
+    __tablename__ = "meeting_consent_records"
+    __table_args__ = (
+        Index(
+            "ix_meeting_consent_org_meeting",
+            "organization_id",
+            "meeting_id",
+            "created_at",
+        ),
+        CheckConstraint(
+            "kind IN ('attestation', 'notice', 'opt_out', 'opt_out_withdrawn')",
+            name="ck_meeting_consent_kind",
+        ),
+        CheckConstraint(
+            "channel IN ('upload', 'bot', 'chat', 'email', 'console')",
+            name="ck_meeting_consent_channel",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    meeting_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True
+    )
+    bot_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("meeting_bots.id", ondelete="SET NULL"), nullable=True
+    )
+    recording_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("meeting_recordings.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    attendee_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    consent_version: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="", server_default=text("''")
+    )
+    template_fingerprint: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="", server_default=text("''")
+    )
+    details: Mapped[dict[str, object]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+
+    def __repr__(self) -> str:
+        return f"<MeetingConsentRecord(kind={self.kind}, channel={self.channel})>"

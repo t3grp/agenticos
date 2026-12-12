@@ -57,19 +57,39 @@ from app.core.exceptions import (
     NotFoundError,
 )
 from app.core.permissions import AuthContext, Perm, Scope
-from app.db.models.meeting import CONSENT_VERSION, MeetingRecording
+from app.db.models.meeting import CONSENT_VERSION, MeetingConsentRecord, MeetingRecording
 from app.db.models.organization import Organization
 from app.db.session import get_worker_db_context
 from app.repositories import meeting_repo
 from app.schemas.meeting import (
+    LegalHoldUpdate,
     MeetingMinutes,
+    MinutesColumnRead,
+    MinutesMappingPreview,
+    MinutesMappingPreviewRead,
+    MinutesTableColumns,
+    MinutesTableList,
+    MinutesTableRead,
+    OptOutRead,
     RecordingDetail,
     RecordingRead,
     RecordingSettingsRead,
     RecordingSettingsUpdate,
+    RecordingSharingUpdate,
 )
 from app.schemas.virtual_table import RecordBodyUpdate
 from app.services import speech_to_text, speech_to_text_settings, transcription_usage
+from app.services.meeting_consent import (
+    MINUTES_ROLES,
+    SAMPLE_MINUTES,
+    VISIBILITIES,
+    access_basis,
+    attendee_hash,
+    mapping_errors,
+    mapping_preview,
+    normalize_email,
+    retention_actions,
+)
 from app.services.api_key import job_context
 from app.services.background_jobs import enqueue
 from app.services.file_storage import get_file_storage
@@ -146,8 +166,8 @@ ACCEPTED_TYPES: dict[str, str] = {
 _EXTENSION_TYPES = {extension: mime for mime, extension in ACCEPTED_TYPES.items()}
 _EXTENSION_TYPES["mp4"] = "video/mp4"
 
-MINUTES_ROLES = ("title", "date", "transcript", "summary", "actions")
-"""The column roles an organization may map on its Minutes table."""
+# MINUTES_ROLES lives in meeting_consent with the mapping rules; slice 5
+# adds `attendees` and `speakers` to the roles slice 2 mapped.
 
 
 @dataclass(frozen=True)
@@ -387,6 +407,8 @@ def minutes_values(
     """
     by_role: dict[str, str] = {
         "title": recording.title or recording.filename,
+        "attendees": ", ".join(getattr(recording, "attendee_emails", []) or []),
+        "speakers": ", ".join(speaker_labels(recording.chunk_texts or [])),
         "summary": minutes.summary,
         "actions": "\n".join(
             action.task
@@ -529,6 +551,15 @@ class MeetingRecordingService:
             minutes_table_id=organization.meeting_minutes_table_id,
             minutes_columns=dict(organization.meeting_minutes_columns or {}),
             retention_days=organization.meeting_recording_retention_days,
+            transcript_retention_days=getattr(
+                organization, "meeting_transcript_retention_days", None
+            ),
+            minutes_retention_days=getattr(
+                organization, "meeting_minutes_retention_days", None
+            ),
+            default_visibility=getattr(
+                organization, "meeting_recording_visibility", "owner"
+            ),
             max_upload_mb=settings.MEETING_MAX_UPLOAD_SIZE_MB,
             transcription_configured=resolved is not None,
             transcription_provider=resolved.provider if resolved else None,
@@ -538,10 +569,83 @@ class MeetingRecordingService:
             ),
         )
 
+    async def _table_columns(
+        self, ctx: AuthContext, table_id: UUID
+    ) -> tuple[str, list[dict[str, object]]]:
+        """One Minutes table's live columns, or a refusal naming the table."""
+        try:
+            table = await VirtualTableService(self.db).describe_table(ctx, table_id)
+        except (NotFoundError, AuthorizationError):
+            raise BadRequestError(
+                message="That Minutes table is not in this organization.",
+                details={"reason": "unknown_table"},
+            ) from None
+        return table.name, [
+            {
+                "id": str(column.id),
+                "label": column.label,
+                "type": column.type,
+                "archived": column.archived,
+            }
+            for column in table.columns
+        ]
+
+    async def minutes_tables(self, ctx: AuthContext) -> MinutesTableList:
+        """Tables the caller may map minutes into, for the mapping editor."""
+        tables = await VirtualTableService(self.db).list_tables(ctx, limit=100)
+        items = [
+            MinutesTableRead(id=table.id, name=table.name) for table in tables.items
+        ]
+        return MinutesTableList(items=items, total=len(items))
+
+    async def minutes_table_columns(
+        self, ctx: AuthContext, table_id: UUID
+    ) -> MinutesTableColumns:
+        name, columns = await self._table_columns(ctx, table_id)
+        return MinutesTableColumns(
+            table_id=table_id,
+            name=name,
+            columns=[
+                MinutesColumnRead(
+                    id=UUID(str(column["id"])),
+                    label=str(column["label"]),
+                    type=str(column["type"]),
+                    archived=bool(column["archived"]),
+                )
+                for column in columns
+            ],
+        )
+
+    async def preview_mapping(
+        self, ctx: AuthContext, data: MinutesMappingPreview
+    ) -> MinutesMappingPreviewRead:
+        """Check a proposed mapping and show the synthetic record it files."""
+        _name, columns = await self._table_columns(ctx, data.table_id)
+        mapping = {
+            role: column for role, column in data.minutes_columns.items() if column
+        }
+        errors = mapping_errors(mapping, columns)
+        minutes = MeetingMinutes(
+            summary=SAMPLE_MINUTES["summary"],
+            decisions=["Ship Friday"],
+            actions=[],
+            open_questions=[],
+        )
+        return MinutesMappingPreviewRead(
+            errors=errors,
+            cells={} if errors else mapping_preview(mapping),
+            body=minutes_body(minutes, speakers=["Speaker 1", "Speaker 2"]),
+        )
+
     async def update_settings(
         self, ctx: AuthContext, data: RecordingSettingsUpdate
     ) -> RecordingSettingsRead:
-        """Set where minutes land and how long audio is kept. Owner/Admin only."""
+        """Set where minutes land and how long each part is kept.
+
+        Owner/Admin only. A mapping is validated against the table's
+        live columns - role, type, archived, one column per role - so a
+        mapping that cannot file is refused here, not at minutes time.
+        """
         if ctx.permissions.get(Perm.ORG_SETTINGS, Scope.NONE) is Scope.NONE:
             raise AuthorizationError(
                 message="Only an Owner or Admin can change meeting recording settings."
@@ -550,6 +654,11 @@ class MeetingRecordingService:
         table_id = organization.meeting_minutes_table_id
         columns = dict(organization.meeting_minutes_columns or {})
         retention = organization.meeting_recording_retention_days
+        transcript_retention = getattr(
+            organization, "meeting_transcript_retention_days", None
+        )
+        minutes_retention = getattr(organization, "meeting_minutes_retention_days", None)
+        visibility = getattr(organization, "meeting_recording_visibility", "owner")
         if "minutes_table_id" in data.model_fields_set:
             table_id = data.minutes_table_id
         if data.minutes_columns is not None:
@@ -558,6 +667,12 @@ class MeetingRecordingService:
                 for role, column in data.minutes_columns.items()
                 if role in MINUTES_ROLES and column
             }
+            unknown = sorted(set(data.minutes_columns) - set(MINUTES_ROLES))
+            if unknown:
+                raise BadRequestError(
+                    message=f"Unknown Minutes role: {unknown[0]}.",
+                    details={"reason": "invalid_mapping"},
+                )
             for column in columns.values():
                 try:
                     UUID(column)
@@ -573,22 +688,47 @@ class MeetingRecordingService:
                     details={"reason": "invalid_retention"},
                 )
             retention = data.retention_days
+        for field, current in (
+            ("transcript_retention_days", transcript_retention),
+            ("minutes_retention_days", minutes_retention),
+        ):
+            if field in data.model_fields_set:
+                value = getattr(data, field)
+                if value is not None and not 1 <= value <= 3650:
+                    raise BadRequestError(
+                        message="Transcript and minutes retention is 1 to 3650 days, "
+                        "or empty to keep them.",
+                        details={"reason": "invalid_retention"},
+                    )
+                if field == "transcript_retention_days":
+                    transcript_retention = value
+                else:
+                    minutes_retention = value
+        if data.default_visibility is not None:
+            if data.default_visibility not in VISIBILITIES:
+                raise BadRequestError(
+                    message="Visibility is owner, attendees or org.",
+                    details={"reason": "invalid_visibility"},
+                )
+            visibility = data.default_visibility
         if table_id is not None:
             # The table must be one this caller can see in this organization;
             # naming another organization's table files minutes nowhere.
-            try:
-                await VirtualTableService(self.db).describe_table(ctx, table_id)
-            except (NotFoundError, AuthorizationError):
+            _name, table_columns = await self._table_columns(ctx, table_id)
+            errors = mapping_errors(columns, table_columns)
+            if errors:
                 raise BadRequestError(
-                    message="That Minutes table is not in this organization.",
-                    details={"reason": "unknown_table"},
-                ) from None
+                    message=errors[0], details={"reason": "invalid_mapping"}
+                )
         await meeting_repo.set_recording_settings(
             self.db,
             organization,
             minutes_table_id=table_id,
             minutes_columns=columns,
             retention_days=retention,
+            transcript_retention_days=transcript_retention,
+            minutes_retention_days=minutes_retention,
+            default_visibility=visibility,
         )
         await record_audit(
             self.db,
@@ -601,6 +741,9 @@ class MeetingRecordingService:
                 "minutes_table_set": table_id is not None,
                 "mapped_roles": sorted(columns),
                 "retention_days": retention,
+                "transcript_retention_days": transcript_retention,
+                "minutes_retention_days": minutes_retention,
+                "default_visibility": visibility,
             },
         )
         return await self.settings(ctx)
@@ -641,6 +784,13 @@ class MeetingRecordingService:
             )
             if meeting is None:
                 raise NotFoundError(message="Meeting not found")
+            if await meeting_repo.active_opt_out_hashes(
+                self.db, organization_id=ctx.organization_id, meeting_id=meeting.id
+            ):
+                raise BadRequestError(
+                    message="An attendee opted out of recording this meeting.",
+                    details={"reason": "opted_out"},
+                )
 
         limit = settings.MEETING_MAX_UPLOAD_SIZE_MB * 1024 * 1024
         staged = await self._stage(source, limit=limit)
@@ -684,10 +834,50 @@ class MeetingRecordingService:
                 model=resolved.model,
                 diarized=speech_to_text.diarizes(resolved.provider, resolved.model),
                 retention_delete_after=now + timedelta(days=retention_days),
+                visibility=getattr(organization, "meeting_recording_visibility", "owner"),
+                attendee_emails=sorted(
+                    {
+                        normalize_email(email)
+                        for email in (
+                            [getattr(meeting, "organizer", ""), *meeting.attendees]
+                            if meeting
+                            else []
+                        )
+                        if "@" in email
+                    }
+                ),
+                shared_user_ids=[],
+                transcript_delete_after=(
+                    now + timedelta(days=days)
+                    if (days := getattr(
+                        organization, "meeting_transcript_retention_days", None
+                    ))
+                    else None
+                ),
+                minutes_delete_after=(
+                    now + timedelta(days=days)
+                    if (days := getattr(
+                        organization, "meeting_minutes_retention_days", None
+                    ))
+                    else None
+                ),
                 created_by_api_key_id=ctx.api_key_id,
             )
             try:
                 await meeting_repo.add_recording(self.db, recording)
+                await meeting_repo.add_consent_record(
+                    self.db,
+                    MeetingConsentRecord(
+                        organization_id=ctx.organization_id,
+                        meeting_id=recording.meeting_id,
+                        recording_id=recording.id,
+                        kind="attestation",
+                        channel="upload",
+                        actor_user_id=ctx.subject_id,
+                        consent_version=CONSENT_VERSION,
+                        details={"source": "upload"},
+                    ),
+                )
                 await record_audit(
                     self.db,
                     actor_user_id=ctx.subject_id,
@@ -761,13 +951,38 @@ class MeetingRecordingService:
 
         return await asyncio.to_thread(copy)
 
+    def _is_admin(self, ctx: AuthContext) -> bool:
+        return ctx.permissions.get(Perm.ORG_SETTINGS, Scope.NONE) is not Scope.NONE
+
+    async def _basis(
+        self, ctx: AuthContext, recording: MeetingRecording
+    ) -> str | None:
+        email = await meeting_repo.get_user_email(self.db, ctx.subject_id)
+        return access_basis(
+            owner_id=recording.user_id,
+            user_id=ctx.subject_id,
+            email=email,
+            visibility=getattr(recording, "visibility", "owner"),
+            attendee_emails=list(getattr(recording, "attendee_emails", []) or []),
+            shared_user_ids=list(getattr(recording, "shared_user_ids", []) or []),
+            is_admin=self._is_admin(ctx),
+            excluded=recording.status == "excluded",
+        )
+
     async def list_mine(self, ctx: AuthContext) -> list[RecordingRead]:
-        rows = await meeting_repo.list_recordings(
-            self.db, organization_id=ctx.organization_id, user_id=ctx.subject_id
+        """Recordings the caller may read: own, shared, attendee, org."""
+        email = await meeting_repo.get_user_email(self.db, ctx.subject_id)
+        rows = await meeting_repo.list_visible_recordings(
+            self.db,
+            organization_id=ctx.organization_id,
+            user_id=ctx.subject_id,
+            email=email,
+            is_admin=self._is_admin(ctx),
         )
         return [_read(row) for row in rows]
 
     async def _mine(self, ctx: AuthContext, recording_id: UUID) -> MeetingRecording:
+        """One recording the caller owns; writes stay the owner's."""
         recording = await meeting_repo.get_recording(
             self.db,
             organization_id=ctx.organization_id,
@@ -778,12 +993,238 @@ class MeetingRecordingService:
             raise NotFoundError(message="Recording not found")
         return recording
 
+    async def _visible(
+        self, ctx: AuthContext, recording_id: UUID
+    ) -> tuple[MeetingRecording, str]:
+        recording = await meeting_repo.get_recording(
+            self.db, organization_id=ctx.organization_id, recording_id=recording_id
+        )
+        if recording is None:
+            raise NotFoundError(message="Recording not found")
+        basis = await self._basis(ctx, recording)
+        if basis is None:
+            # No existence leak: another person's recording is not found.
+            # (No denial audit: it would roll back with the refusal.)
+            raise NotFoundError(message="Recording not found")
+        return recording, basis
+
     async def get_mine(self, ctx: AuthContext, recording_id: UUID) -> RecordingDetail:
-        return RecordingDetail.model_validate(await self._mine(ctx, recording_id))
+        recording, basis = await self._visible(ctx, recording_id)
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="meeting.recording_read",
+            target_type="meeting_recording",
+            target_id=str(recording.id),
+            details={"basis": basis},
+        )
+        return RecordingDetail.model_validate(recording)
+
+    async def download_audio(
+        self, ctx: AuthContext, recording_id: UUID
+    ) -> tuple[object, str, str]:
+        """The stored audio as a stream, for a reader who may read it."""
+        recording, basis = await self._visible(ctx, recording_id)
+        if not recording.storage_path:
+            raise NotFoundError(message="The recording's audio has been deleted.")
+        stream = await get_file_storage().open_stream(recording.storage_path)
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="meeting.recording_downloaded",
+            target_type="meeting_recording",
+            target_id=str(recording.id),
+            details={"basis": basis, "kind": "audio"},
+        )
+        return stream, recording.mime_type, recording.filename
+
+    async def download_transcript(
+        self, ctx: AuthContext, recording_id: UUID
+    ) -> tuple[str, str]:
+        recording, basis = await self._visible(ctx, recording_id)
+        if not recording.transcript:
+            raise NotFoundError(message="This recording has no transcript.")
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="meeting.recording_downloaded",
+            target_type="meeting_recording",
+            target_id=str(recording.id),
+            details={"basis": basis, "kind": "transcript"},
+        )
+        stem = Path(recording.filename).stem or "recording"
+        return recording.transcript, f"{stem}-transcript.txt"
+
+    async def update_sharing(
+        self, ctx: AuthContext, recording_id: UUID, data: RecordingSharingUpdate
+    ) -> RecordingRead:
+        """Set who may read one recording. Its owner alone."""
+        recording = await self._mine(ctx, recording_id)
+        if recording.status == "excluded":
+            raise ConflictError(
+                message="An excluded recording cannot be shared.",
+                details={"reason": "excluded"},
+            )
+        if data.visibility not in VISIBILITIES:
+            raise BadRequestError(
+                message="Visibility is owner, attendees or org.",
+                details={"reason": "invalid_visibility"},
+            )
+        shared = list(dict.fromkeys(data.shared_user_ids))
+        members = await meeting_repo.member_user_ids(
+            self.db, organization_id=ctx.organization_id, user_ids=shared
+        )
+        if set(shared) - members:
+            raise BadRequestError(
+                message="Share with members of this organization only.",
+                details={"reason": "unknown_member"},
+            )
+        await meeting_repo.update_recording(
+            self.db,
+            recording,
+            visibility=data.visibility,
+            shared_user_ids=[str(user_id) for user_id in shared],
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="meeting.recording_sharing_updated",
+            target_type="meeting_recording",
+            target_id=str(recording.id),
+            details={"visibility": data.visibility, "shared_with": len(shared)},
+        )
+        return _read(recording)
+
+    async def set_legal_hold(
+        self, ctx: AuthContext, recording_id: UUID, data: LegalHoldUpdate
+    ) -> RecordingRead:
+        """Place or release a legal hold. Owner/Admin only."""
+        if not self._is_admin(ctx):
+            raise AuthorizationError(
+                message="Only an Owner or Admin can place a legal hold."
+            )
+        recording = await meeting_repo.get_recording(
+            self.db, organization_id=ctx.organization_id, recording_id=recording_id
+        )
+        if recording is None:
+            raise NotFoundError(message="Recording not found")
+        await meeting_repo.update_recording(
+            self.db,
+            recording,
+            legal_hold=data.held,
+            legal_hold_by=ctx.subject_id if data.held else None,
+            legal_hold_at=datetime.now(UTC) if data.held else None,
+            legal_hold_reason=data.reason.strip()[:512] if data.held else "",
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="meeting.recording_legal_hold",
+            target_type="meeting_recording",
+            target_id=str(recording.id),
+            details={"held": data.held},
+        )
+        return _read(recording)
+
+    async def opt_out_recording(
+        self, ctx: AuthContext, recording_id: UUID
+    ) -> OptOutRead:
+        """An attendee excludes this recording and its content goes."""
+        recording = await meeting_repo.get_recording(
+            self.db, organization_id=ctx.organization_id, recording_id=recording_id
+        )
+        if recording is None:
+            raise NotFoundError(message="Recording not found")
+        email = await meeting_repo.get_user_email(self.db, ctx.subject_id)
+        attendees = {
+            normalize_email(item)
+            for item in (getattr(recording, "attendee_emails", []) or [])
+        }
+        if normalize_email(email) not in attendees and recording.user_id != ctx.subject_id:
+            raise NotFoundError(message="Recording not found")
+        await meeting_repo.add_consent_record(
+            self.db,
+            MeetingConsentRecord(
+                organization_id=ctx.organization_id,
+                meeting_id=recording.meeting_id,
+                recording_id=recording.id,
+                kind="opt_out",
+                channel="console",
+                actor_user_id=ctx.subject_id,
+                attendee_hash=attendee_hash(email) if email else None,
+                consent_version=CONSENT_VERSION,
+                details={"action": "exclude_recording"},
+            ),
+        )
+        excluded = await exclude_recording(
+            self.db, recording, actor_user_id=ctx.subject_id
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="meeting.recording_opted_out",
+            target_type="meeting_recording",
+            target_id=str(recording.id),
+            details={"excluded": excluded, "legal_hold": bool(recording.legal_hold)},
+        )
+        return OptOutRead(
+            action="exclude_recording", recording_excluded=excluded
+        )
+
+    async def delete_content(
+        self, ctx: AuthContext, recording_id: UUID
+    ) -> RecordingRead:
+        """Delete audio, transcript and minutes now (delete-on-request).
+
+        The owner or an Owner/Admin; a legal hold refuses, and the row
+        stays as the record that content existed and was deleted.
+        """
+        recording = await meeting_repo.get_recording(
+            self.db, organization_id=ctx.organization_id, recording_id=recording_id
+        )
+        if recording is None or (
+            recording.user_id != ctx.subject_id and not self._is_admin(ctx)
+        ):
+            raise NotFoundError(message="Recording not found")
+        if getattr(recording, "legal_hold", False):
+            raise ConflictError(
+                message="This recording is under legal hold.",
+                details={"reason": "legal_hold"},
+            )
+        await exclude_recording(
+            self.db, recording, actor_user_id=ctx.subject_id, status="done"
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="meeting.recording_content_deleted",
+            target_type="meeting_recording",
+            target_id=str(recording.id),
+            details={},
+        )
+        return _read(recording)
 
     async def delete_audio(self, ctx: AuthContext, recording_id: UUID) -> RecordingRead:
-        """Delete the audio now; the transcript and minutes stay."""
-        recording = await self._mine(ctx, recording_id)
+        """Delete the audio now; its transcript and minutes stay."""
+        recording = await meeting_repo.get_recording(
+            self.db, organization_id=ctx.organization_id, recording_id=recording_id
+        )
+        if recording is None or (
+            recording.user_id != ctx.subject_id and not self._is_admin(ctx)
+        ):
+            raise NotFoundError(message="Recording not found")
+        if getattr(recording, "legal_hold", False):
+            raise ConflictError(
+                message="This recording is under legal hold.",
+                details={"reason": "legal_hold"},
+            )
         if recording.status in ("uploaded", "transcribing"):
             raise ConflictError(
                 message="The recording is still being transcribed.",
@@ -795,6 +1236,11 @@ class MeetingRecordingService:
     async def retry(self, ctx: AuthContext, recording_id: UUID) -> RecordingRead:
         """Queue the stage that failed, without redoing the stages that held."""
         recording = await self._mine(ctx, recording_id)
+        if recording.status == "excluded":
+            raise ConflictError(
+                message="An excluded recording cannot be processed.",
+                details={"reason": "excluded"},
+            )
         if recording.status in ("uploaded", "transcribing", "summarizing"):
             raise ConflictError(
                 message="The recording is already being processed.",
@@ -875,6 +1321,96 @@ async def _delete_audio(
     )
 
 
+async def _delete_minutes_record(
+    db: AsyncSession, recording: MeetingRecording
+) -> bool:
+    """Delete the filed Minutes record, as its owner; True when it is gone.
+
+    Best effort in a savepoint: a table the owner can no longer write
+    leaves the record in place and says so by returning False, so the
+    caller keeps the deadline and retries rather than claiming a
+    deletion that did not happen. The table's own history keeps its
+    delete snapshot - that is the tables design, and it is flagged in
+    the docs rather than silently promised away.
+    """
+    if recording.minutes_table_id is None or recording.minutes_record_id is None:
+        return True
+    try:
+        ctx = await job_context(
+            db,
+            organization_id=recording.organization_id,
+            user_id=recording.user_id,
+            api_key_id=recording.created_by_api_key_id,
+        )
+        if ctx is None:
+            return False
+        async with db.begin_nested():
+            await VirtualTableService(db).delete_record(
+                ctx,
+                recording.minutes_table_id,
+                recording.minutes_record_id,
+                expected_revision=None,
+                operation_key=f"meeting-recording-delete:{recording.id}",
+            )
+    except AppException:
+        return False
+    await meeting_repo.update_recording(
+        db, recording, minutes_record_id=None, minutes_table_id=None
+    )
+    return True
+
+
+async def exclude_recording(
+    db: AsyncSession,
+    recording: MeetingRecording,
+    *,
+    actor_user_id: UUID | None,
+    status: str = "excluded",
+) -> bool:
+    """Delete a recording's content; True when nothing is left to read.
+
+    Under a legal hold the content is quarantined instead - status
+    `excluded`, readable by an Owner or Admin alone - and False says
+    so. The filed Minutes record is deleted first; if that fails the
+    transcript and summary still go here and the failure is audited.
+    """
+    if getattr(recording, "legal_hold", False):
+        await meeting_repo.update_recording(
+            db, recording, status=status, excluded_at=datetime.now(UTC)
+        )
+        return False
+    minutes_gone = await _delete_minutes_record(db, recording)
+    if recording.storage_path:
+        await get_file_storage().delete(recording.storage_path)
+    now = datetime.now(UTC)
+    await meeting_repo.update_recording(
+        db,
+        recording,
+        status=status,
+        storage_path=None,
+        audio_deleted_at=recording.audio_deleted_at or now,
+        transcript=None,
+        chunk_texts=[],
+        chunks_done=0,
+        summary=None,
+        transcript_deleted_at=now,
+        minutes_deleted_at=now,
+        excluded_at=now if status == "excluded" else recording.excluded_at,
+        minutes_error=None if minutes_gone else recording.minutes_error,
+    )
+    if not minutes_gone:
+        await record_audit(
+            db,
+            actor_user_id=actor_user_id,
+            organization_id=recording.organization_id,
+            action="meeting.minutes_record_delete_failed",
+            target_type="meeting_recording",
+            target_id=str(recording.id),
+            details={},
+        )
+    return minutes_gone
+
+
 # --- The worker pipeline ------------------------------------------------------
 
 
@@ -885,7 +1421,7 @@ async def _fail(
         recording = await meeting_repo.get_recording(
             db, organization_id=organization_id, recording_id=recording_id
         )
-        if recording is None or recording.status == "done":
+        if recording is None or recording.status in ("done", "excluded"):
             return
         await meeting_repo.update_recording(
             db, recording, status="failed", error_stage=stage, error_reason=reason[:500]
@@ -1381,17 +1917,90 @@ async def _file_minutes(
 
 
 async def sweep_recording_retention() -> int:
-    """Delete audio past its retention; transcripts and minutes stay."""
+    """Enforce audio, transcript and minutes retention; return parts deleted.
+
+    Each deadline was stamped at capture. A legal hold suspends all of
+    them. Transcript expiry also deletes the filed Minutes record,
+    which may carry a transcript cell; the summary on the recording
+    stays until its own minutes deadline. A Minutes record that cannot
+    be deleted keeps its deadline and is retried next sweep, audited.
+    """
     removed = 0
     async with get_worker_db_context() as db:
-        due = await meeting_repo.list_retention_due(db, now=datetime.now(UTC))
+        now = datetime.now(UTC)
+        due = await meeting_repo.list_retention_due(db, now=now)
         for recording in due:
-            await _delete_audio(db, recording, actor_user_id=None)
-            removed += 1
+            actions = retention_actions(
+                now=now,
+                audio_delete_after=recording.retention_delete_after,
+                transcript_delete_after=getattr(
+                    recording, "transcript_delete_after", None
+                ),
+                minutes_delete_after=getattr(recording, "minutes_delete_after", None),
+                has_audio=bool(recording.storage_path)
+                and (
+                    recording.transcript is not None
+                    or recording.status in ("done", "failed")
+                ),
+                has_transcript=recording.transcript is not None,
+                has_minutes=recording.summary is not None
+                or recording.minutes_record_id is not None,
+                legal_hold=bool(getattr(recording, "legal_hold", False)),
+                excluded=recording.status == "excluded",
+            )
+            for action in actions:
+                if action == "audio":
+                    await _delete_audio(db, recording, actor_user_id=None)
+                    removed += 1
+                elif action == "transcript":
+                    if not await _delete_minutes_record(db, recording):
+                        await record_audit(
+                            db,
+                            actor_user_id=None,
+                            organization_id=recording.organization_id,
+                            action="meeting.minutes_record_delete_failed",
+                            target_type="meeting_recording",
+                            target_id=str(recording.id),
+                            details={"retention": "transcript"},
+                        )
+                        continue
+                    await meeting_repo.update_recording(
+                        db,
+                        recording,
+                        transcript=None,
+                        chunk_texts=[],
+                        chunks_done=0,
+                        transcript_deleted_at=now,
+                    )
+                    removed += 1
+                elif action == "minutes":
+                    if not await _delete_minutes_record(db, recording):
+                        await record_audit(
+                            db,
+                            actor_user_id=None,
+                            organization_id=recording.organization_id,
+                            action="meeting.minutes_record_delete_failed",
+                            target_type="meeting_recording",
+                            target_id=str(recording.id),
+                            details={"retention": "minutes"},
+                        )
+                        continue
+                    await meeting_repo.update_recording(
+                        db, recording, summary=None, minutes_deleted_at=now
+                    )
+                    removed += 1
+                await record_audit(
+                    db,
+                    actor_user_id=None,
+                    organization_id=recording.organization_id,
+                    action="meeting.recording_retention_deleted",
+                    target_type="meeting_recording",
+                    target_id=str(recording.id),
+                    details={"part": action},
+                )
     if removed:
-        logger.info("meeting_recording_audio_expired", extra={"removed": removed})
+        logger.info("meeting_recording_retention_expired", extra={"removed": removed})
     return removed
-
 
 async def settle_lost_recording(job: MeetingRecordingJob, reason: str) -> None:
     """Fail a recording whose job ended without its handler ending it."""

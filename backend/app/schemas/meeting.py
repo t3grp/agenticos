@@ -98,6 +98,16 @@ class RecordingRead(BaseSchema):
     minutes_record_id: UUID | None
     minutes_error: str | None
     source: str = "upload"
+    visibility: str = "owner"
+    attendee_emails: list[str] = []
+    shared_user_ids: list[str] = []
+    legal_hold: bool = False
+    legal_hold_reason: str = ""
+    excluded_at: datetime | None = None
+    transcript_delete_after: datetime | None = None
+    minutes_delete_after: datetime | None = None
+    transcript_deleted_at: datetime | None = None
+    minutes_deleted_at: datetime | None = None
     error_stage: str | None
     error_reason: str | None
     audio_deleted_at: datetime | None
@@ -123,6 +133,9 @@ class RecordingSettingsRead(BaseSchema):
     minutes_table_id: UUID | None
     minutes_columns: dict[str, str]
     retention_days: int
+    transcript_retention_days: int | None = None
+    minutes_retention_days: int | None = None
+    default_visibility: str = "owner"
     max_upload_mb: int
     transcription_configured: bool
     transcription_provider: str | None = None
@@ -139,6 +152,10 @@ class RecordingSettingsUpdate(BaseSchema):
     minutes_table_id: UUID | None = None
     minutes_columns: dict[str, str] | None = None
     retention_days: int | None = None
+    # Absent keeps the setting; null clears it back to keeping that part.
+    transcript_retention_days: int | None = None
+    minutes_retention_days: int | None = None
+    default_visibility: str | None = None
 
 
 class BotSettingsRead(BaseSchema):
@@ -157,6 +174,12 @@ class BotSettingsRead(BaseSchema):
     webhook_secret_id: UUID | None
     configured: bool
     webhook_path: str
+    notice_chat_template: str = ""
+    notice_email_template: str = ""
+    # The defaults rendered for a sample meeting, so the editor shows
+    # what participants read before anything is customized.
+    notice_chat_preview: str = ""
+    notice_email_preview: str = ""
 
 
 class BotSettingsUpdate(BaseSchema):
@@ -168,6 +191,8 @@ class BotSettingsUpdate(BaseSchema):
     bot_name: str | None = None
     api_key_secret_id: UUID | None = None
     webhook_secret_id: UUID | None = None
+    notice_chat_template: str | None = None
+    notice_email_template: str | None = None
 
 
 class MeetingBotRead(BaseSchema):
@@ -178,6 +203,8 @@ class MeetingBotRead(BaseSchema):
     title: str
     bot_name: str
     notice: str
+    notice_email: str = ""
+    opt_out_at: datetime | None = None
     join_at: datetime
     recording_id: UUID | None
     error_reason: str | None
@@ -193,3 +220,90 @@ class MeetingBotOptIn(BaseSchema):
     """Send the bot to this meeting; consent attested, as for an upload."""
 
     consent_attested: bool = False
+
+
+class RecordingSharingUpdate(BaseSchema):
+    """Who may read one recording; its owner alone sets this."""
+
+    visibility: str
+    shared_user_ids: list[UUID] = []
+
+
+class LegalHoldUpdate(BaseSchema):
+    """An Owner or Admin's hold on one recording, with its reason."""
+
+    held: bool
+    reason: str = ""
+
+
+class OptOutRead(BaseSchema):
+    """What an attendee opt-out did, by stage."""
+
+    action: str
+    bot_status: str | None = None
+    recording_excluded: bool = False
+
+
+class MeetingNoticeRead(BaseSchema):
+    """The recording notice for one meeting, ready to send or copy."""
+
+    bot_name: str
+    chat_notice: str
+    email_notice: str
+
+
+class ConsentRecordRead(BaseSchema):
+    """One consent fact; an attendee is a hash, never an address."""
+
+    id: UUID
+    meeting_id: UUID | None
+    bot_id: UUID | None
+    recording_id: UUID | None
+    kind: str
+    channel: str
+    actor_user_id: UUID | None
+    attendee_hash: str | None
+    consent_version: str
+    template_fingerprint: str
+    created_at: datetime
+
+
+class ConsentRecordList(BaseSchema):
+    items: list[ConsentRecordRead]
+    total: int
+
+
+class MinutesTableRead(BaseSchema):
+    id: UUID
+    name: str
+
+
+class MinutesTableList(BaseSchema):
+    items: list[MinutesTableRead]
+    total: int
+
+
+class MinutesColumnRead(BaseSchema):
+    id: UUID
+    label: str
+    type: str
+    archived: bool = False
+
+
+class MinutesTableColumns(BaseSchema):
+    table_id: UUID
+    name: str
+    columns: list[MinutesColumnRead]
+
+
+class MinutesMappingPreview(BaseSchema):
+    """A proposed mapping, checked against the table before it is saved."""
+
+    table_id: UUID
+    minutes_columns: dict[str, str]
+
+
+class MinutesMappingPreviewRead(BaseSchema):
+    errors: list[str]
+    cells: dict[str, str]
+    body: str

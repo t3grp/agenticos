@@ -8,11 +8,19 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.meeting import Meeting, MeetingBot, MeetingRecording, MeetingSync
+from app.db.models.meeting import (
+    Meeting,
+    MeetingBot,
+    MeetingConsentRecord,
+    MeetingRecording,
+    MeetingSync,
+)
+from app.db.models.organization import OrganizationMember
+from app.db.models.user import User
 from app.db.models.organization import Organization
 
 
@@ -270,21 +278,40 @@ async def update_recording(
 async def list_retention_due(
     db: AsyncSession, *, now: datetime, limit: int = 200
 ) -> list[MeetingRecording]:
-    """Recordings whose audio retention has passed and whose audio remains.
+    """Recordings with any retention deadline passed and content remaining.
 
-    Only once a transcript exists or the recording has ended: a 0-day
-    retention means "delete after transcription", never before it.
+    Audio only once a transcript exists or the recording has ended: a
+    0-day retention means "delete after transcription", never before it.
+    Legal hold and excluded recordings are skipped here and again in the
+    sweep's own rule, so neither layer alone can delete held content.
     """
+    audio_due = (
+        MeetingRecording.storage_path.is_not(None)
+        & MeetingRecording.retention_delete_after.is_not(None)
+        & (MeetingRecording.retention_delete_after <= now)
+        & (
+            MeetingRecording.transcript.is_not(None)
+            | MeetingRecording.status.in_(("done", "failed"))
+        )
+    )
+    transcript_due = (
+        MeetingRecording.transcript.is_not(None)
+        & MeetingRecording.transcript_delete_after.is_not(None)
+        & (MeetingRecording.transcript_delete_after <= now)
+    )
+    minutes_due = (
+        (MeetingRecording.summary.is_not(None) | MeetingRecording.minutes_record_id.is_not(None))
+        & MeetingRecording.minutes_delete_after.is_not(None)
+        & (MeetingRecording.minutes_delete_after <= now)
+    )
     result = await db.execute(
         select(MeetingRecording)
         .where(
-            MeetingRecording.storage_path.is_not(None),
-            MeetingRecording.retention_delete_after.is_not(None),
-            MeetingRecording.retention_delete_after <= now,
-            (MeetingRecording.transcript.is_not(None))
-            | (MeetingRecording.status.in_(("done", "failed"))),
+            MeetingRecording.legal_hold.is_(False),
+            MeetingRecording.status != "excluded",
+            or_(audio_due, transcript_due, minutes_due),
         )
-        .order_by(MeetingRecording.retention_delete_after)
+        .order_by(MeetingRecording.created_at)
         .limit(limit)
     )
     return list(result.scalars().all())
@@ -297,10 +324,16 @@ async def set_recording_settings(
     minutes_table_id: UUID | None,
     minutes_columns: dict[str, str],
     retention_days: int,
+    transcript_retention_days: int | None = None,
+    minutes_retention_days: int | None = None,
+    default_visibility: str = "owner",
 ) -> Organization:
     org.meeting_minutes_table_id = minutes_table_id
     org.meeting_minutes_columns = minutes_columns
     org.meeting_recording_retention_days = retention_days
+    org.meeting_transcript_retention_days = transcript_retention_days
+    org.meeting_minutes_retention_days = minutes_retention_days
+    org.meeting_recording_visibility = default_visibility
     await db.flush()
     await db.refresh(org)
     return org
@@ -420,6 +453,8 @@ async def set_bot_settings(
     bot_name: str,
     api_key_secret_id: UUID | None,
     webhook_secret_id: UUID | None,
+    notice_chat_template: str = "",
+    notice_email_template: str = "",
 ) -> Organization:
     org.meeting_bot_enabled = bot_enabled
     org.meeting_bot_provider = provider
@@ -427,6 +462,8 @@ async def set_bot_settings(
     org.meeting_bot_name = bot_name
     org.meeting_bot_api_key_secret_id = api_key_secret_id
     org.meeting_bot_webhook_secret_id = webhook_secret_id
+    org.meeting_notice_chat_template = notice_chat_template
+    org.meeting_notice_email_template = notice_email_template
     await db.flush()
     await db.refresh(org)
     return org
