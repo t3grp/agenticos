@@ -84,12 +84,16 @@ async def export_package(
     )
 
 
-@router.post("/export/app/{artifact_id}/preview", response_model=ExportPreview)
+@router.post(
+    "/export/app/{artifact_id}/preview",
+    response_model=ExportPreview,
+    dependencies=[Depends(require(Perm.ARTIFACTS_EDIT))],
+)
 async def preview_app_export(
     artifact_id: UUID,
     payload: AppExportRequest,
-    ctx: Ctx = Depends(require_permission(Perm.ARTIFACTS_EDIT)),
-    svc: MarketplaceSvc = Depends(get_marketplace_service),
+    ctx: Auth,
+    svc: MarketplaceSvc,
 ) -> ExportPreview:
     manifest = await export_app(
         svc.db,
@@ -102,12 +106,14 @@ async def preview_app_export(
     return export_preview(manifest)
 
 
-@router.post("/export/app/{artifact_id}")
+@router.post(
+    "/export/app/{artifact_id}", dependencies=[Depends(require(Perm.ARTIFACTS_EDIT))]
+)
 async def download_app_export(
     artifact_id: UUID,
     payload: AppExportRequest,
-    ctx: Ctx = Depends(require_permission(Perm.ARTIFACTS_EDIT)),
-    svc: MarketplaceSvc = Depends(get_marketplace_service),
+    ctx: Auth,
+    svc: MarketplaceSvc,
 ) -> Response:
     if not payload.attested:
         raise BadRequestError(message="Export requires publisher attestation")
