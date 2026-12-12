@@ -51,9 +51,18 @@ Attachments upload, read and discard under the record's own access
 in the organization storage quota, and are deleted with the record -
 unlike page images they are not retained for record history, so a deleted
 record's attachment links stop working. An archived table's pages and
-attachments stay readable and refuse writes. Pages are not part of list,
-search or export payloads; read and write one through
-`GET`/`PUT /tables/{table_id}/records/{record_id}/body`.
+attachments stay readable and refuse writes. The table's search reads page
+text as it reads text columns - under the same table access, row policy and
+record grants as the listing, so a match never reveals a record the
+searcher may not see - and a search term also selects records for a count
+or an export. The page itself is in no list, query or export payload:
+matching returns the record, never its body. Read and write one through
+`GET`/`PUT /tables/{table_id}/records/{record_id}/body`, or through the
+platform MCP tools `get_virtual_table_record_body` and
+`update_virtual_table_record_body`, which carry the same authority, body
+revision check and limits; the write always asks for approval, as a
+whole-page replacement. Editing a page fires no record trigger - autosave
+would storm record-update workflows - and does not reschedule a task.
 
 Selecting records shows a floating bar at the bottom of the grid, without shifting it: how many records are selected, a control that clears the selection, and **Delete**. Escape clears the selection too, unless a menu, dialog or field being typed in takes it first.
 

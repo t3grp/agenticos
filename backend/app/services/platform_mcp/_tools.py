@@ -49,6 +49,7 @@ from app.schemas.user import ConsoleLocale
 from app.schemas.user_appearance import UserAppearance
 from app.schemas.virtual_table import (
     ColumnInput,
+    RecordBodyUpdate,
     RecordQuery,
     RecordUpdate,
     RecordUpsert,
@@ -4608,7 +4609,10 @@ def platform_tools(api: PlatformApi) -> tuple[PlatformTool, ...]:
         """Query visible records using typed filters, search, sorting and paging. Needs `tables:view`.
 
         Returns items and has_more. Follow pages when needed; never treat one page
-        as all records. rich_text search reads the Markdown source; record properties belong in columns.
+        as all records. Search reads live text and rich_text Markdown, select labels
+        and each record's page body, under the caller's row access; a page-body match
+        returns the record without the body - read it with get_virtual_table_record_body.
+        Record properties belong in columns.
         """
         return await api.request(
             "POST",
@@ -4681,8 +4685,44 @@ def platform_tools(api: PlatformApi) -> tuple[PlatformTool, ...]:
 
         Returns typed values and server-owned dates and source identities. Use the
         revision for an update or deletion; a record from another tenant is refused.
+        The record's page body is not included; read it with
+        get_virtual_table_record_body.
         """
         return await api.request("GET", f"/tables/{table_id}/records/{record_id}")
+
+    async def get_virtual_table_record_body(
+        table_id: UUID, record_id: UUID
+    ) -> dict[str, JsonValue]:
+        """Read one record's page body: free-form Markdown below its fields. Needs table view access.
+
+        Every record in every table has a page, empty until written. Returns
+        body_markdown, its own body_revision and this caller's access; a record
+        the caller may not see - table access, row policy and per-record grants
+        all apply - is refused as not found. An archived table's pages stay
+        readable. Query and record reads never carry the body; this is the
+        only read for it.
+        """
+        return await api.request("GET", f"/tables/{table_id}/records/{record_id}/body")
+
+    async def update_virtual_table_record_body(
+        table_id: UUID, record_id: UUID, update: RecordBodyUpdate
+    ) -> dict[str, JsonValue]:
+        """Replace one record's page body at its read body_revision. Needs edit access; waits for approval.
+
+        Read the page first and send the whole Markdown back (at most 100,000
+        characters; empty clears it) with the body_revision read - a stale
+        revision is refused, never silently overwritten, so reread and
+        reconcile rather than replacing another person's edit. The same
+        authority as the record applies, including a per-record write grant;
+        an archived table refuses writes. A page edit moves only the body
+        revision: it fires no record trigger and does not reschedule a task.
+        Returns the stored body and its new revision.
+        """
+        return await api.request(
+            "PUT",
+            f"/tables/{table_id}/records/{record_id}/body",
+            json=update.model_dump(mode="json"),
+        )
 
     async def virtual_table_record_exists(table_id: UUID, external_id: str) -> dict[str, JsonValue]:
         """Check an external source ID in an accessible table. Needs table view access.
@@ -4780,6 +4820,8 @@ def platform_tools(api: PlatformApi) -> tuple[PlatformTool, ...]:
         (create_app_public_link, True, PlatformToolGroup.APPS),
         (run_workflow, True, PlatformToolGroup.WORKFLOWS),
         (get_virtual_table_record, False, PlatformToolGroup.TABLES),
+        (get_virtual_table_record_body, False, PlatformToolGroup.TABLES),
+        (update_virtual_table_record_body, True, PlatformToolGroup.TABLES),
         (virtual_table_record_exists, False, PlatformToolGroup.TABLES),
         (upsert_virtual_table_record, True, PlatformToolGroup.TABLES),
         (delete_virtual_table_record, True, PlatformToolGroup.TABLES),

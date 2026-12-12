@@ -18,8 +18,10 @@ from app.repositories.virtual_table import SortClause
 from app.schemas.table_view import TableViewConfig
 from app.schemas.virtual_table import (
     OptionInput,
+    RecordBodyUpdate,
     RecordCountQuery,
     RecordCreate,
+    RecordExportQuery,
     RecordFilter,
     RecordQuery,
     RecordRead,
@@ -472,6 +474,52 @@ async def test_a_search_skips_archived_columns_and_finds_nothing_with_nothing_to
     await service.update_schema(ctx, table.id, SchemaUpdate(expected_version=1, columns=keep))
 
     assert await _found(service, ctx, table, "acme") == set()
+
+
+async def test_a_search_reads_the_page_body_without_returning_it(db):
+    """A term only a record's page holds finds the record, in list, count and
+    export selection alike - and the body itself enters none of the payloads.
+    An archived table's pages stay searchable, as they stay readable."""
+    service, ctx, table, _org = await _setup(db)
+    customer = cid(table, "Customer")
+    pages = {}
+    for external_id, name, body in (
+        ("a", "Acme", "Quarterly zebra_100% notes"),
+        ("b", "Globex", "plain page"),
+    ):
+        written = await service.create_record(
+            ctx, table.id, RecordCreate(external_id=external_id, values={customer: name})
+        )
+        await service.update_record_body(
+            ctx,
+            table.id,
+            written.record.id,
+            RecordBodyUpdate(body_markdown=body, expected_revision=0),
+        )
+        pages[external_id] = written.record.id
+    # The two creates queued their events; the two page edits queued none -
+    # a body edit fires no record trigger, by decision.
+    assert await _count(db, VirtualTableOutbox) == 2
+
+    assert await _found(service, ctx, table, "ZEBRA") == {"a"}
+    # Wildcards in the term are literal in the body too, as in a cell.
+    assert await _found(service, ctx, table, "zebra_100%") == {"a"}
+    assert await _found(service, ctx, table, "%") == {"a"}
+    counted = await service.count_records(ctx, table.id, RecordCountQuery(search="zebra"))
+    assert counted.count == 1
+
+    page = await service.list_records(ctx, table.id, RecordQuery(search="zebra"))
+    assert [item.id for item in page.items] == [pages["a"]]
+    assert "body_markdown" not in page.items[0].model_dump()
+    assert "zebra" not in page.items[0].model_dump_json()
+
+    export = await service.export_records(ctx, table.id, RecordExportQuery(search="zebra"))
+    csv = "".join([line async for line in export.lines])
+    assert "Acme" in csv and "Globex" not in csv
+    assert "zebra" not in csv
+
+    await service.archive_table(ctx, table.id)
+    assert await _found(service, ctx, table, "zebra") == {"a"}
 
 
 async def test_a_count_matches_the_filters_and_search_and_stops_at_its_cap(db, monkeypatch):

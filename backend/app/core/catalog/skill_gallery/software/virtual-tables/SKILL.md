@@ -45,8 +45,17 @@ incompatible values and dependencies; do not mask those refusals.
 
 Read the table schema before writing. `query_virtual_table` accepts filters,
 search and sort, returns `items` and `has_more`, and needs paging for a complete
-answer. Text search includes the source of Markdown notes. A saved view narrows a
-table; it never grants access to its records.
+answer. Text search includes the source of Markdown notes and each record's
+page body, under the caller's row access; a page match returns the record
+without the page. A saved view narrows a table; it never grants access to its
+records.
+
+Every record also has a page: free-form Markdown below its fields, in every
+table. `get_virtual_table_record_body` reads it with its `body_revision`;
+`update_virtual_table_record_body` replaces the whole page at that revision
+(at most 100,000 characters) and always waits for approval. Record reads and
+queries never carry the page. A page edit fires no record trigger and does
+not reschedule a task; archived tables' pages are read-only.
 
 `add_virtual_table_record` returns a record and its revision.
 `update_virtual_table_record` requires the revision actually read. Omitted cells

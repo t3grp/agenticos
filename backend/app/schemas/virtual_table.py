@@ -686,7 +686,8 @@ class RecordQuery(_Request):
         default=None,
         description=(
             "Text a record must contain, ignoring case, in any live text or long text "
-            "column or in the label of a select option it holds. Blank searches nothing."
+            "column, in the label of a select option it holds, or in its page body. "
+            "A page-body match returns the record, never the body. Blank searches nothing."
         ),
     )
     sort: RecordSort = Field(default_factory=RecordSort)
