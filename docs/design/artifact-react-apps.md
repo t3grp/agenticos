@@ -1,6 +1,6 @@
 # Artifact React apps (issue #411)
 
-Status: slice 1 — audit, design, project format. No serving code yet.
+Status: slice 2 — builder service behind a flag. No serving code yet.
 Lead direction (2026-12-12): artifacts like Claude artifacts. The agent
 writes a React app (TSX, multi-file project); the platform builds it and
 serves it sandboxed. Not a single static HTML file.
@@ -134,8 +134,14 @@ Reuse the current isolation, which is already strong
 1. **This slice**: audit + design + project-format validator
    (`artifact_project.py`) + React template in the artifact-pages skill.
    No serving, no build in production paths.
-2. Builder service: Bun + Tailwind, pinned template deps, cache, timeouts,
-   build-error return; behind a deployment flag; synthetic projects only.
+2. Builder service (this slice): `artifact_builder.py` builds a validated
+   project with Bun + the Tailwind v4 CLI against the pinned template in
+   `integrations/artifact-builder/`, caches by source/template/builder
+   hash, caps time/CPU/memory/output, scrubs the subprocess environment,
+   and returns structured build errors. Behind
+   `ARTIFACT_REACT_BUILDER_ENABLED` (off by default); synthetic projects
+   only. Network isolation is a deployment property: enable only where
+   the builder subprocesses have no network.
 3. Publish path: `publish_artifact` accepts a project, builds, stores
    source + built HTML as a new version kind; preview desktop+phone,
    light/dark; import allowlist enforced.

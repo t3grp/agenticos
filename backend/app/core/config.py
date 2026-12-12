@@ -1304,6 +1304,14 @@ class Settings(BaseSettings):
     WORKFLOW_ASSET_INPUT_ENABLED: bool = False
     WORKFLOW_IMAGE_GENERATION_ENABLED: bool = False
     WORKFLOW_VIDEO_GENERATION_ENABLED: bool = False
+    # React artifact builder (#411 slice 2): builds an agent-submitted TSX
+    # project with Bun + Tailwind against pinned template dependencies.
+    # Off until the deployment runs the builder network-less with the
+    # template from integrations/artifact-builder/ installed read-only.
+    ARTIFACT_REACT_BUILDER_ENABLED: bool = False
+    ARTIFACT_BUILDER_TEMPLATE_DIR: str | None = None
+    ARTIFACT_BUILDER_BUN_PATH: str = "bun"
+    ARTIFACT_BUILDER_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, le=120)
     # How long a webhook delivery whose graph answers it (`webhook.respond`) holds
     # its request open for that answer. Past it the sender gets the `202` a
     # delivery without one gets, and the run goes on; a proxy in front with a

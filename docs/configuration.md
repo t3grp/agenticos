@@ -1736,6 +1736,22 @@ disposable deployment before enabling production updates. Multiple hosts, custom
 Compose overlays and external storage use your own pipeline instead:
 `UPDATE_PIPELINE_URL` exposes its HTTPS link without triggering a deployment.
 
+## React artifact builder { #react-artifact-builder }
+
+Builds agent-submitted React artifact projects (TSX) into one HTML
+document with Bun and Tailwind, against the pinned template in
+`integrations/artifact-builder/`. Off by default; enable only where the
+builder subprocesses have no network access and the template is mounted
+read-only. Untrusted source is parsed and bundled, never executed, with
+time, CPU, memory and output caps and a scrubbed environment.
+
+| Variable | Meaning |
+|---|---|
+| `ARTIFACT_REACT_BUILDER_ENABLED` | Turn the builder on. Default `false`. |
+| `ARTIFACT_BUILDER_TEMPLATE_DIR` | Installed pinned template directory. Required when enabled. |
+| `ARTIFACT_BUILDER_BUN_PATH` | Bun executable. Default `bun`. |
+| `ARTIFACT_BUILDER_TIMEOUT_SECONDS` | Whole-build wall-clock cap. Default 30. |
+
 ## Subscription accounts { #subscription-accounts }
 
 The `subscription-gateway` service runs people's own subscription sign-ins
