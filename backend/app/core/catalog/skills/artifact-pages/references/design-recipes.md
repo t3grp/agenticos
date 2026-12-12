@@ -1,5 +1,7 @@
 # Building a page to publish
 
+> Deprecated for new work (issue #411): new artifacts are React apps from `templates/react-app/`; this reference covers the HTML fallback and existing HTML pages, which render unchanged. The custom-CSS rule is the same in every genre: kit classes only, unless the person supplied a brand or design.
+
 A published page is read by somebody who was not in the conversation, often
 weeks later, sometimes on a phone. Build for that reader: the answer first, the
 detail under it, nothing they have to scroll past to learn whether it matters.

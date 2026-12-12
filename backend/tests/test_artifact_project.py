@@ -56,3 +56,48 @@ def test_radix_primitives_are_allowed() -> None:
         "export default function App() { return null; }"
     )
     assert validate_project(files) == []
+
+
+def test_custom_css_is_refused_in_the_react_path() -> None:
+    files = dict(GOOD)
+    files["src/index.css"] = '@import "tailwindcss";\n.hero { color: red; }'
+    problems = validate_project(files)
+    assert any("Custom CSS selector `.hero`" in problem.message for problem in problems)
+
+
+def test_an_extra_stylesheet_is_refused() -> None:
+    files = dict(GOOD)
+    files["src/extra.css"] = ".hero { color: red; }"
+    problems = validate_project(files)
+    assert any(problem.path == "src/extra.css" for problem in problems)
+
+
+def test_style_blocks_and_look_setting_inline_style_are_refused() -> None:
+    files = dict(GOOD)
+    files["src/App.tsx"] = (
+        "export default function App() { return ("
+        '<div style={{ color: "red", width: "50%" }}><style>{".x{}"}</style></div>); }'
+    )
+    messages = [problem.message for problem in validate_project(files)]
+    assert any("<style>" in message for message in messages)
+    assert any("Inline style `color`" in message for message in messages)
+    assert not any("Inline style `width`" in message for message in messages)
+
+
+def test_a_declared_brand_may_bring_custom_css() -> None:
+    files = dict(GOOD)
+    files["artifact.json"] = '{"title": "T", "template": "react-shadcn@1", "brand": true}'
+    files["src/index.css"] = '@import "tailwindcss";\n.hero { color: red; }'
+    assert validate_project(files) == []
+
+
+def test_template_baseline_css_is_valid() -> None:
+    files = dict(GOOD)
+    files["src/index.css"] = (
+        '@import "tailwindcss";\n:root { --background: white; }\n'
+        "@media (prefers-color-scheme: dark) { :root { --background: black; } }\n"
+        "@theme inline { --color-background: var(--background); }\n"
+        "body { background: var(--background); }\n"
+        "@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }"
+    )
+    assert validate_project(files) == []

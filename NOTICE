@@ -111,6 +111,19 @@ Copied rather than installed because the project distributes its components with
 `shadcn add`, which writes a file into the tree. Each file says in its own header
 what was changed and why.
 
+The artifact React template
+(backend/app/core/catalog/skills/artifact-pages/templates/react-app/src/components/ui/arc/)
+vendors three components adapted from the free MIT set of Arc UI:
+
+  Arc UI           https://uiarc.dev
+                   https://github.com/kuratlielia/arc-library   MIT
+                   Copyright (c) 2026 Elia Kuratli
+
+Installed through the shadcn registry model (@uiarc/button, @uiarc/badge,
+@uiarc/skeleton) and adapted to Tailwind utilities with motion-safe
+transitions; each file's header names its registry entry and the changes.
+No Arc Pro components are included.
+
 MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of

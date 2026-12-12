@@ -1,5 +1,7 @@
 # A small UI kit, chosen for this App
 
+> Deprecated for new work (issue #411): new artifacts are React apps from `templates/react-app/`; this reference covers the HTML fallback and existing HTML pages, which render unchanged. The custom-CSS rule is the same in every genre: kit classes only, unless the person supplied a brand or design.
+
 Start from the kit: `lib/agenticos-4.css` already has buttons, inputs, tabs, chips, badges, tables and stat tiles (`references/design-recipes.md` lists every class). The studio below is for a supplied brand or a deliberately different direction; a product-style App uses the kit classes and no CSS of its own.
 
 Read `templates/component-studio.html` for working native controls in three visual directions: warm editorial, precise midnight and playful classroom. It is an original, dependency-free reference, not a new platform library. Copy only the pieces the App needs into its self-contained HTML. Do not load a template path as a browser asset or assume a component exists on `AO`.

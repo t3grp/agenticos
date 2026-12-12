@@ -572,6 +572,22 @@ class TestThePageContract:
         assert f"`{PAGES_GUIDE}` guide's class table" in PAGE_CONTRACT
         assert "never one outside the kit" in PAGE_CONTRACT
 
+    def test_guidance_voices_agree_react_default_no_custom_css(self) -> None:
+        """Contract, publish docstring and skill state one rule (slice 4, #411)."""
+        from app.services import skill_library
+
+        guide = skill_library.get(PAGES_GUIDE)
+        assert guide is not None
+        tool = build_artifacts_toolset(table_grants={}).tools["publish_artifact"]
+        voices = [PAGE_CONTRACT, tool.description or "", guide.content]
+        for voice in voices:
+            assert "React" in voice
+            assert "custom CSS" in voice.lower() or "Custom CSS" in voice
+            assert "brand" in voice.lower()
+        assert "Custom CSS, palettes" not in (tool.description or "")
+        assert "React is the default path" in guide.content
+        assert "deprecated for new work" in guide.content
+
     def test_every_file_it_loads_is_one_the_deployment_serves(self) -> None:
         loaded = set(re.findall(r"lib/([\w.-]+\.(?:js|css))", PAGE_CONTRACT))
         assert loaded == {
