@@ -90,6 +90,7 @@ export const ROUTES = {
   /** A new chat in a project, starting with its default agent. */
   PROJECT_CHAT: (id: string) => `/chat?project=${id}`,
   ARTIFACTS: "/apps",
+  MARKETPLACE: "/marketplace",
   ARTIFACT_DETAIL: (id: string) => `/apps/${id}`,
   ORG_SETTINGS: (id: string) => `/orgs/${id}/settings`,
   BILLING: "/billing",

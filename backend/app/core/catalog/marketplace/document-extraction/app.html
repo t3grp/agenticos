@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document Extraction</title>
+<link rel="stylesheet" href="lib/agenticos-4.css">
+<style>
+  .grid{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{border:1px solid var(--ao-border,#e4e4e7);border-radius:12px;padding:16px;background:var(--ao-card,#fff)}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  label{font-size:13px;font-weight:600;display:block;margin:12px 0 6px}
+  select,input,textarea{width:100%;box-sizing:border-box;border:1px solid var(--ao-border,#d4d4d8);border-radius:8px;padding:8px 10px;background:transparent;color:inherit}
+  button{border:0;border-radius:8px;padding:9px 14px;background:#18181b;color:#fff;cursor:pointer;font-weight:600}
+  button.secondary{background:transparent;color:inherit;border:1px solid var(--ao-border,#d4d4d8)}
+  button:disabled{opacity:.5;cursor:default}
+  .record{border-top:1px solid var(--ao-border,#e4e4e7);padding:12px 0;cursor:pointer}
+  .record:first-child{border-top:0}
+  .badge{font-size:12px;border:1px solid var(--ao-border,#d4d4d8);border-radius:999px;padding:2px 8px}
+  .muted{color:var(--ao-muted-fg,#71717a);font-size:13px}
+  .field{display:grid;grid-template-columns:150px 1fr;gap:10px;margin:8px 0}
+  .status{min-height:20px}
+</style>
+</head>
+<body>
+<main class="ao-page">
+  <header><h1>Document Extraction</h1></header>
+  <div class="grid">
+    <section class="card">
+      <h2>Upload</h2>
+      <label for="type">Document type</label>
+      <select id="type">
+        <option value="invoice">Invoice</option>
+        <option value="receipt">Receipt</option>
+        <option value="contract">Contract</option>
+        <option value="identity">Identity</option>
+        <option value="other">Other</option>
+      </select>
+      <label>Document</label>
+      <div class="row">
+        <button id="choose" class="secondary" type="button">Choose PDF or image</button>
+        <span id="fileName" class="muted"></span>
+      </div>
+      <p><button id="extract" type="button" disabled>Extract document</button></p>
+      <p id="status" class="status muted" role="status"></p>
+    </section>
+    <section class="card">
+      <h2>Review</h2>
+      <div id="records"><p class="muted">No extracted records yet.</p></div>
+      <div id="editor"></div>
+    </section>
+  </div>
+</main>
+<script src="lib/agenticos-4.js"></script>
+<script>
+(function () {
+  var chosen = null;
+  var selected = null;
+  var statusEl = document.getElementById('status');
+  function setStatus(text) { statusEl.textContent = text; }
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  document.getElementById('choose').addEventListener('click', function () {
+    AO.chooseFiles('documents', {multiple: false}).then(function (files) {
+      chosen = files && files[0];
+      document.getElementById('fileName').textContent = chosen ? chosen.name : '';
+      document.getElementById('extract').disabled = !chosen;
+    }).catch(function (error) { setStatus(error.message); });
+  });
+  document.getElementById('extract').addEventListener('click', function () {
+    if (!chosen) return;
+    setStatus('Extracting…');
+    AO.run('Extract document', {
+      documents: [chosen.id],
+      document_type: document.getElementById('type').value,
+      source_name: chosen.name
+    }).then(function (run) {
+      setStatus(run.status === 'succeeded' ? 'Extracted. Review it below.' : 'Status: ' + run.status);
+    }).catch(function (error) { setStatus(error.message); });
+  });
+  function renderEditor(record) {
+    selected = record;
+    var fields = {};
+    try { fields = JSON.parse(record.fields_json || '{}'); } catch (e) { fields = {}; }
+    var rows = Object.keys(fields).map(function (key) {
+      return '<div class="field"><label>' + esc(key) + '</label>' +
+        '<input data-field="' + esc(key) + '" value="' + esc(fields[key]) + '"></div>';
+    }).join('');
+    document.getElementById('editor').innerHTML =
+      '<h3>' + esc(record.title || 'Extracted record') + '</h3>' + rows +
+      '<label>Fields JSON</label><textarea id="fieldsJson" rows="7">' +
+      esc(record.fields_json || '{}') + '</textarea>' +
+      '<p class="row"><button id="saveCorrected" type="button">Save corrections</button>' +
+      '<button id="saveApproved" class="secondary" type="button">Approve</button></p>';
+    function save(status) {
+      var next = {};
+      document.querySelectorAll('[data-field]').forEach(function (input) {
+        next[input.getAttribute('data-field')] = input.value;
+      });
+      var text = Object.keys(next).length ? JSON.stringify(next) :
+        document.getElementById('fieldsJson').value;
+      AO.run('Save corrections', {
+        record_id: record.id, fields_json: text, status: status
+      }).then(function () { setStatus('Saved.'); })
+        .catch(function (error) { setStatus(error.message); });
+    }
+    document.getElementById('saveCorrected').addEventListener('click', function () { save('corrected'); });
+    document.getElementById('saveApproved').addEventListener('click', function () { save('approved'); });
+  }
+  AO.onData(function (data) {
+    var records = (data.records && data.records.records) || [];
+    var host = document.getElementById('records');
+    if (!records.length) {
+      host.innerHTML = '<p class="muted">No extracted records yet.</p>';
+      return;
+    }
+    host.innerHTML = records.map(function (record, index) {
+      return '<div class="record" data-index="' + index + '"><strong>' +
+        esc(record.title || 'Document') + '</strong> ' +
+        '<span class="badge">' + esc(record.status || '') + '</span>' +
+        '<div class="muted">' + esc(record.vendor || '') + ' ' +
+        esc(record.reference || '') + ' ' + esc(record.total || '') + ' ' +
+        esc(record.currency || '') + '</div></div>';
+    }).join('');
+    host.querySelectorAll('.record').forEach(function (el) {
+      el.addEventListener('click', function () {
+        renderEditor(records[Number(el.getAttribute('data-index'))]);
+      });
+    });
+    if (!selected) renderEditor(records[0]);
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,318 @@
+format: t3os.app-package
+format_version: 1
+package:
+  id: group.t3.document-extraction
+  name: Document Extraction
+  version: 1.0.0
+  publisher:
+    display_name: T3
+  license: proprietary
+  attribution: T3
+  summary: Extract structured fields from PDFs and images, review and correct them.
+  category: operations
+app_key: app/document-extraction
+requirements:
+  models:
+    - key: extraction_model
+      label: Extraction model
+      vision: true
+  permissions:
+    - artifacts:edit
+    - tables:create
+    - tables:edit
+    - workflows:create
+    - workflows:edit
+    - workflows:run
+    - agents:edit
+    - skills:edit
+resources:
+  - kind: table
+    key: table/documents
+    name: Documents
+    description: One row per uploaded document and its extraction status.
+    columns:
+      - {key: title, label: Title, type: text}
+      - key: document_type
+        label: Document type
+        type: single_select
+        options: [invoice, receipt, contract, identity, other]
+      - key: status
+        label: Status
+        type: single_select
+        options: [uploaded, extracting, needs_review, approved, failed]
+      - {key: source_name, label: Source name, type: text}
+      - {key: summary, label: Summary, type: long_text}
+  - kind: table
+    key: table/extracted-records
+    name: Extracted records
+    description: Structured fields extracted from a document, ready to review and correct.
+    columns:
+      - {key: title, label: Title, type: text}
+      - key: document_type
+        label: Document type
+        type: single_select
+        options: [invoice, receipt, contract, identity, other]
+      - key: status
+        label: Status
+        type: single_select
+        options: [extracted, corrected, approved]
+      - {key: vendor, label: Vendor, type: text}
+      - {key: reference, label: Reference, type: text}
+      - {key: document_date, label: Document date, type: text}
+      - {key: total, label: Total, type: text}
+      - {key: currency, label: Currency, type: text}
+      - {key: fields_json, label: Fields JSON, type: long_text}
+      - {key: confidence, label: Confidence, type: number}
+  - kind: table
+    key: table/field-definitions
+    name: Extraction field definitions
+    description: Fields to extract per document type. Edit these rows to configure extraction.
+    columns:
+      - key: document_type
+        label: Document type
+        type: single_select
+        options: [invoice, receipt, contract, identity, other]
+      - {key: field_name, label: Field name, type: text}
+      - {key: field_type, label: Field type, type: text}
+      - {key: required, label: Required, type: boolean}
+      - {key: guidance, label: Guidance, type: long_text}
+  - kind: skill
+    key: skill/document-extraction
+    name: document-extraction
+    description: Extract structured fields from business documents without guessing.
+    category: operations
+    content: |
+      # Document extraction
+
+      Read the document as written. Extract only values the document states;
+      leave a field empty rather than guessing. Keep dates, amounts and
+      references exactly as printed. Report a confidence between 0 and 1.
+      Put type-specific fields in fields_json as a JSON object string.
+  - kind: workflow
+    key: workflow/extract-document
+    name: Extract document
+    description: Extract structured fields from an uploaded PDF or image into the tables.
+    graph:
+      entry: start
+      nodes:
+        - key: start
+          definition_id: trigger.manual
+          definition_version: 1
+          label: Upload
+          layout: {x: 0, y: 0}
+          config:
+            fields:
+              - name: documents
+                label: Document
+                type: files
+                required: true
+              - name: document_type
+                label: Document type
+                type: choice
+                required: true
+                options: [invoice, receipt, contract, identity, other]
+              - name: source_name
+                label: Source name
+                type: text
+                required: false
+        - key: extract
+          definition_id: agent.run
+          definition_version: 1
+          label: Extract fields
+          layout: {x: 280, y: 0}
+          config:
+            inline:
+              name: Document extractor
+              instructions: >-
+                Extract structured fields from the attached document. Take
+                values as written, leave missing fields empty, never guess.
+                fields_json is a JSON object string with type-specific fields.
+              model_profile_id: "{{model:extraction_model}}"
+            structured_output_schema:
+              type: object
+              properties:
+                title: {type: string}
+                vendor: {type: string}
+                reference: {type: string}
+                document_date: {type: string}
+                total: {type: string}
+                currency: {type: string}
+                summary: {type: string}
+                fields_json: {type: string}
+                confidence: {type: number}
+              required: [title, fields_json, confidence]
+        - key: save_document
+          definition_id: table.record.create
+          definition_version: 1
+          label: Save document
+          layout: {x: 560, y: -90}
+          config: {table_key: table/documents}
+        - key: save_record
+          definition_id: table.record.create
+          definition_version: 1
+          label: Save extracted record
+          layout: {x: 560, y: 90}
+          config: {table_key: table/extracted-records}
+        - key: answer
+          definition_id: core.output
+          definition_version: 1
+          label: Answer
+          layout: {x: 840, y: 0}
+          config: {}
+      edges:
+        - {source: start, target: extract}
+        - {source: extract, target: save_document}
+        - {source: save_document, target: save_record}
+        - {source: save_record, target: answer}
+      bindings:
+        - target: extract
+          target_field: attachments
+          source: {kind: node_output, node: start, port: out, field_path: [payload, documents]}
+        - target: extract
+          target_field: prompt
+          source:
+            kind: template
+            parts:
+              - "Extract the fields for a document of type "
+              - {kind: node_output, node: start, port: out, field_path: [payload, document_type]}
+              - ". Use the field definitions for that type when present."
+        - target: save_document
+          target_field: values/Title
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, title]}
+        - target: save_document
+          target_field: values/Document type
+          source: {kind: node_output, node: start, port: out, field_path: [payload, document_type]}
+        - target: save_document
+          target_field: values/Status
+          source: {kind: literal, value: needs_review}
+        - target: save_document
+          target_field: values/Source name
+          source: {kind: node_output, node: start, port: out, field_path: [payload, source_name]}
+        - target: save_document
+          target_field: values/Summary
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, summary]}
+        - target: save_record
+          target_field: values/Title
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, title]}
+        - target: save_record
+          target_field: values/Document type
+          source: {kind: node_output, node: start, port: out, field_path: [payload, document_type]}
+        - target: save_record
+          target_field: values/Status
+          source: {kind: literal, value: extracted}
+        - target: save_record
+          target_field: values/Vendor
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, vendor]}
+        - target: save_record
+          target_field: values/Reference
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, reference]}
+        - target: save_record
+          target_field: values/Document date
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, document_date]}
+        - target: save_record
+          target_field: values/Total
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, total]}
+        - target: save_record
+          target_field: values/Currency
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, currency]}
+        - target: save_record
+          target_field: values/Fields JSON
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, fields_json]}
+        - target: save_record
+          target_field: values/Confidence
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, confidence]}
+        - target: answer
+          target_field: structured
+          source: {kind: node_output, node: extract, port: out, field_path: [structured]}
+  - kind: workflow
+    key: workflow/save-corrections
+    name: Save extraction corrections
+    description: Write reviewed field corrections back to the extracted record.
+    graph:
+      entry: start
+      nodes:
+        - key: start
+          definition_id: trigger.manual
+          definition_version: 1
+          label: Corrections
+          layout: {x: 0, y: 0}
+          config:
+            fields:
+              - {name: record_id, label: Record, type: text, required: true}
+              - {name: fields_json, label: Fields JSON, type: text, required: true}
+              - name: status
+                label: Status
+                type: choice
+                required: true
+                options: [corrected, approved]
+        - key: update
+          definition_id: table.record.update
+          definition_version: 1
+          label: Update record
+          layout: {x: 300, y: 0}
+          config: {table_key: table/extracted-records}
+        - key: answer
+          definition_id: core.output
+          definition_version: 1
+          label: Answer
+          layout: {x: 600, y: 0}
+          config: {}
+      edges:
+        - {source: start, target: update}
+        - {source: update, target: answer}
+      bindings:
+        - target: update
+          target_field: record_id
+          source: {kind: node_output, node: start, port: out, field_path: [payload, record_id]}
+        - target: update
+          target_field: values/Fields JSON
+          source: {kind: node_output, node: start, port: out, field_path: [payload, fields_json]}
+        - target: update
+          target_field: values/Status
+          source: {kind: node_output, node: start, port: out, field_path: [payload, status]}
+        - target: answer
+          target_field: text
+          source: {kind: literal, value: Saved}
+  - kind: agent
+    key: agent/document-extractor
+    name: Document Extractor
+    description: Extracts structured fields from uploaded documents for review.
+    instructions: >-
+      You extract structured fields from business documents. Take values as
+      written, leave missing fields empty, and never guess. Follow the
+      extraction field definitions for the document type. Corrections a person
+      makes in the app are the record of truth.
+    skill_keys: [skill/document-extraction]
+    table_keys: [table/documents, table/extracted-records, table/field-definitions]
+    workflow_keys: [workflow/extract-document, workflow/save-corrections]
+    model_requirement: extraction_model
+    capabilities: [artifacts]
+  - kind: app
+    key: app/document-extraction
+    name: document-extraction
+    title: Document Extraction
+    media_type: text/html
+    body_file: app.html
+    agent_key: agent/document-extractor
+    bindings:
+      documents:
+        table_key: table/documents
+        fields: {title: title, document_type: document_type, status: status, source_name: source_name, summary: summary}
+        limit: 100
+      records:
+        table_key: table/extracted-records
+        fields: {title: title, document_type: document_type, status: status, vendor: vendor, reference: reference, document_date: document_date, total: total, currency: currency, fields_json: fields_json, confidence: confidence}
+        limit: 100
+    actions:
+      - {label: Extract document, workflow_key: workflow/extract-document}
+      - {label: Save corrections, workflow_key: workflow/save-corrections}
+seed:
+  - table_key: table/field-definitions
+    rows:
+      - {document_type: invoice, field_name: vendor, field_type: text, required: true, guidance: Supplier name as printed}
+      - {document_type: invoice, field_name: invoice_number, field_type: text, required: true, guidance: Invoice reference}
+      - {document_type: invoice, field_name: total, field_type: number, required: true, guidance: Grand total including tax}
+      - {document_type: receipt, field_name: merchant, field_type: text, required: true, guidance: Merchant name}
+      - {document_type: receipt, field_name: total, field_type: number, required: true, guidance: Amount paid}
+      - {document_type: contract, field_name: parties, field_type: text, required: true, guidance: Contracting parties}
+      - {document_type: contract, field_name: effective_date, field_type: date, required: false, guidance: Start date}

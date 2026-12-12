@@ -122,6 +122,12 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: PanelsTopLeft,
         permission: Perm.artifactsView,
       },
+      {
+        labelKey: "marketplace",
+        href: ROUTES.MARKETPLACE,
+        icon: PanelsTopLeft,
+        permission: Perm.artifactsView,
+      },
     ],
   },
   {

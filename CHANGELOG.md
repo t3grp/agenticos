@@ -19,6 +19,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- **Marketplace with a Document Extraction app.** Curated packages install as
+  copies the installing organization owns: tables, workflows, skills, agent
+  and page, with model, connection and secret needs declared rather than
+  copied. Document Extraction reads uploaded PDFs and images into reviewable
+  records. See [Marketplace](docs/marketplace.md).
+
 ### Changed
 
 - **The AI Architect is internal.** Only an authorized operator - the owner,
