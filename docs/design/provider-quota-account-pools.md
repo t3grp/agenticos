@@ -50,6 +50,40 @@ outstanding in [issue #130](https://github.com/t3grp/agenticos/issues/130). Mode
 vendor compatibility still validates the coding-agent spec; no catalog record
 guarantees a future call.
 
+## Bounded acceptance receipt procedure (#130)
+
+`supported()` in the usage service means refresh eligibility only: a Codex
+ChatGPT sign-in may attempt the bounded native read, and every other account
+reports `telemetry_unsupported`. It is not an acceptance claim, and the
+snapshot stays unknown until a real observation lands. Eligibility must stay
+on for the check below to be runnable at all.
+
+The live check needs the account owner's approval for the credential before
+anyone runs it. With that approval, on the named environment and release:
+
+1. Confirm each account is an enabled Codex ChatGPT sign-in and a pool member.
+   At most ten pooled accounts are covered by one receipt.
+2. In Settings, Profile, Coding accounts, choose **Refresh usage** exactly
+   once per pooled account. That is the whole request budget: one bounded
+   metadata refresh per account, no coding task, no model turn, no retries
+   inside the receipt. A failed or unknown result is recorded as observed; a
+   second attempt is a new receipt, not an edit of this one.
+3. Record only the normalized snapshot's shape per account: status, source,
+   reason code, which snapshot fields were observed, which windows were
+   reported (name and unit, and whether used, reset and duration were
+   present), and the model-catalog status. Never record snapshot values,
+   credentials, provider account identifiers, email addresses or raw provider
+   payloads.
+4. Fill in the receipt shape from
+   `python scripts/coding_pool_acceptance_receipt.py --template`, then render
+   and validate it with
+   `python scripts/coding_pool_acceptance_receipt.py receipt.json`. The tool
+   rejects unknown keys, secret-like values, more than ten accounts, and any
+   request count other than exactly one per account, without echoing values.
+5. Attach the rendered receipt as a comment on issue #130. Only then may a
+   follow-up PR mark the adapter supported as accepted, with tests pinning
+   that claim to the receipt; synthetic fixtures never substitute for it.
+
 Manual selection sets the account default in Profile or the private chat
 controls. Pool members are selected in stable order, with at most three lease
 attempts before admission. Only a busy lease permits another candidate. Once a

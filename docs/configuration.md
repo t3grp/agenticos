@@ -63,6 +63,7 @@ The config refuses an unset `VAULT_MASTER_KEY` outside `local`/`development`.
 | `ML_MAX_CONCURRENT_PARSES` | `4` | How many documents one worker parses at once for the [ML services](ml-services.md). A rate limit counts starts and cannot see what is still running, so without this a minute's allowance of OCR calls is that many recognitions in flight. Over it a caller is refused with a `Retry-After` rather than queued |
 | `DOCLING_MAX_RESULT_MB` | `256` | The largest Docling result a worker reads, at least `1`. With image description on, pictures come inside the result and the whole of it is parsed in memory, at about twice its size; a 40-page document with 30 pictures is about 90 MB. A larger result refuses the document and names this setting. See [Image description](file-processing.md#image-description) |
 | `BROWSER_CDP_ALLOWED_HOSTS` | `[]` (empty) | Hostnames a browsing agent may drive a Chromium at. A `cdp_url` comes from an agent spec, which anyone holding `edit` on that agent writes, so the address is tenant-controlled and the request is this deployment's - the reason this is an allowlist rather than the SSRF guard every other tenant-supplied URL goes through. That guard admits only _public_ addresses, so it refuses the isolated browser service on the deployment's own network that [the capability](reference/capabilities.md#browser-automation) tells you to run, and accepts a CDP debugger exposed to the internet, which is worse. Matching is exact and case-folded, with no globs. Empty refuses browser automation outright |
+| `EXTRA_CAPABILITY_PACKAGES` | `[]` (empty) | Capability packages this deployment adds to the built-ins, as a JSON list of dotted import paths: `["acme_capabilities.weather"]`. Each is imported beside the built-ins and registers through the same `@register`, so a fork ships its own capabilities without editing the shared import list. The package must be importable by the backend, and a name that does not import or registers nothing is refused loudly at the first registry lookup. Empty is exactly the built-in set. See [A capability in your own package](howto/add-capability.md#a-capability-in-your-own-package) |
 | `SMS_LINK_MAX_AGE_DAYS` | `90` | How long a phone number stays linked to an account before the person has to link it again. A number can be reassigned or taken over, so an SMS link lapses; `0` keeps links for ever. |
 | `MIRAGE_ALLOWED_HOSTS` | `[]` (empty) | Hostnames a [virtual terminal](reference/capabilities.md#mirage) folder may connect to when its author types the address: an SSH server, the host in a Postgres or MongoDB DSN, an IMAP server. The address comes from an agent spec or a secret it names, and the connection is made from this deployment. Matching is exact and case-folded. Publishing checks a typed host, and each run checks the hosts inside secrets. Empty allows no typed address. Services with a fixed API, such as Drive, GitHub and Notion, need no entry |
 | `ODOO_ALLOWED_HOSTS` | `[]` | Exact HTTPS Odoo hosts permitted to receive database API keys; empty denies every host. Checked at connection and on every request. |
@@ -542,6 +543,7 @@ reaches the database the API does. Every setting below is per worker process.
 | `WORKER_HEALTH_FILE` | `/tmp/agenticos-worker-alive` | The file the container probe reads |
 | `WORKER_MEMORY_LIMIT` | `4g`, `2560M` in production compose | The container's own memory limit - a compose variable, not a setting |
 | `BACKGROUND_JOB_RETENTION_DAYS` | `14` | Finished jobs kept for the Background jobs page |
+| `TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS` | `365` | How long a signed agent-trigger webhook receipt is kept (one small row per signed delivery, deleted daily past this age). The window is also the replay protection: several providers sign without a timestamp, so a captured delivery replayed after its receipt is swept fires the trigger again. Shorten only if that trade is acceptable |
 
 **Size memory from the children, not from the job count.** A worker holds
 about 450 MB for its imported application, and each ingest child as much again
@@ -1412,6 +1414,15 @@ minute, as the worker's `reap-voice-calls` schedule.
 Production validation: `CORS_ORIGINS` cannot contain `"*"` in
 `ENVIRONMENT=production`.
 
+`CORS_ORIGINS` also decides cookie-authenticated WebSockets: the console's
+`agenticos_access_token` cookie is accepted on a socket handshake only when the
+request's `Origin` header exactly matches one entry in `CORS_ORIGINS`. A `"*"`
+entry does not match any origin for this check, and neither does an unlisted
+console origin — in both cases the cookie fallback is refused and the client
+must authenticate with the `access_token.<JWT>` subprotocol instead. List every
+console origin explicitly, scheme included, e.g.
+`["https://console.example.com"]`.
+
 ## Rate limiting
 
 Applied to the surfaces a stranger can reach, and only those: the public run API,
@@ -1747,6 +1758,22 @@ operator removes them and do not replace off-host backups. Test restoration on a
 disposable deployment before enabling production updates. Multiple hosts, custom
 Compose overlays and external storage use your own pipeline instead:
 `UPDATE_PIPELINE_URL` exposes its HTTPS link without triggering a deployment.
+
+## React artifact builder { #react-artifact-builder }
+
+Builds agent-submitted React artifact projects (TSX) into one HTML
+document with Bun and Tailwind, against the pinned template in
+`integrations/artifact-builder/`. Off by default; enable only where the
+builder subprocesses have no network access and the template is mounted
+read-only. Untrusted source is parsed and bundled, never executed, with
+time, CPU, memory and output caps and a scrubbed environment.
+
+| Variable | Meaning |
+|---|---|
+| `ARTIFACT_REACT_BUILDER_ENABLED` | Turn the builder on. Default `false`. |
+| `ARTIFACT_BUILDER_TEMPLATE_DIR` | Installed pinned template directory. Required when enabled. |
+| `ARTIFACT_BUILDER_BUN_PATH` | Bun executable. Default `bun`. |
+| `ARTIFACT_BUILDER_TIMEOUT_SECONDS` | Whole-build wall-clock cap. Default 30. |
 
 ## Subscription accounts { #subscription-accounts }
 

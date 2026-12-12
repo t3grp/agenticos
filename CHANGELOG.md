@@ -19,6 +19,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+
+### Fixed
+
+- **One bad filename no longer blocks a network share sync.** A share entry with an
+  unsafe or colliding name is skipped and reported in the sync log (with the skipped
+  count and a sample in the audit record) while the other files sync; removals are
+  held for that run, and a truncated listing still fails outright.
+
 ### Added
 
 - **Operators can scope the deployment's own sandbox to named organizations.**
@@ -27,6 +35,84 @@ Two things are versioned separately from this file and worth knowing about:
   organization not named gets no auto-created “This deployment's sandbox”
   connection and no copy of the deployment sandbox token in its vault, and
   registers a sandbox of its own instead. Existing connections are left alone.
+
+- **Every table record has a page.** Below its fields, each record in every
+  table carries a free-form Markdown body - text, images and video links -
+  with the same editor as a rich-text column, no schema change needed. It
+  follows the record's own access, keeps its own revision, and stays out of
+  list, search and export payloads.
+
+### Upgrading
+
+- Migration `0433_record_page_body` adds the body columns to table records.
+  Existing records need no backfill; they read as an empty page.
+
+### Fixed
+
+- **Conversation search now has a time limit.** A slow message search is
+  cancelled after four seconds and answers with a clear, retryable timeout
+  error instead of waiting without limit and holding its database connection.
+
+### Added
+
+- **Signed webhook receipts expire.** Agent-trigger webhook receipts
+  (`agent_trigger_webhook_receipts`) are now deleted daily once older than
+  `TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS` (default 365), instead of being kept
+  for the trigger's whole life. The window is also the replay protection for
+  providers that sign without a timestamp, so shortening it lets a captured
+  delivery replayed after the window fire again. No migration: the sweep uses
+  the existing `created_at`.
+- **Cookie WebSockets need an exact `CORS_ORIGINS` entry**, now documented in
+  [configuration](docs/configuration.md#cors): a `"*"` entry or an unlisted
+  console origin refuses the cookie fallback (the `access_token.<JWT>`
+  subprotocol still works). This is the existing behaviour, pinned by a test;
+  no code change.
+
+### Fixed
+
+- Tailscale broker directory listings page by encoded frame size and no
+  longer HTML-escape names, so a full page of long names cannot exceed the
+  frame cap and kill the session.
+
+### Fixed
+
+- PDF ingest counts a repeated picture's bytes once toward the image budget,
+  however many pages place it, instead of once per placement.
+
+### Added
+
+- **A bounded acceptance receipt tool for coding account pools.** Operators
+  recording the real-provider check for Codex pool usage telemetry now get an
+  allowlisted receipt shape plus a validator and renderer
+  (`scripts/coding_pool_acceptance_receipt.py`) that refuses secret-like
+  values, unbounded request counts and snapshot values, so the receipt
+  attached to the tracking issue carries field names only. The live check
+  itself still needs the account owner's approval.
+
+### Added
+
+- **Capabilities from your own package.** An operator can name extra capability
+  packages in `EXTRA_CAPABILITY_PACKAGES` (a JSON list of dotted import paths)
+  and the registry imports them beside the built-ins, through the same
+  `@register` decorator. A fork or downstream module ships its own capabilities
+  without editing the shared import list in `_registry.py`. A named package
+  that does not import, or registers nothing, is refused loudly. Discovered
+  tools render generically in the console until the fork adds its own catalog
+  rows. See [Add a capability](docs/howto/add-capability.md).
+
+### Changed
+
+- Project files live acceptance runs on manual dispatch only; it no longer
+  runs automatically on pull requests.
+
+### Added
+
+- **React artifact builder, behind a flag.** A validated TSX artifact
+  project can be built server-side with Bun and Tailwind against pinned
+  template dependencies into one HTML document, with structured build
+  errors and a source-hash cache. Off by default
+  (`ARTIFACT_REACT_BUILDER_ENABLED`); serving React artifacts is a later
+  slice, and existing artifacts are unchanged.
 
 ## [1.120.0] - 2026-12-10
 

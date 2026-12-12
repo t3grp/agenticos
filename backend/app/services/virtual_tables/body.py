@@ -1,0 +1,128 @@
+"""A record's page body: free-form Markdown below its fields, on every table.
+
+The body is not a column. It needs no schema change to exist, cannot be
+renamed or archived away, and never enters `values`, list, query, search or
+export payloads - it is read and written only through these two operations,
+behind the same authority as the record itself: table access, the row policy
+and per-record grants, including a record-grant writer who cannot create or
+delete records. An archived table's bodies stay readable and refuse writes.
+
+A body write is deliberately not a record update. It moves only
+`body_revision`, writes no history row, queues no trigger event and does not
+touch the record's revision or timestamps, so a task board's lifecycle never
+reschedules because somebody edited a task's page. Search, triggers, MCP and
+export stay out until a later slice decides them.
+"""
+
+from uuid import UUID
+
+from app.core.exceptions import AuthorizationError, NotFoundError
+from app.core.permissions import AuthContext, Perm
+from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
+from app.repositories import virtual_table_repo
+from app.schemas.virtual_table import RecordBodyRead, RecordBodyUpdate
+from app.services.virtual_tables import quotas
+from app.services.virtual_tables._base import Operations
+from app.services.virtual_tables.exceptions import RevisionConflictError
+from app.services.virtual_tables.record_access import can_write_record
+from app.services.virtual_tables.row_policy import may_view_row
+
+
+class BodyOperations(Operations):
+    """Reading and writing one record's page body."""
+
+    async def get_record_body(
+        self, ctx: AuthContext, table_id: UUID, record_id: UUID
+    ) -> RecordBodyRead:
+        """The body, for a caller who may see the record; otherwise a 404."""
+        table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
+        record = await self._body_record(ctx, table, record_id)
+        columns = await self._columns(table)
+        if not await may_view_row(
+            self.db, ctx, table, columns, record.values, record_id=record.id
+        ):
+            raise NotFoundError(message="Record not found", details={"record_id": record_id})
+        writable = await can_write_record(
+            self.db, ctx, table, record.id, columns, record.values
+        )
+        return self._body_read(record, writable=writable)
+
+    async def update_record_body(
+        self, ctx: AuthContext, table_id: UUID, record_id: UUID, data: RecordBodyUpdate
+    ) -> RecordBodyRead:
+        """Replace the body at `expected_revision`; a stale one writes nothing.
+
+        The body revision is checked under the record's row lock, so of two
+        writers holding the same expected revision exactly one wins and the
+        other is refused with the current revision. A write that would leave
+        the body as it is changes nothing and keeps its revision.
+
+        Raises:
+            RevisionConflictError: Someone changed the body since it was read.
+            NotFoundError: There is no such record, or none this caller may see.
+            AuthorizationError: The caller may see the record but not write it.
+        """
+        await quotas.lock_storage(self.db, ctx)
+        table = await self._load_table(
+            ctx, table_id, Perm.TABLES_EDIT, share=True, alternative_perm=Perm.TABLES_VIEW
+        )
+        self._ensure_live(table)
+        record = await self._body_record(ctx, table, record_id, for_update=True)
+        columns = await self._columns(table)
+        if not await can_write_record(
+            self.db, ctx, table, record.id, columns, record.values
+        ):
+            if not await may_view_row(
+                self.db, ctx, table, columns, record.values, record_id=record.id
+            ):
+                raise NotFoundError(
+                    message="Record not found", details={"record_id": record_id}
+                )
+            raise AuthorizationError(
+                message="You do not have permission to write this record's page",
+                details={"record_id": record_id},
+            )
+        if record.body_revision != data.expected_revision:
+            raise RevisionConflictError(
+                record_id=record.id,
+                expected_revision=data.expected_revision,
+                current_revision=record.body_revision,
+            )
+        if record.body_markdown != data.body_markdown:
+            async with self.db.begin_nested():
+                await virtual_table_repo.update_record_body(
+                    self.db,
+                    record,
+                    body_markdown=data.body_markdown,
+                    body_revision=record.body_revision + 1,
+                )
+                await quotas.enforce_storage(self.db, ctx, table.id)
+        return self._body_read(record, writable=True)
+
+    async def _body_record(
+        self,
+        ctx: AuthContext,
+        table: VirtualTable,
+        record_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> VirtualTableRecord:
+        record = await virtual_table_repo.get_record_with_body(
+            self.db,
+            record_id,
+            table_id=table.id,
+            organization_id=ctx.organization_id,
+            for_update=for_update,
+        )
+        if record is None:
+            raise NotFoundError(message="Record not found", details={"record_id": record_id})
+        return record
+
+    @staticmethod
+    def _body_read(record: VirtualTableRecord, *, writable: bool) -> RecordBodyRead:
+        return RecordBodyRead(
+            record_id=record.id,
+            body_markdown=record.body_markdown,
+            body_revision=record.body_revision,
+            access="write" if writable else "read",
+        )
