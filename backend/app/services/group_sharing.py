@@ -38,6 +38,7 @@ from app.services.access import (
     OwnedResource,
     ResourceType,
     accessible_ids,
+    may_access_architect,
     visible_resource_ids,
 )
 from app.services.sharing import SharingService
@@ -142,6 +143,7 @@ class GroupSharingService:
             see_all=see_all,
             shared_ids=shared,
             limit=_OFFERED,
+            hide_architect=not may_access_architect(ctx),
         )
         see_all, shared = await reach(SKILL)
         skills, _ = await skill_repo.list_visible(

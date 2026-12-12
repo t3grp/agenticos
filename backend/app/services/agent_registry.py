@@ -175,6 +175,7 @@ from app.services.access import (
     TABLE,
     WORKFLOW,
     accessible_ids,
+    may_access_architect,
     resolve_access,
     visible_resource_ids,
 )
@@ -1739,6 +1740,7 @@ class AgentRegistryService:
             see_all=see_all,
             shared_ids=grant_ids,
             limit=1,
+            hide_architect=not may_access_architect(ctx),
         )
         return bool(agents)
 
@@ -1764,6 +1766,7 @@ class AgentRegistryService:
                 see_all=grants is None,
                 shared_ids=grants or [],
                 after=cursor,
+                hide_architect=not may_access_architect(ctx),
             )
             if not page:
                 return refs
@@ -1809,6 +1812,7 @@ class AgentRegistryService:
             archive_shared_ids=archive_ids,
             archive_owner=ctx.scope_for(Perm.AGENTS_CONFIGURATION) >= Scope.OWN,
             kind=kind,
+            hide_architect=not may_access_architect(ctx),
         )
 
     async def list_agents(
@@ -1877,6 +1881,7 @@ class AgentRegistryService:
             **({"only_ids": member_ids} if project_id is not None else {}),
             skip=skip,
             limit=limit,
+            hide_architect=not may_access_architect(ctx),
         )
         # How far each agent reaches, one grouped query per question rather than
         # one per row: the gallery card says "shared with 3" and "on Slack", and
@@ -2070,6 +2075,9 @@ class AgentRegistryService:
         with, and keeps the template's own slug whatever that name is.
         """
         taken = await agent_repo.list_slugs(self.db, organization_id=ctx.organization_id)
+        # The Architect template is internal (#359): a caller who may not
+        # reach the installed Architect is not offered a copy to install.
+        hide_architect = not may_access_architect(ctx)
         names = {
             template.key: await self._installed_name(template)
             for industry in agent_templates.catalog()
@@ -2099,6 +2107,8 @@ class AgentRegistryService:
                             installed=slugify(template.name) in taken,
                         )
                         for template in industry.templates
+                        if not hide_architect
+                        or template.key != agent_templates.ARCHITECT_KEY
                     ],
                 )
                 for industry in agent_templates.catalog()
@@ -2233,7 +2243,11 @@ class AgentRegistryService:
                 indistinguishable from the first in a channel.
         """
         template = agent_templates.get(key)
-        if template is None:
+        if template is None or (
+            key == agent_templates.ARCHITECT_KEY and not may_access_architect(ctx)
+        ):
+            # The Architect template is internal (#359); refused as missing,
+            # the same answer the catalog gives by not offering it.
             raise NotFoundError(message="No such agent template", details={"key": key})
 
         rows = await self.template_skills(ctx, template)

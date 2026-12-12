@@ -43,7 +43,7 @@ from app.schemas.agent_message import (
     AgentMessageThreadRead,
     AgentRef,
 )
-from app.services.access import AGENT, resolve_access, visible_resource_ids
+from app.services.access import AGENT, may_access_architect, resolve_access, visible_resource_ids
 
 logger = logging.getLogger(__name__)
 
@@ -320,15 +320,16 @@ class AgentMessageService:
         if ctx.user_id is None or not ctx.key_allows(Perm.AGENTS_RUN):
             return set()
         extra = await visible_resource_ids(self.db, ctx, resource_type=AGENT, perm=Perm.AGENTS_RUN)
-        if extra is None:
+        if extra is None and may_access_architect(ctx):
             return None
         return await agent_repo.list_visible_ids(
             self.db,
             organization_id=ctx.organization_id,
             user_id=ctx.subject_id,
-            see_all=False,
-            shared_ids=extra,
+            see_all=extra is None,
+            shared_ids=extra or [],
             statuses=statuses,
+            hide_architect=not may_access_architect(ctx),
         )
 
     async def _agent_or_404(self, agent_id: UUID, *, organization_id: UUID) -> Agent:

@@ -42,7 +42,10 @@ class AssistantRead(BaseSchema):
         ),
     )
     can_use: bool = Field(
-        description="Whether the caller may talk to it - `agents:run`, as for any agent"
+        description=(
+            "Whether the caller may talk to it - an authorized operator "
+            "holding `agents:run` (#359)"
+        )
     )
     can_configure: bool = Field(description="Whether the caller may change its settings")
 

@@ -209,10 +209,13 @@ async def get_served_over_a2a(db: AsyncSession, agent_id: UUID) -> Agent | None:
 
     The one cross-tenant read by id, because an agent card is fetched before any
     caller is known. What it finds is only what the organization made discoverable -
-    and not an assistant it has switched off, which reads as no agent at all.
+    and not the internal Architect, which reads as no agent at all.
     """
+    # The Architect is internal (#359): like a switched-off assistant, it is
+    # not served over A2A at all, so neither its card nor a task reaches a
+    # caller outside the operator gate.
     switched_off = select(OrganizationAssistant.agent_id).where(
-        OrganizationAssistant.agent_id == agent_id, OrganizationAssistant.enabled.is_(False)
+        OrganizationAssistant.agent_id == agent_id
     )
     result = await db.execute(
         select(Agent).where(
@@ -277,6 +280,7 @@ def _visible_clauses(
     kind: AgentKind,
     archive_shared_ids: Sequence[UUID] | None = None,
     archive_owner: bool = True,
+    hide_architect: bool = False,
 ) -> list[ColumnElement[bool]]:
     """The rows a member may list, before any discovery filter narrows them.
 
@@ -290,6 +294,27 @@ def _visible_clauses(
         Agent.workflow_id.is_(None),
         Agent.kind == kind.value,
     ]
+    if hide_architect:
+        # The internal Architect (#359) is not listed for a caller who is not
+        # an authorized operator, however visible or granted the row is. Both
+        # identities are excluded: the assistant row an organization names
+        # (which a legacy install may carry no stamp for) and any copy
+        # stamped with the Architect template.
+        where.append(
+            Agent.id.not_in(
+                select(OrganizationAssistant.agent_id).where(
+                    OrganizationAssistant.organization_id == organization_id
+                )
+            )
+        )
+        where.append(
+            or_(
+                Agent.shipped_template.is_(None),
+                Agent.shipped_template["key"].astext.is_distinct_from(
+                    "general/platform-assistant"
+                ),
+            )
+        )
     if not include_archived:
         where.append(Agent.status != AgentStatus.ARCHIVED.value)
     elif archive_shared_ids is not None:
@@ -339,6 +364,7 @@ async def list_visible(
     only_ids: Sequence[UUID] | None = None,
     skip: int = 0,
     limit: int = 50,
+    hide_architect: bool = False,
 ) -> tuple[list[Agent], int]:
     """Agents this member may see, with a total count.
 
@@ -370,6 +396,7 @@ async def list_visible(
         archive_shared_ids=archive_shared_ids,
         archive_owner=archive_owner,
         kind=kind,
+        hide_architect=hide_architect,
     )
     # Guard on the (already-normalized) list being non-empty: a blank param that
     # normalized to `[]` upstream must apply no predicate rather than match `{}`.
@@ -396,6 +423,7 @@ async def list_visible_ids(
     see_all: bool,
     shared_ids: list[UUID],
     statuses: tuple[str, ...] = (),
+    hide_architect: bool = False,
 ) -> set[UUID]:
     """The ids of the agents this member may list, without the rows.
 
@@ -414,6 +442,7 @@ async def list_visible_ids(
         shared_with_me=False,
         include_archived=False,
         kind=AgentKind.AGENT,
+        hide_architect=hide_architect,
     )
     if statuses:
         where.append(Agent.status.in_(list(statuses)))
@@ -459,6 +488,7 @@ async def list_visible_labels(
     archive_shared_ids: Sequence[UUID] | None = None,
     archive_owner: bool = True,
     kind: AgentKind = AgentKind.AGENT,
+    hide_architect: bool = False,
 ) -> tuple[list[str], list[str]]:
     """Every distinct category and tag on the agents this member may list.
 
@@ -478,6 +508,7 @@ async def list_visible_labels(
         archive_shared_ids=archive_shared_ids,
         archive_owner=archive_owner,
         kind=kind,
+        hide_architect=hide_architect,
     )
 
     async def distinct(column: InstrumentedAttribute[list[str]]) -> list[str]:
@@ -1494,6 +1525,7 @@ async def delegation_candidates(
     shared_ids: list[UUID],
     after: UUID | None,
     limit: int = 100,
+    hide_architect: bool = False,
 ) -> list[Agent]:
     where = _visible_clauses(
         organization_id=organization_id,
@@ -1503,6 +1535,7 @@ async def delegation_candidates(
         shared_with_me=False,
         include_archived=False,
         kind=AgentKind.AGENT,
+        hide_architect=hide_architect,
     )
     where.extend(
         [Agent.status == AgentStatus.PUBLISHED.value, Agent.current_version_id.is_not(None)]

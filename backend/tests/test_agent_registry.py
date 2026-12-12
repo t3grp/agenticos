@@ -95,6 +95,10 @@ def _no_agent_is_the_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
         "app.services.agent_registry.organization_assistant_repo.for_agent",
         AsyncMock(return_value=None),
     )
+    monkeypatch.setattr(
+        "app.services.access.organization_assistant_repo.get",
+        AsyncMock(return_value=None),
+    )
 
 
 @pytest.fixture(autouse=True)

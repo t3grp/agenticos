@@ -22,7 +22,12 @@ from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.resource_grant import GRANT_ORDER, GrantLevel, Visibility
 from app.db.models.skill import Skill
 from app.db.models.workflow_run import WorkflowRun
-from app.repositories import member_repo, resource_grant_repo, user_repo
+from app.repositories import (
+    member_repo,
+    organization_assistant_repo,
+    resource_grant_repo,
+    user_repo,
+)
 from app.repositories import project as project_repo
 
 
@@ -156,6 +161,56 @@ def _scope_allows(scope: Scope, resource: OwnedResource, user_id: UUID) -> bool:
     return False
 
 
+ARCHITECT_TEMPLATE_KEY = "general/platform-assistant"
+"""The shipped template the organization's AI Architect is installed from."""
+
+
+def may_access_architect(ctx: AuthContext) -> bool:
+    """Whether this caller is an authorized operator for the AI Architect (#359).
+
+    The Architect is an internal agent: it holds the platform's own MCP
+    server, so client users must not reach it even though it is installed
+    organization-visible. "Operator" is read from the existing catalog, not
+    a new role or permission: `approvals:decide` at `Scope.ALL` is held by
+    exactly the owner, admin and operator presets (and an app admin), while
+    builder and member hold it only at `OWN` for their own runs and viewer
+    not at all. A grant or org visibility never widens this - see
+    :func:`_architect_denied`. A publisher standing in for an anonymous
+    visitor is not an operator however senior the publisher is, so an
+    exposure, embed or channel binding cannot lend the Architect out; a
+    routine firing for its operator creator still runs for that member.
+    """
+    return ctx.runs_for_member and ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL
+
+
+def is_architect_agent(resource: OwnedResource) -> bool:
+    """Whether a row carries the Architect template's provenance stamp."""
+    shipped = getattr(resource, "shipped_template", None)
+    return isinstance(shipped, dict) and shipped.get("key") == ARCHITECT_TEMPLATE_KEY
+
+
+async def _architect_denied(
+    db: AsyncSession, ctx: AuthContext, resource: OwnedResource, resource_type: ResourceType
+) -> bool:
+    """Whether the Architect gate refuses this caller this agent, whatever else allows it.
+
+    The stamp alone is not the whole identity: an assistant installed before
+    stamps, or edited past recognition, is still the row
+    `organization_assistants` names, so a non-operator's agent check also
+    reads that one primary-key row. Operators skip both reads.
+    """
+    if resource_type is not AGENT or may_access_architect(ctx):
+        return False
+    if is_architect_agent(resource):
+        return True
+    if ctx.user_id is None:
+        # A subject-less context reaches an agent only through an agent
+        # principal's own grants; the stamp above is its Architect check.
+        return False
+    assistant = await organization_assistant_repo.get(db, ctx.organization_id)
+    return assistant is not None and assistant.agent_id == resource.id
+
+
 def platform_skill_write_allowed(ctx: AuthContext, name: str) -> bool:
     """Bundled instructions are part of the shipped assistants' authority boundary."""
     from app.services import skill_library
@@ -215,6 +270,9 @@ async def resolve_access(
     question whose answer depends on what rows happen to exist rather than on
     the invariant, so it is never asked.
     """
+    if await _architect_denied(db, ctx, resource, resource_type):
+        return False
+
     subject = ctx.user_id
     if subject is None:
         return _agent_allows(ctx, resource, perm, resource_type)
@@ -320,6 +378,18 @@ async def accessible_ids(
     """
     subject = ctx.user_id
     resources = list(resources)
+    if resource_type is AGENT and resources and not may_access_architect(ctx):
+        assistant = (
+            await organization_assistant_repo.get(db, ctx.organization_id)
+            if subject is not None
+            else None
+        )
+        resources = [
+            resource
+            for resource in resources
+            if not is_architect_agent(resource)
+            and (assistant is None or assistant.agent_id != resource.id)
+        ]
     if subject is None:
         return {
             resource.id
