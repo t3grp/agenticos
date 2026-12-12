@@ -173,16 +173,19 @@ class TestTheFiltersReachTheService:
 
     async def test_approval_filters_arrive_as_named(self):
         service = _service()
-        who = uuid4()
+        who, agent = uuid4(), uuid4()
         async with _client(OrgRoleName.OPERATOR.value, service) as client:
             response = await client.get(
                 f"/api/v1/approvals/export?{_APPROVAL_RANGE}"
                 f"&status=approved&status=rejected&triggered_by_user_id={who}&oldest_first=false"
+                f"&agent_id={agent}&tool=send_email"
             )
         assert response.status_code == 200
         kwargs = service.export_approvals.await_args.kwargs
         assert kwargs["filters"].statuses == ["approved", "rejected"]
         assert kwargs["filters"].triggered_by_user_id == who
+        assert kwargs["filters"].agent_id == agent
+        assert kwargs["filters"].tool == "send_email"
         assert kwargs["oldest_first"] is False
 
     async def test_spend_range_arrives_as_since_and_until(self):
