@@ -9,8 +9,13 @@ live wiring: the caller supplies a target adapter over
 against a live deployment in this slice, and a dry-run plan cannot be
 executed at all.
 
-Order: tables first (link columns need their target table), then records,
-then relation cells resolved through the id map, then bodies. Conflicts and
+Order: tables first in link-dependency order (link columns need their
+target table), then every record, then a mandatory link-resolution pass
+that recreates each relation as an internal link cell through the id map,
+then bodies. Resolving links inline while writing records leaves targets
+that appear later in the plan dangling, so the pass runs only once every
+record exists; whatever still cannot resolve is counted and reported,
+never dumped into the record as source ids or URLs. Conflicts and
 unchanged/resumed records are skipped and reported, never overwritten.
 Each finished record is checkpointed, so an interrupted run resumes where
 it stopped instead of starting over.
@@ -75,21 +80,34 @@ def execute_plan(
             continue
         if table.action == "adopt" and table.existing_table_id:
             table_ids[table.database_id] = table.existing_table_id
-    for table in plan.tables:
-        if table.action != "create":
-            continue
-        link_table_ids = {
-            column.key: table_ids[column.link_target_database_id]
-            for column in table.columns
-            if column.column_type == "link"
-            and column.link_target_database_id in table_ids
-        }
-        table_ids[table.database_id] = target.create_table(table, link_table_ids)
-        if table.database_id not in checkpoint.completed_database_ids:
-            checkpoint.completed_database_ids.append(table.database_id)
+    warnings: list[str] = []
+    pending = [t for t in plan.tables if t.action == "create"]
+    while pending:
+        ready = [
+            t for t in pending
+            if all(
+                c.link_target_database_id in table_ids
+                or c.link_target_database_id == t.database_id
+                or c.link_target_database_id not in {x.database_id for x in plan.tables}
+                for c in t.columns if c.column_type == "link"
+            )
+        ]
+        if not ready:  # link cycle: create the rest; adapter reports unwired columns
+            ready = pending
+            warnings.append("link cycle between tables; some link columns may need rewiring")
+        for table in ready:
+            link_table_ids = {
+                column.key: table_ids[column.link_target_database_id]
+                for column in table.columns
+                if column.column_type == "link"
+                and column.link_target_database_id in table_ids
+            }
+            table_ids[table.database_id] = target.create_table(table, link_table_ids)
+            if table.database_id not in checkpoint.completed_database_ids:
+                checkpoint.completed_database_ids.append(table.database_id)
+            pending.remove(table)
 
     written = skipped = 0
-    warnings: list[str] = []
     link_columns = {
         table.database_id: {c.key for c in table.columns if c.column_type == "link"}
         for table in plan.tables
@@ -103,20 +121,6 @@ def execute_plan(
         table_id = table_ids[record.database_id]
         record_id = target.upsert_record(table_id, table, record)
         checkpoint.id_map[record.page_id] = record_id
-        links: dict[str, list[str]] = {}
-        for key in link_columns[record.database_id]:
-            targets = record.values.get(key)
-            if isinstance(targets, list):
-                resolved = [checkpoint.id_map[t] for t in targets if t in checkpoint.id_map]
-                dangling = [t for t in targets if t not in checkpoint.id_map]
-                if dangling:
-                    warnings.append(
-                        f"{record.page_id}: {len(dangling)} relation target(s) unresolved"
-                    )
-                if resolved:
-                    links[key] = resolved
-        if links:
-            warnings.extend(target.set_links(table_id, record_id, links))
         if record.body_markdown:
             target.set_body(table_id, record_id, record.body_markdown)
         if record.page_id not in checkpoint.completed_page_ids:
@@ -136,5 +140,43 @@ def execute_plan(
                     },
                 }
             )
+    # Mandatory internal link-resolution pass: every relation becomes a link
+    # cell to the imported record. Runs for written records and for skipped
+    # ones already in the id map (their targets may be new in this run).
+    links_set = links_unresolved = links_overflow = 0
+    for record in plan.records:
+        if record.action == "conflict" or record.page_id not in checkpoint.id_map:
+            continue
+        links: dict[str, list[str]] = {}
+        for key in link_columns[record.database_id]:
+            targets = record.values.get(key)
+            if not isinstance(targets, list):
+                continue
+            resolved = [checkpoint.id_map[t] for t in targets if t in checkpoint.id_map]
+            dangling = [t for t in targets if t not in checkpoint.id_map]
+            if dangling:
+                links_unresolved += len(dangling)
+                warnings.append(
+                    f"{record.page_id}: {len(dangling)} relation target(s) unresolved"
+                )
+            if len(resolved) > 100:  # link cell cap; reverse side carries the rest
+                links_overflow += len(resolved) - 100
+                warnings.append(
+                    f"{record.page_id}: {len(resolved)} links exceed the 100-link "
+                    "cell cap; first 100 set, remainder reachable from the reverse side"
+                )
+                resolved = resolved[:100]
+            if resolved:
+                links[key] = resolved
+        if links:
+            warnings.extend(
+                target.set_links(
+                    table_ids[record.database_id], checkpoint.id_map[record.page_id], links
+                )
+            )
+            links_set += sum(len(v) for v in links.values())
+    if checkpoint_path:
+        checkpoint.save(checkpoint_path)
     return {"written": written, "skipped": skipped, "warnings": warnings,
-            "table_ids": table_ids}
+            "table_ids": table_ids, "links_set": links_set,
+            "links_unresolved": links_unresolved, "links_overflow": links_overflow}
