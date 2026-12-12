@@ -14,7 +14,7 @@ agent does, the other needs the routine repaired - so the CHECK grows the
 new value rather than reusing the old one.
 
 Revision ID: 0434_agent_pause
-Revises: 0432_merge_t3_v11200
+Revises: 0433_record_page_body
 Create Date: 2026-12-12
 """
 
@@ -24,7 +24,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "0434_agent_pause"
-down_revision: str = "0432_merge_t3_v11200"
+down_revision: str = "0433_record_page_body"
 branch_labels: None = None
 depends_on: None = None
 
