@@ -11,6 +11,7 @@ NAVIGATION_ITEM_IDS = (
     "chat",
     "inbox",
     "agentMessages",
+    "meetings",
     "allApps",
     "marketplace",
     "agents",

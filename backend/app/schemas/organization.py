@@ -167,6 +167,14 @@ class OrganizationUpdate(MonetaryInputSchema):
         le=10080,
         description="The most often any watch here may run, in minutes.",
     )
+    meetings_enabled: bool | None = Field(
+        default=None,
+        description=(
+            "Whether calendar meeting detection may run here. Off by default; "
+            "each person still opts in per connected calendar account, and "
+            "detection never joins or records a meeting. Needs 'org:settings'."
+        ),
+    )
     welcome_dm_enabled: bool | None = Field(
         default=None,
         description=(
@@ -298,6 +306,7 @@ class OrganizationRead(BaseSchema, TimestampSchema):
     proactive_timing: ProactiveTiming = "fixed"
     proactive_watches_enabled: bool = False
     proactive_watch_min_minutes: int = 60
+    meetings_enabled: bool = False
     welcome_dm_enabled: bool = False
     welcome_dm_text: str | None = None
     chat_may_waive_approvals: bool = Field(

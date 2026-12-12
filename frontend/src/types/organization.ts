@@ -64,6 +64,8 @@ export interface ProactivityChanges {
 
 /** What the welcome-message settings send. */
 export interface WelcomeDmChanges {
+  /** Whether calendar meeting detection may run here (#457). Off by default. */
+  meetings_enabled?: boolean;
   welcome_dm_enabled?: boolean;
   welcome_dm_text?: string | null;
 }

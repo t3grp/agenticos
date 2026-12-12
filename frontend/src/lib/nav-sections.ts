@@ -4,6 +4,7 @@ import {
   Activity,
   Bug,
   Building2,
+  CalendarDays,
   LayoutDashboard,
   MessagesSquare,
   Plug,
@@ -108,6 +109,7 @@ export const NAV_GROUPS: NavGroup[] = [
         permission: Perm.agentsRun,
         dataTour: "nav-agent-messages",
       },
+      { labelKey: "meetings", href: ROUTES.MEETINGS, icon: CalendarDays },
     ],
   },
   {

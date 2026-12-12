@@ -121,6 +121,7 @@ export function OrgProactivity({
         />
       )}
       {welcome && <WelcomeForm key={`welcome:${org.id}`} org={org} collapsible={collapsible} />}
+      {welcome && <MeetingsForm key={`meetings:${org.id}`} org={org} collapsible={collapsible} />}
     </div>
   );
 }
@@ -593,5 +594,42 @@ function WelcomeForm({ org, collapsible }: { org: Organization; collapsible: boo
         </div>
       )}
     </FeaturePanel>
+  );
+}
+
+/** The organization's meetings switch (#457); each person still opts in per calendar. */
+function MeetingsForm({ org, collapsible }: { org: Organization; collapsible: boolean }) {
+  const t = useTranslations("meetings");
+  const tErrors = useTranslations("errors");
+  const { setMeetingsEnabled } = useOrganizations();
+  const [enabled, setEnabled] = useState(org.meetings_enabled ?? false);
+  const [saving, setSaving] = useState(false);
+  if (useChanged(org.meetings_enabled ?? false)) setEnabled(org.meetings_enabled ?? false);
+
+  const save = async (next: boolean) => {
+    setEnabled(next);
+    setSaving(true);
+    try {
+      await setMeetingsEnabled(org.id, next);
+      toast.success(t("orgToggleSaved"));
+    } catch (failure) {
+      setEnabled(!next);
+      const problem = submitFailure(failure, { fields: [] }, tErrors);
+      if (problem.toast) toast.error(problem.toast);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <FeaturePanel
+      title={t("orgToggle")}
+      collapsible={collapsible}
+      description=""
+      id="org-meetings-enabled"
+      checked={enabled}
+      disabled={saving}
+      onChange={(next) => void save(next)}
+    />
   );
 }

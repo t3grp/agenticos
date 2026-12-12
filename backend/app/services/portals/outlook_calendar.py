@@ -64,30 +64,13 @@ class OutlookCalendarPortalAdapter(PortalAdapter):
             watched = _calendar.leads(places)
             if not watched:
                 return PolledEvents(events=(), cursor=cursor)
-            params: dict[str, str] | None = {
-                "startDateTime": now.isoformat(),
-                "endDateTime": (now + timedelta(minutes=max(watched))).isoformat(),
-                "$select": _FIELDS,
-                "$orderby": "start/dateTime",
-                "$top": "1000",
-            }
-            url = f"{_API_BASE}{self._account_path}/calendarView"
-            meetings: list[_calendar.Meeting] = []
-            for _ in range(10):
-                listing = await self._get(client, access_token, url, params)
-                meetings.extend(
-                    meeting
-                    for item in listing.get("value") or []
-                    if (meeting := _meeting(item, account=cursor["account"])) is not None
-                )
-                following = listing.get("@odata.nextLink")
-                if not isinstance(following, str) or not following:
-                    break
-                if not following.startswith(_API_BASE + "/"):
-                    raise PortalUnreachable(message="Microsoft Graph returned an invalid page URL")
-                url, params = following, None
-            else:
-                raise PortalUnreachable(message="Outlook Calendar pagination limit reached")
+            meetings = await fetch_meetings(
+                access_token,
+                start=now,
+                end=now + timedelta(minutes=max(watched)),
+                account=cursor["account"],
+                subject=self.subject,
+            )
         events, announced = _calendar.announce(
             meetings,
             watched=watched,
@@ -120,11 +103,66 @@ def _address(entry: Any) -> str:
     return address.casefold() if isinstance(address, str) else ""
 
 
-def _meeting(item: Any, *, account: str) -> _calendar.Meeting | None:
+async def fetch_meetings(
+    access_token: str,
+    *,
+    start: datetime,
+    end: datetime,
+    account: str = "",
+    subject: str | None = None,
+    include_solo: bool = False,
+) -> list[_calendar.Meeting]:
+    """The default calendar's meetings in `[start, end)`, recurring ones expanded.
+
+    Shared by the trigger poll and the meetings sync (#457); see the Google
+    reader. `subject` names another mailbox for an application grant.
+    """
+    account_path = "/me" if subject is None else f"/users/{quote(subject, safe='')}"
+    params: dict[str, str] | None = {
+        "startDateTime": start.isoformat(),
+        "endDateTime": end.isoformat(),
+        "$select": _FIELDS,
+        "$orderby": "start/dateTime",
+        "$top": "1000",
+    }
+    url = f"{_API_BASE}{account_path}/calendarView"
+    meetings: list[_calendar.Meeting] = []
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        for _ in range(10):
+            listing = await get_json(
+                client,
+                url,
+                access_token=access_token,
+                params=params,
+                service="Microsoft Graph",
+                portal_key="outlook_calendar",
+                headers={"Prefer": 'outlook.timezone="UTC"'},
+            )
+            meetings.extend(
+                meeting
+                for item in listing.get("value") or []
+                if (meeting := parse_meeting(item, account=account, include_solo=include_solo))
+                is not None
+            )
+            following = listing.get("@odata.nextLink")
+            if not isinstance(following, str) or not following:
+                break
+            if not following.startswith(_API_BASE + "/"):
+                raise PortalUnreachable(message="Microsoft Graph returned an invalid page URL")
+            url, params = following, None
+        else:
+            raise PortalUnreachable(message="Outlook Calendar pagination limit reached")
+    return meetings
+
+
+def parse_meeting(
+    item: Any, *, account: str, include_solo: bool = False
+) -> _calendar.Meeting | None:
     """A Graph event as a meeting, or `None` for one that is not one to prepare for.
 
-    Not one: cancelled, all day, declined by the account, or with nobody but the
-    account and its rooms on it.
+    Not one: cancelled, all day, or declined by the account. With nobody but
+    the account and its rooms on it is also not one to prepare for, unless
+    `include_solo` - the meetings sync keeps those.
     """
     if not isinstance(item, dict) or item.get("isCancelled") or item.get("isAllDay"):
         return None
@@ -145,7 +183,7 @@ def _meeting(item: Any, *, account: str) -> _calendar.Meeting | None:
         and (address := _address(attendee))
         and address != account
     ]
-    if not others:
+    if not others and not include_solo:
         return None
     online = nested(item, "onlineMeeting")
     location = nested(item, "location")

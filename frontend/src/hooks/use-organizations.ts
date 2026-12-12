@@ -245,6 +245,17 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setMeetingsEnabled = useCallback(
+    async (id: string, enabled: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        meetings_enabled: enabled,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setChatApprovalWaiver = useCallback(
     async (id: string, allowed: boolean): Promise<Organization> => {
       const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
@@ -388,6 +399,7 @@ export function useOrganizations() {
     setMonthlyBudget,
     setProactivity,
     setWelcomeDm,
+    setMeetingsEnabled,
     setChatApprovalWaiver,
     setMaxAgentsPerChat,
     setAttachmentReader,
