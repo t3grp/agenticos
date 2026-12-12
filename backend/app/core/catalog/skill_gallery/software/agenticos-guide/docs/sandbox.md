@@ -18,10 +18,10 @@ This page is the whole picture: what runs where, what a session is, which
 environments an agent may ask for and how to change them, what isolates one
 organization from another, and how long any of it survives.
 
-[Configuration](https://vstorm-co.github.io/agenticos/configuration/#the-services-own-settings) is the
+[Configuration](https://os.t3.group/help/configuration/#the-services-own-settings) is the
 variable-by-variable reference.
 
-Podman deployments use the [manual Docker Compose provider path](https://vstorm-co.github.io/agenticos/deploy/#podman-support),
+Podman deployments use the [manual Docker Compose provider path](https://os.t3.group/help/deploy/#podman-support),
 with an additional override for sandbox socket and workspace permissions. The
 quickstart supports Docker; `podman-compose` 1.6.0 is unsupported.
 
@@ -57,7 +57,7 @@ none of them involves any of the above; neither does the person's own computer
 
 `sandboxd` can also run on a machine of its own, away from the API and the
 database, as a second connection beside the local one:
-[Run sandboxes on their own machine](https://vstorm-co.github.io/agenticos/howto/remote-sandbox/).
+[Run sandboxes on their own machine](https://os.t3.group/help/howto/remote-sandbox/).
 
 ### Live project files in the agent sandbox
 
@@ -106,9 +106,9 @@ on the next start.
 
 The pin lives in the checkout, not in `AGENTICOS_VERSION`, so a host that pins
 or rolls back the backend by hand checks out that release's tag as well
-([Pin a release](https://vstorm-co.github.io/agenticos/deploy/#the-images)). An install without a checkout, as
+([Pin a release](https://os.t3.group/help/deploy/#the-images)). An install without a checkout, as
 `scripts/quickstart.sh` sets one up, downloads that release's `docker-compose.yml`
-instead ([Install](https://vstorm-co.github.io/agenticos/install/)).
+instead ([Install](https://os.t3.group/help/install/)).
 
 A moving tag broke this before (#2484). A cached `sandboxd:0.2` served an older
 API than the client spoke, and every command failed as `sandboxd session '…' is
@@ -178,7 +178,7 @@ A publish refused for want of a sandbox offers a fix beside the reason.
 saves it and checks it again. **Stop sharing what this agent cannot share** does the
 same for a delegation share list that names a capability the agent no longer holds,
 and drops `subagents` from it too, which a delegate never inherits. Neither publishes: that stays a click of its own. The codes travel in the refusal's
-`details.fixes` (see [architecture](https://vstorm-co.github.io/agenticos/architecture/#a-refusal-that-names-a-field)).
+`details.fixes` (see [architecture](https://os.t3.group/help/architecture/#a-refusal-that-names-a-field)).
 
 ## A session, and what shares one
 
@@ -243,7 +243,7 @@ What separates one tenant from another:
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Built on          | `python:3.12-slim`                                                                                                                       |
 | Languages         | Python 3.12; Node 24.19.0 LTS with npm 11 and `tsx` for TypeScript                                                                       |
-| Coding agents     | Claude Code 2.1.288 and Codex 0.160.0, for the [coding agent](https://vstorm-co.github.io/agenticos/reference/capabilities/#coding-agent)                                    |
+| Coding agents     | Claude Code 2.1.288 and Codex 0.160.0, for the [coding agent](https://os.t3.group/help/reference/capabilities/#coding-agent)                                    |
 | Tools             | `git`, `curl`, `ripgrep`, `fd`, `jq`, `less`, `procps`, `unzip`, `zip`, `uv`, `pdftotext`/`pdfinfo`                                      |
 | Reading           | **liteparse** (`lit`) — PDFs and images to text or markdown, OCR included; `poppler-utils` for the fast text-layer path and a page count |
 | Documents         | `pypdf`, `python-docx`, `openpyxl`, `python-pptx`, `reportlab`; **LibreOffice** headless for conversion and the legacy formats           |
@@ -254,7 +254,7 @@ What separates one tenant from another:
 | Memory            | 2 GiB                                                                                                                                    |
 | Network           | yes                                                                                                                                      |
 
-|          | `desktop` — for [computer use](https://vstorm-co.github.io/agenticos/reference/capabilities/#computer-use)                        |
+|          | `desktop` — for [computer use](https://os.t3.group/help/reference/capabilities/#computer-use)                        |
 | -------- | --------------------------------------------------------------------------------------------- |
 | Built on | `python:3.12-slim`                                                                            |
 | Desktop  | Xvfb on display `:0`, XFCE, Firefox ESR; `xdotool` and `scrot`, which drive and photograph it |
@@ -713,7 +713,7 @@ A folder on this computer, in the desktop app, has no such button: it is already
 folder on this computer.
 
 Archives go the other way too: a `.zip` or `.tar.gz` attached to a chat is
-unpacked into `uploads/` — see [Archives](https://vstorm-co.github.io/agenticos/file-processing/#archives).
+unpacked into `uploads/` — see [Archives](https://os.t3.group/help/file-processing/#archives).
 
 ## How long anything survives
 
@@ -774,7 +774,7 @@ sandboxes run, and are billed, on its own account. A sandbox is paused at the en
 of its hour rather than killed, so a longer-scoped workspace keeps its files, and
 the destroy sweep ends it as it ends a Daytona one.
 
-**An OpenSandbox connection.** Select `opensandbox` in **Settings → Sandboxes → Connections**, enter the backend-reachable server URL, choose that server’s API key from the vault, [stored for that URL](https://vstorm-co.github.io/agenticos/secrets/#where-a-key-may-be-sent), and set a sandbox image such as `python:3.12-slim`. The image needs a POSIX shell and basic file tools. The server is operated separately; both Docker and Kubernetes deployments are supported. Follow the [OpenSandbox server configuration](https://open-sandbox.ai/getting-started/configuration). Use server/execd `release-1.2.0` or later compatible releases; execd must be at least 1.1.1 for command output. AgenticOS uses SDK 1.2 with retries disabled for commands and creation.
+**An OpenSandbox connection.** Select `opensandbox` in **Settings → Sandboxes → Connections**, enter the backend-reachable server URL, choose that server’s API key from the vault, [stored for that URL](https://os.t3.group/help/secrets/#where-a-key-may-be-sent), and set a sandbox image such as `python:3.12-slim`. The image needs a POSIX shell and basic file tools. The server is operated separately; both Docker and Kubernetes deployments are supported. Follow the [OpenSandbox server configuration](https://open-sandbox.ai/getting-started/configuration). Use server/execd `release-1.2.0` or later compatible releases; execd must be at least 1.1.1 for command output. AgenticOS uses SDK 1.2 with retries disabled for commands and creation.
 
 Press **Test server and image** to create one disposable sandbox, check its shell and remove it. This explicit test can pull the image and use server capacity; opening the form never creates one. Publish an agent with the existing sandbox capability on this connection; the file and shell tools and workspace sharing scopes work as before. The connection default holds image references up to 512 characters; an agent’s optional runtime override remains limited to 64.
 
@@ -784,7 +784,7 @@ A later turn attaches to its recorded workspace. A missing or unreachable worksp
 
 Validation for this integration covered the Docker lifecycle, file persistence, reattachment, missing-workspace refusal and cleanup on server/execd 1.2.0.
 
-Local OpenShift 5.0.0 validation also exercised Kubernetes BatchSandbox, Secure Access, shell probing and file persistence on server/controller/execd/gateway 1.2.1. Conversation deletion needs the cleanup-order fix described in the [Kubernetes guide](https://vstorm-co.github.io/agenticos/kubernetes/#oidc-and-sandbox-configuration); released 1.80.0 leaves remote workspaces behind. Agent tools can read/write files, but the console workspace archive API does not browse or download OpenSandbox files.
+Local OpenShift 5.0.0 validation also exercised Kubernetes BatchSandbox, Secure Access, shell probing and file persistence on server/controller/execd/gateway 1.2.1. Conversation deletion needs the cleanup-order fix described in the [Kubernetes guide](https://os.t3.group/help/kubernetes/#oidc-and-sandbox-configuration); released 1.80.0 leaves remote workspaces behind. Agent tools can read/write files, but the console workspace archive API does not browse or download OpenSandbox files.
 
  Downgrading migration `0317_opensandbox_connections.py` is refused while OpenSandbox connections or runtime names longer than 64 characters remain.
 

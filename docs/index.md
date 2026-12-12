@@ -1,23 +1,16 @@
 <div class="agenticos-hero" markdown>
 
-![AgenticOS](assets/logo-animated.svg){ .agenticos-hero__mark }
+![T3OS](assets/t3-help.svg){ .agenticos-hero__mark }
 
-<p class="agenticos-hero__name">AgenticOS</p>
+<p class="agenticos-hero__name">T3OS Help</p>
 
 <p class="agenticos-hero__tagline">
 Open-source, self-hosted AI agent platform for your company's AI teammates. Build, run and govern agents on your own servers and models: shared chat, RAG, skills, a real browser, MCP, budgets, approvals and an audit trail.
 </p>
 
-<p class="agenticos-hero__badges">
-<a href="https://github.com/vstorm-co/agenticos/actions"><img src="https://img.shields.io/github/actions/workflow/status/vstorm-co/agenticos/ci.yml?branch=main&label=tests" alt="Tests"></a>
-<a href="https://github.com/vstorm-co/agenticos/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Licence"></a>
-<a href="https://github.com/vstorm-co/agenticos"><img src="https://img.shields.io/github/stars/vstorm-co/agenticos?style=flat" alt="Stars"></a>
-<img src="https://img.shields.io/badge/python-3.15-blue" alt="Python 3.15">
-</p>
-
 <p class="agenticos-hero__links" markdown>
-**[Website](https://vstorm-co.github.io/vstormos-landing/)** · **Documentation**: <a href="https://vstorm-co.github.io/agenticos/">vstorm-co.github.io/agenticos</a><br>
-**Source Code**: <a href="https://github.com/vstorm-co/agenticos">github.com/vstorm-co/agenticos</a>
+**[Open T3OS](https://os.t3.group)** · **[Documentation](https://os.t3.group/help/)**<br>
+**[T3OS source](https://github.com/t3grp/agenticos)** · Adapted from [AgenticOS](https://github.com/vstorm-co/agenticos), copyright 2026 Vstorm, under Apache-2.0.
 </p>
 
 </div>
@@ -29,9 +22,9 @@ Start with a handbook answer you can check. Then try a request draft or a CSV ch
 Your team owns operation. Models, parsing, embeddings, tools and tracing can use external services depending on configuration.
 
 
-Use [Workflows](https://vstorm-co.github.io/agenticos/workflows/) to connect typed steps, agent calls and MCP tools on a visual canvas. Store structured results in [Virtual Tables](https://vstorm-co.github.io/agenticos/virtual-tables/), start work with [Routines](https://vstorm-co.github.io/agenticos/triggers/), and review runs and approvals. [Voice calls](https://vstorm-co.github.io/agenticos/voice/) and the [desktop app](https://vstorm-co.github.io/agenticos/desktop/) provide other ways to work with the same published agents.
+Use [Workflows](https://os.t3.group/help/workflows/) to connect typed steps, agent calls and MCP tools on a visual canvas. Store structured results in [Virtual Tables](https://os.t3.group/help/virtual-tables/), start work with [Routines](https://os.t3.group/help/triggers/), and review runs and approvals. [Voice calls](https://os.t3.group/help/voice/) and the [desktop app](https://os.t3.group/help/desktop/) provide other ways to work with the same published agents.
 
-Start with a recognizable task: an [LLM wiki in a Project](https://vstorm-co.github.io/agenticos/projects/), a [website agent widget](https://vstorm-co.github.io/agenticos/channels/), or a team working from shared project files and instructions. A widget supplies the conversation surface; recommendations and cart actions still need your catalog, tool integration and permission checks.
+Start with a recognizable task: an [LLM wiki in a Project](https://os.t3.group/help/projects/), a [website agent widget](https://os.t3.group/help/channels/), or a team working from shared project files and instructions. A widget supplies the conversation surface; recommendations and cart actions still need your catalog, tool integration and permission checks.
 
 ---
 

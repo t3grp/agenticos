@@ -107,7 +107,7 @@ export const ROUTES = {
 // The published documentation. A self-hosted deployment can serve its own copy
 // with `make docs`, but a panel cannot know whether one is running - so the
 // links point at the canonical site.
-export const DOCS_URL = "https://vstorm-co.github.io/agenticos";
+export const DOCS_URL = "https://os.t3.group/help";
 
 /**
  * Documentation a control links to, anchored on the section that answers it.
