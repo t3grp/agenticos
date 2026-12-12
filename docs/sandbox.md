@@ -51,7 +51,7 @@ flowchart LR
 `sandboxd` is the server from [`pydantic-ai-backend`](https://github.com/vstorm-co/pydantic-ai-backend),
 shipped as `ghcr.io/vstorm-co/sandboxd`; the backend talks to it over HTTP with
 the token in `SANDBOXD_TOKEN`. The other sandbox backends — `daytona`, `e2b`
-and `boxd` connections, and `state` — are hosted services and a document in Postgres, and
+`boxd` and `boat` connections, and `state` — are hosted services and a document in Postgres, and
 none of them involves any of the above; neither does the person's own computer
 (see [Beyond sandboxd](#beyond-sandboxd)).
 
@@ -828,6 +828,45 @@ desktop is not offered on this connection, because its runtime names a snapshot
 rather than the `desktop` runtime. The agent's tools read and write the files;
 the console's Files panel and the sandboxd session panels do not describe this
 provider.
+
+**A boat.dev connection.** A sandbox connection of kind `boat` runs each
+workspace in its own [boat.dev](https://boat.dev) sandbox on the
+organization's own boat account. Create an API key for that account, store it
+in the vault, and select `boat` in **Settings → Sandboxes → Connections**.
+The connection has no address of its own - boat answers at its own API
+address, and the vault key selects the account - and its default runtime
+names a boat machine type (`small`, `default`, `large` or `xlarge`); empty
+takes boat's default size. Every create, attach, command, file operation and
+delete is made with that key, never with a credential from the deployment's
+environment, so each organization's sandboxes run, and are billed, on its
+own account. Giving end users their own sandboxes through a product is
+allowed by boat's terms (TOS-8), and the operator of this deployment carries
+the acceptable-use, support, usage-charge and privacy duties that come with
+it.
+
+Every sandbox is created with boat's `noEnv` option: none of the account's
+environment secrets, credential files or logins are passed into it, and it
+holds no boat credential. Sandboxes are named `agenticos-` and a random
+suffix, and creation carries an idempotency key, so a create whose reply was
+lost finds the sandbox it made rather than billing a second one.
+
+A sandbox keeps its files between turns. When it stops - boat's default
+auto-stop archives it after an hour - its disk is kept in a snapshot and the
+next turn resumes it; boat deletes that snapshot data once a sandbox has
+been stopped for at least 14 days, after which a resume fails and the
+workspace is refused rather than silently replaced with empty files, as with
+OpenSandbox and boxd. Reset explicitly after recovering any files. A
+`run`-scoped workspace's sandbox is deleted when the run ends, and deleting
+a conversation deletes its sandbox through the destroy queue above; boat
+accepts a confirmed deletion for background processing, so the sandbox and
+its snapshots may take a while to disappear from the account after cleanup
+reports success. Keep the connection and its vault key until pending
+cleanup succeeds.
+
+Computer use's sandbox desktop is not offered on this connection, because
+its runtime names a machine type rather than the `desktop` runtime. The
+agent's tools read and write the files; the console's Files panel and the
+sandboxd session panels do not describe this provider.
 
 **The person's own computer.** In the [desktop app](desktop.md#work-on-this-computer)
 a chat can work in a folder on the computer it runs on. The tools reach it

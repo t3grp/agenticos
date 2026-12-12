@@ -481,6 +481,14 @@ async def _computer_use_sandbox_problems(
             f"connection '{connection.name}' runs no runtime of ours. Put the "
             "sandbox on a sandbox service connection."
         ]
+    if connection.kind == "boat":
+        # A boat connection's runtime names a machine type, so a `desktop`
+        # one would be refused as a type rather than run a desktop.
+        return [
+            f"Computer use's desktop needs the '{DESKTOP_RUNTIME}' runtime, and the boat "
+            f"connection '{connection.name}' runs no runtime of ours. Put the "
+            "sandbox on a sandbox service connection."
+        ]
     if connection.kind == "boxd":
         # A boxd connection's runtime names a snapshot, so a `desktop` one would
         # be a snapshot of that name rather than the desktop this capability drives.

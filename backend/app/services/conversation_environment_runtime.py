@@ -40,6 +40,7 @@ from app.agents.capabilities.computer_use._backends import (
 from app.agents.capabilities.computer_use._live import person_action
 from app.agents.capabilities.computer_use._toolset import fit
 from app.agents.capabilities.sandbox import WorkspaceIdentity
+from app.agents.capabilities.sandbox._boat import BoatWorkspace
 from app.agents.capabilities.sandbox._boxd import BoxdWorkspace
 from app.agents.capabilities.sandbox._e2b import E2BWorkspace
 from app.agents.capabilities.sandbox._opensandbox import OpenSandboxWorkspace
@@ -216,7 +217,7 @@ async def _journal_unpublished_sandbox(
 ) -> None:
     """Retain cleanup ownership without deleting a possibly published workspace."""
     if opened.connection_id is None or not isinstance(
-        opened.sandbox, E2BWorkspace | OpenSandboxWorkspace | BoxdWorkspace
+        opened.sandbox, E2BWorkspace | OpenSandboxWorkspace | BoxdWorkspace | BoatWorkspace
     ):
         return
     journaled = False
@@ -438,7 +439,7 @@ async def _provision_desktop(
                     not recorded
                     and initial is None
                     and isinstance(
-                        opened.sandbox, E2BWorkspace | OpenSandboxWorkspace | BoxdWorkspace
+                        opened.sandbox, E2BWorkspace | OpenSandboxWorkspace | BoxdWorkspace | BoatWorkspace
                     )
                 ):
                     # These providers create a new opaque sandbox, unlike the
@@ -454,7 +455,7 @@ async def _provision_desktop(
             orphan_journaled = (
                 not recorded
                 and initial is None
-                and isinstance(opened.sandbox, E2BWorkspace | OpenSandboxWorkspace | BoxdWorkspace)
+                and isinstance(opened.sandbox, E2BWorkspace | OpenSandboxWorkspace | BoxdWorkspace | BoatWorkspace)
             )
             if not recorded:
                 raise EnvironmentNotReady(
