@@ -6,6 +6,8 @@ import type {
   InstallReceipt,
   Listing,
   PublishAppRequest,
+  UpdatePlan,
+  UpdateReceipt,
 } from "@/types/marketplace";
 
 export const marketplaceApi = {
