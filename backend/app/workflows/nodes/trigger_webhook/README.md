@@ -22,3 +22,7 @@ and rechecks source-use and workflow-run access before admitting a run. Source
 pause and this entry's pause are independent. Live source samples use the same
 `{body, delivery_id}` shape for pinning, bindings and step tests; they never need
 a payload transformation step or become a requirement for publishing.
+The node can declare what `body` holds - simple fields or a JSON Schema, one or
+the other - and a delivery that does not fit is refused before any run starts.
+Declared fields are typed at publish; a field list is closed, so a nested
+delivery needs the schema tier.

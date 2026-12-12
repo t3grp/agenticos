@@ -17,6 +17,7 @@ from app.schemas.workflow import WorkflowPublish
 from app.schemas.workflow_exposure import WebhookAdmitted, WebhookSkipped, WorkflowExposureUpdate
 from app.services import workflow_exposure as module
 from app.services.workflow_exposure import WorkflowExposureService
+from app.services.workflow_execution.exceptions import WorkflowRunInputInvalidError
 from app.services.workflow_registry import WorkflowRegistryService
 from app.workflows.graph.errors import GraphValidationError
 from app.workflows.graph.model import Edge, NodeInstance, NodePosition, WorkflowGraph
@@ -287,6 +288,37 @@ async def test_queued_source_work_rechecks_its_target_before_admission(
         assert isinstance(
             await service.receive_source_delivery(exposure.id, **args), WebhookSkipped
         )
+    admit.assert_not_called()
+
+
+async def test_source_delivery_that_misses_the_declared_body_is_refused(publisher, source_api, monkeypatch):
+    ctx, workflow, version, exposure = publisher
+    graph = WorkflowGraph.model_validate(version.graph)
+    config = {
+        **graph.nodes[0].config,
+        "payload_fields": [{"name": "orderId", "type": "text", "required": True}],
+    }
+    version.graph = graph.model_copy(
+        update={"nodes": (graph.nodes[0].model_copy(update={"config": config}),)}
+    ).model_dump(mode="json")
+    service = WorkflowExposureService(MagicMock())
+    monkeypatch.setattr(service, "_fire_context", AsyncMock(return_value=(ctx, workflow, version)))
+    spend = AsyncMock()
+    monkeypatch.setattr(service, "_spend_delivery_allowance", spend)
+    admit = AsyncMock()
+    monkeypatch.setattr(service.runs, "admit_pinned", admit)
+    monkeypatch.setattr(module.workflow_exposure_repo, "lock_delivery", AsyncMock())
+    monkeypatch.setattr(module.workflow_exposure_repo, "get_delivery", AsyncMock(return_value=None))
+    with pytest.raises(WorkflowRunInputInvalidError):
+        await service.receive_source_delivery(
+            exposure.id,
+            organization_id=ctx.organization_id,
+            source_id=exposure.source_id,
+            receipt_id=uuid4(),
+            body={"other": 1},
+            delivery_id="d1",
+        )
+    spend.assert_not_awaited()
     admit.assert_not_called()
 
 

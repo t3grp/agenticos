@@ -69,6 +69,7 @@ export {
   inputFieldType,
   inputFieldDescription,
   resolveFieldType,
+  resolveItemType,
   fieldType,
   isDynamic,
   typesCompatible,
