@@ -478,6 +478,31 @@ class SchemaVersionList(_Schema):
     items: list[SchemaVersionRead]
 
 
+MAX_BODY_MARKDOWN = 100_000
+"""The page-body ceiling, matching a `rich_text` cell."""
+
+
+class RecordBodyRead(_Schema):
+    """One record's page body and the revision a write must name."""
+
+    record_id: UUID
+    body_markdown: str
+    body_revision: int
+    access: Literal["read", "write"] = Field(
+        default="read",
+        description="This caller's effective access to the body; Write includes Read",
+    )
+
+
+class RecordBodyUpdate(_Request):
+    """Replace a record's page body at one expected body revision."""
+
+    body_markdown: Annotated[str, StringConstraints(max_length=MAX_BODY_MARKDOWN), NoNul] = Field(
+        description="The whole body as Markdown; empty clears it"
+    )
+    expected_revision: int = Field(ge=0, description="The body revision the caller last read")
+
+
 class RecordCreate(_Request):
     external_id: ExternalId | None = Field(
         default=None, description="Your own key for the record, unique within the table"
