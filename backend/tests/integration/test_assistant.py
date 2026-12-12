@@ -413,31 +413,102 @@ async def test_an_agent_already_called_that_does_not_stop_it_existing(db: AsyncS
 
 
 @pytest.mark.security
-async def test_who_may_talk_to_it_is_agents_run_as_for_any_agent(db: AsyncSession) -> None:
-    """Kacper's rule (2026-10-10): no permission, no assistant - a Viewer included."""
-    organization, _owner = await _organization(db)
+async def test_only_authorized_operators_may_talk_to_it(db: AsyncSession) -> None:
+    """#359: the Architect is internal - client roles neither see nor run it.
+
+    "Operator" is `approvals:decide` at `ALL` scope, held by exactly the
+    owner, admin and operator presets; builder and member hold it only for
+    their own runs, so both are refused here despite `agents:run`.
+    """
+    organization, owner = await _organization(db)
     await _model(db, organization)
-    viewer = await _member(db, organization, OrgRoleName.VIEWER)
+    registry = AgentRegistryService(db)
+    installed = await AssistantService(db).state(
+        AuthContext(user_id=owner.id, organization_id=organization.id, role=OrgRoleName.OWNER)
+    )
+    assert installed.agent_id is not None
+    assert installed.can_use
+
+    for role in (OrgRoleName.VIEWER, OrgRoleName.MEMBER, OrgRoleName.BUILDER):
+        client = await _member(db, organization, role)
+        seen = await AssistantService(db).state(client)
+        assert not seen.can_use, role
+        with pytest.raises((AuthorizationError, NotFoundError)):
+            await registry.get_runnable_spec(client, installed.agent_id)
+        with pytest.raises(NotFoundError):
+            await registry.get(client, installed.agent_id)
+        listed, _total = await registry.list_agents(client, limit=100)
+        assert installed.agent_id not in {row.id for row in listed}, role
+
+    for role in (OrgRoleName.OPERATOR, OrgRoleName.ADMIN):
+        operator = await _member(db, organization, role)
+        seen = await AssistantService(db).state(operator)
+        assert seen.can_use, role
+        agent, _spec, _version = await registry.get_runnable_spec(operator, installed.agent_id)
+        assert agent.id == installed.agent_id
+        listed, _total = await registry.list_agents(operator, limit=100)
+        assert installed.agent_id in {row.id for row in listed}, role
+
+
+@pytest.mark.security
+async def test_a_grant_does_not_open_the_architect_to_a_client(db: AsyncSession) -> None:
+    """Sharing is inert on the Architect: a grant never widens past #359."""
+    from app.db.models.resource_grant import GrantLevel
+    from app.repositories import resource_grant_repo
+
+    organization, owner = await _organization(db)
+    await _model(db, organization)
+    registry = AgentRegistryService(db)
+    installed = await AssistantService(db).state(
+        AuthContext(user_id=owner.id, organization_id=organization.id, role=OrgRoleName.OWNER)
+    )
+    assert installed.agent_id is not None
+    member = await _member(db, organization, OrgRoleName.MEMBER)
+    await resource_grant_repo.upsert(
+        db,
+        organization_id=organization.id,
+        resource_type="agent",
+        resource_id=installed.agent_id,
+        subject_user_id=member.subject_id,
+        level=GrantLevel.EDIT,
+    )
+    await db.flush()
+
+    with pytest.raises((AuthorizationError, NotFoundError)):
+        await registry.get_runnable_spec(member, installed.agent_id)
+    listed, _total = await registry.list_agents(member, limit=100)
+    assert installed.agent_id not in {row.id for row in listed}
+
+
+@pytest.mark.security
+async def test_restricting_the_architect_preserves_unrelated_agents(db: AsyncSession) -> None:
+    """A member's own agent is untouched by the Architect gate."""
+    organization, owner = await _organization(db)
+    await _model(db, organization)
     member = await _member(db, organization, OrgRoleName.MEMBER)
     registry = AgentRegistryService(db)
+    from app.db.models.resource_grant import Visibility
 
-    seen_by_viewer = await AssistantService(db).state(viewer)
-    seen_by_member = await AssistantService(db).state(member)
-    assert seen_by_viewer.agent_id is not None
+    own = await registry.create(
+        AuthContext(user_id=owner.id, organization_id=organization.id, role=OrgRoleName.OWNER),
+        AgentSpec(name="Mine"),
+        visibility=Visibility.ORG,
+    )
+    await registry.publish(
+        AuthContext(user_id=owner.id, organization_id=organization.id, role=OrgRoleName.OWNER),
+        own.id,
+    )
 
-    assert not seen_by_viewer.can_use
-    assert seen_by_member.can_use
-    with pytest.raises((AuthorizationError, NotFoundError)):
-        await registry.get_runnable_spec(viewer, seen_by_viewer.agent_id)
-    agent, _spec, _version = await registry.get_runnable_spec(member, seen_by_viewer.agent_id)
-    assert agent.id == seen_by_viewer.agent_id
+    agent, _spec, _version = await registry.get_runnable_spec(member, own.id)
+    assert agent.id == own.id
+    listed, _total = await registry.list_agents(member, limit=100)
+    assert own.id in {row.id for row in listed}
 
 
 async def test_an_administrator_sets_its_greeting_and_can_switch_it_off(db: AsyncSession) -> None:
     organization, owner = await _organization(db)
     await _model(db, organization)
     admin = AuthContext(user_id=owner.id, organization_id=organization.id, role="owner")
-    member = await _member(db, organization, OrgRoleName.MEMBER)
     service = AssistantService(db)
     installed = await service.state(admin)
     agent = (await db.execute(select(Agent).where(Agent.id == installed.agent_id))).scalar_one()
@@ -454,7 +525,7 @@ async def test_an_administrator_sets_its_greeting_and_can_switch_it_off(db: Asyn
     assert off.status == "disabled"
     assert off.agent_id is not None
     with pytest.raises(BadRequestError, match="switched off"):
-        await AgentRegistryService(db).get_runnable_spec(member, off.agent_id)
+        await AgentRegistryService(db).get_runnable_spec(admin, off.agent_id)
 
 
 async def test_a_switched_off_assistant_is_no_longer_served_over_a2a(db: AsyncSession) -> None:

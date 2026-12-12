@@ -19,6 +19,15 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Changed
+
+- **The AI Architect is internal.** Only an authorized operator - the owner,
+  admin and operator roles - can see or talk to it; builder, member and
+  viewer no longer reach it through the widget, the agent listing, a share
+  or a direct run, and it is not served over A2A. Other agents are
+  unchanged.
+
+
 
 ### Fixed
 

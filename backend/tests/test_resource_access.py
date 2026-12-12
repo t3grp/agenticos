@@ -894,3 +894,97 @@ class TestAnAgentPrincipal:
         assert not await resolve_access(
             MagicMock(), ctx, agent, Perm.CHANNELS_MANAGE, resource_type=AGENT
         )
+
+
+class TestTheArchitectGate:
+    """#359: only an authorized operator reaches the internal Architect."""
+
+    def _architect(self, org_id, *, stamped: bool = True):
+        agent = _resource(org_id, owner_user_id=uuid.uuid4(), visibility=Visibility.ORG)
+        agent.shipped_template = (
+            {"key": "general/platform-assistant"} if stamped else None
+        )
+        return agent
+
+    @pytest.mark.parametrize(
+        "role, allowed",
+        [
+            (OrgRoleName.OWNER, True),
+            (OrgRoleName.ADMIN, True),
+            (OrgRoleName.OPERATOR, True),
+            (OrgRoleName.BUILDER, False),
+            (OrgRoleName.MEMBER, False),
+            (OrgRoleName.VIEWER, False),
+        ],
+    )
+    def test_operator_is_approvals_decide_at_all_scope(self, role, allowed):
+        from app.services.access import may_access_architect
+
+        assert may_access_architect(_ctx(role)) is allowed
+
+    @pytest.mark.anyio
+    async def test_a_client_is_refused_despite_org_visibility_and_a_grant(self):
+        ctx = _ctx(OrgRoleName.MEMBER)
+        architect = self._architect(ctx.organization_id)
+
+        with (
+            _grant(GrantLevel.EDIT),
+            patch(
+                "app.services.access.organization_assistant_repo.get",
+                new=AsyncMock(return_value=None),
+            ),
+        ):
+            assert not await resolve_access(
+                MagicMock(), ctx, architect, Perm.AGENTS_RUN, resource_type=AGENT
+            )
+            assert (
+                await accessible_ids(
+                    MagicMock(), ctx, [architect], Perm.AGENTS_RUN, resource_type=AGENT
+                )
+                == set()
+            )
+
+    @pytest.mark.anyio
+    async def test_an_unstamped_assistant_row_is_still_the_architect(self):
+        ctx = _ctx(OrgRoleName.BUILDER)
+        architect = self._architect(ctx.organization_id, stamped=False)
+        row = MagicMock(agent_id=architect.id)
+
+        with patch(
+            "app.services.access.organization_assistant_repo.get",
+            new=AsyncMock(return_value=row),
+        ):
+            assert not await resolve_access(
+                MagicMock(), ctx, architect, Perm.AGENTS_VIEW, resource_type=AGENT
+            )
+
+    @pytest.mark.anyio
+    async def test_an_operator_reaches_it_and_a_client_reaches_other_agents(self):
+        operator = _ctx(OrgRoleName.OPERATOR)
+        architect = self._architect(operator.organization_id)
+        assert await resolve_access(
+            MagicMock(), operator, architect, Perm.AGENTS_RUN, resource_type=AGENT
+        )
+
+        member = _ctx(OrgRoleName.MEMBER)
+        other = _resource(
+            member.organization_id, owner_user_id=uuid.uuid4(), visibility=Visibility.ORG
+        )
+        other.shipped_template = None
+        with patch(
+            "app.services.access.organization_assistant_repo.get",
+            new=AsyncMock(return_value=None),
+        ):
+            assert await resolve_access(
+                MagicMock(), member, other, Perm.AGENTS_RUN, resource_type=AGENT
+            )
+
+    @pytest.mark.anyio
+    async def test_a_publisher_fallback_is_not_an_operator(self):
+        from dataclasses import replace
+
+        ctx = replace(_ctx(OrgRoleName.OWNER), subject_is_publisher_fallback=True)
+        architect = self._architect(ctx.organization_id)
+        assert not await resolve_access(
+            MagicMock(), ctx, architect, Perm.AGENTS_RUN, resource_type=AGENT
+        )
