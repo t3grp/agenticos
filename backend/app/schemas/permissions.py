@@ -25,6 +25,7 @@ NAVIGATION_ITEM_IDS = (
     "context",
     "documents",
     "activity",
+    "activityFeed",
     "failureLearning",
     "backgroundWork",
     "connectors",
