@@ -21,6 +21,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Notion importer planning core (dry-run).** A generic importer maps Notion
+  databases to Virtual Tables, converts rows and page bodies to Markdown,
+  dedupes by external id, reports title+date conflicts against data already
+  in the target instead of overwriting it, can adopt an existing table, and
+  excludes secrets-looking databases and credential properties by default.
+  The token is configured by vault reference or environment variable name,
+  never by value. Dry-run is the default; writing needs an explicit flag
+  and a target adapter, and no live import runs yet.
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent
   and page, with model, connection and secret needs declared rather than
