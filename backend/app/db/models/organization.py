@@ -148,6 +148,34 @@ class Organization(Base, TimestampMixin):
     meeting_recording_retention_days: Mapped[int] = mapped_column(
         Integer, nullable=False, default=30, server_default=text("30")
     )
+    # The meeting bot (#457, slice 3), off until an Owner or Admin turns it
+    # on here and a person opts a meeting in. The provider keys are vault
+    # references only - organization-visible `api_key` secrets whose purpose
+    # is the provider - never values on this row. The region is the
+    # provider account's deployment: its keys and recordings live there.
+    meeting_bot_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    meeting_bot_provider: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="recall", server_default=text("'recall'")
+    )
+    meeting_bot_region: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="us-east-1", server_default=text("'us-east-1'")
+    )
+    # Blank takes the default display name, which says the bot records.
+    meeting_bot_name: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="", server_default=text("''")
+    )
+    meeting_bot_api_key_secret_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organization_secrets.id", ondelete="SET NULL", use_alter=True),
+        nullable=True,
+    )
+    meeting_bot_webhook_secret_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organization_secrets.id", ondelete="SET NULL", use_alter=True),
+        nullable=True,
+    )
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Default-avatar colour slot 1..10 (`--avatar-*` ramp); null = auto from the id.
     avatar_color: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
@@ -379,6 +407,10 @@ class Organization(Base, TimestampMixin):
         CheckConstraint(
             "meeting_recording_retention_days >= 0",
             name="ck_organization_meeting_recording_retention",
+        ),
+        CheckConstraint(
+            "meeting_bot_provider IN ('recall', 'fake')",
+            name="ck_organization_meeting_bot_provider",
         ),
         CheckConstraint("proactive_limit_usd >= 0", name="ck_organization_proactive_limit"),
         CheckConstraint("proactive_hour BETWEEN 0 AND 23", name="ck_organization_proactive_hour"),

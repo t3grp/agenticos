@@ -281,6 +281,10 @@ def production() -> Handlers:
                 jobs.SWEEP_MEETING_RECORDINGS,
                 _each_tick(meeting_tasks.sweep_recording_retention),
             ),
+            Handler(jobs.SWEEP_MEETING_BOTS, meeting_tasks.sweep_bots),
+            Handler(
+                jobs.IMPORT_MEETING_BOT_RECORDING, meeting_tasks.import_bot_recording
+            ),
             Handler(jobs.WEEKLY_USAGE_REPORT, report_tasks.weekly_usage_report),
             Handler(jobs.MONTHLY_USAGE_REPORT, report_tasks.monthly_usage_report),
             Handler(jobs.FAILURE_LEDGER_DIGEST, failure_learning_tasks.failure_ledger_digest),
@@ -380,6 +384,9 @@ def _settlers() -> dict[str, Settler]:
         ),
         jobs.SUMMARIZE_MEETING_RECORDING.kind: _settler(
             jobs.SUMMARIZE_MEETING_RECORDING, meeting_tasks.settle_lost_recording
+        ),
+        jobs.IMPORT_MEETING_BOT_RECORDING.kind: _settler(
+            jobs.IMPORT_MEETING_BOT_RECORDING, meeting_tasks.settle_lost_bot
         ),
     }
 

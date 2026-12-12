@@ -24,18 +24,24 @@ import {
 } from "@/components/ui";
 import { getErrorMessage } from "@/lib/api-error";
 import {
+  cancelBot,
   deleteRecordingAudio,
+  getBotSettings,
   getMeetingSettings,
   getRecording,
   getRecordingSettings,
+  listBots,
   listMeetings,
   listRecordings,
+  optInBot,
   retryRecording,
   setMeetingSync,
   syncMeetings,
+  updateBotSettings,
   updateRecordingSettings,
   uploadRecording,
   type Meeting,
+  type MeetingBot,
   type MeetingRecording,
 } from "@/lib/meetings-api";
 import { useOrgStore } from "@/stores/org-store";
@@ -48,6 +54,8 @@ export default function MeetingsPage() {
 
   const settings = useQuery({ queryKey: ["meetings", "settings"], queryFn: getMeetingSettings });
   const meetings = useQuery({ queryKey: ["meetings", "upcoming"], queryFn: listMeetings });
+  const bots = useQuery({ queryKey: ["meetings", "bots"], queryFn: listBots });
+  const botSettings = useQuery({ queryKey: ["meetings", "bot-settings"], queryFn: getBotSettings });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["meetings"] });
   const toggle = useMutation({
@@ -127,6 +135,7 @@ export default function MeetingsPage() {
           </Card>
 
           {!orgOff ? <RecordingsCard meetings={meetings.data ?? []} /> : null}
+          {!orgOff ? <BotSettingsCard /> : null}
 
           {(meetings.data ?? []).length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("empty")}</p>
@@ -136,6 +145,10 @@ export default function MeetingsPage() {
                 <MeetingRow
                   key={meeting.id}
                   meeting={meeting}
+                  bot={(bots.data ?? []).find((bot) => bot.meeting_id === meeting.id)}
+                  botReady={Boolean(
+                    botSettings.data?.bot_enabled && botSettings.data?.configured,
+                  )}
                   when={when}
                   time={time}
                   joinLabel={t("join")}
@@ -152,46 +165,219 @@ export default function MeetingsPage() {
 
 function MeetingRow({
   meeting,
+  bot,
+  botReady,
   when,
   time,
   joinLabel,
   untitled,
 }: {
   meeting: Meeting;
+  bot: MeetingBot | undefined;
+  botReady: boolean;
   when: Intl.DateTimeFormat;
   time: Intl.DateTimeFormat;
   joinLabel: string;
   untitled: string;
 }) {
+  const t = useTranslations("meetings");
+  const tErrors = useTranslations("errors");
+  const queryClient = useQueryClient();
+  const [consent, setConsent] = useState(false);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["meetings"] });
+  const onError = (error: unknown) => toast.error(getErrorMessage(error, tErrors));
+  const sendBot = useMutation({
+    mutationFn: () => optInBot(meeting.id),
+    onSuccess: refresh,
+    onError,
+  });
+  const callOff = useMutation({ mutationFn: cancelBot, onSuccess: refresh, onError });
   const starts = new Date(meeting.starts_at);
   const ends = meeting.ends_at ? new Date(meeting.ends_at) : null;
+  const botActive =
+    bot !== undefined &&
+    !["done", "join_failed", "waiting_room_timeout", "provider_error", "cancelled"].includes(
+      bot.status,
+    );
   return (
     <Card>
-      <CardContent className="flex items-center justify-between gap-4 py-4">
-        <div className="min-w-0 space-y-1">
-          <p className="truncate font-medium">{meeting.subject || untitled}</p>
-          <p className="text-sm text-muted-foreground">
-            {when.format(starts)}
-            {ends ? ` – ${time.format(ends)}` : ""}
-            {meeting.organizer ? ` · ${meeting.organizer}` : ""}
-            {meeting.location ? ` · ${meeting.location}` : ""}
-          </p>
-          {meeting.attendees.length > 0 ? (
-            <p className="truncate text-sm text-muted-foreground">
-              {meeting.attendees.join(", ")}
+      <CardContent className="space-y-3 py-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <p className="truncate font-medium">{meeting.subject || untitled}</p>
+            <p className="text-sm text-muted-foreground">
+              {when.format(starts)}
+              {ends ? ` – ${time.format(ends)}` : ""}
+              {meeting.organizer ? ` · ${meeting.organizer}` : ""}
+              {meeting.location ? ` · ${meeting.location}` : ""}
             </p>
-          ) : null}
+            {meeting.attendees.length > 0 ? (
+              <p className="truncate text-sm text-muted-foreground">
+                {meeting.attendees.join(", ")}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {meeting.join_provider ? <Badge>{meeting.join_provider}</Badge> : null}
+            {meeting.join_url ? (
+              <Button asChild>
+                <a href={meeting.join_url} target="_blank" rel="noreferrer">
+                  {joinLabel}
+                </a>
+              </Button>
+            ) : null}
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {meeting.join_provider ? <Badge>{meeting.join_provider}</Badge> : null}
-          {meeting.join_url ? (
-            <Button asChild>
-              <a href={meeting.join_url} target="_blank" rel="noreferrer">
-                {joinLabel}
-              </a>
+        {bot ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge>{t(`botStatus_${bot.status}` as "botStatus_scheduled")}</Badge>
+            <span className="text-sm text-muted-foreground">{bot.bot_name}</span>
+            {bot.error_reason ? (
+              <span className="text-sm text-destructive">{bot.error_reason}</span>
+            ) : null}
+            {botActive ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => callOff.mutate(bot.id)}
+                disabled={callOff.isPending}
+              >
+                {t("cancelBot")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {botReady && meeting.join_url && !botActive ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={consent}
+                onCheckedChange={(checked) => setConsent(checked === true)}
+              />
+              {t("botConsent")}
+            </label>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => sendBot.mutate()}
+              disabled={!consent || sendBot.isPending}
+            >
+              {t("sendBot")}
             </Button>
-          ) : null}
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function BotSettingsCard() {
+  const t = useTranslations("meetings");
+  const tErrors = useTranslations("errors");
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: ["meetings", "bot-settings"], queryFn: getBotSettings });
+  const [name, setName] = useState<string | null>(null);
+  const [apiKeyId, setApiKeyId] = useState<string | null>(null);
+  const [webhookId, setWebhookId] = useState<string | null>(null);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["meetings"] });
+  const onError = (error: unknown) => toast.error(getErrorMessage(error, tErrors));
+  const save = useMutation({
+    mutationFn: (update: Parameters<typeof updateBotSettings>[0]) => updateBotSettings(update),
+    onSuccess: () => {
+      toast.success(t("botSettingsSaved"));
+      refresh();
+    },
+    onError,
+  });
+  const data = settings.data;
+  if (!data) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("meetingBot")}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-sm font-medium">{t("botEnabled")}</p>
+          <Switch
+            aria-label={t("botEnabled")}
+            checked={data.bot_enabled}
+            disabled={save.isPending}
+            onCheckedChange={(enabled) => save.mutate({ bot_enabled: enabled })}
+          />
         </div>
+        {data.bot_enabled && !data.configured ? (
+          <p className="text-sm text-muted-foreground">{t("botNotConfigured")}</p>
+        ) : null}
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <Label htmlFor="bot-provider">{t("botProvider")}</Label>
+            <NativeSelect
+              id="bot-provider"
+              value={data.provider}
+              onChange={(event) => save.mutate({ provider: event.target.value })}
+            >
+              <option value="recall">Recall.ai</option>
+              <option value="fake">{t("botProviderFake")}</option>
+            </NativeSelect>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="bot-region">{t("botRegion")}</Label>
+            <NativeSelect
+              id="bot-region"
+              value={data.region}
+              onChange={(event) => save.mutate({ region: event.target.value })}
+            >
+              {["us-west-2", "us-east-1", "eu-central-1", "ap-northeast-1"].map((region) => (
+                <option key={region} value={region}>
+                  {region}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="bot-name">{t("botName")}</Label>
+            <Input
+              id="bot-name"
+              value={name ?? data.bot_name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1">
+            <Label htmlFor="bot-api-key">{t("botApiKeySecret")}</Label>
+            <Input
+              id="bot-api-key"
+              value={apiKeyId ?? data.api_key_secret_id ?? ""}
+              onChange={(event) => setApiKeyId(event.target.value)}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="bot-webhook-secret">{t("botWebhookSecret")}</Label>
+            <Input
+              id="bot-webhook-secret"
+              value={webhookId ?? data.webhook_secret_id ?? ""}
+              onChange={(event) => setWebhookId(event.target.value)}
+            />
+          </div>
+          <Button
+            variant="outline"
+            disabled={save.isPending}
+            onClick={() =>
+              save.mutate({
+                bot_name: name ?? data.bot_name,
+                api_key_secret_id: (apiKeyId ?? data.api_key_secret_id ?? "") || null,
+                webhook_secret_id: (webhookId ?? data.webhook_secret_id ?? "") || null,
+              })
+            }
+          >
+            {t("saveSettings")}
+          </Button>
+        </div>
+        <p className="break-all text-sm text-muted-foreground">
+          {t("botWebhookPath")}: {data.webhook_path}
+        </p>
       </CardContent>
     </Card>
   );

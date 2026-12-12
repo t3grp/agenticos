@@ -2,8 +2,9 @@
 
 Under `/me`, like watches: a meeting is read from one person's own calendar
 and is theirs alone, so there is no view of anybody else's. A recording is a
-file the person made and uploads themselves, with their consent attestation;
-nothing here joins or records a meeting.
+file the person made and uploads themselves, with their consent attestation.
+A bot joins only a meeting its owner opted in, under the organization's bot
+switch and provider account.
 """
 
 from datetime import datetime
@@ -12,11 +13,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 
-from app.api.deps import Auth, MeetingRecordingSvc, MeetingSvc, key_needs
+from app.api.deps import Auth, MeetingBotSvc, MeetingRecordingSvc, MeetingSvc, key_needs
 from app.api.public_api import PUBLIC
 from app.core.permissions import Perm
 from app.schemas.meeting import (
+    BotSettingsRead,
+    BotSettingsUpdate,
     MeetingAccountRead,
+    MeetingBotList,
+    MeetingBotOptIn,
+    MeetingBotRead,
     MeetingList,
     MeetingSettingsRead,
     MeetingSyncResult,
@@ -131,3 +137,45 @@ async def delete_recording_audio(
 ) -> Any:
     """Delete the recording's audio now; its transcript and minutes stay."""
     return await service.delete_audio(ctx, recording_id)
+
+
+
+@router.get("/bot-settings", response_model=BotSettingsRead)
+async def bot_settings(service: MeetingBotSvc, ctx: Auth) -> Any:
+    """The organization's meeting bot: provider, region, keys by reference."""
+    return await service.settings(ctx)
+
+
+@router.put("/bot-settings", response_model=BotSettingsRead)
+async def update_bot_settings(
+    data: BotSettingsUpdate, service: MeetingBotSvc, ctx: Auth
+) -> Any:
+    """Set the bot switch and provider account by vault reference (Owner/Admin)."""
+    return await service.update_settings(ctx, data)
+
+
+@router.get("/bots", response_model=MeetingBotList)
+async def list_bots(service: MeetingBotSvc, ctx: Auth) -> Any:
+    """The caller's meeting bots, latest join first, with their state."""
+    items = await service.list_mine(ctx)
+    return MeetingBotList(items=items, total=len(items))
+
+
+@router.post(
+    "/{meeting_id}/bot", response_model=MeetingBotRead, status_code=status.HTTP_201_CREATED
+)
+async def opt_in_bot(
+    meeting_id: UUID, data: MeetingBotOptIn, service: MeetingBotSvc, ctx: Auth
+) -> Any:
+    """Send the bot to one of the caller's meetings, attesting consent.
+
+    Refused without the attestation, while meetings or the bot are off, or
+    until the provider account and speech to text are set up.
+    """
+    return await service.opt_in(ctx, meeting_id, consent_attested=data.consent_attested)
+
+
+@router.delete("/bots/{bot_id}", response_model=MeetingBotRead)
+async def cancel_bot(bot_id: UUID, service: MeetingBotSvc, ctx: Auth) -> Any:
+    """Call one of the caller's bots off."""
+    return await service.cancel(ctx, bot_id)

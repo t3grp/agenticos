@@ -24,10 +24,13 @@ Two things are versioned separately from this file and worth knowing about:
 - **Meetings.** Upcoming events from a person's connected Google or Outlook
   calendar, with join links, under **Meetings**. Off until an Owner or Admin
   enables it for the organization and each person opts in per calendar
-  account; nothing joins or records. A person can also upload a recording
-  they made themselves, attesting participants consented, and get a
-  transcript and minutes from it - filed into a Minutes table the
-  organization names, when it names one. Audio is kept 30 days by default.
+  account. A person can upload a recording they made themselves, attesting
+  participants consented, and get a transcript and minutes from it - filed
+  into a Minutes table the organization names, when it names one. Audio is
+  kept 30 days by default. An Owner or Admin can also configure a meeting
+  bot (provider account by vault reference, off by default) that joins a
+  meeting only when its owner opts that meeting in, under a name that says
+  it records; its recording is transcribed like an upload.
   See [Meetings](docs/meetings.md).
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent
