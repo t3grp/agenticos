@@ -31,6 +31,10 @@ Read only the resource needed for this task:
 - `templates/decision-workbench.html`: editable criteria, sortable options and an inspectable recommendation.
 - `templates/report.html`: an executive report on kit 4 with a callout answer, a chart, an exact source table and next steps.
 - `templates/analytics-dashboard.html`, `templates/records-list.html`: monitoring and record-work patterns on kit 4, with no custom CSS.
-- `templates/react-app/`: the React artifact project template (Tailwind + shadcn, issue #411). The runtime build/serve slices are not live yet; do not publish a project until the publishing tool accepts one.
+- `templates/react-app/`: the React artifact project template (Tailwind + shadcn, issue #411).
+
+## React project apps
+
+Where the deployment enables the builder, publish a React app instead of a static page: pass `publish_artifact` a `project` file map built from `templates/react-app/` (`src/App.tsx` default-exporting the app, `src/index.css`, components under `src/components/ui/`, `artifact.json` naming `react-shadcn@1`). Imports only from `react`, `react-dom`, `lucide-react`, the template's shadcn dependencies and relative files under `src/`; no `package.json`, no URLs, no fetch - data arrives through the same bindings bridge as an HTML page. The platform builds it server-side and serves the built document in the same sandbox under the same link; a build failure returns structured errors and publishes nothing, so fix and republish. If the builder is not enabled on the deployment, the publish is refused - fall back to an HTML page. After publishing, `preview_artifact` draws a React app desktop and phone, light and dark; inspect all four before calling it done. `read_artifact` returns the project JSON, so edits round-trip.
 
 Render the actual published App, exercise its primary interaction and inspect phone and desktop layouts before calling it verified. Check both success and refusal/error states for real bindings or actions. Deliver the real link and explain what can be tried; report any unverified part precisely. Use the image-generation capability for a raster asset when it helps the subject, and a diagram/vector for precise relationships; preserve the exact values and labels as code-native text.

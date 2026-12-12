@@ -15,7 +15,10 @@ import type { ParkedQuestion } from "./runs";
 import type { Visibility } from "./sharing";
 import type { ColumnTypeName } from "./tables";
 
-export type ArtifactMediaType = "text/html" | "text/markdown";
+export type ArtifactMediaType =
+  | "text/html"
+  | "text/markdown"
+  | "application/vnd.agenticos.react-app+json";
 
 /**
  * Where a version's data stands with the page's owner. `not_needed`: it reads none.

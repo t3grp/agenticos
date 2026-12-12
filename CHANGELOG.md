@@ -21,12 +21,15 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
-- **React artifact builder, behind a flag.** A validated TSX artifact
-  project can be built server-side with Bun and Tailwind against pinned
-  template dependencies into one HTML document, with structured build
-  errors and a source-hash cache. Off by default
-  (`ARTIFACT_REACT_BUILDER_ENABLED`); serving React artifacts is a later
-  slice, and existing artifacts are unchanged.
+- **React artifact apps, behind a flag.** An agent can publish a TSX
+  project (`publish_artifact` with a `project` file map) built server-side
+  with Bun and Tailwind against pinned template dependencies, stored as a
+  new version kind and served sandboxed under the same link, grants and
+  public-link rules as HTML artifacts. Build errors return to the model
+  and nothing publishes on failure; preview draws desktop and phone in
+  light and dark. Off by default (`ARTIFACT_REACT_BUILDER_ENABLED`, see
+  `docker-compose.artifact-builder.yml`); existing HTML and Markdown
+  artifacts render, share and export unchanged.
 
 ## [1.120.0] - 2026-12-10
 

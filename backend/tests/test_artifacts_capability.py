@@ -1396,3 +1396,86 @@ class TestSharing:
         assert "public" not in tool.function_schema.json_schema["properties"]
         (info,) = [info for info in registry.get("artifacts").tools if info.id == "share_artifact"]
         assert info.side_effecting is False
+
+
+class TestPublishingReact:
+    """Slice 3 of #411: a project builds first, and only a built envelope publishes."""
+
+    _FILES = {
+        "artifact.json": '{"title": "Sales app", "template": "react-shadcn@1"}',
+        "src/App.tsx": "export default function App() { return <main>Hi</main>; }",
+    }
+    _ENVELOPE = json.dumps(
+        {
+            "format": "react-app/1",
+            "template": "react-shadcn@1",
+            "files": _FILES,
+            "built_html": "<!doctype html><html><body>Hi</body></html>",
+            "build": {"cache_key": "abc", "builder_version": "1", "js_bytes": 1, "css_bytes": 1},
+        },
+        sort_keys=True,
+    ).encode()
+
+    async def test_a_project_builds_and_publishes_the_envelope(self) -> None:
+        with (
+            patch(
+                "app.agents.capabilities.artifacts._toolset.artifact_react.build_envelope",
+                new=AsyncMock(return_value=self._ENVELOPE),
+            ) as build,
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            await _tool()(_ctx(_deps()), name="sales-app", project=self._FILES)
+        build.assert_awaited_once_with(self._FILES)
+        kwargs = publish.await_args.kwargs
+        assert kwargs["media_type"] is ArtifactMediaType.REACT
+        assert kwargs["data"] == self._ENVELOPE
+        # No title passed: the manifest's is taken.
+        assert kwargs["title"] == "Sales app"
+
+    async def test_a_failed_build_publishes_nothing_and_steers_with_errors(self) -> None:
+        from app.services.artifact_builder import BuildError
+
+        errors = (BuildError("build", "Syntax Error", "src/App.tsx", 1, 51),)
+        with (
+            patch(
+                "app.agents.capabilities.artifacts._toolset.artifact_react.build_envelope",
+                new=AsyncMock(return_value=errors),
+            ),
+            patch(PUBLISH, new=AsyncMock()) as publish,
+            pytest.raises(ModelRetry, match=r"\[build\] src/App\.tsx:1:51"),
+        ):
+            await _tool()(_ctx(_deps()), name="sales-app", project=self._FILES)
+        publish.assert_not_awaited()
+
+    async def test_project_json_in_content_with_react_format(self) -> None:
+        with (
+            patch(
+                "app.agents.capabilities.artifacts._toolset.artifact_react.build_envelope",
+                new=AsyncMock(return_value=self._ENVELOPE),
+            ) as build,
+            patch(PUBLISH, new=AsyncMock(return_value=_published())),
+        ):
+            await _tool()(
+                _ctx(_deps()),
+                name="sales-app",
+                content=json.dumps({"files": self._FILES}),
+                format="react",
+            )
+        build.assert_awaited_once_with(self._FILES)
+
+    async def test_two_sources_steer(self) -> None:
+        with pytest.raises(ModelRetry, match="exactly one"):
+            await _tool()(
+                _ctx(_deps()), name="sales-app", project=self._FILES, content="<p>x</p>"
+            )
+
+
+class TestMergedDraws:
+    def test_findings_union_and_first_picture_kept(self) -> None:
+        desktop = Rendered(image=b"a", width=1280, shown_height=800, errors=["boom"])
+        phone = Rendered(image=b"b", width=390, shown_height=700, errors=["boom", "small"])
+        merged = _toolset._merged_draws([desktop, phone])
+        assert merged.image == b"a"
+        assert merged.width == 1280
+        assert merged.errors == ["boom", "small"]
+        assert merged.timed_out is False

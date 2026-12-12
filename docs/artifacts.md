@@ -888,10 +888,19 @@ and the API gives its `restored_from` number, which a publish leaves empty.
 |---|---|---|
 | HTML (`.html`, `.htm`, or `format: html`) | The document as the agent wrote it | The same document, behind a short platform script (see [How the page is isolated](#how-the-page-is-isolated)) |
 | Markdown (`.md`, `.markdown`, or `format: markdown`) | The Markdown source | The source rendered into a plain page, tables included. Raw HTML in it is escaped |
+| React project (`project` file map, or `format: react`) | The TSX source project and the HTML built from it at publish | The built document, behind the same platform script and isolation as HTML |
 
 One version is one self-contained document of at most `ARTIFACT_MAX_BYTES`
-(5 MiB by default). There are no multi-file bundles: inline your own script,
-styles and images (as `data:` URIs) into the one file.
+(5 MiB by default). An HTML or Markdown version is a single file: inline
+your own script, styles and images (as `data:` URIs) into it. A React
+project is the exception, and only where the deployment enables the
+builder (`ARTIFACT_REACT_BUILDER_ENABLED`, off by default - see
+[configuration](configuration.md#react-artifact-builder)): the agent
+submits a multi-file TSX project against the pinned template, the
+platform builds it server-side, and a build failure publishes nothing.
+Bindings, actions, grants, public links and export behave as they do for
+an HTML version; preview draws a React app desktop and phone, light and
+dark.
 
 !!! warning "The page has no network"
 

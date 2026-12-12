@@ -12,8 +12,12 @@ like any other dependency change. The builder refuses a template whose
 
 ## Run it
 
-Build the image and mount `/template` read-only where the backend runs,
-then set:
+Compose wiring lives in `docker-compose.artifact-builder.yml` (profile
+`artifact-builder`): a network-less init service copies this template and
+the bun binary into a shared volume the API and worker mount read-only.
+The builder flag stays off until an operator enables it under the
+conditions in `docs/configuration.md`. By hand: build the image and mount
+`/template` read-only where the backend runs, then set:
 
 ```dotenv
 ARTIFACT_REACT_BUILDER_ENABLED=true

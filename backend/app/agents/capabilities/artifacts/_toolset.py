@@ -54,6 +54,7 @@ from app.schemas.artifact import (
     WorkflowLogData,
     WorkflowLogDisclosure,
 )
+from app.services import artifact_react
 from app.services.artifact_lint import lint_page
 
 if TYPE_CHECKING:
@@ -65,6 +66,13 @@ logger = logging.getLogger(__name__)
 _FORMATS: dict[str, ArtifactMediaType] = {
     "html": ArtifactMediaType.HTML,
     "markdown": ArtifactMediaType.MARKDOWN,
+    "react": ArtifactMediaType.REACT,
+}
+
+_FORMAT_NAMES: dict[ArtifactMediaType, Literal["html", "markdown", "react"]] = {
+    ArtifactMediaType.HTML: "html",
+    ArtifactMediaType.MARKDOWN: "markdown",
+    ArtifactMediaType.REACT: "react",
 }
 
 _SUFFIXES: dict[str, ArtifactMediaType] = {
@@ -75,8 +83,9 @@ _SUFFIXES: dict[str, ArtifactMediaType] = {
 }
 
 _ONE_SOURCE = (
-    "Pass exactly one of `path` (a workspace file), `content` (the whole page) or "
-    "`edits` (changes to the page already published under this name)."
+    "Pass exactly one of `path` (a workspace file), `content` (the whole page), "
+    "`project` (a React project file map) or `edits` (changes to the page "
+    "already published under this name)."
 )
 
 _NO_AGENT = (
@@ -228,7 +237,7 @@ class ListedPage(BaseModel):
     name: str
     title: str
     version: int
-    format: Literal["html", "markdown"]
+    format: Literal["html", "markdown", "react"]
     live: bool
     bindings: list[str]
     visibility: str
@@ -319,7 +328,8 @@ def build_artifacts_toolset(
         path: str | None = None,
         content: str | None = None,
         edits: list[ArtifactEdit] | None = None,
-        format: Literal["html", "markdown"] | None = None,  # noqa: A002 - the model's word for it
+        project: dict[str, str] | None = None,
+        format: Literal["html", "markdown", "react"] | None = None,  # noqa: A002
         bindings: dict[str, AnyBindingRequest] | None = None,
         actions: list[ActionRequest] | None = None,
     ) -> str:
@@ -381,7 +391,21 @@ def build_artifacts_toolset(
         component. Links to other sites work: the person is asked before one opens.
         For tabular numbers you only want shown in the chat, use `create_chart` instead.
 
-        Pass exactly one of `path`, `content` or `edits`.
+        A React app instead of a static page: pass `project`, a file map
+        (`{"src/App.tsx": "...", "src/index.css": "...", "artifact.json":
+        "{\"title\": \"...\", \"template\": \"react-shadcn@1\"}"}`), or the same
+        map as JSON in `content` with `format="react"`. The platform builds it
+        server-side (Tailwind + shadcn template; imports only from `react`,
+        `react-dom`, `lucide-react`, the shadcn dependencies and relative
+        files under `src/` - no `package.json`, no URLs) and serves the built
+        document in the same sandbox, with the same bindings and actions. A
+        build failure returns structured errors (file, line, message) and
+        publishes nothing; fix and publish again. Where the deployment has
+        not enabled the builder, the publish is refused and an HTML page is
+        the fallback. Preview a React app before calling it done: it is drawn
+        desktop and phone, light and dark.
+
+        Pass exactly one of `path`, `content`, `project` or `edits`.
 
         Args:
             name: The page's handle within this agent - lower-case letters, digits and
@@ -393,8 +417,14 @@ def build_artifacts_toolset(
             content: The whole page, when you have no workspace or it is short.
             edits: Exact replacements in the page already published under `name`, applied
                 in order. Each `old` must appear exactly once.
-            format: `html` or `markdown`. Inferred from `path`'s extension; for
-                `content` it defaults to `html`. An edit keeps the page's format.
+            project: A React project as `{path: source}` - `src/App.tsx`
+                default-exporting the app, `artifact.json` naming the
+                `react-shadcn@1` template, components under
+                `src/components/ui/`. Built server-side; see above.
+            format: `html`, `markdown` or `react`. Inferred from `path`'s
+                extension; for `content` it defaults to `html`, and `react`
+                reads `content` (or a `.json` file at `path`) as the project
+                JSON. An edit keeps the page's format.
             bindings: Live data for an HTML page, as `{name: query}`. A query names a
                 `table` (id or exact name, from `list_tables`) or a saved `view` (id or
                 exact name, from `list_views`), whose filters and sort are copied - later
@@ -456,10 +486,14 @@ def build_artifacts_toolset(
             return _NO_AGENT
         if deps.acts_as_agent:
             return _NO_PUBLISHER
-        if sum(source is not None for source in (path, content, edits)) > 1:
+        if sum(source is not None for source in (path, content, edits, project)) > 1:
             return steer(ctx, _ONE_SOURCE)
+        if project is not None and format not in (None, "react"):
+            return steer(ctx, "`project` is a React project; leave `format` out or pass `react`.")
         owner_user_id = UUID(deps.user_id) if deps.user_id else None
         expected_version: int | None = None
+        project_files: dict[str, str] | None = None
+        data = b""
 
         if edits is not None:
             if not edits:
@@ -479,11 +513,21 @@ def build_artifacts_toolset(
             if format is not None and _FORMATS[format] != source.media_type:
                 return steer(ctx, "An edit keeps the page's format. Leave `format` out.")
             try:
-                data = apply_edits(source.text, edits).encode("utf-8")
+                edited = apply_edits(source.text, edits)
             except ValueError as missed:
                 return steer(ctx, str(missed))
             media_type = source.media_type
             expected_version = source.version_number
+            if media_type == ArtifactMediaType.REACT:
+                try:
+                    project_files = artifact_react.parse_project(edited)
+                except ValueError as invalid:
+                    return steer(ctx, str(invalid))
+            else:
+                data = edited.encode("utf-8")
+        elif project is not None:
+            media_type = ArtifactMediaType.REACT
+            project_files = project
         else:
             found = _media_type(path, format)
             # The enum first: it is a `StrEnum`, so a `str` check would match both.
@@ -517,6 +561,22 @@ def build_artifacts_toolset(
                         ctx,
                         f"There is no file at {path!r}, or it is empty. Check the path with `ls`.",
                     )
+            if media_type == ArtifactMediaType.REACT:
+                try:
+                    project_files = artifact_react.parse_project(data.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError) as invalid:
+                    return steer(ctx, str(invalid) or "The React project is not valid UTF-8 JSON.")
+
+        if project_files is not None:
+            # Build before anything is written: a failure returns the
+            # structured errors and publishes nothing. The builder itself
+            # refuses while ARTIFACT_REACT_BUILDER_ENABLED is off.
+            built = await artifact_react.build_envelope(project_files)
+            if not isinstance(built, bytes):
+                return steer(ctx, artifact_react.format_errors(built))
+            data = built
+            if title is None:
+                title = artifact_react.manifest_title(project_files)
 
         problem = artifacts.publish_problem(name=name, media_type=media_type, data=data)
         if problem is not None:
@@ -528,7 +588,7 @@ def build_artifacts_toolset(
         nonlocal guided
         if (
             edits is None
-            and media_type == ArtifactMediaType.HTML
+            and media_type in (ArtifactMediaType.HTML, ArtifactMediaType.REACT)
             and not guided
             and _guide_unloaded(ctx)
         ):
@@ -652,7 +712,7 @@ def build_artifacts_toolset(
 
         Returns:
             JSON: `pages`, newest publication first, each with its `name`, `title`,
-            current `version`, `format` (`html` or `markdown`), `live` and the names of
+            current `version`, `format` (`html`, `markdown` or `react`), `live` and the names of
             its `bindings`, `visibility` (`private`, `team` or `org`), `public` (a
             public link is on), `published_at`, its console `url`, and `may_edit` -
             whether publishing under that name from this run updates it rather than
@@ -686,7 +746,7 @@ def build_artifacts_toolset(
                     name=item.name,
                     title=item.title,
                     version=item.version_number,
-                    format="html" if item.media_type == ArtifactMediaType.HTML else "markdown",
+                    format=_FORMAT_NAMES[item.media_type],
                     live=bool(item.bindings),
                     bindings=item.bindings,
                     visibility=item.visibility,
@@ -861,8 +921,9 @@ def build_artifacts_toolset(
     async def preview_artifact(ctx: RunContext[AgentDeps], name: str) -> str | ToolReturn:
         """See a page you published as somebody opening it would: a picture, and what went wrong.
 
-        Use after publishing or changing an HTML page, before telling the person it is
-        done, and whenever they say it looks wrong. The page is drawn 1280 pixels wide,
+        Use after publishing or changing a page, before telling the person it is
+        done, and whenever they say it looks wrong. The page is drawn 1280 pixels wide
+        (a React app also at 390 pixels, each in light and dark),
         with the live data the person this run is for would be served (in a group
         chat, or for a run nobody answers for, without data), and checked as `publish_artifact` checks it. Fix what the
         report names, publish again and preview once more. Not for reading the page's
@@ -905,22 +966,40 @@ def build_artifacts_toolset(
             )
         except NotFoundError as missing:
             return missing.message
+        # A React app is checked the way its readers meet it: desktop and
+        # phone, light and dark. Other formats keep the one desktop draw.
+        variants: list[tuple[str, int, Literal["light", "dark"]]] = (
+            [
+                ("desktop light", 1280, "light"),
+                ("desktop dark", 1280, "dark"),
+                ("phone light", 390, "light"),
+                ("phone dark", 390, "dark"),
+            ]
+            if preview.media_type == ArtifactMediaType.REACT
+            else [("desktop light", 1280, "light")]
+        )
+        draws: list[tuple[str, Rendered]] = []
         drawn: Rendered | None = None
         try:
-            drawn = await renderer.render(
-                renderer.RenderRequest(
-                    document=preview.document,
-                    nonce=preview.nonce,
-                    bindings=preview.bindings,
-                    injected_lines=preview.injected_lines,
+            for label, width, appearance in variants:
+                one = await renderer.render(
+                    renderer.RenderRequest(
+                        document=preview.document,
+                        nonce=preview.nonce,
+                        bindings=preview.bindings,
+                        injected_lines=preview.injected_lines,
+                        width=width,
+                        appearance=appearance,
+                    )
                 )
-            )
+                draws.append((label, one))
         except ConfigurationError as absent:
             logger.info("artifact_preview_without_renderer", extra={"reason": absent.message})
             outcome = _NO_RENDERER
         except ExternalServiceError as failed:
             outcome = f"Screenshot: not taken - {failed.message}"
         else:
+            drawn = _merged_draws([one for _, one in draws])
             outcome = _drawn_outcome(drawn, screenshot=screenshot)
         problems = (
             lint_page(preview.source, bound=preview.binding_names)
@@ -928,15 +1007,24 @@ def build_artifacts_toolset(
             else []
         )
         report = _preview_report(preview, drawn, problems=problems, outcome=outcome)
-        if drawn is None or drawn.image is None or not screenshot:
+        if len(draws) > 1:
+            views = ", ".join(
+                f"{label} {one.width}x{one.shown_height or '?'}"
+                + (" (timed out)" if one.timed_out else "")
+                for label, one in draws
+            )
+            report = f"{report}\nViews drawn: {views}."
+        pictures = [(label, one) for label, one in draws if one.image is not None]
+        if not pictures or not screenshot:
             return report
-        return ToolReturn(
-            return_value=report,
-            content=[
-                f"`{preview.name}`, version {preview.version_number}, as drawn:",
-                BinaryContent(data=drawn.image, media_type="image/jpeg"),
-            ],
-        )
+        content: list[str | BinaryContent] = [
+            f"`{preview.name}`, version {preview.version_number}, as drawn:"
+        ]
+        for label, one in pictures:
+            if len(pictures) > 1:
+                content.append(f"{label}:")
+            content.append(BinaryContent(data=one.image or b"", media_type="image/jpeg"))
+        return ToolReturn(return_value=report, content=content)
 
     toolset: FunctionToolset[AgentDeps] = FunctionToolset()
     toolset.add_function(publish_artifact, takes_ctx=True)
@@ -964,6 +1052,39 @@ def _audience_note(published: PublishedArtifact) -> str | None:
     return (
         f"The audience still sees v{published.audience_version} until {owner} confirms this "
         "version's data in the console."
+    )
+
+
+def _merged_draws(draws: list[Rendered]) -> Rendered:
+    """Several draws as one report subject: findings unioned, first picture kept.
+
+    Width and height stay the first (desktop light) draw's, which is what
+    the report's size line describes; the per-view sizes are listed apart.
+    """
+    from app.services.artifact_render import Rendered as _Rendered
+
+    first = draws[0]
+
+    def union(field: str) -> list[str]:
+        seen: list[str] = []
+        for one in draws:
+            for note in getattr(one, field):
+                if note not in seen and len(seen) < 10:
+                    seen.append(note)
+        return seen
+
+    return _Rendered(
+        image=first.image,
+        width=first.width,
+        height=first.height,
+        shown_height=first.shown_height,
+        asked=any(one.asked for one in draws),
+        timed_out=all(one.timed_out for one in draws),
+        errors=union("errors"),
+        console=union("console"),
+        policy=union("policy"),
+        blocked=union("blocked"),
+        dialogs=union("dialogs"),
     )
 
 
@@ -1044,4 +1165,8 @@ def _preview_report(
 
 
 def _extension(media_type: ArtifactMediaType) -> str:
-    return "HTML" if media_type == ArtifactMediaType.HTML else "Markdown"
+    return {
+        ArtifactMediaType.HTML: "HTML",
+        ArtifactMediaType.MARKDOWN: "Markdown",
+        ArtifactMediaType.REACT: "React app",
+    }[media_type]

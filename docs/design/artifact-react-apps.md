@@ -1,6 +1,6 @@
 # Artifact React apps (issue #411)
 
-Status: slice 2 — builder service behind a flag. No serving code yet.
+Status: slice 3 — publish path and preview. Builder still off by default.
 Lead direction (2026-12-12): artifacts like Claude artifacts. The agent
 writes a React app (TSX, multi-file project); the platform builds it and
 serves it sandboxed. Not a single static HTML file.
@@ -142,9 +142,22 @@ Reuse the current isolation, which is already strong
    `ARTIFACT_REACT_BUILDER_ENABLED` (off by default); synthetic projects
    only. Network isolation is a deployment property: enable only where
    the builder subprocesses have no network.
-3. Publish path: `publish_artifact` accepts a project, builds, stores
-   source + built HTML as a new version kind; preview desktop+phone,
-   light/dark; import allowlist enforced.
+3. Publish path (this slice): `publish_artifact` accepts a project
+   (`project` file map, or JSON `content` with `format="react"`), builds
+   it only when `ARTIFACT_REACT_BUILDER_ENABLED` is on, and stores source
+   + built HTML as one envelope version of media type
+   `application/vnd.agenticos.react-app+json`. Build errors return
+   structured to the model and nothing publishes. Serving, grants, public
+   links and export reuse the existing paths on the built document;
+   `read_artifact` returns the source project; preview draws desktop and
+   phone in light and dark. Deployment wiring is
+   `docker-compose.artifact-builder.yml` (profile `artifact-builder`): a
+   network-less init service copies the pinned template and bun into a
+   shared volume the API and worker mount read-only. The flag stays off
+   until the operator accepts the enablement conditions in
+   `docs/configuration.md` - in particular that builder subprocesses run
+   in the API/worker containers, so those containers' egress is the
+   builder's network unless the deployment blocks it.
 4. Skill/templates rewrite for React apps; Arc UI MIT registry entries with
    attribution; guidance voices unified (contract, docstring, skill).
 5. Rollout: default new artifacts to React, old HTML path kept; measure
