@@ -192,6 +192,20 @@ class AgentRead(BaseSchema):
             "agent is changed in that step, never here, and is not in the catalog."
         ),
     )
+    paused_at: datetime | None = Field(
+        default=None,
+        description=(
+            "When an operator paused this agent (#219), or null when it is not "
+            "paused. While set, new runs and triggers are refused and a running "
+            "agent's next tool call is refused; resuming clears it."
+        ),
+    )
+    paused_by_user_id: UUID | None = Field(
+        default=None, description="Who paused this agent; null when not paused."
+    )
+    pause_reason: str | None = Field(
+        default=None, description="Why this agent was paused, as the operator wrote it."
+    )
     a2a_enabled: bool = Field(
         default=False,
         description=(
@@ -1564,6 +1578,16 @@ class AgentKnowledgeReach(BaseSchema):
     whole_organization: bool
     groups: list[str] = Field(default_factory=list)
     sources: list[KnowledgeSource] = Field(default_factory=list)
+
+
+class AgentPauseRequest(BaseSchema):
+    """Pause an agent, with the reason an operator gives for it (#219)."""
+
+    reason: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Why the agent is being paused, shown wherever the pause is.",
+    )
 
 
 class AgentA2ARequest(BaseSchema):

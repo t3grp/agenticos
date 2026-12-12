@@ -28,6 +28,8 @@ import {
   ShieldCheck,
   Archive,
   ArchiveRestore,
+  Pause,
+  Play,
   Copy,
   Download,
   Pencil,
@@ -316,7 +318,7 @@ function AgentBuilderPage({ params }: PageProps) {
   } = useAgent(id);
   const { environments } = useAgentEnvironments(id);
   const promotion = useGuardedPromotion(id, environments);
-  const { agents, clone, archive, unarchive, remove } = useAgents();
+  const { agents, clone, archive, unarchive, pause, resume, remove } = useAgents();
   const { capabilities } = useCapabilityCatalog();
   const { variables: promptVariables } = usePromptVariables();
   const instructionsBox = useRef<HTMLTextAreaElement>(null);
@@ -399,7 +401,8 @@ function AgentBuilderPage({ params }: PageProps) {
   const [configProblems, setConfigProblems] = useState<FieldProblem[]>([]);
   const [fixes, setFixes] = useState<SpecFix[]>([]);
   const [fixing, setFixing] = useState(false);
-  const [confirming, setConfirming] = useState<"archive" | "delete" | null>(null);
+  const [confirming, setConfirming] = useState<"archive" | "delete" | "pause" | null>(null);
+  const [pauseReason, setPauseReason] = useState("");
   const [publishOpen, setPublishOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const tPortability = useTranslations("portability");
@@ -1453,6 +1456,21 @@ function AgentBuilderPage({ params }: PageProps) {
                 />
               ),
             },
+            canEdit &&
+              agent.status !== "archived" &&
+              (agent.paused_at
+                ? {
+                    kind: "item",
+                    label: t("resumeAgent"),
+                    icon: Play,
+                    onSelect: () => resume.mutate(id),
+                  }
+                : {
+                    kind: "item",
+                    label: t("pauseAgent"),
+                    icon: Pause,
+                    onSelect: () => setConfirming("pause"),
+                  }),
             // A seeded system agent is the platform's own: archiving or deleting
             // it is refused, whatever the caller holds.
             canEdit && !agent.system_key && { kind: "separator" },
@@ -1504,6 +1522,22 @@ function AgentBuilderPage({ params }: PageProps) {
               <Button size="sm" onClick={() => void reloadDraft()}>
                 {t("reloadDraft")}
               </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+        {agent.paused_at && (
+          <Alert variant="warning" role="alert">
+            <AlertDescription className="flex flex-wrap items-center gap-3">
+              <span className="min-w-0 flex-1">
+                {agent.pause_reason
+                  ? t("pausedBannerReason", { reason: agent.pause_reason })
+                  : t("pausedBanner")}
+              </span>
+              {canEdit && (
+                <Button size="sm" disabled={resume.isPending} onClick={() => resume.mutate(id)}>
+                  {t("resumeAgent")}
+                </Button>
+              )}
             </AlertDescription>
           </Alert>
         )}
@@ -1734,6 +1768,35 @@ function AgentBuilderPage({ params }: PageProps) {
             destructive
             onConfirm={discard}
           />
+        )}
+
+        {confirming === "pause" && (
+          <ConfirmDialog
+            open
+            onOpenChange={() => setConfirming(null)}
+            title={t("pauseNamedConfirm", { name: agent.name })}
+            description={t("pauseDescription")}
+            confirmLabel={t("pauseAgent")}
+            loading={pause.isPending}
+            onConfirm={async () => {
+              await pause.mutateAsync({ id, reason: pauseReason.trim() || null });
+              setPauseReason("");
+              setConfirming(null);
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="pause-reason" className="text-muted-foreground text-xs">
+                {t("pauseReasonLabel")}
+              </Label>
+              <Textarea
+                id="pause-reason"
+                value={pauseReason}
+                maxLength={500}
+                placeholder={t("pauseReasonPlaceholder")}
+                onChange={(event) => setPauseReason(event.target.value)}
+              />
+            </div>
+          </ConfirmDialog>
         )}
 
         {confirming === "archive" && (

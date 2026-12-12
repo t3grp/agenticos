@@ -19,6 +19,7 @@ from base64 import b64encode
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -85,6 +86,7 @@ from app.core.audit import current_impersonator, record_audit
 from app.core.claude_subscription import CLAUDE_SUBSCRIPTION_PROVIDER
 from app.core.config import settings
 from app.core.exceptions import (
+    AgentPausedError,
     AlreadyExistsError,
     AuthorizationError,
     BadRequestError,
@@ -1964,6 +1966,9 @@ class AgentRegistryService:
                 kind=AgentKind(agent.kind),
                 has_avatar=agent.has_avatar,
                 avatar_color=agent.avatar_color,
+                paused_at=agent.paused_at,
+                paused_by_user_id=agent.paused_by_user_id,
+                pause_reason=agent.pause_reason,
                 categories=agent.categories,
                 tags=agent.tags,
                 can_run=agent.id in runnable,
@@ -5115,6 +5120,98 @@ class AgentRegistryService:
         )
         return updated
 
+    async def pause(
+        self, ctx: AuthContext, agent_id: UUID, *, reason: str | None = None
+    ) -> Agent:
+        """Pause an agent: no new runs or triggers, and a running agent stops
+        at its next tool call (#219).
+
+        The same permission as archiving - `AGENTS_EDIT`, grant-aware through
+        `self.get` - because it is the same kind of act, stopping an agent,
+        only reversible without a status change. Pausing an already paused
+        agent keeps the first pause's who, when and why: the record of when it
+        stopped is the one an operator investigating later needs.
+
+        Raises:
+            BadRequestError: If the agent is archived - it already refuses
+                every run, and a pause on top would only confuse unarchiving.
+        """
+        agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_EDIT, for_update=True)
+        if agent.status == AgentStatus.ARCHIVED.value:
+            raise BadRequestError(
+                message=f"Agent '{agent.name}' is archived, so it cannot be paused",
+                details={"agent_id": str(agent.id)},
+            )
+        if agent.paused_at is not None:
+            return agent
+        updated = await agent_repo.update(
+            self.db,
+            agent=agent,
+            update_data={
+                "paused_at": datetime.now(UTC),
+                "paused_by_user_id": ctx.subject_id,
+                "pause_reason": reason,
+            },
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="agent.paused",
+            target_type="agent",
+            target_id=str(agent.id),
+            details={"reason": reason},
+        )
+        return updated
+
+    async def resume(self, ctx: AuthContext, agent_id: UUID) -> Agent:
+        """Resume a paused agent, restoring runs, triggers and tool calls.
+
+        Raises:
+            BadRequestError: If the agent is not paused. Silently succeeding
+                would make "resume" look like it did something.
+        """
+        agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_EDIT, for_update=True)
+        if agent.paused_at is None:
+            raise BadRequestError(
+                message=f"Agent '{agent.name}' is not paused",
+                details={"agent_id": str(agent.id)},
+            )
+        updated = await agent_repo.update(
+            self.db,
+            agent=agent,
+            update_data={"paused_at": None, "paused_by_user_id": None, "pause_reason": None},
+        )
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="agent.resumed",
+            target_type="agent",
+            target_id=str(agent.id),
+        )
+        return updated
+
+    @staticmethod
+    def refuse_if_paused(agent: Agent) -> None:
+        """Refuse a new run of a paused agent (#219).
+
+        Raises:
+            AgentPausedError: The agent is paused; the message carries the
+                operator's reason when one was given.
+        """
+        if agent.paused_at is None:
+            return
+        reason = f": {agent.pause_reason}" if agent.pause_reason else ""
+        raise AgentPausedError(
+            message=f"Agent '{agent.name}' is paused{reason}",
+            details={
+                "agent_id": str(agent.id),
+                "paused_at": agent.paused_at.isoformat(),
+                "pause_reason": agent.pause_reason,
+            },
+        )
+
     async def set_avatar(
         self,
         ctx: AuthContext,
@@ -5616,6 +5713,7 @@ class AgentRegistryService:
             BadRequestError: The agent is archived.
         """
         agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_RUN)
+        self.refuse_if_paused(agent)
         if agent.status == AgentStatus.ARCHIVED.value:
             raise BadRequestError(
                 message=f"Agent '{agent.name}' is archived", details={"agent_id": str(agent.id)}
@@ -5752,6 +5850,7 @@ class AgentRegistryService:
             BadRequestError: If it is archived, or the draft would not publish.
         """
         agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_EDIT)
+        self.refuse_if_paused(agent)
         if agent.status == AgentStatus.ARCHIVED.value:
             raise BadRequestError(
                 message=f"Agent '{agent.name}' is archived", details={"agent_id": str(agent.id)}
@@ -5996,6 +6095,7 @@ class AgentRegistryService:
     async def _runnable(self, ctx: AuthContext, agent_id: UUID) -> Agent:
         agent = await self.get(ctx, agent_id, perm=Perm.AGENTS_RUN)
         await self.refuse_a_switched_off_assistant(agent.id)
+        self.refuse_if_paused(agent)
         if agent.status == AgentStatus.ARCHIVED.value:
             raise BadRequestError(
                 message=f"Agent '{agent.name}' is archived", details={"agent_id": str(agent.id)}
