@@ -43,6 +43,7 @@ from app.agents.cache_watch import CacheWatch
 from app.agents.capabilities import CapabilityBinding
 from app.agents.capabilities import build as build_capabilities
 from app.agents.capabilities import get as capability_def
+from app.agents.capabilities._agent_pause import AgentPauseGuard
 from app.agents.capabilities._overrides import ToolOverrides
 from app.agents.capabilities.approval import (
     ApprovalGate,
@@ -703,6 +704,9 @@ def build_agent(
                 ),
             )
         ),
+        # Before the gate: a paused agent's call is refused outright, never
+        # parked for an approval nobody should be asked to give (#219).
+        AgentPauseGuard(),
         gate,
         *configured,
         # Every agent, in text: what it can and cannot do here, from the spec

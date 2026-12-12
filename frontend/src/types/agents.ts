@@ -606,6 +606,16 @@ export interface Agent {
   can_publish?: boolean;
   /** Whether other systems may reach it over A2A, by its agent card (#2092). */
   a2a_enabled?: boolean;
+  /**
+   * When an operator paused this agent (#219), or null/absent when it is not
+   * paused. While set, new runs and triggers are refused and a running
+   * agent's next tool call is refused; resuming clears it.
+   */
+  paused_at?: string | null;
+  /** Who paused it; null/absent when not paused. */
+  paused_by_user_id?: string | null;
+  /** Why it was paused, as the operator wrote it. */
+  pause_reason?: string | null;
   /** How many members hold an explicit grant. Filled by the listing only. */
   shared_user_count?: number;
   /** Surfaces with an active binding ("slack", "telegram", ...). Listing only. */

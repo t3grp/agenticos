@@ -32,6 +32,14 @@ The `user` and `agent` column types reference one organization member or accessi
 
 **Document templates** in a Markdown field opens that column's reusable library. Save the current document, customize a starter, edit or delete named templates and choose a default. A selected default supplies new records automatically; editing it never rewrites existing documents. Each column holds up to 10 templates with at most 100,000 characters in total. Ordinary record properties stay above document bodies in the record panel.
 
+Every record also has a **page**: free-form Markdown below its fields, in
+every table, without adding a column. It uses the same editor, slash blocks
+and paste-image upload as a rich-text field, follows the record's own access
+(including row grants), and keeps its own revision, so editing a page never
+moves the record's revision or fires its triggers. Pages are not part of
+list, search or export payloads; read and write one through
+`GET`/`PUT /tables/{table_id}/records/{record_id}/body`.
+
 Selecting records shows a floating bar at the bottom of the grid, without shifting it: how many records are selected, a control that clears the selection, and **Delete**. Escape clears the selection too, unless a menu, dialog or field being typed in takes it first.
 
 The first column numbers the rows; in a table you can edit, a row's number turns into its checkbox when you point at the row, and every row shows its checkbox once one is ticked. The record opener stays pinned beside it, even in a horizontally scrolled table, and appears on hover on a desktop.

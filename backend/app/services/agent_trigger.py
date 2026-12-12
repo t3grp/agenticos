@@ -54,6 +54,7 @@ from app.core.background import spawn_after_commit, spawn_after_rollback
 from app.core.cron import cron_has_next
 from app.core.cron import schedule_next as _next_fire
 from app.core.exceptions import (
+    AgentPausedError,
     AppException,
     AuthorizationError,
     BadRequestError,
@@ -3669,6 +3670,16 @@ class AgentTriggerService:
             await self._disable(trigger, reason="creator_cannot_run_agent")
             return
 
+        if agent.paused_at is not None:
+            # Paused (#219) is temporary by design: skip this fire and stay
+            # active, so resuming the agent restores its triggers with it.
+            # Disabling here - the verdict for an agent that can no longer run
+            # at all - would make a pause permanent for every routine on it.
+            await self._record_attempt(
+                trigger, activation_id, stage="preparation", reason="agent_paused"
+            )
+            return
+
         unconfirmed_local_access = False
         try:
             await follow_signed_in_session(self.db, trigger, ctx)
@@ -3915,6 +3926,18 @@ class AgentTriggerService:
             # Access was withdrawn between the pre-check and the run. Same verdict:
             # disable, do not raise into a retry.
             await self._disable(trigger, reason="creator_cannot_run_agent")
+            return
+        except AgentPausedError:
+            # Paused between the pre-check above and the run starting. Same
+            # verdict as the pre-check: this fire is skipped, the trigger
+            # stays active, and resuming the agent restores it (#219). Caught
+            # before `BadRequestError`, which would disable it.
+            await self.db.rollback()
+            current = await agent_trigger_repo.get_by_id(self.db, local_trigger_id, fresh=True)
+            if current is not None:
+                await self._record_attempt(
+                    current, activation_id, stage="preparation", reason="agent_paused"
+                )
             return
         except BadRequestError:
             # The agent is no longer runnable - unpublished back to a draft,

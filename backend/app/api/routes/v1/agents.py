@@ -70,6 +70,7 @@ from app.schemas.agent import (
     AgentKnowledgeReach,
     AgentList,
     AgentMetadataRequest,
+    AgentPauseRequest,
     AgentPublish,
     AgentPublished,
     AgentRead,
@@ -977,6 +978,31 @@ async def archive_agent(agent_id: UUID, service: AgentRegistrySvc, ctx: Auth) ->
 async def unarchive_agent(agent_id: UUID, service: AgentRegistrySvc, ctx: Auth) -> Any:
     """Bring a retired agent back to draft, or to published if it has a version."""
     return await service.unarchive(ctx, agent_id)
+
+
+@router.post(
+    "/{agent_id}/pause",
+    response_model=AgentRead,
+)
+async def pause_agent(
+    agent_id: UUID, data: AgentPauseRequest, service: AgentRegistrySvc, ctx: Auth
+) -> Any:
+    """Pause an agent: no new runs or triggers, and a running agent stops at
+    its next tool call (#219).
+
+    Per-resource, so no route gate: the service's grant-aware `AGENTS_EDIT`
+    check decides, the same permission as archiving.
+    """
+    return await service.pause(ctx, agent_id, reason=data.reason)
+
+
+@router.post(
+    "/{agent_id}/resume",
+    response_model=AgentRead,
+)
+async def resume_agent(agent_id: UUID, service: AgentRegistrySvc, ctx: Auth) -> Any:
+    """Resume a paused agent, restoring runs, triggers and tool calls."""
+    return await service.resume(ctx, agent_id)
 
 
 @router.delete(
