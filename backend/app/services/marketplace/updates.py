@@ -35,15 +35,17 @@ from app.schemas.marketplace import (
     TableContent,
     UpdatePlan,
     UpdateReceipt,
+    UninstallReceipt,
+    UninstallRequest,
     UpdateRequest,
     UpdateResourceDiff,
     WorkflowContent,
 )
 from app.schemas.skill import SkillUpdate
-from app.schemas.virtual_table import ColumnInput, OptionInput, SchemaUpdate
+from app.schemas.virtual_table import ColumnInput, OptionInput, RecordCountQuery, SchemaUpdate
 from app.schemas.workflow import WorkflowDraftUpdate
 from app.services.agent_registry import AgentRegistryService
-from app.services.artifact import publish_with
+from app.services.artifact import ArtifactService, publish_with
 from app.services.marketplace.listings import listing_state, resolve_manifest, version_key
 from app.services.marketplace.package import manifest_sha256
 from app.services.skills import SkillService
@@ -463,3 +465,97 @@ async def db_get_agent(db: AsyncSession, agent_id: UUID) -> Agent:
     if agent is None:
         raise BadRequestError(message="Installed agent not found")
     return agent
+
+
+async def uninstall(
+    service: Any, ctx: AuthContext, package_id: str, request: UninstallRequest
+) -> UninstallReceipt:
+    """Remove the clones in the install record, in reverse dependency order.
+
+    Edited resources are kept and listed. Tables are archived, never
+    dropped: installer rows stay in the archived table. A table with rows
+    is kept unless the installer confirms. The receipt is deleted only
+    when nothing was kept; otherwise it shrinks to the kept resources so
+    uninstall can be retried.
+    """
+    from app.services.marketplace.install import receipt_key
+
+    db: AsyncSession = service.db
+    if ctx.subject_id is None:
+        raise AuthorizationError(message="Sign in to uninstall packages")
+    row = await receipts.get(
+        db, organization_id=ctx.organization_id, user_id=ctx.subject_id,
+        key=receipt_key(package_id),
+    )
+    if row is None:
+        raise BadRequestError(message="Package is not installed")
+    version = row.resources.get("__meta__", {}).get("version", "")
+    installed = await resolve_manifest(db, package_id, version or None)
+    if installed is None:
+        raise BadRequestError(message="Installed package version not found")
+    removed: list[str] = []
+    kept: list[str] = []
+    notes: list[str] = []
+    rows_kept = 0
+    order = {"app": 0, "agent": 1, "workflow": 2, "skill": 3, "table": 4}
+    resources = sorted(
+        installed.resources, key=lambda resource: order.get(resource.kind, 5)
+    )
+    for resource in resources:
+        entry = row.resources.get(resource.key)
+        if entry is None:
+            continue
+        resource_id = UUID(entry["id"])
+        if await _edited(db, ctx, resource, resource_id):
+            kept.append(resource.key)
+            notes.append(f"{resource.key} kept: edited since install")
+            continue
+        try:
+            if isinstance(resource, AppContent):
+                await ArtifactService(db).delete(ctx, resource_id)
+            elif isinstance(resource, AgentContent):
+                await AgentRegistryService(db).delete(ctx, resource_id)
+            elif isinstance(resource, WorkflowContent):
+                await WorkflowRegistryService(db).delete(ctx, resource_id)
+            elif isinstance(resource, SkillContent):
+                await SkillService(db).delete(ctx, resource_id, remove_from_agents=True)
+            elif isinstance(resource, TableContent):
+                counted = await VirtualTableService(db).count_records(
+                    ctx, resource_id, RecordCountQuery()
+                )
+                total = counted.count
+                if total and not request.confirm_delete_rows:
+                    kept.append(resource.key)
+                    rows_kept += total
+                    notes.append(f"{resource.key} kept: {total} rows need confirmation")
+                    continue
+                await VirtualTableService(db).archive_table(ctx, resource_id)
+                rows_kept += total
+                if total:
+                    notes.append(f"{resource.key} archived with {total} rows retained")
+        except Exception as error:
+            kept.append(resource.key)
+            notes.append(f"{resource.key} kept: {error}")
+            continue
+        removed.append(resource.key)
+    if kept:
+        remaining = {
+            key: value for key, value in row.resources.items()
+            if key == "__meta__" or key in kept
+        }
+        await receipts.update(db, row, manifest_hash=row.manifest_hash, resources=remaining)
+    else:
+        await receipts.delete(db, row)
+    await record_audit(
+        db,
+        actor_user_id=ctx.subject_id,
+        organization_id=ctx.organization_id,
+        action="marketplace.uninstalled",
+        target_type="marketplace_package",
+        target_id=package_id,
+        details={"version": version, "removed": removed, "kept": kept},
+    )
+    return UninstallReceipt(
+        package_id=package_id, version=version, removed=removed, kept=kept,
+        rows_kept=rows_kept, notes=notes,
+    )

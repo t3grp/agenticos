@@ -33685,6 +33685,13 @@
     "takeNew": "Take new",
     "confirmDestructive": "Confirm destructive schema changes",
     "updated": "Updated",
-    "kept": "Kept"
+    "kept": "Kept",
+    "unpublish": "Unpublish",
+    "relist": "Relist",
+    "revoke": "Revoke",
+    "uninstall": "Uninstall",
+    "confirmRows": "Archive tables with my rows",
+    "uninstalled": "Uninstalled",
+    "reason": "Reason"
   }
 }

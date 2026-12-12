@@ -34,3 +34,14 @@ you edited keep your copy unless you choose the new one. Additive table
 columns apply directly; removed or retyped columns need explicit
 confirmation and never delete your rows. Sample rows are never
 re-applied, and resources removed from the package are kept.
+
+## Unpublish, revoke and uninstall
+
+Unpublishing removes a version from browse; installed copies keep
+working and can still uninstall, but no new installs or updates.
+Revoking is the safety path: installs are flagged with the reason and
+updates are blocked. Neither deletes installer data.
+
+Uninstall removes the unedited copies a package created. Anything you
+edited is kept and listed. Tables are archived, so your rows stay in
+the archived table; a table with rows needs confirmation first.

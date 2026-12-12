@@ -18,15 +18,23 @@ from app.schemas.marketplace import (
     InstallReceipt,
     InstallRequest,
     ListingRead,
+    ListingStateRequest,
+    UninstallReceipt,
+    UninstallRequest,
     UpdatePlan,
     UpdateReceipt,
     UpdateRequest,
 )
 from app.services.marketplace.install import plan_install
 from app.services.marketplace.export import export_app
-from app.services.marketplace.listings import all_listings, listing_manifest, publish_listing
+from app.services.marketplace.listings import (
+    all_listings,
+    listing_manifest,
+    publish_listing,
+    set_listing_state,
+)
 from app.services.marketplace.package import export_preview, export_zip
-from app.services.marketplace.updates import MarketplaceUpdates
+from app.services.marketplace.updates import MarketplaceUpdates, uninstall
 
 router = APIRouter()
 
@@ -226,3 +234,58 @@ async def update_package(
 ) -> Any:
     """Apply the reviewed update; edited resources keep the installer's copy."""
     return await MarketplaceUpdates(service).apply(ctx, package_id, request)
+
+
+async def _set_state(
+    package_id: str, version: str, state: str,
+    request: ListingStateRequest, service: MarketplaceSvc, ctx: Auth,
+) -> ListingRead:
+    row = await set_listing_state(
+        service.db, ctx, package_id, version, state, reason=request.reason
+    )
+    manifest = listing_manifest(row)
+    return ListingRead(
+        package_id=row.package_id,
+        name=manifest.package.name,
+        version=row.version,
+        state=row.state,
+        publisher=manifest.package.publisher.display_name,
+        manifest_sha256=row.manifest_hash,
+        state_reason=row.state_reason,
+    )
+
+
+@router.post(
+    "/listings/{package_id}/{version}/unpublish", response_model=ListingRead
+)
+async def unpublish_listing(
+    package_id: str, version: str, request: ListingStateRequest,
+    service: MarketplaceSvc, ctx: Auth,
+) -> Any:
+    """Remove from browse; installs keep working, no new installs/updates."""
+    return await _set_state(package_id, version, "unlisted", request, service, ctx)
+
+
+@router.post("/listings/{package_id}/{version}/relist", response_model=ListingRead)
+async def relist_listing(
+    package_id: str, version: str, request: ListingStateRequest,
+    service: MarketplaceSvc, ctx: Auth,
+) -> Any:
+    return await _set_state(package_id, version, "listed", request, service, ctx)
+
+
+@router.post("/listings/{package_id}/{version}/revoke", response_model=ListingRead)
+async def revoke_listing(
+    package_id: str, version: str, request: ListingStateRequest,
+    service: MarketplaceSvc, ctx: Auth,
+) -> Any:
+    """Safety path: flagged in installers' catalogs, updates blocked, data kept."""
+    return await _set_state(package_id, version, "revoked", request, service, ctx)
+
+
+@router.post("/packages/{package_id}/uninstall", response_model=UninstallReceipt)
+async def uninstall_package(
+    package_id: str, request: UninstallRequest, service: MarketplaceSvc, ctx: Auth
+) -> Any:
+    """Remove unedited clones; edited resources and rows are kept."""
+    return await uninstall(service, ctx, package_id, request)

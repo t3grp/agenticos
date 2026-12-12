@@ -33,6 +33,10 @@ Two things are versioned separately from this file and worth knowing about:
   per-resource diff; applying is opt-in, edited resources keep the
   installer's copy by default, and destructive schema changes need
   confirmation.
+- **Marketplace unpublish, revoke and uninstall.** Curators unpublish or
+  revoke a version (revoke flags installs and blocks updates, data kept);
+  installers uninstall unedited copies while edited resources and table
+  rows are kept.
 
 ### Changed
 
