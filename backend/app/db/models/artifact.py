@@ -72,6 +72,11 @@ class ArtifactMediaType(StrEnum):
     MARKDOWN = "text/markdown"
     """Rendered to HTML when served; the source is what is stored."""
 
+    REACT = "application/vnd.agenticos.react-app+json"
+    """A React project envelope: source files plus the HTML built from them
+    at publish (see `app/services/artifact_react.py`). Served as the built
+    document, under the same policy as HTML."""
+
 
 class ConsentState(StrEnum):
     """Where a version stands on its owner's consent to share the data it reads.
@@ -258,7 +263,7 @@ class ArtifactVersion(Base, TimestampMixin):
         index=True,
     )
     number: Mapped[int] = mapped_column(Integer, nullable=False)
-    media_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    media_type: Mapped[str] = mapped_column(String(64), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     # What makes a republish of the same bytes a no-op rather than a version: a
     # scheduled run that finds nothing new publishes an identical page.
@@ -330,7 +335,9 @@ class ArtifactVersion(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("artifact_id", "number", name="uq_artifact_version_number"),
         CheckConstraint(
-            "media_type IN ('text/html', 'text/markdown')", name="ck_artifact_version_media_type"
+            "media_type IN ('text/html', 'text/markdown', "
+            "'application/vnd.agenticos.react-app+json')",
+            name="ck_artifact_version_media_type",
         ),
         CheckConstraint("size_bytes >= 0", name="ck_artifact_version_size"),
         CheckConstraint(

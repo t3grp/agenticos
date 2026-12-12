@@ -1763,10 +1763,20 @@ Compose overlays and external storage use your own pipeline instead:
 
 Builds agent-submitted React artifact projects (TSX) into one HTML
 document with Bun and Tailwind, against the pinned template in
-`integrations/artifact-builder/`. Off by default; enable only where the
-builder subprocesses have no network access and the template is mounted
-read-only. Untrusted source is parsed and bundled, never executed, with
-time, CPU, memory and output caps and a scrubbed environment.
+`integrations/artifact-builder/`, and publishes it as a React artifact
+version served under the usual sandbox policy. Off by default. Untrusted
+source is parsed and bundled, never executed, with time, CPU, memory and
+output caps and a scrubbed environment.
+
+Enablement conditions, all of them: the template is mounted read-only
+(`docker-compose.artifact-builder.yml`, profile `artifact-builder`,
+copies the pinned template and bun into a shared volume from a
+network-less init service); the builder subprocesses run inside the API
+and worker containers, so enable only where those containers have no
+uncontrolled egress, or accept that as the builder's network; and the
+migration adding the React media type has run. Until then
+`publish_artifact` refuses React projects with a `builder_disabled`
+error and HTML/Markdown publishing is unchanged.
 
 | Variable | Meaning |
 |---|---|

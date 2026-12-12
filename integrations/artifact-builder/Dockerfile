@@ -2,11 +2,11 @@
 #
 # This image carries only the template dependencies an artifact project may
 # import, at the exact versions in package.json / bun.lock, installed with
-# install scripts disabled. It is not a service yet: slice 3 decides how
-# the builder runs. Until then the deployment mounts /template read-only
-# where the backend can see it (ARTIFACT_BUILDER_TEMPLATE_DIR=/template)
-# and keeps ARTIFACT_REACT_BUILDER_ENABLED off unless the builder process
-# has no network access. Untrusted TSX is parsed and bundled, never
+# install scripts disabled. docker-compose.artifact-builder.yml runs it
+# once, network-less, to copy /template and bun into a shared volume the
+# backend mounts read-only. ARTIFACT_REACT_BUILDER_ENABLED stays off
+# unless the deployment meets the enablement conditions in
+# docs/configuration.md. Untrusted TSX is parsed and bundled, never
 # executed; nothing in this image runs project code.
 #
 # The bun base is the same digest-pinned image the frontend builds with.

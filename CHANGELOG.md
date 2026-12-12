@@ -46,6 +46,16 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **React artifact apps, behind a flag.** An agent can publish a TSX
+  project (`publish_artifact` with a `project` file map) built server-side
+  with Bun and Tailwind against pinned template dependencies, stored as a
+  new version kind and served sandboxed under the same link, grants and
+  public-link rules as HTML artifacts. Build errors return to the model
+  and nothing publishes on failure; preview draws desktop and phone in
+  light and dark. Off by default (`ARTIFACT_REACT_BUILDER_ENABLED`, see
+  `docker-compose.artifact-builder.yml`); existing HTML and Markdown
+  artifacts render, share and export unchanged.
+
 - **Pause an agent without archiving it.** An operator who may edit an agent can
   pause it from the agent's page, with a reason: new runs and triggers are
   refused while it is paused, and a run already in progress stops at its next

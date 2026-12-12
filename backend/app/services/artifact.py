@@ -132,7 +132,7 @@ from app.schemas.artifact import (
     WorkflowLogParts,
     stored_binding,
 )
-from app.services import app_agent_actions, artifact_actions, rate_limit
+from app.services import app_agent_actions, artifact_actions, artifact_react, rate_limit
 from app.services.access import (
     ARTIFACT,
     accessible_ids,
@@ -273,6 +273,7 @@ _PUBLIC_KEY_BYTES = 24
 _EXTENSIONS: dict[ArtifactMediaType, str] = {
     ArtifactMediaType.HTML: "html",
     ArtifactMediaType.MARKDOWN: "md",
+    ArtifactMediaType.REACT: "json",
 }
 
 _MARKDOWN = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
@@ -729,6 +730,8 @@ def publish_problem(*, name: str, media_type: ArtifactMediaType, data: bytes) ->
         data.decode("utf-8")
     except UnicodeDecodeError:
         return f"The {_EXTENSIONS[media_type]} content is not valid UTF-8 text."
+    if media_type == ArtifactMediaType.REACT:
+        return artifact_react.envelope_problem(data)
     return None
 
 
@@ -997,6 +1000,12 @@ async def publish_with(
     """
     if len(data) > settings.ARTIFACT_MAX_BYTES:
         raise ValueError("artifact content over ARTIFACT_MAX_BYTES reached publish_with()")
+    if media_type == ArtifactMediaType.REACT:
+        # The tool builds before it publishes; bytes that are not a built
+        # envelope must not reach storage under the React media type.
+        problem = artifact_react.envelope_problem(data)
+        if problem is not None:
+            raise BadRequestError(message=problem, details={"name": name})
     sha256 = hashlib.sha256(data).hexdigest()
     environment_id = await _environment_of_run(
         db, run_id=run_id, organization_id=organization_id, agent_id=agent_id
@@ -1523,12 +1532,21 @@ async def read_source(
             name=name,
             room=room,
         )
+    media_type = ArtifactMediaType(version.media_type)
+    # A React version hands back its source project, not the envelope with
+    # the built document in it: the project is what an edit revises, and
+    # republishing it rebuilds.
+    text = (
+        artifact_react.project_text(artifact_react.decode(data).files)
+        if media_type == ArtifactMediaType.REACT
+        else data.decode("utf-8")
+    )
     return ArtifactSource(
         name=artifact.name,
         title=artifact.title,
         version_number=version.number,
-        media_type=ArtifactMediaType(version.media_type),
-        text=data.decode("utf-8"),
+        media_type=media_type,
+        text=text,
     )
 
 
@@ -1612,12 +1630,18 @@ async def preview_source(
     nonce = secrets.token_urlsafe(16)
     live = bool(version.bindings)
     names = [binding["name"] for binding in version.bindings]
+    media_type = ArtifactMediaType(version.media_type)
+    source = (
+        artifact_react.project_text(artifact_react.decode(data).files).encode("utf-8")
+        if media_type == ArtifactMediaType.REACT
+        else data
+    )
     return ArtifactPreview(
         name=artifact.name,
         title=artifact.title,
         version_number=version.number,
-        media_type=ArtifactMediaType(version.media_type),
-        source=data,
+        media_type=media_type,
+        source=source,
         document=render(version, data, title=artifact.title, nonce=nonce, live=live),
         nonce=nonce,
         injected_lines=platform_script(nonce=nonce, live=live, names=names).count("\n"),
@@ -2252,11 +2276,14 @@ def render(
     initial: Mapping[str, AnyBindingData] | None = None,
     actions: bool = False,
 ) -> bytes:
-    """The document a frame shows: HTML as written, Markdown rendered into a page.
+    """The document a frame shows: HTML as written, Markdown rendered into a page,
+    a React version as the document built from its project at publish.
 
     Either way behind :func:`platform_script`, which names the version's bindings
     and, with `initial`, carries their data.
     """
+    if version.media_type == ArtifactMediaType.REACT:
+        data = artifact_react.decode(data).built_html.encode("utf-8")
     if version.media_type == ArtifactMediaType.MARKDOWN:
         body = _MARKDOWN.render(data.decode("utf-8"))
         data = _MARKDOWN_PAGE.format(title=escape(title), body=body).encode("utf-8")

@@ -33,7 +33,9 @@ from app.schemas.virtual_table import (
 )
 from app.schemas.workflow_log_entry import LOG_SUMMARY_DAYS
 
-ArtifactMediaTypeLiteral = Literal["text/html", "text/markdown"]
+ArtifactMediaTypeLiteral = Literal[
+    "text/html", "text/markdown", "application/vnd.agenticos.react-app+json"
+]
 ConsentStateLiteral = Literal["not_needed", "pending", "consented", "declined", "withdrawn"]
 
 

@@ -1,0 +1,79 @@
+# React artifact builder wiring (issue #411, slice 3). Definition only:
+# nothing here deploys, and the builder stays off until an operator sets
+# ARTIFACT_REACT_BUILDER_ENABLED=true in backend/.env.
+#
+#   docker compose -f docker-compose.yml \
+#     -f docker-compose.artifact-builder.yml \
+#     --profile artifact-builder up -d
+#
+# How it fits: `artifact-builder-template` is a network-less init service
+# (network_mode: none, no capabilities) that copies the pinned template
+# and the bun binary from integrations/artifact-builder/ into the shared
+# `artifact_builder` volume and exits. The API and worker mount that
+# volume read-only; builds run as subprocesses there, against the
+# read-only template, with a scrubbed environment and time/CPU/memory
+# caps (backend/app/services/artifact_builder.py).
+#
+# Enablement conditions (docs/configuration.md#react-artifact-builder):
+# the subprocesses inherit the API/worker containers' network, so enable
+# only where those containers have no uncontrolled egress, or accept that
+# network as the builder's. The init service itself never has one. A
+# future slice may move builds into a dedicated network-less service;
+# until then this file is the placement, and the flag is the gate.
+
+services:
+  artifact-builder-template:
+    build:
+      context: ./integrations/artifact-builder
+    profiles: [artifact-builder]
+    # Root only to write the fresh volume; network-less, no capabilities,
+    # exits after the copy. The template image itself runs as `bun`.
+    user: "0:0"
+    # Populate the shared volume, then exit. `cp -a` of the template
+    # (package.json, bun.lock, node_modules) and the bun binary the
+    # backend image does not carry.
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p /shared/template &&
+        cp -a /template/. /shared/template/ &&
+        cp "$(command -v bun)" /shared/bun &&
+        chmod 0555 /shared/bun
+    volumes:
+      - artifact_builder:/shared
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  app:
+    volumes:
+      - artifact_builder:/artifact-builder:ro
+    environment:
+      # Off unless the operator turns it on in backend/.env; the paths
+      # below only matter once it is on.
+      - ARTIFACT_REACT_BUILDER_ENABLED=${ARTIFACT_REACT_BUILDER_ENABLED:-false}
+      - ARTIFACT_BUILDER_TEMPLATE_DIR=/artifact-builder/template
+      - ARTIFACT_BUILDER_BUN_PATH=/artifact-builder/bun
+    depends_on:
+      artifact-builder-template:
+        condition: service_completed_successfully
+        required: false
+
+  worker:
+    volumes:
+      - artifact_builder:/artifact-builder:ro
+    environment:
+      - ARTIFACT_REACT_BUILDER_ENABLED=${ARTIFACT_REACT_BUILDER_ENABLED:-false}
+      - ARTIFACT_BUILDER_TEMPLATE_DIR=/artifact-builder/template
+      - ARTIFACT_BUILDER_BUN_PATH=/artifact-builder/bun
+    depends_on:
+      artifact-builder-template:
+        condition: service_completed_successfully
+        required: false
+
+volumes:
+  artifact_builder:
