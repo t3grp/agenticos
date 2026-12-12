@@ -1,5 +1,6 @@
 """Room planning is inert until human review; accepted work keeps canonical authority."""
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
@@ -8,8 +9,10 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.background import discard_deferred
+from app.core.permissions import AuthContext
 from app.core.exceptions import (
     AlreadyExistsError,
     AuthorizationError,
@@ -546,3 +549,117 @@ async def test_an_accountable_member_must_be_able_to_run_the_pinned_specialist(d
     await db.flush()
     with pytest.raises(NotFoundError):
         await planning(db, room, accountable_user_id=teammate.id)
+
+
+async def test_concurrent_acceptance_replays_one_task_and_one_dispatch(db, room, engine):
+    """Two sessions racing the same decision (a lost acknowledgement retried while
+    the first attempt is still in flight) settle on one task and one dispatch."""
+    service, _, proposal = await planning(db, room)
+    decision = acceptance(proposal)
+    await db.commit()
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def attempt():
+        async with factory() as session:
+            try:
+                result = await RoomRoutingService(session).accept(
+                    room.ctx, room.conversation.id, proposal.id, decision
+                )
+                await session.commit()
+                return result
+            finally:
+                discard_deferred(session)
+
+    first, second = await asyncio.gather(attempt(), attempt())
+    assert first == second and first.decision == "accepted" and first.revision == 2
+    assert await db.scalar(select(func.count()).select_from(RoomTaskLink)) == 1
+    assert await db.scalar(select(func.count()).select_from(TaskLink)) == 1
+    assert await fires(db) == 1
+
+
+async def test_outsider_second_organization_and_revoked_requester_cannot_decide(db, room):
+    """Foreign and revoked callers are refused without private proposal metadata,
+    and a same-organization non-requester cannot decide for the requester."""
+    service, _, proposal = await planning(db, room)
+    decision = acceptance(proposal)
+    foreign = await seed(db)
+    for call in (
+        lambda: service.read(foreign.ctx, room.conversation.id, proposal.id),
+        lambda: service.accept(foreign.ctx, room.conversation.id, proposal.id, decision),
+        lambda: service.task_cards(
+            foreign.ctx, room.conversation.id, thread_root_message_id=None, limit=10
+        ),
+        lambda: service.policy(foreign.ctx, room.conversation.id),
+    ):
+        with pytest.raises((AuthorizationError, NotFoundError)) as refused:
+            await call()
+        assert "Prepare a draft" not in str(refused.value)
+        assert "Room requester" not in str(refused.value)
+
+    teammate = User(
+        id=uuid4(),
+        email=f"{uuid4()}@example.com",
+        full_name="Room teammate",
+        hashed_password="x",
+        is_active=True,
+    )
+    db.add(teammate)
+    await db.flush()
+    db.add(
+        OrganizationMember(
+            organization_id=room.ctx.organization_id, user_id=teammate.id, role="member"
+        )
+    )
+    (await db.get(Project, room.conversation.project_id)).visibility = "org"
+    await db.flush()
+    teammate_ctx = AuthContext(
+        user_id=teammate.id, organization_id=room.ctx.organization_id, role="member"
+    )
+    with pytest.raises((AuthorizationError, NotFoundError)):
+        await service.accept(teammate_ctx, room.conversation.id, proposal.id, decision)
+
+    await db.delete(room.member)
+    await db.flush()
+    with pytest.raises((AuthorizationError, NotFoundError)):
+        await service.accept(room.ctx, room.conversation.id, proposal.id, decision)
+    stored = await routing_repo.proposal(
+        db,
+        proposal.id,
+        organization_id=room.ctx.organization_id,
+        conversation_id=room.conversation.id,
+    )
+    assert stored is not None and stored.decision == "pending"
+    assert await db.scalar(select(func.count()).select_from(RoomTaskLink)) == 0
+    assert await fires(db) == 0
+
+
+async def test_room_card_follows_canonical_review_and_cancellation(db, room):
+    """The card mirrors the canonical task through waiting-for-review and
+    cancellation; neither state is invented or closed by the room layer."""
+    service, _, proposal = await planning(db, room)
+    await service.accept(room.ctx, room.conversation.id, proposal.id, acceptance(proposal))
+    cards = await service.task_cards(
+        room.ctx, room.conversation.id, thread_root_message_id=None, limit=10
+    )
+    task = await TaskService(db).get(room.ctx, cards.items[0].task_id)
+    for status in ("waiting_for_user", "cancelled"):
+        task = await TaskService(db).update(
+            room.ctx,
+            task.id,
+            TaskUpdate(
+                title=task.title,
+                status=status,
+                assignee_user_id=room.ctx.user_id,
+                assignee_agent_id=room.agent.id,
+                next_actor="user",
+                expected_revision=task.revision,
+            ),
+        )
+        cards = await service.task_cards(
+            room.ctx, room.conversation.id, thread_root_message_id=None, limit=10
+        )
+        assert len(cards.items) == 1
+        assert cards.items[0].status == status
+        assert cards.items[0].revision == task.revision
+        assert cards.items[0].next_actor == "user"
+    assert await fires(db) == 1

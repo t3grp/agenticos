@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 SKILL = ROOT / "backend/app/core/catalog/skill_gallery/software/agenticos-guide"
-SITE = "https://vstorm-co.github.io/agenticos/"
+SITE = "https://os.t3.group/help/"
 
 #: A copy carries a subset of `docs/`, so a relative link to a page it does not
 #: carry would dangle. Those links are pointed at the published page instead.

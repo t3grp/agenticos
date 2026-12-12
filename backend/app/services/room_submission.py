@@ -486,7 +486,7 @@ class RoomSubmissionService:
             destination=conversation,
             responder_agent_id=submission.agent_id,
         )
-        dispatch = submission.dispatch or "explicit"
+        dispatch = submission.dispatch
         if conversation.room_visibility is not None or dispatch in {"mention", "automatic"}:
             from app.services.room_participant import RoomParticipantService
 

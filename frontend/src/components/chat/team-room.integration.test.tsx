@@ -80,6 +80,7 @@ function request(
     message_id: `message-${id}`,
     conversation_id: "room-a",
     status,
+    dispatch: "explicit",
     run_id: status === "queued" ? null : "run-a",
     error: null,
     created_at: "2026-11-13T00:00:00Z",

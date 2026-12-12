@@ -24,7 +24,7 @@ from app.db.models.room_submission import RoomSubmission
 from app.db.models.user import User
 from app.repositories import room_thread_context_access as context_access_repo
 from app.schemas.room_participant import RoomParticipantRead, RoomParticipantRef
-from app.schemas.room_submission import RoomMessageCreate
+from app.schemas.room_submission import RoomAgentRequestRead, RoomMessageCreate
 from app.services import room_submission as module
 from app.services.notifications import NotificationService
 from app.services.room_participant import RoomParticipantService
@@ -53,6 +53,32 @@ def test_an_excerpt_with_no_visible_text_is_refused(excerpt: str) -> None:
             reply_to_message_id=uuid4(),
             reply_to_excerpt=excerpt,
         )
+
+
+def _request_read(dispatch: object) -> RoomAgentRequestRead:
+    return RoomAgentRequestRead.model_validate(
+        {
+            "id": uuid4(),
+            "message_id": uuid4(),
+            "conversation_id": uuid4(),
+            "requester_id": uuid4(),
+            "agent_id": uuid4(),
+            "dispatch": dispatch,
+            "status": "queued",
+            "created_at": datetime.now(UTC),
+        }
+    )
+
+
+@pytest.mark.parametrize("dispatch", ["explicit", "mention", "automatic"])
+def test_request_read_keeps_the_stored_dispatch(dispatch: str) -> None:
+    assert _request_read(dispatch).dispatch == dispatch
+
+
+@pytest.mark.parametrize("dispatch", [None, ""])
+def test_request_read_refuses_a_missing_dispatch(dispatch: object) -> None:
+    with pytest.raises(ValidationError):
+        _request_read(dispatch)
 
 
 @pytest.fixture

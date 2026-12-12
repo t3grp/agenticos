@@ -114,6 +114,24 @@ class TestSocketCookieIsolation:
         ]
         socket_auth.assert_not_awaited()
 
+    async def test_a_wildcard_cors_entry_does_not_trust_a_cookie_origin(
+        self, socket_auth: AsyncMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`*` is not an origin: cookie sockets need an exact listed match (#282)."""
+        monkeypatch.setattr(deps.settings, "CORS_ORIGINS", ["*"])
+
+        sent = await _handshake(
+            {
+                "cookie": "agenticos_access_token=<redacted>",
+                "origin": _TRUSTED_ORIGIN,
+            }
+        )
+
+        assert sent == [
+            {"type": "websocket.close", "code": 4003, "reason": "WebSocket origin not allowed"}
+        ]
+        socket_auth.assert_not_awaited()
+
     async def test_an_empty_token_subprotocol_cannot_bypass_cookie_origin_check(
         self, socket_auth: AsyncMock
     ) -> None:

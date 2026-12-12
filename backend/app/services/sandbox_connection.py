@@ -42,6 +42,7 @@ from app.repositories import (
     agent_repo,
     agent_workspace_repo,
     member_repo,
+    organization_repo,
     organization_secret_repo,
     project_repo,
     sandbox_connection_repo,
@@ -96,7 +97,9 @@ LOCAL_CONNECTION_NAME = "This deployment's sandbox"
 _PROVIDES_SECONDS = 60.0
 _REFUSES_SECONDS = 10.0
 _PROBE_SECONDS = 2.0
-_provides: dict[UUID, tuple[float, bool]] = {}
+_provides: dict[UUID, tuple[float, bool, str]] = {}
+# The third element is the `SANDBOX_LOCAL_AUTOPROVISION_ORGS` value the answer
+# was computed under, so a changed allowlist is never served a kept answer.
 
 
 @dataclass(frozen=True)
@@ -425,6 +428,28 @@ class SandboxConnectionService:
             for runtime in CATALOG
         ]
 
+    async def _autoprovision_allowed(self, organization_id: UUID) -> bool:
+        """Whether this deployment may set its own sandbox up for an organization.
+
+        `SANDBOX_LOCAL_AUTOPROVISION_ORGS` names the organizations allowed, by
+        id or slug, comma-separated; empty allows every organization, which is
+        how this behaved before the setting existed. Read from `settings` on
+        every call rather than captured once, so the answer can never outlive
+        the configured value. An organization the setting does not name - or
+        that cannot be found to check its slug against - is refused: naming
+        organizations is how an operator scopes the deployment token, so an
+        unreadable entry must not widen it.
+        """
+        listed = {
+            entry.strip().lower()
+            for entry in settings.SANDBOX_LOCAL_AUTOPROVISION_ORGS.split(",")
+            if entry.strip()
+        }
+        if not listed or str(organization_id).lower() in listed:
+            return True
+        organization = await organization_repo.get_by_id(self.db, organization_id)
+        return organization is not None and organization.slug.lower() in listed
+
     async def can_provide(self, organization_id: UUID) -> bool:
         """Whether a container workspace would publish in this organization.
 
@@ -437,13 +462,15 @@ class SandboxConnectionService:
         not within two seconds is logged as a warning, and answered no.
         """
         now = time.monotonic()
+        allowlist = settings.SANDBOX_LOCAL_AUTOPROVISION_ORGS
         kept = _provides.get(organization_id)
-        if kept is not None and now < kept[0]:
+        if kept is not None and now < kept[0] and kept[2] == allowlist:
             return kept[1]
         answer = await self._provides(organization_id)
         _provides[organization_id] = (
             now + (_PROVIDES_SECONDS if answer else _REFUSES_SECONDS),
             answer,
+            allowlist,
         )
         return answer
 
@@ -451,6 +478,8 @@ class SandboxConnectionService:
         if await sandbox_connection_repo.get_default(self.db, organization_id=organization_id):
             return True
         if not settings.SANDBOXD_TOKEN:
+            return False
+        if not await self._autoprovision_allowed(organization_id):
             return False
         if await member_repo.first_owner_id(self.db, organization_id=organization_id) is None:
             return False
@@ -483,6 +512,12 @@ class SandboxConnectionService:
         )
         if existing is not None or not settings.SANDBOXD_TOKEN:
             return existing
+        # Before the probe and before anything is written: an organization the
+        # allowlist excludes gets no connection and no vault copy of the token,
+        # however many requests ask at the same moment - each one checks the
+        # same configured value and none of them reaches a write.
+        if not await self._autoprovision_allowed(organization_id):
+            return None
         url = await self._first_answering()
         owner_id = await member_repo.first_owner_id(self.db, organization_id=organization_id)
         if url is None or owner_id is None:
@@ -532,7 +567,8 @@ class SandboxConnectionService:
             registered = None if match is None else match.id
         return SandboxLocalServiceRead(
             url=url,
-            token_available=bool(settings.SANDBOXD_TOKEN),
+            token_available=bool(settings.SANDBOXD_TOKEN)
+            and await self._autoprovision_allowed(ctx.organization_id),
             registered_connection_id=registered,
         )
 
@@ -579,6 +615,14 @@ class SandboxConnectionService:
                 which case there is nothing to store and the operator does have to
                 paste one.
         """
+        if not await self._autoprovision_allowed(ctx.organization_id):
+            raise BadRequestError(
+                message=(
+                    "This deployment does not offer its sandbox service to this "
+                    "organization. Register a sandbox with a credential of its own."
+                ),
+                details={"setting": "SANDBOX_LOCAL_AUTOPROVISION_ORGS"},
+            )
         token = settings.SANDBOXD_TOKEN
         if not token:
             raise BadRequestError(
@@ -683,7 +727,12 @@ class SandboxConnectionService:
         """
         if data.secret_id is None:
             local = data.base_url.rstrip("/") in LOCAL_SERVICE_URLS
-            if data.kind == "docker" and local and settings.SANDBOXD_TOKEN:
+            if (
+                data.kind == "docker"
+                and local
+                and settings.SANDBOXD_TOKEN
+                and await self._autoprovision_allowed(ctx.organization_id)
+            ):
                 return settings.SANDBOXD_TOKEN
             raise refused_field(
                 "secret_id", "Pick the key this service was started with before testing it"

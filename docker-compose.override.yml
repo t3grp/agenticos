@@ -9,8 +9,8 @@
 #     `agenticos_backend:dev` so `migrate` and `worker` run the same build;
 #   - the source is bind-mounted and the API runs under the reload supervisor, so
 #     an edit is live without a rebuild;
-#   - the console is built from `frontend/` and put behind the `console`
-#     profile, so `make dev` does not fight `bun dev` on the host for :3000 -
+#   - the console and help are built from the repository root, behind the
+#     `console` profile, so `make dev` does not fight `bun dev` on the host for :3000 -
 #     `make dev-frontend` starts it;
 #   - Postgres and Redis publish their ports, so psql, a GUI client and the test
 #     suite can reach them from the host.
@@ -106,8 +106,8 @@ services:
 
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: frontend/Dockerfile
     image: agenticos_frontend:dev
     profiles: [console]
 

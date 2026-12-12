@@ -168,7 +168,7 @@ refuse_podman() {
   For this quickstart, use Docker Engine with Docker Compose ${COMPOSE_MIN_MAJOR}.${COMPOSE_MIN_MINOR}+ (Docker Desktop or OrbStack on macOS).
   If Docker is also installed, make sure 'docker' invokes Docker's CLI and targets the Docker daemon,
   rather than podman-docker or a Podman socket/context.
-  See https://vstorm-co.github.io/agenticos/deploy/#podman-support"
+  See https://os.t3.group/help/deploy/#podman-support"
 }
 
 # The CLI may be podman-docker, or a real Docker CLI may target Podman's API.

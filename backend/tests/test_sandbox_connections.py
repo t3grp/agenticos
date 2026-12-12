@@ -38,6 +38,7 @@ from app.core.permissions import AuthContext, OrgRoleName
 from app.core.secret_kinds import ApiKeySecret, AwsCredentialsSecret
 from app.repositories import (
     agent_workspace_repo,
+    organization_repo,
     organization_secret_repo,
     project_repo,
     sandbox_connection_repo,
@@ -1997,6 +1998,151 @@ class TestWhetherAContainerWorkspaceWouldPublish:
         monkeypatch.setattr(sandbox_connection_repo, "get_default", AsyncMock(return_value=_row()))
 
         assert await service.can_provide(ctx.organization_id) is True
+
+
+class TestScopingTheDeploymentsSandboxToNamedOrganizations:
+    """`SANDBOX_LOCAL_AUTOPROVISION_ORGS` (#207): empty is every organization."""
+
+    @pytest.fixture(autouse=True)
+    def _forget(self, monkeypatch):
+        monkeypatch.setattr(sandbox_connection_service, "_provides", {})
+
+    def _setup(self, monkeypatch, *, slug: str = "acme") -> SandboxConnectionService:
+        service = _service(monkeypatch)
+        monkeypatch.setattr(settings, "SANDBOXD_TOKEN", "sbx-token")
+        monkeypatch.setattr(
+            organization_repo,
+            "get_by_id",
+            AsyncMock(return_value=SimpleNamespace(slug=slug)),
+        )
+        monkeypatch.setattr(
+            "app.services.sandbox_connection.member_repo.first_owner_id",
+            AsyncMock(return_value=uuid.uuid4()),
+        )
+        return service
+
+    async def test_an_excluded_organization_gets_no_connection_or_token(self, monkeypatch):
+        """Concurrent asks included: each checks the allowlist before any write."""
+        import asyncio
+
+        service = self._setup(monkeypatch)
+        monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", "other-org")
+        monkeypatch.setattr(sandbox_connection_repo, "get_default", AsyncMock(return_value=None))
+        answering = AsyncMock(return_value="http://sandboxd:8080")
+        monkeypatch.setattr(SandboxConnectionService, "_first_answering", answering)
+        store, create = AsyncMock(), AsyncMock()
+        monkeypatch.setattr(service, "store_local_credential", store)
+        monkeypatch.setattr(service, "create", create)
+        org = uuid.uuid4()
+
+        answers = await asyncio.gather(*(service.ensure_local_connection(org) for _ in range(3)))
+
+        assert answers == [None, None, None]
+        answering.assert_not_awaited()
+        store.assert_not_awaited()
+        create.assert_not_awaited()
+        assert await service.can_provide(org) is False
+
+    async def test_an_organization_named_by_slug_is_set_up_as_before(self, monkeypatch):
+        service = self._setup(monkeypatch)
+        monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", " other-org , acme ")
+        made = SimpleNamespace(id=uuid.uuid4())
+        defaults = [None, made]
+        monkeypatch.setattr(
+            sandbox_connection_repo,
+            "get_default",
+            AsyncMock(side_effect=lambda *a, **k: defaults.pop(0)),
+        )
+        monkeypatch.setattr(
+            SandboxConnectionService,
+            "_first_answering",
+            AsyncMock(return_value="http://sandboxd:8080"),
+        )
+        monkeypatch.setattr(
+            service,
+            "store_local_credential",
+            AsyncMock(return_value=SimpleNamespace(secret_id=uuid.uuid4())),
+        )
+        monkeypatch.setattr(service, "create", AsyncMock())
+
+        assert await service.ensure_local_connection(uuid.uuid4()) is made
+
+    async def test_an_organization_named_by_id_needs_no_slug_lookup(self, monkeypatch):
+        service = self._setup(monkeypatch)
+        org = uuid.uuid4()
+        monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", f" {str(org).upper()} ")
+        monkeypatch.setattr(sandbox_connection_repo, "get_default", AsyncMock(return_value=None))
+        monkeypatch.setattr(
+            SandboxConnectionService,
+            "_first_answering",
+            AsyncMock(return_value="http://sandboxd:8080"),
+        )
+
+        assert await service.can_provide(org) is True
+        organization_repo.get_by_id.assert_not_awaited()
+
+    async def test_a_kept_answer_is_not_served_after_the_allowlist_changes(self, monkeypatch):
+        service = self._setup(monkeypatch)
+        monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", "")
+        monkeypatch.setattr(sandbox_connection_repo, "get_default", AsyncMock(return_value=None))
+        monkeypatch.setattr(
+            SandboxConnectionService,
+            "_first_answering",
+            AsyncMock(return_value="http://sandboxd:8080"),
+        )
+        org = uuid.uuid4()
+
+        assert await service.can_provide(org) is True
+        monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", "other-org")
+        assert await service.can_provide(org) is False
+        monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", "acme")
+        assert await service.can_provide(org) is True
+
+    async def test_an_excluded_organization_cannot_store_or_probe_with_the_token(
+        self, monkeypatch
+    ):
+        service = self._setup(monkeypatch)
+        monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", "other-org")
+        service.secrets.create = AsyncMock()
+        service.secrets.update = AsyncMock()
+        ctx = _ctx()
+
+        with pytest.raises(BadRequestError, match="does not offer its sandbox"):
+            await service.store_local_credential(ctx)
+        service.secrets.create.assert_not_awaited()
+        service.secrets.update.assert_not_awaited()
+
+        monkeypatch.setattr(
+            sandbox_connection_repo, "list_for_organization", AsyncMock(return_value=[])
+        )
+        _serve(monkeypatch, _Response(200, {}))
+        assert (await service.local_service(ctx)).token_available is False
+
+        with pytest.raises(BadRequestError, match="Pick the key"):
+            await service._probe_token(
+                ctx,
+                SandboxProbeRequest(kind="docker", base_url="http://sandboxd:8080"),
+            )
+
+    async def test_an_organization_that_cannot_be_found_is_not_named(self, monkeypatch):
+        service = self._setup(monkeypatch)
+        monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", "acme")
+        monkeypatch.setattr(organization_repo, "get_by_id", AsyncMock(return_value=None))
+        monkeypatch.setattr(sandbox_connection_repo, "get_default", AsyncMock(return_value=None))
+
+        assert await service.can_provide(uuid.uuid4()) is False
+
+    async def test_an_existing_default_is_left_alone_when_excluded(self, monkeypatch):
+        """The allowlist stops provisioning; it does not revoke what exists."""
+        service = self._setup(monkeypatch)
+        monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", "other-org")
+        existing = SimpleNamespace(id=uuid.uuid4())
+        monkeypatch.setattr(
+            sandbox_connection_repo, "get_default", AsyncMock(return_value=existing)
+        )
+
+        assert await service.ensure_local_connection(uuid.uuid4()) is existing
+        assert await service.can_provide(uuid.uuid4()) is True
 
 
 async def test_new_remote_host_requires_an_explicit_vault_credential(monkeypatch):

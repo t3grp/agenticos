@@ -1,5 +1,5 @@
 ---
-source_sha: "99083acac729"
+source_sha: "d83e9d6022e5"
 ---
 
 # Eine Capability hinzufügen { #add-a-capability }
@@ -272,6 +272,28 @@ wissen lohnen:
   Markdown-Editor, den auch die Instruktionen des Agents bekommen — Quelltext
   oder Vorschau, mit einer an das Feld verdrahteten Ablehnung. Dieselbe Form der
   Erweiterung, derselbe Grund.
+
+## Eine Capability im eigenen Paket { #a-capability-in-your-own-package }
+
+Ein Fork oder ein Downstream-Modul hält seine Capabilities in einem eigenen
+Paket, außerhalb von `backend/app/agents/capabilities/`, und bearbeitet
+`load_builtins()` nicht. Der Betreiber nennt das Paket in
+`EXTRA_CAPABILITY_PACKAGES` — einer JSON-Liste gepunkteter Importpfade, etwa
+`["acme_capabilities.weather"]` — und die Registry importiert es neben den
+eingebauten. Die Registrierung ist derselbe `@register` in der `__init__.py`
+des Pakets, und das Paket muss für das Backend importierbar sein: installiert
+oder auf `PYTHONPATH`. Ein genanntes Paket, das sich nicht importieren lässt
+oder ohne eine Capability zu registrieren importiert wird, wird beim ersten
+Registry-Zugriff laut abgelehnt, statt still im Builder zu fehlen. Leer, der
+Standard, ist genau die eingebaute Menge.
+
+Was eine entdeckte Capability nicht bekommt, ist die Präsentation dieses
+Repositorys: keine Zeile im Frontend-Tool-Katalog, keinen Eintrag im
+Konsolen-Guide und keine übersetzten Einstellungstexte. Ihre Tool-Aufrufe
+rendern generisch unter einem lesbaren Namen, der Builder zeigt Name und
+Beschreibung aus der Registry, und ihr Einstellungsformular liest die
+Feldtitel des Schemas — die weiterhin Pflicht sind. Die polierte Präsentation
+hinzuzufügen ist die eigene Änderung des Forks, in seinem eigenen Baum.
 
 ## Ein Tool zu einer bestehenden Capability hinzufügen { #adding-a-tool-to-an-existing-capability }
 
