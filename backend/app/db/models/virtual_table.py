@@ -40,13 +40,14 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from app.core.resource_icons import ResourceIconName
 from app.db.base import Base, TimestampMixin
@@ -175,6 +176,18 @@ class VirtualTableRecord(Base, TimestampMixin):
     schema_version: Mapped[int] = mapped_column(Integer, nullable=False)
     values: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # The record's free-form page body, Markdown, present on every record in
+    # every table without a schema column. Deferred so list, query and export
+    # loads never carry it; only the body endpoint undeferrs it. Its revision
+    # is its own, so a body edit neither needs nor moves the record revision,
+    # and body writes bypass the record update path (no history, triggers or
+    # task lifecycle). Empty until first written; no backfill.
+    body_markdown: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default="", deferred=True
+    )
+    body_revision: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     # When the write ran, not when its transaction began, as `created_at` is written: a
     # batch import compares it with the time it began, and an edit that waited on a lock
     # until after that moment must read as later.
@@ -215,6 +228,8 @@ class VirtualTableRecord(Base, TimestampMixin):
         # The default order of a listing, so a page is an index range scan.
         Index("virtual_table_records_table_created_idx", "table_id", "created_at", "id"),
         CheckConstraint("revision >= 1", name="revision"),
+        CheckConstraint("body_revision >= 0", name="body_revision"),
+        CheckConstraint("char_length(body_markdown) <= 100000", name="body_markdown_length"),
         CheckConstraint("schema_version >= 1", name="schema_version"),
     )
 

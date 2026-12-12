@@ -386,6 +386,21 @@ export interface RecordRead {
   links?: Record<string, LinkedRecord[]>;
 }
 
+/** One record's page body: free-form Markdown below its fields, on every table. */
+export interface RecordBodyRead {
+  record_id: string;
+  body_markdown: string;
+  body_revision: number;
+  /** Server-resolved authority on the body; Write includes Read. */
+  access?: "read" | "write";
+}
+
+export interface RecordBodyUpdate {
+  body_markdown: string;
+  /** The body revision the caller last read; a stale one is refused. */
+  expected_revision: number;
+}
+
 /** One record a link names: `LinkedRecord` in the service. */
 export interface LinkedRecord {
   id: string;

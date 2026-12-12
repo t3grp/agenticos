@@ -12,7 +12,7 @@ import type { ColumnDef, RecordRead } from "@/types/tables";
 
 vi.mock("@/lib/api-client", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api-client")>("@/lib/api-client");
-  return { ...actual, apiClient: { patch: vi.fn(), get: vi.fn(), post: vi.fn(), delete: vi.fn() } };
+  return { ...actual, apiClient: { patch: vi.fn(), get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } };
 });
 const deleteLater = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-deferred-delete", () => ({ useDeferredDelete: () => deleteLater }));
@@ -121,7 +121,15 @@ const twoFieldRecord: RecordRead = { ...record, values: { c1: "Ada", c3: "ada@ex
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(apiClient.get).mockReset().mockResolvedValue(record);
+  vi.mocked(apiClient.get)
+    .mockReset()
+    .mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith("/body")
+          ? { record_id: record.id, body_markdown: "", body_revision: 0, access: "read" }
+          : record,
+      ),
+    );
   useTableViewStore.getState().reset();
 });
 

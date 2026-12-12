@@ -19,6 +19,19 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- **Every table record has a page.** Below its fields, each record in every
+  table carries a free-form Markdown body - text, images and video links -
+  with the same editor as a rich-text column, no schema change needed. It
+  follows the record's own access, keeps its own revision, and stays out of
+  list, search and export payloads.
+
+### Upgrading
+
+- Migration `0433_record_page_body` adds the body columns to table records.
+  Existing records need no backfill; they read as an empty page.
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
