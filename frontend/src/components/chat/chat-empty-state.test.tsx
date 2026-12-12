@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ChatEmptyState, greetingKey } from "./chat-empty-state";
+import { ChatEmptyState, displayFirstName, greetingKey } from "./chat-empty-state";
 import type { CapabilityGuide } from "@/hooks/use-capability-guide";
 import type { McpConnectionRecord } from "@/lib/mcp-connections-api";
 import type { Agent, CapabilityCatalogEntry, McpServerRef } from "@/types/agents";
@@ -91,6 +91,22 @@ describe("ChatEmptyState", () => {
     [23, "greetingEvening"],
   ] as const)("greets the reader for local hour %i", (hour, key) => {
     expect(greetingKey(hour)).toBe(key);
+  });
+
+  it("capitalizes a lowercase stored name, preserves cased names", () => {
+    expect(displayFirstName("sherman tan")).toBe("Sherman");
+    expect(displayFirstName("Ada Lovelace")).toBe("Ada");
+    expect(displayFirstName("McDonald")).toBe("McDonald");
+    expect(displayFirstName(null)).toBeUndefined();
+    expect(displayFirstName("  ")).toBeUndefined();
+  });
+
+  it("shows no helper line under the starter greeting", () => {
+    env.agents = [{ ...AGENT, slug: "agenticos", name: "AgenticOS", starters: [] }];
+    env.user = { full_name: "sherman tan", email: "s@example.com" };
+    render(<ChatEmptyState onPick={vi.fn()} />);
+    expect(screen.queryByText("Ask, create, or hand a task to your agents.")).toBeNull();
+    expect(screen.getByRole("heading", { name: /Sherman/ })).toBeInTheDocument();
   });
 
   it("does not paint default prompts before the selected agent arrives", () => {

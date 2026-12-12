@@ -33,6 +33,15 @@ import { AgentCapabilitiesPanel } from "./agent-capabilities-panel";
 
 /** The starter agent also offers personalized opening messages. */
 const STARTER_SLUG = "agenticos";
+/** A stored name in lower case still reads as a name in the greeting. */
+export function displayFirstName(fullName: string | null | undefined): string | undefined {
+  const first = fullName?.trim().split(/\s+/)[0];
+  if (!first) return undefined;
+  return first === first.toLowerCase()
+    ? first.charAt(0).toUpperCase() + first.slice(1)
+    : first;
+}
+
 export function greetingKey(
   hour: number,
 ): "greetingNight" | "greetingMorning" | "greetingAfternoon" | "greetingEvening" {
@@ -142,17 +151,15 @@ function Welcome({
   suggestionsSlot,
   showSuggestions,
   showGreeting,
-  showDiscoveryHints,
   notice,
 }: WelcomeProps) {
   const t = useTranslations("chat.empty");
-  const th = useTranslations("workspaceHome");
   const { user } = useAuth();
   const hour = useLocalClock()?.getHours() ?? null;
   // A name the person gave, or none: the part of an address before the @ is
   // often not what anybody is called (`j.kowalski`, `office`), so without a
   // name the greeting is the neutral one.
-  const firstName = user?.full_name?.trim().split(/\s+/)[0];
+  const firstName = displayFirstName(user?.full_name);
   const description = agent?.description?.trim();
   // The published list already carries capabilities; no second request for home hints.
   const draws = agent?.published_capabilities?.includes(VISUALS_ID) === true;
@@ -189,7 +196,7 @@ function Welcome({
         quiet
         notice={notice}
         showGreeting={showGreeting}
-        showLead={!isStarter || showDiscoveryHints}
+        showLead={!isStarter}
         showSuggestions={showSuggestions}
         loading={loading}
         suggestionsSlot={suggestionsSlot}
@@ -217,9 +224,7 @@ function Welcome({
               : t("greetingAnonymous")
         }
         lead={
-          isStarter ? (
-            th("lead")
-          ) : agent ? (
+          isStarter ? null : agent ? (
             <>
               <span className="text-foreground font-medium">{agent.name}</span>
               {description ? ` · ${description}` : ""}
