@@ -18,12 +18,13 @@ from uuid import UUID
 
 from app.core.exceptions import AuthorizationError, NotFoundError
 from app.core.permissions import AuthContext, Perm
-from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
+from app.db.models.virtual_table import VirtualTable, VirtualTableMedia, VirtualTableRecord
 from app.repositories import virtual_table_repo
 from app.schemas.virtual_table import RecordBodyRead, RecordBodyUpdate
 from app.services.virtual_tables import quotas
 from app.services.virtual_tables._base import Operations
 from app.services.virtual_tables.exceptions import RevisionConflictError
+from app.services.virtual_tables.media import validate_image
 from app.services.virtual_tables.record_access import can_write_record
 from app.services.virtual_tables.row_policy import may_view_row
 
@@ -68,20 +69,7 @@ class BodyOperations(Operations):
         )
         self._ensure_live(table)
         record = await self._body_record(ctx, table, record_id, for_update=True)
-        columns = await self._columns(table)
-        if not await can_write_record(
-            self.db, ctx, table, record.id, columns, record.values
-        ):
-            if not await may_view_row(
-                self.db, ctx, table, columns, record.values, record_id=record.id
-            ):
-                raise NotFoundError(
-                    message="Record not found", details={"record_id": record_id}
-                )
-            raise AuthorizationError(
-                message="You do not have permission to write this record's page",
-                details={"record_id": record_id},
-            )
+        await self._require_write(ctx, table, record)
         if record.body_revision != data.expected_revision:
             raise RevisionConflictError(
                 record_id=record.id,
@@ -98,6 +86,66 @@ class BodyOperations(Operations):
                 )
                 await quotas.enforce_storage(self.db, ctx, table.id)
         return self._body_read(record, writable=True)
+
+    async def upload_body_image(
+        self, ctx: AuthContext, table_id: UUID, record_id: UUID, data: bytes
+    ) -> VirtualTableMedia:
+        """Paste an image into one record's page, under the record's authority.
+
+        The table-wide upload needs table edit, which a record-grant writer
+        does not hold; this route asks only whether the caller may write this
+        record's page. Bytes land in the same table media store, counted in
+        the same quota, and reads follow the referencing record.
+        """
+        await quotas.lock_storage(self.db, ctx)
+        table = await self._load_table(
+            ctx, table_id, Perm.TABLES_EDIT, share=True, alternative_perm=Perm.TABLES_VIEW
+        )
+        self._ensure_live(table)
+        record = await self._body_record(ctx, table, record_id)
+        await self._require_write(ctx, table, record)
+        mime = validate_image(data)
+        async with self.db.begin_nested():
+            media = await virtual_table_repo.create_media(
+                self.db,
+                organization_id=ctx.organization_id,
+                table_id=table.id,
+                mime_type=mime,
+                data=data,
+            )
+            await quotas.enforce_storage(self.db, ctx, table.id)
+        return media
+
+    async def discard_body_image(
+        self, ctx: AuthContext, table_id: UUID, record_id: UUID, media_id: UUID
+    ) -> None:
+        """Release an abandoned page upload; referenced images are retained."""
+        await quotas.lock_storage(self.db, ctx)
+        table = await self._load_table(
+            ctx, table_id, Perm.TABLES_EDIT, share=True, alternative_perm=Perm.TABLES_VIEW
+        )
+        record = await self._body_record(ctx, table, record_id)
+        await self._require_write(ctx, table, record)
+        await virtual_table_repo.delete_unused_media(
+            self.db, organization_id=ctx.organization_id, table_id=table.id, media_id=media_id
+        )
+
+    async def _require_write(
+        self, ctx: AuthContext, table: VirtualTable, record: VirtualTableRecord
+    ) -> None:
+        columns = await self._columns(table)
+        if await can_write_record(self.db, ctx, table, record.id, columns, record.values):
+            return
+        if not await may_view_row(
+            self.db, ctx, table, columns, record.values, record_id=record.id
+        ):
+            raise NotFoundError(
+                message="Record not found", details={"record_id": record.id}
+            )
+        raise AuthorizationError(
+            message="You do not have permission to write this record's page",
+            details={"record_id": record.id},
+        )
 
     async def _body_record(
         self,
