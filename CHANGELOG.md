@@ -34,6 +34,11 @@ Two things are versioned separately from this file and worth knowing about:
   "go" and "done" stay apart. Home's personal view and the chat frame read
   in a centred narrow column, and the empty chat lists its openers flat
   with a "See what ran" link to Activity.
+- **Plain page shells, grouped settings, sidebar settings.** Pages, Tables,
+  Projects and Activity carry one-line descriptions, Tables and Projects
+  give their create action the large primary button, the Activity spend tab
+  reads "Spending", settings tabs group under You / Your tools / This
+  device, and Settings sits in the sidebar footer above the account block.
 - **The AI Architect is internal.** Only an authorized operator - the owner,
   admin and operator roles - can see or talk to it; builder, member and
   viewer no longer reach it through the widget, the agent listing, a share

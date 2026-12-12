@@ -91,7 +91,7 @@ function backend(failing: "/approvals" | "/runs" | "/spend") {
   });
 }
 
-async function open(tab: "Runs" | "Spend" | "Approvals") {
+async function open(tab: "Runs" | "Spending" | "Approvals") {
   // Every trigger can carry a figure now - the three stat cards became three tab
   // badges - so all of them are matched by prefix.
   await userEvent.click(await screen.findByRole("tab", { name: new RegExp(`^${tab}`) }));
@@ -130,7 +130,7 @@ describe("a tab whose request failed", () => {
     backend("/spend");
 
     render(<RunsPage />, { wrapper });
-    await open("Spend");
+    await open("Spending");
 
     expect(await screen.findByText("Spend could not be read")).toBeVisible();
     expect(screen.queryByText("Nothing spent yet.")).toBeNull();
@@ -146,7 +146,7 @@ describe("a tab whose request failed", () => {
       title: "The approvals queue could not be read",
     },
     { failing: "/runs" as const, tab: "Runs" as const, title: "Run history could not be read" },
-    { failing: "/spend" as const, tab: "Spend" as const, title: "Spend could not be read" },
+    { failing: "/spend" as const, tab: "Spending" as const, title: "Spend could not be read" },
   ])("offers a way to ask $failing again, and asking reaches the server", async (tabCase) => {
     backend(tabCase.failing);
 
@@ -164,14 +164,14 @@ describe("a tab whose request failed", () => {
 
   it("takes down only the tab that failed", async () => {
     // One page-wide error state would be its own defect: a broken queue would
-    // hide a Spend tab that is answering perfectly well.
+    // hide a Spending tab that is answering perfectly well.
     backend("/approvals");
 
     render(<RunsPage />, { wrapper });
     await open("Approvals");
     expect(await screen.findByText("The approvals queue could not be read")).toBeVisible();
 
-    await open("Spend");
+    await open("Spending");
 
     expect(await screen.findByText("By provider")).toBeVisible();
     expect(screen.queryByText("Spend could not be read")).toBeNull();
