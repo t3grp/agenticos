@@ -54,6 +54,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, array
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 from sqlalchemy.sql.util import ClauseAdapter
 
 from app.core.resource_icons import ResourceIconName
@@ -90,9 +91,13 @@ async def storage_bytes(db: AsyncSession, *, organization_id: UUID) -> int:
             func.coalesce(func.sum(func.octet_length(VirtualTableMedia.data)), 0).label("bytes")
         ).where(VirtualTableMedia.organization_id == organization_id),
         select(
-            func.coalesce(func.sum(func.pg_column_size(VirtualTableRecord.values)), 0).label(
-                "bytes"
-            )
+            func.coalesce(
+                func.sum(
+                    func.pg_column_size(VirtualTableRecord.values)
+                    + func.pg_column_size(VirtualTableRecord.body_markdown)
+                ),
+                0,
+            ).label("bytes")
         ).where(VirtualTableRecord.organization_id == organization_id),
         select(
             func.coalesce(
@@ -582,6 +587,52 @@ async def get_record(
         query = query.with_for_update().execution_options(populate_existing=True)
     result = await db.execute(query)
     return result.scalar_one_or_none()
+
+
+async def get_record_with_body(
+    db: AsyncSession,
+    record_id: UUID,
+    *,
+    table_id: UUID,
+    organization_id: UUID,
+    for_update: bool = False,
+) -> VirtualTableRecord | None:
+    """One record with its deferred page body loaded; the only body read."""
+    query = (
+        select(VirtualTableRecord)
+        .where(
+            VirtualTableRecord.id == record_id,
+            VirtualTableRecord.table_id == table_id,
+            VirtualTableRecord.organization_id == organization_id,
+        )
+        .options(undefer(VirtualTableRecord.body_markdown))
+    )
+    if for_update:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    result = await db.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def update_record_body(
+    db: AsyncSession,
+    record: VirtualTableRecord,
+    *,
+    body_markdown: str,
+    body_revision: int,
+) -> None:
+    """Replace only the body columns of a locked record.
+
+    A column update, not an entity write: the record's `values`, revision and
+    timestamps stay untouched, so nothing downstream of a record update -
+    history, triggers, task lifecycle - can observe a body edit as one.
+    """
+    await db.execute(
+        update(VirtualTableRecord)
+        .where(VirtualTableRecord.id == record.id)
+        .values(body_markdown=body_markdown, body_revision=body_revision)
+    )
+    record.body_markdown = body_markdown
+    record.body_revision = body_revision
 
 
 async def get_records_by_ids(

@@ -10,8 +10,11 @@ drafts, and the widget says so - an administrator connects a model, and the
 next look publishes them.
 
 It is installed as the organization's owner, because the person who happens to
-open the console first may not be allowed to create agents. Who may talk to it is
-`agents:run`, as for any agent; what it does is done as whoever is talking to it,
+open the console first may not be allowed to create agents. It is internal
+(#359): only an authorized operator may talk to it -
+:func:`app.services.access.may_access_architect` - and `can_use` is false for
+everybody else, which hides the widget and every other entry point the
+console keys off it. What it does is done as whoever is talking to it,
 through the platform's MCP server with a credential minted for them.
 """
 
@@ -53,6 +56,7 @@ from app.schemas.assistant import (
     AssistantUpdate,
 )
 from app.services import agent_templates, skill_library
+from app.services.access import may_access_architect
 from app.services.agent_registry import AgentRegistryService, slugify
 from app.services.model_profile import choosable_for_others
 from app.services.sandbox_connection import SandboxConnectionService
@@ -132,7 +136,7 @@ class AssistantService:
         the widget can say so rather than every page load erroring.
         """
         can_configure = ctx.has(Perm.ORG_SETTINGS)
-        can_use = ctx.has(Perm.AGENTS_RUN)
+        can_use = may_access_architect(ctx) and ctx.has(Perm.AGENTS_RUN)
         await organization_assistant_repo.lock_for_install(self.db, ctx.organization_id)
         try:
             # A savepoint, so a failed first install leaves nothing behind: the
@@ -255,7 +259,12 @@ class AssistantService:
         own = writable(data, over=OrganizationAssistant)
         if own:
             row = await organization_assistant_repo.update(self.db, row=row, update_data=own)
-        return self._read(row, agent, can_use=ctx.has(Perm.AGENTS_RUN), can_configure=True)
+        return self._read(
+            row,
+            agent,
+            can_use=may_access_architect(ctx) and ctx.has(Perm.AGENTS_RUN),
+            can_configure=True,
+        )
 
     async def refresh(
         self,

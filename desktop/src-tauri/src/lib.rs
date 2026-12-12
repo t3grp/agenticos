@@ -108,7 +108,7 @@ const ZOOM_STEPS: [f64; 11] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1
 const FORWARD: &str = "forward";
 const DOCUMENTATION: &str = "documentation";
 const EXPORT_DIAGNOSTICS: &str = "export-diagnostics";
-const DOCUMENTATION_URL: &str = "https://vstorm-co.github.io/agenticos/desktop/";
+const DOCUMENTATION_URL: &str = "https://os.t3.group/help/desktop/";
 /// Review this server connection and any missing account or macOS setup.
 const CONNECTION_SETUP: &str = "desktop/readiness?connection=1";
 const LOCAL_START: &str = "local-start";

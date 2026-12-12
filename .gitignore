@@ -150,3 +150,6 @@ desktop/.widget-build/
 # Private downstream registry and rendered cloud identities.
 *.downstream-sync.private.json
 ci/generated-sync/
+
+# Built from docs during the frontend image build, never vendored.
+frontend/public/help/

@@ -628,6 +628,12 @@ class AgentTriggerWebhookReceipt(Base, TimestampMixin):
     retryable while a committed request remains idempotent across process and
     Redis restarts. It contains only a digest of authenticated material; the
     unsigned provider delivery id remains run metadata, never replay authority.
+
+    Receipts are deleted once older than
+    `TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS` (default 365) by the daily
+    `sweep-webhook-receipts` job, so the table holds at most one small row per
+    signed delivery inside that window instead of growing for the trigger's
+    whole life. Past the window a replayed delivery is admitted again.
     """
 
     __tablename__ = "agent_trigger_webhook_receipts"
@@ -693,7 +699,8 @@ class TriggerAttempt(Base):
         ),
         CheckConstraint(
             "reason IN ('platform_identity_required', 'source_review_required', "
-            "'agent_unavailable', 'preparation_failed', 'previous_run_active')",
+            "'agent_unavailable', 'agent_paused', 'preparation_failed', "
+            "'previous_run_active')",
             name="ck_trigger_attempt_reason",
         ),
     )

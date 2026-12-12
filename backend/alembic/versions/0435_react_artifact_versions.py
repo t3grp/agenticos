@@ -10,8 +10,8 @@ validates and serves exactly as before.
 Downgrade refuses while React versions exist rather than deleting pages
 somebody published; remove or republish those artifacts as HTML first.
 
-Revision ID: 0433_react_artifact_versions
-Revises: 0432_merge_t3_v11200
+Revision ID: 0435_react_artifact_versions
+Revises: 0434_agent_pause
 Create Date: 2026-12-12
 """
 
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0433_react_artifact_versions"
-down_revision: str = "0432_merge_t3_v11200"
+revision: str = "0435_react_artifact_versions"
+down_revision: str = "0434_agent_pause"
 branch_labels: None = None
 depends_on: None = None
 
@@ -53,7 +53,7 @@ def downgrade() -> None:
     if react:
         raise RuntimeError(
             f"{react} React artifact version(s) exist; republish or delete "
-            "those artifacts before downgrading past 0433."
+            "those artifacts before downgrading past 0435."
         )
     op.drop_constraint(_CONSTRAINT, "artifact_versions", type_="check")
     op.create_check_constraint(

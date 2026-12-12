@@ -19,7 +19,12 @@ from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validat
 from app.core.config import settings
 from app.core.exceptions import ConfigurationError, ExternalServiceError
 
-_BASE_URL = "https://backend.composio.dev/api/v3.1"
+
+def _base_url() -> str:
+    """The validated provider origin; loopback only for a synthetic double."""
+    return settings.COMPOSIO_BASE_URL.rstrip("/")
+
+
 _PROVIDER_ERROR = "The app connection provider could not complete this request. Try again."
 _DIRECT_TOOL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 _TOOLKIT_SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]{0,54}$")
@@ -276,7 +281,7 @@ class ComposioClient:
         try:
             response = await self._client.request(
                 method,
-                f"{_BASE_URL}{path}",
+                f"{_base_url()}{path}",
                 headers=self.mcp_headers(),
                 json=body,
                 params=params,
@@ -401,7 +406,7 @@ class ComposioClient:
             raise ExternalServiceError(message="The saved app account identifier is invalid")
         try:
             response = await self._client.delete(
-                f"{_BASE_URL}/connected_accounts/{account_id}",
+                f"{_base_url()}/connected_accounts/{account_id}",
                 headers=self.mcp_headers(),
                 follow_redirects=False,
             )
@@ -541,7 +546,7 @@ class ComposioCatalogClient:
     ) -> T:
         try:
             response = await self._client.get(
-                f"{_BASE_URL}{path}",
+                f"{_base_url()}{path}",
                 headers={"x-api-key": self.api_key.get_secret_value()},
                 params=params,
                 follow_redirects=False,

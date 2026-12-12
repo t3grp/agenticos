@@ -1,17 +1,6 @@
 name: Project files live acceptance
 
 on:
-  pull_request:
-    paths:
-      - .github/workflows/project-files-live.yml
-      - backend/app/services/project*
-      - backend/app/services/run_project_workspace.py
-      - backend/app/services/sandbox*
-      - backend/app/services/skill*
-      - backend/app/schemas/project*
-      - backend/tests/integration/test_project_files_live_skill.py
-      - backend/tests/fixtures/project-files-live.Dockerfile
-      - examples/project-workbook/**
   workflow_dispatch:
 
 permissions:

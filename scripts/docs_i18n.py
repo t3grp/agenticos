@@ -27,7 +27,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DOCS = REPO_ROOT / "docs"
 
 DEFAULT_LOCALE = "en"
-LOCALES = ("pl", "de", "es")
+RETAINED_LOCALES = ("pl", "de", "es")
+# T3OS publishes English only; recognize inherited files without requiring them.
+LOCALES: tuple[str, ...] = ()
 
 FINGERPRINT_KEY = "source_sha"
 FINGERPRINT_LENGTH = 12
@@ -93,7 +95,10 @@ def locales_for(source: Path) -> tuple[str, ...]:
 def locale_of(page: Path) -> str | None:
     """The locale a file is written in, or None when it is the English source."""
     match = _SUFFIX.search(page.name)
-    if match is None or match.group("locale") not in locales_for(english_source(page)):
+    if match is None or match.group("locale") not in (
+        *RETAINED_LOCALES,
+        *locales_for(english_source(page)),
+    ):
         return None
     return match.group("locale")
 
@@ -237,8 +242,15 @@ def _is_language_bar(target: str) -> bool:
 def _localized(target: str, locale: str) -> str:
     """The `locale` counterpart of a link target, where one exists."""
     path, marker, fragment = target.partition("#")
-    site_url = "https://vstorm-co.github.io/agenticos/"
-    if path.startswith(site_url):
+    site_url = next(
+        (
+            base
+            for base in ("https://os.t3.group/help/", "https://vstorm-co.github.io/agenticos/")
+            if path.startswith(base)
+        ),
+        None,
+    )
+    if site_url is not None:
         relative = path.removeprefix(site_url)
         if relative.split("/", 1)[0] in LOCALES:
             return target

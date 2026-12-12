@@ -32,8 +32,9 @@ import { cn } from "@/lib/utils";
 import { DocumentProperties } from "./document-properties";
 
 import { ColumnTypeIcon } from "./column-type-icon";
-import { canDeleteRecord, canWriteCell } from "@/lib/table-record-access";
+import { canDeleteRecord, canWriteCell, canWriteRecord } from "@/lib/table-record-access";
 import { RecordAccessDialog } from "./record-access-dialog";
+import { RecordBodySection } from "./record-body-section";
 
 /**
  * The one editing surface every view type shares: a full-row form, one
@@ -367,6 +368,12 @@ export function RecordDetailSheet({
               );
             })}
             {documentIndex < 0 && <DocumentProperties metadata={record} />}
+            <RecordBodySection
+              key={record.id}
+              tableId={tableId}
+              recordId={record.id}
+              canEdit={canWriteRecord(record, canEdit)}
+            />
           </div>
         )}
         {record && canDeleteRecord(record, canEdit) && (

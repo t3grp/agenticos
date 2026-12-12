@@ -697,6 +697,33 @@ class Settings(BaseSettings):
     # its permissions separate from the runtime key used to create sessions.
     COMPOSIO_CATALOG_API_KEY: SecretStr | None = None
     COMPOSIO_AUTH_CONFIGS: dict[str, str] = Field(default_factory=dict)
+    COMPOSIO_BASE_URL: str = "https://backend.composio.dev/api/v3.1"
+    """Provider API origin. The only alternative is a loopback double for the
+    seeded synthetic journey (#352): the project key is sent to this origin, so
+    a remote override would hand the credential to whoever named it."""
+
+    @field_validator("COMPOSIO_BASE_URL")
+    @classmethod
+    def validate_composio_base_url(cls, value: str) -> str:
+        url = urlsplit(value)
+        loopback = url.hostname in {"127.0.0.1", "localhost", "::1"}
+        provider = url.scheme == "https" and url.hostname == "backend.composio.dev"
+        if (
+            not (provider or (loopback and url.scheme == "http"))
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or url.path.rstrip("/") != "/api/v3.1"
+            or any(ord(char) <= 32 or char == "\\" for char in value)
+        ):
+            raise ValueError(
+                "COMPOSIO_BASE_URL must be https://backend.composio.dev/api/v3.1 "
+                "or a loopback http origin with the same path"
+            )
+        _ = url.port
+        return value.rstrip("/")
+
     COMPOSIO_USER_NAMESPACE: str = Field(
         default="t3os", min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$"
     )
@@ -1240,6 +1267,12 @@ class Settings(BaseSettings):
     WORKER_HEALTH_FILE: str = "/tmp/agenticos-worker-alive"  # noqa: S108 - per-container
     # Finished jobs kept for the panel; older ones are deleted daily.
     BACKGROUND_JOB_RETENTION_DAYS: int = Field(default=14, ge=1)
+    # How long a signed agent-trigger webhook receipt blocks a replay of that
+    # delivery; older receipts are deleted daily. Several providers sign
+    # without a timestamp, so this window is the replay protection: a captured
+    # delivery replayed after it fires again. Shortening it trades replay
+    # protection for a smaller table (one small row per signed delivery).
+    TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS: int = Field(default=365, ge=1)
 
     # Nothing about embeddings or parsing is a setting. The model, the provider
     # and the vault key that pays are recorded on the collection; where a local
@@ -1264,6 +1297,20 @@ class Settings(BaseSettings):
     # the only path - so a deployment that leaves this unset loses a convenience and
     # nothing else.
     SANDBOXD_TOKEN: str = ""
+
+    # Which organizations may be given that token automatically, as a
+    # comma-separated list of organization ids or slugs
+    # (`SANDBOX_LOCAL_AUTOPROVISION_ORGS=acme,3f2b...`). Empty - the default -
+    # is every organization, as before: the first agent that needs a sandbox
+    # registers "This deployment's sandbox" and copies the token into that
+    # organization's vault. Naming organizations scopes that convenience to
+    # them: any other organization gets no auto-created connection and no
+    # vault copy of the token, and its agents are refused with the usual
+    # sentence saying how to register a sandbox of its own. It does not remove
+    # a connection or vault entry an organization already has, and it does not
+    # stop an organization registering its own sandbox with its own credential.
+    # Read at startup, like every setting here, so changing it takes a restart.
+    SANDBOX_LOCAL_AUTOPROVISION_ORGS: str = ""
 
     # How much of an agent's `state` workspace the platform will store, per
     # workspace. It lives in a JSONB column, so this is a real ceiling on a real
@@ -1484,6 +1531,20 @@ class Settings(BaseSettings):
     CORS_ALLOW_CREDENTIALS: bool = True
     CORS_ALLOW_METHODS: list[str] = ["*"]
     CORS_ALLOW_HEADERS: list[str] = ["*"]
+
+    # Capability packages this deployment adds to the built-ins, by dotted
+    # import path: `["acme_capabilities.weather"]`. Each is imported once,
+    # beside the built-ins in `load_builtins`, and registers through the same
+    # `@register` decorator - so a fork ships its own capabilities without
+    # editing the shared import list in `_registry.py`, and the operator, not
+    # whatever happens to be installed, decides what an agent may be given.
+    # The package must be importable by the backend (installed, or on
+    # `PYTHONPATH`) and its import must register at least one capability; a
+    # name that does not import, or registers nothing, is refused loudly at
+    # the first registry lookup rather than vanishing from the Builder.
+    # Empty - the default - is exactly the built-in set. See
+    # `docs/howto/add-capability.md`.
+    EXTRA_CAPABILITY_PACKAGES: list[str] = []
 
     # Hosts a browsing agent may drive a Chromium at. `cdp_url` lives in an agent
     # spec, which anyone holding `edit` on that agent writes - so it is

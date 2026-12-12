@@ -95,6 +95,10 @@ def _no_agent_is_the_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
         "app.services.agent_registry.organization_assistant_repo.for_agent",
         AsyncMock(return_value=None),
     )
+    monkeypatch.setattr(
+        "app.services.access.organization_assistant_repo.get",
+        AsyncMock(return_value=None),
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -253,6 +257,10 @@ def _agent(ctx: AuthContext, **overrides):
     agent.kind = "agent"
     # A catalog agent: no workflow step owns it.
     agent.workflow_id = None
+    # Not paused (#219): a bare MagicMock attribute would read as a pause.
+    agent.paused_at = None
+    agent.paused_by_user_id = None
+    agent.pause_reason = None
     agent.created_at = None
     agent.updated_at = None
     for key, value in overrides.items():
