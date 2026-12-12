@@ -1497,6 +1497,20 @@ class Settings(BaseSettings):
     CORS_ALLOW_METHODS: list[str] = ["*"]
     CORS_ALLOW_HEADERS: list[str] = ["*"]
 
+    # Capability packages this deployment adds to the built-ins, by dotted
+    # import path: `["acme_capabilities.weather"]`. Each is imported once,
+    # beside the built-ins in `load_builtins`, and registers through the same
+    # `@register` decorator - so a fork ships its own capabilities without
+    # editing the shared import list in `_registry.py`, and the operator, not
+    # whatever happens to be installed, decides what an agent may be given.
+    # The package must be importable by the backend (installed, or on
+    # `PYTHONPATH`) and its import must register at least one capability; a
+    # name that does not import, or registers nothing, is refused loudly at
+    # the first registry lookup rather than vanishing from the Builder.
+    # Empty - the default - is exactly the built-in set. See
+    # `docs/howto/add-capability.md`.
+    EXTRA_CAPABILITY_PACKAGES: list[str] = []
+
     # Hosts a browsing agent may drive a Chromium at. `cdp_url` lives in an agent
     # spec, which anyone holding `edit` on that agent writes - so it is
     # tenant-controlled, and an unbounded one is a request this deployment makes

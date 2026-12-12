@@ -89,6 +89,17 @@ Two things are versioned separately from this file and worth knowing about:
   attached to the tracking issue carries field names only. The live check
   itself still needs the account owner's approval.
 
+### Added
+
+- **Capabilities from your own package.** An operator can name extra capability
+  packages in `EXTRA_CAPABILITY_PACKAGES` (a JSON list of dotted import paths)
+  and the registry imports them beside the built-ins, through the same
+  `@register` decorator. A fork or downstream module ships its own capabilities
+  without editing the shared import list in `_registry.py`. A named package
+  that does not import, or registers nothing, is refused loudly. Discovered
+  tools render generically in the console until the fork adds its own catalog
+  rows. See [Add a capability](docs/howto/add-capability.md).
+
 ## [1.120.0] - 2026-12-10
 
 ### Added
