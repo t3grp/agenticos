@@ -99,7 +99,7 @@ def _scrub(value: Any, replacements: dict[str, str]) -> Any:
     if isinstance(value, str):
         if value in replacements:
             return replacements[value]
-        return _UUID.sub("{{model:model}}", value)
+        return _UUID.sub(lambda match: replacements.get(match.group(0).lower(), match.group(0)), value)
     return value
 
 
@@ -222,7 +222,10 @@ async def export_app(
     spec = AgentSpec.model_validate(spec_payload)
 
     resources: list[Any] = []
-    replacements: dict[str, str] = {}
+    replacements: dict[str, str] = (
+        {str(spec.model_profile_id).lower(): "{{model:model}}"}
+        if spec.model_profile_id else {}
+    )
     table_keys: dict[UUID, str] = {}
     bindings: dict[str, AppBindingContent] = {}
     for binding in served.bindings or []:
@@ -357,7 +360,7 @@ async def export_app(
             name=artifact.name,
             title=artifact.title,
             media_type=served.media_type,  # type: ignore[arg-type]
-            body=_UUID.sub("{{model:model}}", body),
+            body=_scrub(body, replacements),
             agent_key=agent_key,
             bindings=bindings,
             actions=actions,
