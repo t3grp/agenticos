@@ -775,6 +775,7 @@ async def test_a_slot_is_given_back_when_a_parse_fails() -> None:
             pass
 
 
+@pytest.mark.security
 async def test_the_parser_child_starts_with_hard_limits_and_its_own_session() -> None:
     """The native parser must be killable and isolated from the API process."""
     child = object()

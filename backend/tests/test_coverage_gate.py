@@ -192,6 +192,7 @@ PLATFORM_MODULES = (
     "app/schemas/failure_learning.py",
     "app/services/failure_learning.py",
     "app/api/routes/v1/failure_learning.py",
+    "app/services/_artifact_builder_launcher.py",
 )
 
 

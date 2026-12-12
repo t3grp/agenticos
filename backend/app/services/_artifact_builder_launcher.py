@@ -135,7 +135,10 @@ def main(arguments: list[str] | None = None) -> int:
     except ValueError:
         _write_error(fallback_marker)
         return 125
-    if cpu_seconds < 1 or max_output < 1 or setup_exit_code < 1:
+    if setup_exit_code < 1:
+        _write_error(failure_marker)
+        return 125
+    if cpu_seconds < 1 or max_output < 1:
         _write_error(failure_marker)
         return setup_exit_code
 

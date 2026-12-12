@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-import app.services._artifact_builder_launcher as artifact_builder_launcher
 import app.services.artifact_builder as artifact_builder
 from app.services.artifact_builder import TEMPLATE_DEPS, build_project, cache_key
 
@@ -144,6 +143,8 @@ def test_builder_launcher_does_not_exec_when_restriction_setup_fails(
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
+    import app.services._artifact_builder_launcher as artifact_builder_launcher
+
     def fail_restriction_setup(cpu_seconds: int, max_output: int) -> None:
         raise OSError(errno.EPERM, "seccomp setup refused")
 
