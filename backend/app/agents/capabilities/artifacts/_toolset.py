@@ -132,7 +132,12 @@ _LOAD_THE_GUIDE = (
 )
 
 PAGE_CONTRACT = f"""\
-Every HTML page you publish with `publish_artifact` follows this contract.
+New artifacts are React apps by default: publish a `project` file map from the
+`{PAGES_GUIDE}` guide's React template (Tailwind utilities and components, no
+custom CSS, no helper text), and preview desktop and phone in light and dark.
+HTML pages are the fallback when the deployment has not enabled the builder,
+and for updating an existing HTML page. Every HTML page you publish with
+`publish_artifact` follows this contract.
 
 Skeleton, in this order:
 <!doctype html>
@@ -382,11 +387,11 @@ def build_artifacts_toolset(
         `lib/agenticos-3.css`, `lib/agenticos-3.js`, `lib/agenticos-2.css`, `lib/agenticos-2.js`, `lib/agenticos-1.css` and `lib/agenticos-map-1.js` stay served for pages published
         against them; build new pages on version 4. Follow the page
         contract in your instructions: doctype and viewport, `main.ao-page`, the header,
-        readable semantic sections and tables with `<thead>`. Use the kit for working
-        defaults, then choose a deliberate visual direction for the audience and supplied
-        brand. Custom CSS, palettes, typography and original illustrations are supported;
-        verify contrast, responsive layouts and every control. The console's neutral
-        appearance is not a mandatory theme for generated Apps. Before building a page, load the
+        readable semantic sections and tables with `<thead>`. Build from the kit's classes
+        and tokens; no `<style>` block or class of your own, and no inline style that sets
+        the look, unless the person supplied a brand or design that needs one - the same
+        rule the contract and the guide state, for every genre. Verify contrast, responsive
+        layouts and every control. Before building a page, load the
         `artifact-pages` skill if it is listed - it has the templates and every
         component. Links to other sites work: the person is asked before one opens.
         For tabular numbers you only want shown in the chat, use `create_chart` instead.
@@ -398,12 +403,19 @@ def build_artifacts_toolset(
         server-side (Tailwind + shadcn template; imports only from `react`,
         `react-dom`, `lucide-react`, the shadcn dependencies and relative
         files under `src/` - no `package.json`, no URLs) and serves the built
-        document in the same sandbox, with the same bindings and actions. A
-        build failure returns structured errors (file, line, message) and
-        publishes nothing; fix and publish again. Where the deployment has
-        not enabled the builder, the publish is refused and an HTML page is
-        the fallback. Preview a React app before calling it done: it is drawn
-        desktop and phone, light and dark.
+        document in the same sandbox, with the same bindings and actions. This
+        is the default path for new artifacts. Style with Tailwind utilities
+        and the template's components (shadcn patterns plus the vendored Arc UI
+        free MIT components); custom CSS - an extra stylesheet, your own
+        selectors in `src/index.css`, a `<style>` block, look-setting inline
+        style - is refused at publish, as are off-allowlist imports. The one
+        exception is a brand the person supplied, declared with
+        `"brand": true` in `artifact.json`. No helper text: labels, values and
+        state carry the interface. A build failure returns structured errors
+        (file, line, message) and publishes nothing; fix and publish again.
+        Where the deployment has not enabled the builder, the publish is
+        refused and an HTML page is the fallback. Preview a React app before
+        calling it done: it is drawn desktop and phone, light and dark.
 
         Pass exactly one of `path`, `content`, `project` or `edits`.
 

@@ -900,7 +900,13 @@ submits a multi-file TSX project against the pinned template, the
 platform builds it server-side, and a build failure publishes nothing.
 Bindings, actions, grants, public links and export behave as they do for
 an HTML version; preview draws a React app desktop and phone, light and
-dark.
+dark. New artifacts default to the React path where the builder is
+enabled: the agent builds from the `artifact-pages` skill's template
+(Tailwind and shadcn-pattern components, plus vendored Arc UI free MIT
+components), and publish refuses off-allowlist imports and custom CSS
+unless a supplied brand is declared in the project manifest. The HTML
+templates are deprecated for new work; existing HTML versions render,
+share and export exactly as before.
 
 !!! warning "The page has no network"
 

@@ -8,33 +8,32 @@ category: design
 
 An App has a job beyond the current message: compare options, review evidence, explore a dataset, prepare a decision or track work. Identify its audience, primary action and source of truth. Reuse the relevant existing App when updating the same deliverable; preserve the user's content and edits.
 
-Choose a composition for the actual material. An evidence brief can lead with a clear argument and annotated sources; a decision tool can place controls beside consequences; a workbench can give a selected record a detail view. Use a dashboard when simultaneous monitoring is the job. Keep supplied branding consistent. Build with the kit's classes (`ao-stack`, `ao-row`, `ao-grid-*`, `ao-card`) and its tokens instead of writing CSS; inline `style` is for run-time values such as a bar width. Make a few deliberate decisions about emphasis rather than adding decorative cards to every paragraph, and write a `<style>` of your own only for a supplied brand or design.
+## React is the default path
 
-Give the reader a useful initial state. Every visible control must work and show what changed. Include loading, empty, error and success states where the data or action needs them. Filter and reset should be reversible; labels, keyboard focus and mobile layout should make the main action discoverable. A form that cannot submit to a supported action must explain its local-only behavior.
+Publish a React artifact app: `publish_artifact` with a `project` file map built from `templates/react-app/` (`src/App.tsx` default-exporting the app, `src/index.css`, components under `src/components/ui/`, `artifact.json` naming `react-shadcn@1`). The platform builds it server-side (Tailwind + shadcn template) and serves the built document in the same sandbox under the same link, with the same bindings and actions. A build or validation failure returns structured errors and publishes nothing: fix and republish. Only when the deployment has not enabled the builder - the publish is refused as builder-disabled - fall back to an HTML page on the kit; the HTML templates below are deprecated for new work and kept so existing pages keep rendering.
 
-Current tool contracts are the runtime authority. The active publishing tool defines the supported file/input format, local libraries, data bindings and actions. Use its admitted paths and helpers; do not assume a CDN, external fetch, React build system or persistent browser storage. For live data, handle unavailable and truncated responses explicitly. Treat record text as text, not executable markup. Sharing must expose only the intended data to the intended audience.
+Imports only from `react`, `react-dom`, `lucide-react`, the template's shadcn dependencies (`class-variance-authority`, `clsx`, `tailwind-merge`, `@radix-ui/*`) and relative files under `src/`. No `package.json`, no URLs, no fetch: data arrives through the bindings bridge. Anything else is rejected at publish with the allowed list.
 
-Use sources, units, dates and uncertainty where they affect a decision. Label example data and computed assumptions. A chart needs an appropriate scale and a readable alternative; totals must reconcile with the selected subset. An exported report should remain useful without a hover tooltip.
+## The standard, enforced at publish
 
-For a requested PDF, publish the final HTML and use `export_artifact` when available. It uses the configured isolated renderer and saves a real PDF in the workspace; inspect its actual pages. Browser presentations need a print layout that includes every slide. Do not substitute a renamed HTML file for an export.
+- Layout and look come from Tailwind utilities and components. No custom CSS: no extra stylesheet, no selector of your own in `src/index.css` (theme tokens only), no `<style>` block, no inline `style` that sets the look. Inline style is for run-time values only: a bar width, a position, a transform, an animation delay.
+- The one exception is a brand or design the person supplied: declare `"brand": true` in `artifact.json` and keep the custom CSS scoped to that brand. Genre is not an exception - a lesson, game or story uses the same components with a deliberate composition.
+- Compose from the template first: shadcn-pattern `button`, `card`, `badge`, `input`, `table`, `alert`, `tabs`, plus the vendored Arc UI free MIT components under `src/components/ui/arc/` (`ArcButton`, `ArcBadge`, `ArcSkeleton`). Add a component as source under `src/components/ui/` rather than styling at call sites. `references/react-components.md` is the catalogue and the pattern rules.
+- No helper text. Labels, values and state carry the interface; do not add taglines, explanations of the controls, or paragraphs describing what the reader can see. Structure over explanation: if a control needs a sentence, rename it or regroup it.
+- Every visible control works and shows what changed. Loading, empty, error and success states where the data or action needs them; filter and reset reversible; keyboard focus visible; the main action discoverable on a phone. A form that cannot submit to a supported action states its local-only behaviour in its label or result, not in helper text.
+- Motion is calm and optional: transitions and press feedback only, always behind `motion-safe:` so `prefers-reduced-motion` turns them off.
+- Answer first. The headline states the conclusion or the current state; controls sit beside their consequences; totals reconcile with the visible subset. Sources, units, dates and uncertainty where they affect a decision. Label example data. A chart needs an appropriate scale and a readable alternative.
+
+Current tool contracts are the runtime authority. The active publishing tool defines the supported file/input format, local libraries, data bindings and actions. For live data, handle unavailable and truncated responses explicitly. Treat record text as text, not markup. Sharing exposes only the intended data to the intended audience.
+
+For a requested PDF, publish the final app and use `export_artifact` when available; inspect its actual pages. Do not substitute a renamed file for an export.
 
 Read only the resource needed for this task:
 
-- `references/styles-and-deliverables.md`: school/play/work directions, browser presentations, real PDF deliverables and channel delivery.
-- `templates/slide-deck.html`: five deliberately different compositions with an original illustrated cover, large metric, comparison, sequence and decision; keyboard navigation, palette selection, overview and print layout.
-- `references/ui-components.md`: reusable native controls, accessible interaction states and three visual directions.
-- `templates/component-studio.html`: working buttons, form controls, choice groups and a review dialog in editorial, midnight and classroom styles.
-- `references/app-design-playbook.md`: layout selection, interaction states, typography and purposeful visual detail.
+- `templates/react-app/`: the React template. `src/App.tsx` is the default shape (answer, filter, table); `patterns/report.tsx`, `patterns/decision.tsx` and `patterns/records.tsx` are copy-in starting points for those jobs.
+- `references/react-components.md`: component catalogue, Arc UI registry entries, composition patterns, and the Effect UI behaviour patterns adopted without its framework.
+- `references/app-design-playbook.md`: layout selection and typography. Its kit-class directions apply to the deprecated HTML path.
 - `references/runtime-and-verification.md`: supported execution patterns and a publish/phone/keyboard checklist.
-- `references/design-recipes.md`: existing App helpers, reports, dashboards and bound tables.
-- `templates/editorial-brief.html`: a source-led brief with an evidence filter and a print layout.
-- `templates/decision-workbench.html`: editable criteria, sortable options and an inspectable recommendation.
-- `templates/report.html`: an executive report on kit 4 with a callout answer, a chart, an exact source table and next steps.
-- `templates/analytics-dashboard.html`, `templates/records-list.html`: monitoring and record-work patterns on kit 4, with no custom CSS.
-- `templates/react-app/`: the React artifact project template (Tailwind + shadcn, issue #411).
+- Deprecated HTML path, only when the builder is disabled or updating an existing HTML page: `templates/report.html`, `templates/analytics-dashboard.html`, `templates/records-list.html` (kit 4), and `templates/editorial-brief.html`, `templates/decision-workbench.html`, `templates/component-studio.html`, `templates/slide-deck.html` with `references/design-recipes.md`, `references/ui-components.md` and `references/styles-and-deliverables.md`. Existing HTML artifacts render, share and export unchanged; do not start new work from these templates.
 
-## React project apps
-
-Where the deployment enables the builder, publish a React app instead of a static page: pass `publish_artifact` a `project` file map built from `templates/react-app/` (`src/App.tsx` default-exporting the app, `src/index.css`, components under `src/components/ui/`, `artifact.json` naming `react-shadcn@1`). Imports only from `react`, `react-dom`, `lucide-react`, the template's shadcn dependencies and relative files under `src/`; no `package.json`, no URLs, no fetch - data arrives through the same bindings bridge as an HTML page. The platform builds it server-side and serves the built document in the same sandbox under the same link; a build failure returns structured errors and publishes nothing, so fix and republish. If the builder is not enabled on the deployment, the publish is refused - fall back to an HTML page. After publishing, `preview_artifact` draws a React app desktop and phone, light and dark; inspect all four before calling it done. `read_artifact` returns the project JSON, so edits round-trip.
-
-Render the actual published App, exercise its primary interaction and inspect phone and desktop layouts before calling it verified. Check both success and refusal/error states for real bindings or actions. Deliver the real link and explain what can be tried; report any unverified part precisely. Use the image-generation capability for a raster asset when it helps the subject, and a diagram/vector for precise relationships; preserve the exact values and labels as code-native text.
+After publishing, `preview_artifact` draws a React app desktop and phone, light and dark; inspect all four, exercise the primary interaction, and check success and refusal states for real bindings or actions before calling it verified. `read_artifact` returns the project JSON, so edits round-trip. Deliver the real link and explain what can be tried; report any unverified part precisely.

@@ -54,7 +54,11 @@ Two things are versioned separately from this file and worth knowing about:
   and nothing publishes on failure; preview draws desktop and phone in
   light and dark. Off by default (`ARTIFACT_REACT_BUILDER_ENABLED`, see
   `docker-compose.artifact-builder.yml`); existing HTML and Markdown
-  artifacts render, share and export unchanged.
+  artifacts render, share and export unchanged. The `artifact-pages` skill now
+  teaches React apps as the default path, with shadcn-pattern components
+  and vendored Arc UI free MIT components in the template; publish refuses
+  custom CSS in the React path unless a supplied brand is declared, and
+  the HTML templates are deprecated for new work.
 
 - **Pause an agent without archiving it.** An operator who may edit an agent can
   pause it from the agent's page, with a reason: new runs and triggers are

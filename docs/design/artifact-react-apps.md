@@ -1,6 +1,6 @@
 # Artifact React apps (issue #411)
 
-Status: slice 3 — publish path and preview. Builder still off by default.
+Status: slice 4 — skill/templates rewrite and Arc UI registry. Builder still off by default.
 Lead direction (2026-12-12): artifacts like Claude artifacts. The agent
 writes a React app (TSX, multi-file project); the platform builds it and
 serves it sandboxed. Not a single static HTML file.
@@ -158,8 +158,20 @@ Reuse the current isolation, which is already strong
    `docs/configuration.md` - in particular that builder subprocesses run
    in the API/worker containers, so those containers' egress is the
    builder's network unless the deployment blocks it.
-4. Skill/templates rewrite for React apps; Arc UI MIT registry entries with
-   attribution; guidance voices unified (contract, docstring, skill).
+4. Skill/templates rewrite (this slice): the `artifact-pages` skill teaches
+   React apps as the default path (Tailwind + shadcn baseline, component
+   patterns, no helper text), the template carries shadcn-pattern components
+   plus three vendored Arc UI free MIT components (`ArcButton`, `ArcBadge`,
+   `ArcSkeleton`, adapted from Motion/CSS modules to utilities and
+   `motion-safe:` transitions, attribution in `licenses/components.toml`
+   and `NOTICE`, no Pro components), Effect UI behaviour patterns are
+   documented without its framework, the HTML templates are deprecated for
+   new work (rendering unchanged), and the three guidance voices say one
+   thing: no custom CSS in any genre unless a supplied brand is declared.
+   Enforcement moves with it: the project validator refuses custom CSS in
+   the React path at publish (extra stylesheet, own selectors, `<style>`,
+   look-setting inline style), with the declared-brand exception; the HTML
+   lint stays warn-only so existing pages keep publishing.
 5. Rollout: default new artifacts to React, old HTML path kept; measure
    build time/cost and design quality against the audit scores.
 

@@ -7,6 +7,7 @@ the template's, pinned and preinstalled, so a project brings source only -
 no `package.json`, no URLs, no imports outside the template allowlist.
 """
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -37,6 +38,26 @@ ALLOWED_IMPORT_PREFIXES = ("@radix-ui/",)
 _ENTRY = "src/App.tsx"
 _MANIFEST = "artifact.json"
 _PATH = re.compile(r"^src/[A-Za-z0-9][A-Za-z0-9/_.-]*\.(?:ts|tsx|css)$")
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+_STYLE_TAG = re.compile(r"<style[\s>]")
+_STYLE_PROP = re.compile(r"style=\{\{([^}]*)\}\}")
+_STYLE_KEY = re.compile(r"(?:^|,)\s*(?:'([^']+)'|\"([^\"]+)\"|([A-Za-z_$][\w$]*))\s*:")
+_RUNTIME_STYLE_KEYS = frozenset(
+    {"width", "height", "left", "top", "right", "bottom", "transform", "opacity", "animationDelay"}
+)
+"""Inline style keys for values computed at run time; look belongs to utilities."""
+
+_ALLOWED_CSS_BLOCKS = frozenset(
+    {
+        ":root",
+        "@media (prefers-color-scheme: dark)",
+        "@theme inline",
+        "body",
+        "@media (prefers-reduced-motion: reduce)",
+    }
+)
+"""The template baseline `src/index.css` may contain; anything else is custom CSS."""
+
 _IMPORT = re.compile(
     r"""(?:^|\n)\s*(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]"""
     r"""|import\s*\(\s*['"]([^'"]+)['"]\s*\)"""
@@ -67,16 +88,128 @@ def _import_allowed(specifier: str) -> bool:
     return specifier.startswith(ALLOWED_IMPORT_PREFIXES)
 
 
+def _brand_exception(files: Mapping[str, str]) -> bool:
+    """A supplied brand, declared in the manifest, may bring its own CSS."""
+    try:
+        manifest = json.loads(files.get(_MANIFEST, ""))
+    except (json.JSONDecodeError, TypeError):
+        return False
+    return isinstance(manifest, dict) and manifest.get("brand") is True
+
+
+def _css_problems(path: str, source: str) -> list[ProjectProblem]:
+    """Custom CSS in the React path, refused at publish (slice 4, #411).
+
+    The baseline is the template `src/index.css`: the Tailwind import, theme
+    tokens, body colours and the reduced-motion guard. Layout and look come
+    from Tailwind utilities and components, so a selector of one's own is
+    off-standard unless the manifest declares a supplied brand.
+    """
+    if path != "src/index.css":
+        return [
+            ProjectProblem(
+                "Custom CSS files are not part of the React standard. Style with "
+                "Tailwind utilities and components, keep tokens in `src/index.css`, "
+                'or declare a supplied brand with `"brand": true` in `artifact.json`.',
+                path,
+            )
+        ]
+    problems: list[ProjectProblem] = []
+    text = _CSS_COMMENT.sub("", source)
+    index = 0
+    while index < len(text):
+        while index < len(text) and text[index].isspace():
+            index += 1
+        if index >= len(text):
+            break
+        if text.startswith('@import "tailwindcss";', index):
+            index += len('@import "tailwindcss";')
+            continue
+        brace = text.find("{", index)
+        if brace == -1:
+            problems.append(
+                ProjectProblem("Custom CSS is not part of the React standard.", path)
+            )
+            break
+        selector = " ".join(text[index:brace].split())
+        depth = 0
+        end = brace
+        while end < len(text):
+            if text[end] == "{":
+                depth += 1
+            elif text[end] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            end += 1
+        body = text[brace + 1 : end]
+        if selector not in _ALLOWED_CSS_BLOCKS:
+            problems.append(
+                ProjectProblem(
+                    f"Custom CSS selector `{selector}` is not part of the React "
+                    "standard. Use Tailwind utilities and components, or declare a "
+                    'supplied brand with `"brand": true` in `artifact.json`.',
+                    path,
+                )
+            )
+        elif selector in (":root", "@theme inline") or "prefers-color-scheme" in selector:
+            inner = body
+            if "prefers-color-scheme" in selector:
+                inner = inner.replace(":root", "", 1).strip().strip("{}")
+            for declaration in inner.split(";"):
+                declaration = declaration.strip()
+                if declaration and not declaration.startswith("--"):
+                    problems.append(
+                        ProjectProblem(
+                            "Only theme tokens (`--*`) may be set in `src/index.css`; "
+                            f"`{declaration.split(':')[0].strip()}` is custom CSS.",
+                            path,
+                        )
+                    )
+        index = end + 1
+    return problems
+
+
+def _tsx_style_problems(path: str, source: str) -> list[ProjectProblem]:
+    problems: list[ProjectProblem] = []
+    if _STYLE_TAG.search(source):
+        problems.append(
+            ProjectProblem(
+                "A `<style>` block is custom CSS and is refused in the React path. "
+                "Use Tailwind utilities and components, or declare a supplied brand "
+                'with `"brand": true` in `artifact.json`.',
+                path,
+            )
+        )
+    for match in _STYLE_PROP.finditer(source):
+        for key_match in _STYLE_KEY.finditer(match.group(1)):
+            key = next(group for group in key_match.groups() if group)
+            if key not in _RUNTIME_STYLE_KEYS and not key.startswith("--"):
+                problems.append(
+                    ProjectProblem(
+                        f"Inline style `{key}` sets the look, not a run-time value. "
+                        "Use Tailwind utilities, or declare a supplied brand with "
+                        '`"brand": true` in `artifact.json`.',
+                        path,
+                    )
+                )
+    return problems
+
+
 def validate_project(files: Mapping[str, str]) -> list[ProjectProblem]:
     """Every reason `files` is not a buildable artifact project, or `[]`.
 
     Checked: the entry and manifest exist; paths stay under `src/` with
     source extensions; file count and sizes are bounded; every import is
-    relative or on the template allowlist. Relative imports that escape
+    relative or on the template allowlist; and the React standard holds -
+    no custom CSS (extra stylesheets, own selectors, `<style>`, look-setting
+    inline style) unless the manifest declares a supplied brand. Relative
+    imports that escape
     `src/` are refused by the path rule on their target being absent - the
     builder resolves only inside the project.
     """
     problems: list[ProjectProblem] = []
+    brand = _brand_exception(files)
     if _ENTRY not in files:
         problems.append(
             ProjectProblem(f"Missing `{_ENTRY}`, the entry that default-exports the app.")
@@ -103,7 +236,11 @@ def validate_project(files: Mapping[str, str]) -> list[ProjectProblem]:
             continue
         if size > MAX_FILE_BYTES:
             problems.append(ProjectProblem(f"{size} bytes; at most {MAX_FILE_BYTES} per file.", path))
+        if path.endswith(".css") and not brand:
+            problems.extend(_css_problems(path, source))
         if path.endswith((".ts", ".tsx")):
+            if not brand:
+                problems.extend(_tsx_style_problems(path, source))
             for specifier in _imports(source):
                 if not _import_allowed(specifier):
                     allowed = ", ".join(sorted(ALLOWED_IMPORTS))

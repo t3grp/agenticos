@@ -1,6 +1,8 @@
 # Choose a visual language and a real deliverable
 
-Product-style Apps (reports, dashboards, record lists) use the AgenticOS kit as it comes, with no custom CSS; the directions below apply to a supplied brand or an open creative brief such as a lesson, game or story.
+> Deprecated for new work (issue #411): new artifacts are React apps from `templates/react-app/`; this reference covers the HTML fallback and existing HTML pages, which render unchanged. The custom-CSS rule is the same in every genre: kit classes only, unless the person supplied a brand or design.
+
+Apps use the standard as it comes, with no custom CSS, in every genre; the directions below choose composition and tone within the standard, and custom CSS needs a supplied brand or design.
 
 The audience and task choose the style. Respect a supplied brand. For an open brief, choose a direction deliberately instead of reusing one dashboard in every answer. A playful classroom activity and a board report can be equally polished without looking alike.
 
