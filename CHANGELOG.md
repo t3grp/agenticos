@@ -21,6 +21,11 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **One honest money page.** Finance shows this month's estimated spend
+  against the cap and by provider, links to each provider's own billing
+  console, and says plainly that spend is not the bill. Dead billing fields
+  and money links to a settings page that does not exist are removed.
+
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent
   and page, with model, connection and secret needs declared rather than

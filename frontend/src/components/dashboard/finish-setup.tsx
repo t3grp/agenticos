@@ -74,7 +74,7 @@ export function FinishSetup({ orgId }: { orgId: string }) {
       ? [{ id: "access" as const, href: `${ROUTES.ADMIN_SETTINGS}?section=access`, done: false }]
       : []),
     { id: "mfa", href: ROUTES.ORG_MEMBERS(orgId), done: activeOrg?.require_mfa === true },
-    { id: "budget", href: ROUTES.ORG_SETTINGS(orgId), done: false },
+    { id: "budget", href: ROUTES.ORG_MEMBERS(orgId), done: false },
     ...(appAdmin
       ? [
           {

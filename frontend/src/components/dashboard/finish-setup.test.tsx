@@ -63,6 +63,7 @@ it("lists every default an application administrator may revisit, with where to 
   expect(within(list()).getAllByRole("link")).toHaveLength(6);
   expect(item(/Connect AI/)).toHaveAttribute("href", "/connectors/vault");
   expect(item(/Invite your team/)).toHaveAttribute("href", "/orgs/o1/members");
+  expect(item(/Set the monthly budget/)).toHaveAttribute("href", "/orgs/o1/members");
   expect(item(/Decide who can join/)).toHaveAttribute("href", "/admin/settings?section=access");
   expect(item(/Add your branding/)).toHaveAttribute("href", "/admin/settings?section=identity");
   expect(screen.getByText("0 of 6 done")).toBeVisible();
