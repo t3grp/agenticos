@@ -894,6 +894,14 @@ jobs:
       # the default for both.
       BACKEND_URL: http://localhost:8000
       PUBLIC_WS_URL: ws://localhost:8000
+      # The Gmail and Outlook connection journey (#352) runs against the
+      # synthetic Composio double Playwright starts on loopback, never a
+      # live grant: a placeholder key, synthetic auth configs, and the one
+      # non-Composio origin COMPOSIO_BASE_URL accepts. No catalog key, so
+      # the catalog is the reviewed starter apps the journey asserts on.
+      COMPOSIO_API_KEY: e2e-synthetic-placeholder
+      COMPOSIO_AUTH_CONFIGS: '{"gmail":"ac_e2e_gmail","outlook":"ac_e2e_outlook"}'
+      COMPOSIO_BASE_URL: http://127.0.0.1:4011/api/v3.1
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

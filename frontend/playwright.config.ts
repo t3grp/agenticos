@@ -28,6 +28,7 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const FRONTEND_PORT = Number(process.env.E2E_PORT ?? 3000);
 const STUB_MODEL_PORT = Number(process.env.E2E_STUB_MODEL_PORT ?? 4010);
+const STUB_COMPOSIO_PORT = Number(process.env.E2E_STUB_COMPOSIO_PORT ?? 4011);
 const BASE_URL = `http://localhost:${FRONTEND_PORT}`;
 
 /**
@@ -235,6 +236,22 @@ export default defineConfig({
       // pair of silent `element(s) not found` failures in journey and
       // delegation.
       env: { E2E_STUB_MODEL_PORT: String(STUB_MODEL_PORT) },
+      reuseExistingServer: false,
+      timeout: 30 * 1000,
+    },
+    {
+      /*
+       * A synthetic Composio double, so the Gmail and Outlook connection
+       * journey (#352) runs against invented accounts instead of live
+       * grants. See `e2e/stub-composio-server.ts`. The backend reaches it
+       * over loopback through `COMPOSIO_BASE_URL` — CI sets that, with a
+       * placeholder key and synthetic auth configs, in the e2e job; a local
+       * backend without them leaves the spec skipped. Never reused, for the
+       * same reason as the stub model: its accounts are this run's state.
+       */
+      command: "bun run e2e/stub-composio-server.ts",
+      url: `http://127.0.0.1:${STUB_COMPOSIO_PORT}/health`,
+      env: { E2E_STUB_COMPOSIO_PORT: String(STUB_COMPOSIO_PORT) },
       reuseExistingServer: false,
       timeout: 30 * 1000,
     },
