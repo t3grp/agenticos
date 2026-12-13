@@ -1,5 +1,5 @@
 ---
-source_sha: "20e153fd4dba"
+source_sha: "45346fb7736d"
 ---
 
 # Integrierte Integrationen { #built-in-integrations }
@@ -150,3 +150,25 @@ Der Odoo-Cursor behält außerdem einen deduplizierten Snapshot seiner Zeitstemp
 ## Exchange Online { #exchange-online }
 
 Outlook mail und Outlook Calendar verbinden Microsoft Exchange Online über Microsoft Graph. Nutze den Microsoft-Assistenten mit delegiertem OAuth oder ein Entra-Anwendungskonto mit Administratorzustimmung und Zielpostfach. Ein separates IMAP-Passwort oder eine Work-IQ-Lizenz ist nicht erforderlich. Dieser Weg unterstützt Exchange Online, nicht lokales Exchange oder EWS.
+
+### Nur lesendes Postfach-Polling für Workflows
+
+Die Workflow-Schritte `graph_mailbox.poll`, `graph_mailbox.read_message` und
+`graph_mailbox.fetch_attachment` holen Mail aus einem gemeinsamen Postfach,
+ohne es je zu ändern. Sie sind deaktiviert ausgeliefert; setze
+`WORKFLOW_GRAPH_MAILBOX_ENABLED` erst nach Prüfung der folgenden Einrichtung.
+
+1. Registriere in Microsoft Entra eine App für dieses Postfach. Füge nur die
+   Microsoft-Graph-**Anwendungsberechtigung** `Mail.Read` hinzu und erteile
+   Administratorzustimmung. Füge weder `Mail.ReadWrite` noch `Mail.Send` hinzu.
+2. Beschränke die App mit einer Exchange-Anwendungszugriffsrichtlinie
+   (`New-ApplicationAccessPolicy`) auf dieses eine Postfach, sodass die
+   tenantweite Berechtigung kein anderes Postfach erreicht.
+3. Erstelle ein Client-Secret, speichere es im Organisations-Vault als
+   `entra_app`-Secret und verbinde ein Microsoft-Anwendungskonto der
+   Organisation für Outlook mail mit dem Postfach als Subject und
+   deaktiviertem Schreibzugriff. Zertifikat-Anmeldeinformationen werden noch
+   nicht unterstützt.
+4. Frage im Workflow per Schedule-Trigger ab, registriere jede Nachricht über
+   ihren `dedupe_key` und speichere erst dann `next_cursor`. Hole Anhänge in
+   den Run und scanne sie, bevor ein Parser sie liest.

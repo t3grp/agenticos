@@ -146,3 +146,24 @@ The Odoo cursor also retains a deduplicated snapshot of its timestamp boundary, 
 ## Exchange Online
 
 Outlook mail and Outlook Calendar connect to Microsoft Exchange Online through Microsoft Graph. Use the Microsoft wizard with delegated OAuth, or an Entra application account with admin-consented application permissions and the target mailbox. No separate IMAP password or Work IQ licence is needed. This path targets Exchange Online; it does not add on-premises Exchange or EWS support.
+
+### Read-only mailbox polling for workflows
+
+Workflow steps `graph_mailbox.poll`, `graph_mailbox.read_message` and
+`graph_mailbox.fetch_attachment` pull mail from one shared mailbox without
+ever modifying it. They ship disabled; set `WORKFLOW_GRAPH_MAILBOX_ENABLED`
+only after the setup below is reviewed.
+
+1. In Microsoft Entra, register an app for this mailbox. Add the Microsoft
+   Graph **application** permission `Mail.Read` only, and grant administrator
+   consent. Do not add `Mail.ReadWrite` or `Mail.Send`.
+2. Restrict the app to the one mailbox with an Exchange application access
+   policy (`New-ApplicationAccessPolicy`), so the tenant-wide permission
+   reaches no other mailbox.
+3. Create a client secret, store it in the organization vault as an
+   `entra_app` secret, and connect an organization Microsoft application
+   account for Outlook mail with the mailbox as its subject and write access
+   off. Certificate credentials are not supported yet.
+4. In the workflow, poll on a schedule trigger, register each message by its
+   `dedupe_key`, and only then persist `next_cursor`. Fetch attachments into
+   the run and scan them before any parser reads them.

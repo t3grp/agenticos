@@ -1351,6 +1351,10 @@ class Settings(BaseSettings):
     WORKFLOW_ASSET_INPUT_ENABLED: bool = False
     WORKFLOW_IMAGE_GENERATION_ENABLED: bool = False
     WORKFLOW_VIDEO_GENERATION_ENABLED: bool = False
+    # Read-only Graph mailbox nodes (#469): off until a deployment has an
+    # Entra application account with Mail.Read and a mailbox access policy
+    # reviewed; the nodes refuse execution while this is off.
+    WORKFLOW_GRAPH_MAILBOX_ENABLED: bool = False
     # React artifact builder (#411 slice 2): builds an agent-submitted TSX
     # project with Bun + Tailwind against pinned template dependencies.
     # Off until the deployment runs the builder network-less with the

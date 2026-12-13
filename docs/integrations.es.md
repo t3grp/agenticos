@@ -1,5 +1,5 @@
 ---
-source_sha: "20e153fd4dba"
+source_sha: "45346fb7736d"
 ---
 
 # Integraciones incorporadas { #built-in-integrations }
@@ -152,3 +152,24 @@ El cursor Odoo también conserva una instantánea deduplicada de su límite temp
 ## Exchange Online { #exchange-online }
 
 Outlook mail y Outlook Calendar conectan Microsoft Exchange Online mediante Microsoft Graph. Use el asistente Microsoft con OAuth delegado o una cuenta de aplicación Entra con permisos aprobados por el administrador y el buzón objetivo. No necesita contraseña IMAP separada ni licencia Work IQ. Esta vía cubre Exchange Online; no añade Exchange local ni EWS.
+
+### Consulta de buzón de solo lectura para flujos
+
+Los pasos `graph_mailbox.poll`, `graph_mailbox.read_message` y
+`graph_mailbox.fetch_attachment` extraen correo de un buzón compartido sin
+modificarlo nunca. Se entregan desactivados; active
+`WORKFLOW_GRAPH_MAILBOX_ENABLED` solo tras revisar la configuración siguiente.
+
+1. En Microsoft Entra, registre una app para este buzón. Añada solo el
+   **permiso de aplicación** de Microsoft Graph `Mail.Read` y conceda el
+   consentimiento del administrador. No añada `Mail.ReadWrite` ni `Mail.Send`.
+2. Restrinja la app a este único buzón con una política de acceso de
+   aplicación de Exchange (`New-ApplicationAccessPolicy`), para que el
+   permiso de todo el tenant no alcance ningún otro buzón.
+3. Cree un secreto de cliente, guárdelo en el vault de la organización como
+   secreto `entra_app` y conecte una cuenta de aplicación Microsoft de la
+   organización para Outlook mail con el buzón como sujeto y escritura
+   desactivada. Las credenciales con certificado aún no se admiten.
+4. En el flujo, consulte con un disparador programado, registre cada mensaje
+   por su `dedupe_key` y solo entonces persista `next_cursor`. Traiga los
+   adjuntos al run y escanéelos antes de que los lea un parser.

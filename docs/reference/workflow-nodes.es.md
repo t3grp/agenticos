@@ -1,5 +1,5 @@
 ---
-source_sha: "e4db0c6a5543"
+source_sha: "b1ed20a9c4d9"
 ---
 
 # Nodos de workflow { #workflow-nodes }
@@ -1067,6 +1067,46 @@ vuelve a enviar.
 ::: app.workflows.nodes.email_send._handler.EmailSendInput
 
 ::: app.workflows.nodes.email_send._handler.EmailSendOutput
+
+## graph_mailbox.poll, graph_mailbox.read_message y graph_mailbox.fetch_attachment { #graph-mailbox }
+
+Estos pasos consultan un buzón de aplicación Microsoft de la organización
+mediante Microsoft Graph, solo en lectura. La cuenta es una cuenta de
+aplicación Entra con el permiso de aplicación `Mail.Read`, consentimiento
+del administrador y un buzón objetivo; su secreto permanece en el vault.
+Ningún paso puede marcar correo como leído, moverlo, eliminarlo, responder
+o enviar, y una cuenta delegada, personal o de otra organización se
+rechaza. El ritmo lo marca el disparador programado del flujo.
+
+`graph_mailbox.poll` lee mensajes nuevos en la carpeta configurada desde un
+cursor delta. Persista `next_cursor` solo después de registrar los mensajes
+devueltos, por ejemplo con upsert por `dedupe_key`: una consulta fallida no
+devuelve cursor, así la posición guardada nunca avanza más allá de correo
+sin registrar, y un reintento entrega el mismo lote. Sin cursor y sin hora
+de activación, la primera consulta solo crea una línea base y no devuelve
+nada de la carpeta; sin cursor pero con hora de activación, reproduce desde
+ese momento. La carpeta, la hora de activación y los filtros de remitente y
+asunto limitan cada lectura en el servidor.
+
+`graph_mailbox.read_message` lee los metadatos, el cuerpo de texto y la
+lista de adjuntos de un mensaje. `graph_mailbox.fetch_attachment` guarda los
+bytes exactos de un adjunto de archivo como archivo del run para un escaneo
+o parser posterior; un adjunto que supera `max_bytes` falla explícitamente
+y no guarda nada. `WORKFLOW_GRAPH_MAILBOX_ENABLED` es false por defecto; un
+despliegue desactivado oculta estos pasos de la paleta y rechaza la
+ejecución. La configuración, incluido el registro de la app Entra y la
+política de acceso al buzón, está en
+[Integraciones integradas](../integrations.md#exchange-online).
+
+::: app.workflows.nodes.graph_mailbox._handler.GraphMailboxConfig
+
+::: app.workflows.nodes.graph_mailbox._handler.PollInput
+
+::: app.workflows.nodes.graph_mailbox._handler.PollOutput
+
+::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentInput
+
+::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentOutput
 
 ## human.approval { #human-approval }
 
