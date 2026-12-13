@@ -21,6 +21,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Malware scan workflow node.** `file.malware_scan` scans a run file with
+  an operator-configured self-hosted ClamAV daemon and routes only an
+  explicit clean verdict onward; infected or unscannable files go to a
+  quarantine port with a distinct reason. Disabled by default
+  (`WORKFLOW_MALWARE_SCAN_ENABLED`, `WORKFLOW_CLAMD_HOST`,
+  `WORKFLOW_CLAMD_PORT`).
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent
   and page, with model, connection and secret needs declared rather than
