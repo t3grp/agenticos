@@ -114,6 +114,52 @@ curl --fail-with-body --config auth.conf --json @account.json \
 
 For Odoo, change the final path to `/odoo`; the template keeps write access off. For an organization account, use `/api/v1/connected-accounts/imap` or `/odoo` instead; the caller needs `mcp:manage`. Success returns the connection ID, not its credentials. Reconnect in place by adding `connection_id` to the payload. A refused hostname or invalid credential must be repaired before the account is usable. Templates and local tests do not establish a live connection.
 
+### Business Central (unposted drafts only)
+
+Business Central is an organization account pinned to one tenant, environment
+and company; there is no personal variant and run input cannot override the
+scope. Setup is an operator task, in this order:
+
+1. In Microsoft Entra, register an application in the Business Central tenant
+   and create a client secret. Grant the Dynamics 365 Business Central
+   application permission (`API.ReadWrite.All` is the permission Business
+   Central exposes for app-only API access; the effective rights are then
+   narrowed inside Business Central).
+2. In Business Central, open **Microsoft Entra Applications**, add the app's
+   client ID, and assign the narrowest permission set that can read vendors,
+   accounts, dimensions and tax groups and create unposted purchase invoices
+   with lines, dimension set lines and document attachments. Do not grant
+   posting, approval or vendor-maintenance rights to this application.
+3. Note the tenant ID, environment name and company ID (the company GUID from
+   the standard API `companies` endpoint).
+4. Connect through the API with the
+   [payload template](assets/setup/business-central-account.example.json),
+   copied outside the repository and restricted to the operator:
+
+```bash
+curl --fail-with-body --config auth.conf --json @account.json \
+  https://agenticos.example.com/api/v1/connected-accounts/business-central
+```
+
+The caller needs `mcp:manage`. The template keeps `write` off: reads work,
+draft creation is refused until an operator reconnects with `write: true`.
+That opt-in, plus human approval before the create step in a workflow (or the
+approval prompt on the agent tool), gates every draft.
+
+The connector surface is deliberately small: read reference data with
+allowlisted fields, find a draft by external key, read a draft, and create or
+resume one **unposted** purchase-invoice draft. No post, approve, delete or
+vendor-write operation exists. Creation is idempotent on a deterministic
+external key (max 35 characters, stored as `vendorInvoiceNumber` because the
+standard API has no external-document field): a retry finds the existing
+draft and appends only missing lines, dimensions or attachment, then reads
+the draft back and compares it before reporting success. Persist the returned
+`state` in the workflow's tables between attempts; a mismatch, duplicate or
+non-Draft document returns an exception state for review instead of retrying
+silently. `dry_run: true` renders the exact calls and performs no request.
+Live-tenant behaviour (permission sets, tax and dimension validation) must be
+proven in a sandbox company before drafting is enabled anywhere real.
+
 ### Configure polled routines from the terminal
 
 For an already connected account, `integration-trigger-setup --list` lists the native polling presets from the platform catalog without network access. `--accounts` reads accessible account IDs, ownership and reconnect/polling status from your own instance; it does not contact Google, Microsoft or another provider. Use your personal AgenticOS access token, entered at the hidden prompt or read with `--access-token-file`. The account listing requires `agents:view`; creation checks access to the selected agent and account through the existing API.

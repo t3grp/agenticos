@@ -895,6 +895,7 @@ def _load_builtin_modules() -> None:
         background_tools,
         browser_use,
         burst,
+        business_central,
         channel_actions,
         channel_tools,
         charts,

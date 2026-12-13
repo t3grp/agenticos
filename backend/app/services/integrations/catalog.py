@@ -7,7 +7,7 @@ an HTTP method; this prevents turning an authenticated account into a proxy.
 from dataclasses import dataclass
 from typing import Literal
 
-type Provider = Literal["google", "microsoft", "slack", "imap", "odoo"]
+type Provider = Literal["google", "microsoft", "slack", "imap", "odoo", "business_central"]
 
 
 @dataclass(frozen=True)
@@ -960,3 +960,80 @@ for _product_id, _models in ODOO_MODELS.items():
     PRODUCTS[_product_id] = Product(
         _product_id, ODOO_NAMES[_product_id], "odoo", tuple(_operations)
     )
+
+
+# Business Central: unposted purchase-invoice drafts only. There is deliberately
+# no post, approve, delete or vendor-write operation in this catalog, and the
+# tenant/environment/company scope lives on the sealed credential, never in
+# run input. See business_central.py for the resumable creation state machine.
+PRODUCTS["business_central"] = Product(
+    "business_central",
+    "Business Central",
+    "business_central",
+    (
+        Operation(
+            "list_vendors",
+            "List vendors with body (fields, top); fields are allowlisted. Read-only: vendors are never created or modified.",
+            "GET",
+            "businesscentral://vendors",
+            ("business_central:read",),
+        ),
+        Operation(
+            "list_accounts",
+            "List G/L accounts with body (fields, top); fields are allowlisted.",
+            "GET",
+            "businesscentral://accounts",
+            ("business_central:read",),
+        ),
+        Operation(
+            "list_dimensions",
+            "List dimensions with body (fields, top); fields are allowlisted.",
+            "GET",
+            "businesscentral://dimensions",
+            ("business_central:read",),
+        ),
+        Operation(
+            "list_dimension_values",
+            "List dimension values with body (fields, top); fields are allowlisted.",
+            "GET",
+            "businesscentral://dimensionValues",
+            ("business_central:read",),
+        ),
+        Operation(
+            "list_tax_groups",
+            "List tax groups with body (fields, top); fields are allowlisted.",
+            "GET",
+            "businesscentral://taxGroups",
+            ("business_central:read",),
+        ),
+        Operation(
+            "list_currencies",
+            "List currencies with body (fields, top); fields are allowlisted.",
+            "GET",
+            "businesscentral://currencies",
+            ("business_central:read",),
+        ),
+        Operation(
+            "find_draft",
+            "Find purchase-invoice drafts by body (vendor_id, external_key). The external key is the deterministic source-document key stored as vendorInvoiceNumber.",
+            "GET",
+            "businesscentral://purchaseInvoices/find",
+            ("business_central:read",),
+        ),
+        Operation(
+            "read_draft",
+            "Read one purchase-invoice draft with lines, dimensions and attachments by body (draft_id).",
+            "GET",
+            "businesscentral://purchaseInvoices/read",
+            ("business_central:read",),
+        ),
+        Operation(
+            "create_draft",
+            "Create or resume exactly one unposted purchase-invoice draft. Body: external_key (deterministic, max 35 chars), vendor_id, invoice_date, optional posting_date/due_date/currency_code, lines, dimensions, attachment (file_name, content_base64), dry_run, and the state returned by a previous attempt. Human approval must precede this step; drafting must be enabled on the connection. Dry-run renders the calls and mutates nothing. The draft is read back and compared before success; it is never posted, approved or deleted.",
+            "POST",
+            "businesscentral://purchaseInvoices/create-draft",
+            ("business_central:write",),
+            side_effecting=True,
+        ),
+    ),
+)

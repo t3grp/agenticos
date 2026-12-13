@@ -1,0 +1,11 @@
+{
+  "label": "Business Central Sandbox",
+  "write": false,
+  "credential": {
+    "tenant_id": "00000000-0000-0000-0000-000000000000",
+    "environment": "Sandbox",
+    "company_id": "00000000-0000-0000-0000-000000000000",
+    "client_id": "00000000-0000-0000-0000-000000000000",
+    "client_secret": "REPLACE_WITH_CLIENT_SECRET"
+  }
+}

@@ -19,6 +19,7 @@ from app.schemas.connected_account import (
     ConnectedAccountStart,
     ConnectedAccountToken,
     ConnectedApplicationAccount,
+    ConnectedBusinessCentralAccount,
     ConnectedImapAccount,
     ConnectedOdooAccount,
 )
@@ -159,5 +160,25 @@ async def connect_odoo_account(
         label=data.label,
         write=data.write,
         for_organization=True,
+    )
+    return ConnectedAccountRead.from_model(row)
+
+
+@router.post(
+    "/business-central",
+    response_model=ConnectedAccountRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require(Perm.MCP_MANAGE))],
+)
+async def connect_business_central_account(
+    data: ConnectedBusinessCentralAccount, service: McpConnectionSvc, ctx: Auth
+) -> Any:
+    """Pin one Business Central company to this organization; drafting is opt-in."""
+    row = await service.connect_business_central_account(
+        ctx,
+        credential=data.credential,
+        connection_id=data.connection_id,
+        label=data.label,
+        write=data.write,
     )
     return ConnectedAccountRead.from_model(row)

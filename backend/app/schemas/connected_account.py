@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import Field, SecretStr
 
+from app.core.business_central_credential import BusinessCentralCredential
 from app.core.mail_credential import ImapCredential
 from app.core.odoo_credential import OdooCredential
 from app.db.models.mcp_connection import McpConnection
@@ -20,7 +21,7 @@ class ConnectedAccountRead(BaseSchema):
     """One connected account, as its owner and an agent's editor see it."""
 
     id: UUID
-    provider: Literal["google", "microsoft", "slack", "imap", "odoo"]
+    provider: Literal["google", "microsoft", "slack", "imap", "odoo", "business_central"]
     email: str
     name: str = ""
     label: str | None = None
@@ -54,6 +55,8 @@ class ConnectedAccountRead(BaseSchema):
             if account.catalog_key == "slack"
             else "imap"
             if account.catalog_key == "imap"
+            else "business_central"
+            if account.catalog_key == "business_central"
             else "odoo"
             if account.catalog_key == "odoo"
             else "google",
@@ -127,5 +130,21 @@ class ConnectedOdooAccount(BaseSchema):
         description="Reconnect this owned account in place, preserving its ID and authentication method.",
     )
     credential: OdooCredential
+    label: str = Field(default="", max_length=64)
+    write: bool = False
+
+
+class ConnectedBusinessCentralAccount(BaseSchema):
+    """Organization-only: tenant, environment and company are pinned on the credential.
+
+    ``write`` enables unposted-draft creation and is off by default; read
+    operations work without it.
+    """
+
+    connection_id: UUID | None = Field(
+        default=None,
+        description="Reconnect this organization account in place, preserving its ID.",
+    )
+    credential: BusinessCentralCredential
     label: str = Field(default="", max_length=64)
     write: bool = False
