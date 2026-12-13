@@ -1120,9 +1120,11 @@ Lesezugriff serverseitig.
 einer Nachricht. `graph_mailbox.fetch_attachment` speichert die exakten Bytes
 eines Dateianhangs als Run-Datei für einen nachgelagerten Scan oder Parser;
 ein Anhang über `max_bytes` schlägt ausdrücklich fehl und speichert nichts.
-`WORKFLOW_GRAPH_MAILBOX_ENABLED` ist standardmäßig false; eine deaktivierte
-Bereitstellung blendet diese Schritte aus der Palette aus und lehnt die
-Ausführung ab. Die Einrichtung einschließlich Entra-App-Registrierung und
+Diese Schritte sind aus, bis ein Owner oder Admin **Microsoft mailbox
+polling** in den Organisationseinstellungen einschaltet; eine Organisation
+ohne Opt-in sieht sie nicht in der Palette, und Veröffentlichung und
+Ausführung werden abgelehnt. Die Einrichtung einschließlich
+Entra-App-Registrierung und
 Postfachzugriffsrichtlinie steht in
 [Integrierte Integrationen](../integrations.md#exchange-online).
 

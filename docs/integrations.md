@@ -151,8 +151,11 @@ Outlook mail and Outlook Calendar connect to Microsoft Exchange Online through M
 
 Workflow steps `graph_mailbox.poll`, `graph_mailbox.read_message` and
 `graph_mailbox.fetch_attachment` pull mail from one shared mailbox without
-ever modifying it. They ship disabled; set `WORKFLOW_GRAPH_MAILBOX_ENABLED`
-only after the setup below is reviewed.
+ever modifying it. They are off for every organization until an Owner or
+Admin turns on **Microsoft mailbox polling** in organization settings, after
+the setup below is reviewed. That switch is the organization's own parameter:
+turning it on changes nothing for any other organization, and turning it off
+refuses publish and execution at once.
 
 1. In Microsoft Entra, register an app for this mailbox. Add the Microsoft
    Graph **application** permission `Mail.Read` only, and grant administrator

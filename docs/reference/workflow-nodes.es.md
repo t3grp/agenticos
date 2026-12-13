@@ -1092,9 +1092,10 @@ asunto limitan cada lectura en el servidor.
 lista de adjuntos de un mensaje. `graph_mailbox.fetch_attachment` guarda los
 bytes exactos de un adjunto de archivo como archivo del run para un escaneo
 o parser posterior; un adjunto que supera `max_bytes` falla explícitamente
-y no guarda nada. `WORKFLOW_GRAPH_MAILBOX_ENABLED` es false por defecto; un
-despliegue desactivado oculta estos pasos de la paleta y rechaza la
-ejecución. La configuración, incluido el registro de la app Entra y la
+y no guarda nada. Estos pasos están desactivados hasta que un Owner o Admin
+active **Microsoft mailbox polling** en los ajustes de la organización; una
+organización sin opt-in no los ve en la paleta y la publicación y la
+ejecución se rechazan. La configuración, incluido el registro de la app Entra y la
 política de acceso al buzón, está en
 [Integraciones integradas](../integrations.md#exchange-online).
 

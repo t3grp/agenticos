@@ -33,8 +33,9 @@ account of another organization, and a broader role without `Mail.Read` are
 refused. The folder, activation time and sender/subject filters in the node
 config bound every read server-side. An attachment over `max_bytes` fails
 explicitly and stores nothing; bytes are handed to downstream steps (for
-example a malware scan) before any parser consumes them. The nodes ship
-disabled behind `WORKFLOW_GRAPH_MAILBOX_ENABLED`.
+example a malware scan) before any parser consumes them. The nodes are off
+until the organization opts in (`graph_mailbox_enabled` in organization
+settings, default off); there is no deployment flag.
 
 ## Retries
 

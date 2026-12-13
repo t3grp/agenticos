@@ -10,6 +10,11 @@ No node here can modify the mailbox - the service allowlists three reads.
 The poll cursor is the workflow's to persist, after it has registered the
 messages the poll returned. A failed poll returns no cursor, so the stored
 position never advances past unregistered mail.
+
+Enablement is the organization's own parameter (`graph_mailbox_enabled`, off
+by default, switched in organization settings), not a deployment flag: an
+organization that has not opted in gets no palette entries, no publish and no
+execution, and opting in changes nothing for any other organization.
 """
 
 from datetime import datetime
@@ -18,11 +23,11 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.exceptions import AppException, AuthorizationError
 from app.core.permissions import AuthContext
 from app.db.models.mcp_connection import McpConnection
 from app.db.session import get_worker_db_context
+from app.repositories import organization as organization_repo
 from app.services.integrations import PRODUCTS, AccountSelection, IntegrationService
 from app.services.integrations import graph_mailbox as mailbox_service
 from app.services.integrations.graph_mailbox import (
@@ -148,15 +153,25 @@ class FetchAttachmentOutput(BaseModel):
     byte_size: int
 
 
-def available() -> bool:
-    return settings.WORKFLOW_GRAPH_MAILBOX_ENABLED
+DISABLED_MESSAGE = (
+    "Microsoft Graph mailbox polling is off for this organization; "
+    "an Owner or Admin can turn it on in organization settings"
+)
 
 
-def _disabled() -> Failed:
-    return files.failed(
-        "GRAPH_MAILBOX_DISABLED",
-        "Microsoft Graph mailbox polling is disabled on this deployment",
-    )
+class GraphMailboxDisabledError(AuthorizationError):
+    """This organization has not opted in to mailbox polling (#469)."""
+
+    code = "GRAPH_MAILBOX_DISABLED"
+
+    def __init__(self) -> None:
+        super().__init__(message=DISABLED_MESSAGE)
+
+
+async def available_for_organization(db: AsyncSession, organization_id: UUID) -> bool:
+    """Whether this organization has switched mailbox polling on."""
+    org = await organization_repo.get_by_id(db, organization_id)
+    return org is not None and org.graph_mailbox_enabled
 
 
 def _check_account(account: McpConnection) -> str:
@@ -181,8 +196,8 @@ async def check_resources(
     db: AsyncSession, auth: AuthContext, config: BaseModel
 ) -> list[tuple[str, str]]:
     """Refuse a graph whose author cannot bind a qualifying mailbox account."""
-    if not available():
-        return [("", "Microsoft Graph mailbox polling is disabled on this deployment")]
+    if not await available_for_organization(db, auth.organization_id):
+        return [("", DISABLED_MESSAGE)]
     if not isinstance(config, GraphMailboxConfig):
         return [("connection_id", "Choose a mailbox account")]
     try:
@@ -209,6 +224,8 @@ async def _resolve(
     """
     current = context.current()
     async with get_worker_db_context() as db:
+        if not await available_for_organization(db, current.auth.organization_id):
+            raise GraphMailboxDisabledError()
         service = IntegrationService(db)
         account = await service.account(
             PRODUCTS["outlook_mail"],
@@ -251,8 +268,6 @@ def _failed(exc: AppException) -> Failed:
 
 
 async def handle_poll(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
-    if not available():
-        return _disabled()
     if not isinstance(config, GraphMailboxConfig) or not isinstance(node_input, PollInput):
         return files.failed("GRAPH_MAILBOX_NOT_CONFIGURED", "Choose a mailbox account to poll")
     try:
@@ -279,8 +294,6 @@ async def handle_poll(config: BaseModel | None, node_input: BaseModel | None) ->
 
 
 async def handle_read(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
-    if not available():
-        return _disabled()
     if not isinstance(config, GraphMailboxConfig) or not isinstance(node_input, ReadMessageInput):
         return files.failed("GRAPH_MAILBOX_NOT_CONFIGURED", "Choose a mailbox account and message")
     try:
@@ -298,8 +311,6 @@ async def handle_read(config: BaseModel | None, node_input: BaseModel | None) ->
 
 
 async def handle_fetch(config: BaseModel | None, node_input: BaseModel | None) -> NodeResult:
-    if not available():
-        return _disabled()
     if not isinstance(config, GraphMailboxConfig) or not isinstance(
         node_input, FetchAttachmentInput
     ):
@@ -364,7 +375,7 @@ __all__ = [
     "PollInput",
     "PollOutput",
     "ReadMessageInput",
-    "available",
+    "available_for_organization",
     "check_resources",
     "handle_fetch",
     "handle_poll",

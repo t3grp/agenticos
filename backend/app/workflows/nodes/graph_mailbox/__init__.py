@@ -10,7 +10,7 @@ from app.workflows.nodes.graph_mailbox._handler import (
     PollInput,
     PollOutput,
     ReadMessageInput,
-    available,
+    available_for_organization,
     check_resources,
     handle_fetch,
     handle_poll,
@@ -49,7 +49,7 @@ register(
         retry_guarantee="idempotent",
         handler=handle_poll,
         resource_check=check_resources,
-        available=available,
+        available_for_organization=available_for_organization,
     )
 )
 
@@ -75,7 +75,7 @@ register(
         retry_guarantee="idempotent",
         handler=handle_read,
         resource_check=check_resources,
-        available=available,
+        available_for_organization=available_for_organization,
     )
 )
 
@@ -101,6 +101,6 @@ register(
         retry_guarantee="at_least_once",
         handler=handle_fetch,
         resource_check=check_resources,
-        available=available,
+        available_for_organization=available_for_organization,
     )
 )

@@ -155,8 +155,11 @@ Outlook mail und Outlook Calendar verbinden Microsoft Exchange Online über Micr
 
 Die Workflow-Schritte `graph_mailbox.poll`, `graph_mailbox.read_message` und
 `graph_mailbox.fetch_attachment` holen Mail aus einem gemeinsamen Postfach,
-ohne es je zu ändern. Sie sind deaktiviert ausgeliefert; setze
-`WORKFLOW_GRAPH_MAILBOX_ENABLED` erst nach Prüfung der folgenden Einrichtung.
+ohne es je zu ändern. Sie sind für jede Organisation aus, bis ein Owner oder
+Admin **Microsoft mailbox polling** in den Organisationseinstellungen
+einschaltet, nach Prüfung der folgenden Einrichtung. Dieser Schalter ist der
+eigene Parameter der Organisation: Einschalten ändert nichts für andere
+Organisationen, Ausschalten lehnt Veröffentlichung und Ausführung sofort ab.
 
 1. Registriere in Microsoft Entra eine App für dieses Postfach. Füge nur die
    Microsoft-Graph-**Anwendungsberechtigung** `Mail.Read` hinzu und erteile

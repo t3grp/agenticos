@@ -1036,8 +1036,10 @@ activation time and sender/subject filters bound every read server-side.
 attachment list. `graph_mailbox.fetch_attachment` stores one file
 attachment's exact bytes as a run file for a downstream scan or parser; an
 attachment over `max_bytes` fails explicitly and stores nothing.
-`WORKFLOW_GRAPH_MAILBOX_ENABLED` defaults to false; a disabled deployment
-hides these steps from the palette and refuses execution. Setup, including
+These steps are off until an Owner or Admin turns on **Microsoft mailbox
+polling** in organization settings; an organization that has not opted in
+does not see them in the palette, and publish and execution are refused.
+Setup, including
 the Entra app registration and mailbox access policy, is in
 [Built-in integrations](../integrations.md#exchange-online).
 

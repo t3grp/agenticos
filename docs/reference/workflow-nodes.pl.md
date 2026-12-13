@@ -1070,8 +1070,9 @@ każdy odczyt po stronie serwera.
 załączników jednej wiadomości. `graph_mailbox.fetch_attachment` zapisuje
 dokładne bajty załącznika plikowego jako plik runu do późniejszego skanu lub
 parsera; załącznik powyżej `max_bytes` kończy się jawnym błędem i niczego
-nie zapisuje. `WORKFLOW_GRAPH_MAILBOX_ENABLED` domyślnie ma wartość false;
-wyłączone wdrożenie ukrywa te kroki w palecie i odrzuca wykonanie.
+nie zapisuje. Te kroki są wyłączone, dopóki Owner lub Admin nie włączy
+**Microsoft mailbox polling** w ustawieniach organizacji; organizacja bez
+opt-in nie widzi ich w palecie, a publikacja i wykonanie są odrzucane.
 Konfiguracja, w tym rejestracja aplikacji Entra i polityka dostępu do
 skrzynki, znajduje się w
 [Wbudowanych integracjach](../integrations.md#exchange-online).

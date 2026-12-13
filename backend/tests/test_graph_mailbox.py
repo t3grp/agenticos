@@ -307,6 +307,9 @@ def test_node_catalog_surface_is_read_only_and_ships_disabled():
     from app.core.config import settings
     from app.workflows._registry import all_node_definitions
 
+    # Enablement is the organization's parameter, never a deployment flag.
+    assert not hasattr(settings, "WORKFLOW_GRAPH_MAILBOX_ENABLED")
+
     nodes = {d.id: d for d in all_node_definitions() if d.id.startswith("graph_mailbox.")}
     assert set(nodes) == {
         "graph_mailbox.poll",
@@ -317,23 +320,88 @@ def test_node_catalog_surface_is_read_only_and_ships_disabled():
     assert nodes["graph_mailbox.read_message"].effect_kind == "read"
     # Fetch stores a run file; the mailbox itself is still only read.
     assert nodes["graph_mailbox.fetch_attachment"].retry_guarantee == "at_least_once"
-    assert settings.WORKFLOW_GRAPH_MAILBOX_ENABLED is False
-    assert all(d.available is not None and not d.available() for d in nodes.values())
+    assert all(d.available is None for d in nodes.values())
+    assert all(d.available_for_organization is not None for d in nodes.values())
 
 
-async def test_handlers_refuse_while_disabled(monkeypatch):
+class _OrgDb:
+    """The one read enablement makes: the organization row by id."""
+
+    def __init__(self, enabled: bool | None) -> None:
+        self.enabled = enabled
+
+    async def get(self, _model, _organization_id):
+        if self.enabled is None:
+            return None
+        from types import SimpleNamespace
+
+        return SimpleNamespace(graph_mailbox_enabled=self.enabled)
+
+
+async def test_enablement_is_the_organizations_own_parameter():
     from uuid import uuid4
 
-    from app.core.config import settings
+    from app.workflows.nodes.graph_mailbox._handler import available_for_organization
+
+    assert await available_for_organization(_OrgDb(False), uuid4()) is False
+    assert await available_for_organization(_OrgDb(None), uuid4()) is False
+    assert await available_for_organization(_OrgDb(True), uuid4()) is True
+
+
+async def test_catalog_availability_follows_the_organization():
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.services.workflow_registry import WorkflowRegistryService
+
+    ctx = SimpleNamespace(organization_id=uuid4())
+    for enabled, expected in ((False, False), (True, True)):
+        catalog = await WorkflowRegistryService(_OrgDb(enabled)).node_catalog(ctx)
+        nodes = [item for item in catalog.items if item.id.startswith("graph_mailbox.")]
+        assert len(nodes) == 3
+        assert all(item.available is expected for item in nodes)
+    catalog = await WorkflowRegistryService(_OrgDb(True)).node_catalog()
+    assert all(
+        not item.available for item in catalog.items if item.id.startswith("graph_mailbox.")
+    )
+
+
+async def test_publish_and_handlers_refuse_while_the_organization_is_off(monkeypatch):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from uuid import uuid4
+
     from app.workflows.contracts.results import Failed
+    from app.workflows.nodes.graph_mailbox import _handler
     from app.workflows.nodes.graph_mailbox._handler import (
         GraphMailboxConfig,
         PollInput,
+        check_resources,
         handle_poll,
     )
 
-    monkeypatch.setattr(settings, "WORKFLOW_GRAPH_MAILBOX_ENABLED", False)
-    result = await handle_poll(GraphMailboxConfig(connection_id=uuid4()), PollInput())
+    organization_id = uuid4()
+    config = GraphMailboxConfig(connection_id=uuid4())
+
+    problems = await check_resources(
+        _OrgDb(False), SimpleNamespace(organization_id=organization_id), config
+    )
+    assert problems and "organization settings" in problems[0][1]
+
+    @asynccontextmanager
+    async def worker_db():
+        yield _OrgDb(False)
+
+    monkeypatch.setattr(_handler, "get_worker_db_context", worker_db)
+    monkeypatch.setattr(
+        _handler.context,
+        "current",
+        lambda: SimpleNamespace(
+            auth=SimpleNamespace(organization_id=organization_id, user_id=uuid4()),
+            workflow_run_id=uuid4(),
+        ),
+    )
+    result = await handle_poll(config, PollInput())
     assert isinstance(result, Failed)
     assert result.error.code == "GRAPH_MAILBOX_DISABLED"
 

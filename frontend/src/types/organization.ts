@@ -154,6 +154,8 @@ export interface Organization {
   public_agenticos_attribution?: boolean;
   /** Whether a page's data may reach anonymous visitors of its public link or embeds. */
   public_live_data: boolean;
+  /** Whether workflow steps may poll a Microsoft Graph mailbox here, read-only. Absent on older servers: off. */
+  graph_mailbox_enabled?: boolean;
   /**
    * A provider from the speech-to-text catalog: the default agents and channel
    * bots inherit when they transcribe with a provider.

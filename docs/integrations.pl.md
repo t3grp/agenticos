@@ -155,8 +155,11 @@ Outlook mail i Outlook Calendar łączą się z Microsoft Exchange Online przez 
 
 Kroki workflow `graph_mailbox.poll`, `graph_mailbox.read_message` i
 `graph_mailbox.fetch_attachment` pobierają pocztę z jednej wspólnej skrzynki,
-nigdy jej nie modyfikując. Są dostarczane wyłączone; ustaw
-`WORKFLOW_GRAPH_MAILBOX_ENABLED` dopiero po przeglądzie poniższej konfiguracji.
+nigdy jej nie modyfikując. Są wyłączone dla każdej organizacji, dopóki Owner
+lub Admin nie włączy **Microsoft mailbox polling** w ustawieniach organizacji,
+po przeglądzie poniższej konfiguracji. Ten przełącznik jest własnym
+parametrem organizacji: włączenie nic nie zmienia dla innych organizacji, a
+wyłączenie od razu odrzuca publikację i wykonanie.
 
 1. W Microsoft Entra zarejestruj aplikację dla tej skrzynki. Dodaj tylko
    **uprawnienie aplikacyjne** Microsoft Graph `Mail.Read` i udziel zgody

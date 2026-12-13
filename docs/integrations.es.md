@@ -157,8 +157,11 @@ Outlook mail y Outlook Calendar conectan Microsoft Exchange Online mediante Micr
 
 Los pasos `graph_mailbox.poll`, `graph_mailbox.read_message` y
 `graph_mailbox.fetch_attachment` extraen correo de un buzón compartido sin
-modificarlo nunca. Se entregan desactivados; active
-`WORKFLOW_GRAPH_MAILBOX_ENABLED` solo tras revisar la configuración siguiente.
+modificarlo nunca. Están desactivados para cada organización hasta que un
+Owner o Admin active **Microsoft mailbox polling** en los ajustes de la
+organización, tras revisar la configuración siguiente. Ese interruptor es el
+parámetro propio de la organización: activarlo no cambia nada para otras
+organizaciones y desactivarlo rechaza la publicación y la ejecución al momento.
 
 1. En Microsoft Entra, registre una app para este buzón. Añada solo el
    **permiso de aplicación** de Microsoft Graph `Mail.Read` y conceda el
