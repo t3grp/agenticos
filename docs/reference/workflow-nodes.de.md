@@ -1,5 +1,5 @@
 ---
-source_sha: "e4db0c6a5543"
+source_sha: "b1ed20a9c4d9"
 ---
 
 # Workflow-Knoten { #workflow-nodes }
@@ -1094,6 +1094,49 @@ Idempotenzschlüssel, daher sendet ein wiederholter Schritt erneut.
 ::: app.workflows.nodes.email_send._handler.EmailSendInput
 
 ::: app.workflows.nodes.email_send._handler.EmailSendOutput
+
+## graph_mailbox.poll, graph_mailbox.read_message und graph_mailbox.fetch_attachment { #graph-mailbox }
+
+Diese Schritte fragen ein Microsoft-Anwendungspostfach der Organisation über
+Microsoft Graph ab, nur lesend. Das Konto ist ein Entra-Anwendungskonto mit
+der Anwendungsberechtigung `Mail.Read`, Administratorzustimmung und einem
+Zielpostfach; sein Secret bleibt im Vault. Kein Schritt hier kann Mail als
+gelesen markieren, verschieben, löschen, beantworten oder senden, und ein
+delegiertes, persönliches oder organisationsfremdes Konto wird abgelehnt.
+Den Takt gibt der Schedule-Trigger des Workflows vor.
+
+`graph_mailbox.poll` liest neue Nachrichten im konfigurierten Ordner seit
+einem Delta-Cursor. Speichere `next_cursor` erst, nachdem die zurückgegebenen
+Nachrichten registriert sind, etwa per Upsert über `dedupe_key`: Ein
+fehlgeschlagener Poll gibt keinen Cursor zurück, sodass die gespeicherte
+Position nie über unregistrierte Mail hinausläuft, und ein Retry liefert
+denselben Batch erneut. Ohne Cursor und ohne Aktivierungszeit erstellt der
+erste Poll nur eine Baseline und gibt nichts aus dem Ordner zurück; ohne
+Cursor, aber mit Aktivierungszeit, spielt er ab diesem Moment erneut ab.
+Ordner, Aktivierungszeit und Absender-/Betreff-Filter begrenzen jeden
+Lesezugriff serverseitig.
+
+`graph_mailbox.read_message` liest Metadaten, Textkörper und Anhangliste
+einer Nachricht. `graph_mailbox.fetch_attachment` speichert die exakten Bytes
+eines Dateianhangs als Run-Datei für einen nachgelagerten Scan oder Parser;
+ein Anhang über `max_bytes` schlägt ausdrücklich fehl und speichert nichts.
+Diese Schritte sind aus, bis ein Owner oder Admin **Microsoft mailbox
+polling** in den Organisationseinstellungen einschaltet; eine Organisation
+ohne Opt-in sieht sie nicht in der Palette, und Veröffentlichung und
+Ausführung werden abgelehnt. Die Einrichtung einschließlich
+Entra-App-Registrierung und
+Postfachzugriffsrichtlinie steht in
+[Integrierte Integrationen](../integrations.md#exchange-online).
+
+::: app.workflows.nodes.graph_mailbox._handler.GraphMailboxConfig
+
+::: app.workflows.nodes.graph_mailbox._handler.PollInput
+
+::: app.workflows.nodes.graph_mailbox._handler.PollOutput
+
+::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentInput
+
+::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentOutput
 
 ## human.approval { #human-approval }
 

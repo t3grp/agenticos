@@ -179,6 +179,7 @@ from app.db.models.virtual_table import (
     VirtualTableOutbox,
     VirtualTableReceipt,
     VirtualTableRecord,
+    VirtualTableRecordFile,
     VirtualTableRecordHistory,
     VirtualTableSchemaVersion,
 )
@@ -519,6 +520,7 @@ __all__ = [
     "SystemAgentProfile",
     "VirtualTable",
     "VirtualTableMedia",
+    "VirtualTableRecordFile",
     "VirtualTableOutbox",
     "VirtualTableReceipt",
     "VirtualTableRecord",

@@ -42,6 +42,8 @@ MAX_EMAIL = 254
 MAX_URL = 2_048
 MAX_RATING = 5
 MAX_LINKS = 100
+MAX_FILES = 10
+"""Files one file cell holds when the column sets no `file_limit`."""
 """Records one link cell names: a link is a reference, not a way to hold a list."""
 
 # Deliberately loose: one `@`, a dot in the domain, no spaces. Whether a mailbox
@@ -272,6 +274,19 @@ def _link(value: object, column: ColumnDef, writing: bool) -> CellValue:
     return linked
 
 
+def _file(value: object, column: ColumnDef, writing: bool) -> CellValue:
+    """Record-file ids of this record's own uploads. Existence is the service's question."""
+    if not isinstance(value, list):
+        raise CellProblem("Expected a list of file ids")
+    limit = column.file_limit or MAX_FILES
+    if len(value) > limit:
+        raise CellProblem(f"A cell holds at most {limit} files")
+    files = [_record_id(item) for item in value]
+    if len(set(files)) != len(files):
+        raise CellProblem("The same file is listed twice")
+    return files
+
+
 def _computed(value: object, column: ColumnDef, writing: bool) -> CellValue:
     raise CellProblem("This column is worked out from others and cannot be written")
 
@@ -331,6 +346,7 @@ COLUMN_TYPES: dict[ColumnTypeName, ColumnType] = {
             "multi_agent", SqlKind.ARRAY, frozenset({"contains", "is_null"}), False, _principals
         ),
         ColumnType("link", SqlKind.ARRAY, frozenset({"contains", "is_null"}), False, _link),
+        ColumnType("file", SqlKind.ARRAY, frozenset({"contains", "is_null"}), False, _file),
         ColumnType("lookup", SqlKind.TEXT, frozenset(), False, _computed, computed=True),
         ColumnType("rollup", SqlKind.TEXT, frozenset(), False, _computed, computed=True),
         ColumnType("formula", SqlKind.TEXT, frozenset(), False, _computed, computed=True),
@@ -384,7 +400,7 @@ def validate_filter(column: ColumnDef, op: FilterOp, value: FilterValue) -> Filt
         return operands
     if op == "contains" and column.type in {"multi_user", "multi_agent"}:
         return _principal(value, column, False)
-    if op == "contains" and column.type == "link":
+    if op == "contains" and column.type in ("link", "file"):
         return _record_id(value)
     if op == "contains" and column_type.kind is SqlKind.ARRAY:
         return _option_id(value, column, False)

@@ -18,6 +18,7 @@ import type {
   RecordCountQuery,
   RecordCreate,
   RecordExportQuery,
+  RecordFileRead,
   RecordList,
   RecordQuery,
   SchemaVersionRead,
@@ -197,6 +198,26 @@ export function uploadTableImage(
   file: File,
 ): Promise<{ id: string; url: string }> {
   return apiClient.upload(`/tables/${tableId}/media`, file);
+}
+
+/** Attach a file to a record's file column; name the returned id in a record update. */
+export function uploadRecordFile(
+  tableId: string,
+  recordId: string,
+  columnId: string,
+  file: File,
+): Promise<RecordFileRead> {
+  return apiClient.upload(`/tables/${tableId}/records/${recordId}/files/${columnId}`, file);
+}
+
+/** Discard an unreferenced record file; a file a cell names is retained. */
+export function discardRecordFile(
+  tableId: string,
+  recordId: string,
+  columnId: string,
+  fileId: string,
+): Promise<void> {
+  return apiClient.delete(`/tables/${tableId}/records/${recordId}/files/${columnId}/${fileId}`);
 }
 
 /** Idempotent cleanup refuses to remove any live or historical record image. */

@@ -1,5 +1,5 @@
 ---
-source_sha: "20e153fd4dba"
+source_sha: "45346fb7736d"
 ---
 
 # Wbudowane integracje { #built-in-integrations }
@@ -150,3 +150,27 @@ Kursor Odoo zachowuje też deduplikowany snapshot ostatniej sekundy, dzięki cze
 ## Exchange Online { #exchange-online }
 
 Outlook mail i Outlook Calendar łączą się z Microsoft Exchange Online przez Microsoft Graph. W kreatorze Microsoft użyj delegowanego OAuth albo konta aplikacyjnego Entra z uprawnieniami zatwierdzonymi przez administratora i wskazaną skrzynką. Osobne hasło IMAP i licencja Work IQ nie są potrzebne. Ta ścieżka dotyczy Exchange Online; nie dodaje obsługi lokalnego Exchange ani EWS.
+
+### Polling skrzynki tylko do odczytu dla workflow
+
+Kroki workflow `graph_mailbox.poll`, `graph_mailbox.read_message` i
+`graph_mailbox.fetch_attachment` pobierają pocztę z jednej wspólnej skrzynki,
+nigdy jej nie modyfikując. Są wyłączone dla każdej organizacji, dopóki Owner
+lub Admin nie włączy **Microsoft mailbox polling** w ustawieniach organizacji,
+po przeglądzie poniższej konfiguracji. Ten przełącznik jest własnym
+parametrem organizacji: włączenie nic nie zmienia dla innych organizacji, a
+wyłączenie od razu odrzuca publikację i wykonanie.
+
+1. W Microsoft Entra zarejestruj aplikację dla tej skrzynki. Dodaj tylko
+   **uprawnienie aplikacyjne** Microsoft Graph `Mail.Read` i udziel zgody
+   administratora. Nie dodawaj `Mail.ReadWrite` ani `Mail.Send`.
+2. Ogranicz aplikację do tej jednej skrzynki polityką dostępu aplikacji
+   Exchange (`New-ApplicationAccessPolicy`), aby uprawnienie obejmujące cały
+   tenant nie sięgało żadnej innej skrzynki.
+3. Utwórz sekret klienta, zapisz go w vault organizacji jako sekret
+   `entra_app` i połącz konto aplikacyjne Microsoft organizacji dla Outlook
+   mail ze skrzynką jako podmiotem i wyłączonym zapisem. Poświadczenia
+   certyfikatowe nie są jeszcze obsługiwane.
+4. W workflow odpytuj triggerem harmonogramu, rejestruj każdą wiadomość po
+   jej `dedupe_key` i dopiero potem zapisuj `next_cursor`. Pobieraj
+   załączniki do runu i skanuj je, zanim przeczyta je parser.

@@ -63,6 +63,13 @@ class SchemaDiff:
     """Columns whose type changed, whose values every record must be rewritten for."""
 
 
+def _file_parameter(submitted: ColumnInput, previous: ColumnDef | None, field: str) -> object:
+    """One file parameter as submitted, preserved, or cleared (see `_column`)."""
+    if field in submitted.model_fields_set:
+        return getattr(submitted, field)
+    return getattr(previous, field) if previous else None
+
+
 def _options(
     field: str, submitted: Sequence[OptionInput], previous: Sequence[OptionDef]
 ) -> list[OptionDef]:
@@ -224,6 +231,14 @@ def _column(index: int, submitted: ColumnInput, previous: ColumnDef | None) -> C
         target_column_id=submitted.target_column_id,
         aggregate=submitted.aggregate,
         formula=submitted.formula,
+        # Named-or-preserved, not valued-or-preserved: an explicit null clears
+        # a cap the console editor shows, an omitted field keeps it, so a
+        # client that knows nothing of file parameters cannot reset them by
+        # resubmitting a column it read.
+        file_limit=_file_parameter(submitted, previous, "file_limit"),
+        file_max_bytes=_file_parameter(submitted, previous, "file_max_bytes"),
+        file_retention_days=_file_parameter(submitted, previous, "file_retention_days"),
+        file_allowed_extensions=_file_parameter(submitted, previous, "file_allowed_extensions"),
     )
     try:
         # Stored in its normalized form, exactly as a cell would be: a default of
@@ -281,6 +296,22 @@ def _check_reference(where: str, submitted: ColumnInput, previous: ColumnDef | N
         )
     if kind == "link" and submitted.default is not None:
         raise InvalidSchemaError(f"{where}.default", "A link column has no default")
+    for field in (
+        "file_limit",
+        "file_max_bytes",
+        "file_retention_days",
+        "file_allowed_extensions",
+    ):
+        if getattr(submitted, field) is not None and kind != "file":
+            raise InvalidSchemaError(
+                f"{where}.{field}", "Only a file column sets file limits or retention"
+            )
+    if kind == "file" and (not submitted.nullable or submitted.default is not None):
+        # Files upload against an existing record, so a required file column
+        # could never be satisfied at create; it has no default either.
+        raise InvalidSchemaError(
+            f"{where}.nullable", "A file column has no default and cannot be required"
+        )
     if (submitted.formula is not None) != (kind == "formula"):
         raise InvalidSchemaError(
             f"{where}.formula", "A formula column holds a formula, and only a formula column does"
@@ -355,6 +386,10 @@ def _meaning(
         column.archived,
         column.link_table_id,
         (column.link_limit or 100) if column.type == "link" else None,
+        (column.file_limit or 10) if column.type == "file" else None,
+        column.file_max_bytes if column.type == "file" else None,
+        column.file_retention_days if column.type == "file" else None,
+        tuple(column.file_allowed_extensions or ()) if column.type == "file" else None,
         column.link_column_id,
         column.target_column_id,
         column.aggregate,

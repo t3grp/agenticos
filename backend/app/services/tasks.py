@@ -156,6 +156,18 @@ class TaskService:
                 self.db, organization_id=board.organization_id, table_id=board.table_id
             )
             await task_repo.purge_table(self.db, board)
+            # The board's record files: rows cascade with the table, objects
+            # go through the durable cleanup job in this transaction.
+            from app.services.virtual_tables.record_files import record_file_prefix
+            from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
+
+            await queue_external_state_cleanup(
+                self.db,
+                [],
+                [],
+                prefixes=[record_file_prefix(board.organization_id, board.table_id)],
+                organization_id=board.organization_id,
+            )
 
     async def ensure_board(self, ctx: AuthContext, data: BoardEnsure) -> TaskBoard:
         await bind_table_access(self.db, ctx)

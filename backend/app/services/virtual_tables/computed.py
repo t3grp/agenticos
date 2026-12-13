@@ -24,7 +24,14 @@ from app.db.models.virtual_table import VirtualTableRecord
 from app.repositories import resource_grant_repo, virtual_table_repo
 from app.repositories import virtual_table_relation as relation_repo
 from app.repositories.virtual_table import RecordCells
-from app.schemas.virtual_table import CellValue, ColumnDef, LinkedRecord, RecordRead, RowPolicy
+from app.schemas.virtual_table import (
+    CellValue,
+    ColumnDef,
+    LinkedRecord,
+    RecordFileRead,
+    RecordRead,
+    RowPolicy,
+)
 from app.services.access import TABLE, resolve_access
 from app.services.virtual_tables.deadline import ReadDeadline, arm_if_set
 from app.services.virtual_tables.exceptions import InvalidRowPolicyError
@@ -392,6 +399,7 @@ async def read_through(
         linked_tables=linked_tables,
         deadline=deadline,
     )
+    snapshots = await _with_files(db, ctx, columns, snapshots, deadline=deadline)
     formulas = [
         column
         for column in columns
@@ -403,6 +411,68 @@ async def read_through(
         record.model_copy(update={"values": _with_formulas(record.values, formulas, columns)})
         for record in snapshots
     ]
+
+
+async def _with_files(
+    db: AsyncSession,
+    ctx: AuthContext,
+    columns: Sequence[ColumnDef],
+    records: list[RecordRead],
+    *,
+    deadline: ReadDeadline | None = None,
+) -> list[RecordRead]:
+    """Each record with its file columns' metadata, in cell order (`RecordRead.files`).
+
+    The caller has already decided these records are the reader's to see;
+    metadata follows that decision and bytes are never loaded here. An
+    expired file is omitted even before the retention sweep removes it, and
+    an id naming no row of this record's column is omitted rather than
+    echoed - the cell alone never proves a file exists.
+    """
+    from datetime import UTC, datetime
+
+    from app.services.virtual_tables.record_files import record_file_read
+
+    file_columns = [
+        column.id for column in columns if column.type == "file" and not column.archived
+    ]
+    if not records or not file_columns:
+        return records
+    await arm_if_set(db, deadline)
+    rows = await virtual_table_repo.record_files_for_records(
+        db,
+        organization_id=ctx.organization_id,
+        table_id=records[0].table_id,
+        record_ids=[record.id for record in records],
+        column_ids=file_columns,
+    )
+    if not rows:
+        return records
+    now = datetime.now(UTC)
+    by_key = {
+        (row.record_id, row.column_id, str(row.id)): row
+        for row in rows
+        if row.expires_at is None or row.expires_at > now
+    }
+    result: list[RecordRead] = []
+    for record in records:
+        files: dict[str, list[RecordFileRead]] = {}
+        for column_id in file_columns:
+            cell = record.values.get(str(column_id))
+            if not isinstance(cell, list):
+                continue
+            named = [
+                record_file_read(
+                    by_key[(record.id, column_id, str(item))],
+                    organization_id=ctx.organization_id,
+                )
+                for item in cell
+                if (record.id, column_id, str(item)) in by_key
+            ]
+            if named:
+                files[str(column_id)] = named
+        result.append(record.model_copy(update={"files": files}) if files else record)
+    return result
 
 
 def _with_formulas(

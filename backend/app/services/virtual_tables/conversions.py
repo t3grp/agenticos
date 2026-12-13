@@ -67,6 +67,7 @@ CONVERSIONS: dict[ColumnTypeName, frozenset[ColumnTypeName]] = {
     "agent": frozenset({"multi_agent"}),
     "multi_agent": frozenset({"agent"}),
     "link": frozenset(),
+    "file": frozenset(),
     "lookup": frozenset(),
     "rollup": frozenset(),
     "formula": frozenset(),

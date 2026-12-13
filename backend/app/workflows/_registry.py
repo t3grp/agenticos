@@ -137,6 +137,7 @@ def load_builtins() -> None:
         flow_await_reply,
         flow_resume_link,
         flow_wait,
+        graph_mailbox,
         html_parse,
         http_download,
         http_request,

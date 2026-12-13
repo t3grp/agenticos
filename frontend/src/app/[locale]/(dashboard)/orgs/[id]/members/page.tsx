@@ -17,6 +17,7 @@ import {
   OrgPublicAttribution,
   OrgMalwareScan,
   OrgPublicLiveData,
+  OrgGraphMailbox,
   OrgProactivity,
   OrgSystemAgents,
   OrgSpendingLimit,
@@ -431,6 +432,7 @@ export default function OrgMembersPage({ params }: PageProps) {
           {org && <OrgPublicAttribution org={org} />}
           {org && <OrgPublicLiveData org={org} />}
           {org && <OrgMalwareScan org={org} />}
+          {org && <OrgGraphMailbox org={org} />}
           {org && <BrowserTeachingPolicy />}
         </SettingsDrafts>
       </section>

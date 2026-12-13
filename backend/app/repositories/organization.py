@@ -336,6 +336,27 @@ async def set_max_agents_per_chat(
     return org
 
 
+async def set_table_file_limits(
+    db: AsyncSession,
+    org: Organization,
+    *,
+    max_bytes: int | None,
+    max_per_cell: int | None,
+    allowed_extensions: list[str] | None,
+) -> Organization:
+    """Write the organization's caps on table record files, whole.
+
+    The service resolves named-or-preserved before calling, so what arrives
+    is the complete set and null here really removes a cap.
+    """
+    org.table_file_max_bytes = max_bytes
+    org.table_file_max_per_cell = max_per_cell
+    org.table_file_allowed_extensions = allowed_extensions
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
 async def set_welcome_dm(
     db: AsyncSession, org: Organization, *, enabled: bool, text: str | None
 ) -> Organization:
@@ -460,6 +481,19 @@ async def set_malware_scan(
     Its own function for the reason :func:`set_public_live_data` is.
     """
     org.malware_scan = settings
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
+async def set_graph_mailbox_enabled(
+    db: AsyncSession, org: Organization, *, enabled: bool
+) -> Organization:
+    """Allow or forbid workflow steps polling a Graph mailbox here (#469).
+
+    Its own function for the reason :func:`set_public_live_data` is.
+    """
+    org.graph_mailbox_enabled = enabled
     await db.flush()
     await db.refresh(org)
     return org

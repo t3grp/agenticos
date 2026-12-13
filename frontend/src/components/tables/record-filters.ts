@@ -42,6 +42,7 @@ const CHOICES: Record<ColumnTypeName, FilterChoice[]> = {
   multi_agent: ["contains", "empty", "not_empty"],
   multi_select: ["contains", "empty", "not_empty"],
   link: ["empty", "not_empty"],
+  file: ["empty", "not_empty"],
   lookup: [],
   rollup: [],
   formula: [],

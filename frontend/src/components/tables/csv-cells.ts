@@ -16,6 +16,7 @@ export type CellProblem =
   | "url"
   | "phone"
   | "link"
+  | "file"
   | "computed";
 
 const TRUE = new Set(["true", "yes", "y", "1"]);
@@ -131,6 +132,9 @@ export function readCell(column: ColumnDef, raw: string): CsvCell {
         .filter(Boolean);
       return ids.every((id) => RECORD_ID.test(id)) ? { value: ids } : { problem: "link" };
     }
+    case "file":
+      // Files attach to an existing record; a CSV cannot carry their bytes.
+      return { problem: "file" };
     case "lookup":
     case "rollup":
     case "formula":

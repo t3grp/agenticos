@@ -11,5 +11,6 @@ export { OrgRoutineTrust } from "./org-routine-trust";
 export { OrgPublicAttribution } from "./org-public-attribution";
 export { OrgPublicLiveData } from "./org-public-live-data";
 export { OrgMalwareScan } from "./org-malware-scan";
+export { OrgGraphMailbox } from "./org-graph-mailbox";
 export { OrgVoiceSettings } from "./org-voice-settings";
 export { OrgAssistant } from "./org-assistant";

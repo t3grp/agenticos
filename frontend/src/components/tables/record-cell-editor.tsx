@@ -21,6 +21,7 @@ import { DateCell } from "./date-cell";
 import { useTableDisplay } from "./table-display-context";
 import { DatetimeCell } from "./datetime-cell";
 import { LinkCell } from "./link-cell";
+import { FileCell } from "./file-cell";
 import { MultiSelectCell } from "./multi-select-cell";
 import { OptionChip } from "./option-chip";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,7 @@ import {
   type CellValue,
   type ColumnDef,
   type LinkedRecord,
+  type RecordFileRead,
   type RecordLinkChange,
 } from "@/types/tables";
 
@@ -285,6 +287,8 @@ function NumberCellInput({
  */
 export function RecordCellEditor({
   tableId,
+  recordId,
+  files,
   metadata,
   showDocumentMetadata,
   column,
@@ -296,6 +300,9 @@ export function RecordCellEditor({
   placeholder,
 }: {
   tableId?: string;
+  recordId?: string;
+  /** A file column's files, named as the record was read. */
+  files?: RecordFileRead[];
   column: ColumnDef;
   metadata?: DocumentMetadata;
   showDocumentMetadata?: boolean;
@@ -489,6 +496,19 @@ export function RecordCellEditor({
           column={column}
           value={Array.isArray(value) ? value : []}
           links={links ?? []}
+          onChange={onChange}
+          disabled={disabled}
+        />
+      )}
+
+      {column.type === "file" && (
+        <FileCell
+          id={id}
+          tableId={tableId}
+          recordId={recordId}
+          column={column}
+          value={Array.isArray(value) ? value : []}
+          files={files ?? []}
           onChange={onChange}
           disabled={disabled}
         />

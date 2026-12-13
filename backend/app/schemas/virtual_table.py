@@ -27,6 +27,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 
@@ -52,6 +53,7 @@ ColumnTypeName = Literal[
     "agent",
     "multi_agent",
     "link",
+    "file",
     "lookup",
     "rollup",
     "formula",
@@ -123,6 +125,73 @@ MAX_FILTERS = 20
 MAX_LIMIT = 100
 MAX_SKIP = 10_000
 """A page never starts further in than this. Deep offsets scan and discard every row before them."""
+
+RECORD_FILE_EXTENSIONS = (
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
+    "mp4",
+    "webm",
+    "mp3",
+    "wav",
+    "m4a",
+    "ogg",
+    "pdf",
+    "txt",
+    "md",
+    "csv",
+    "doc",
+    "xls",
+    "ppt",
+    "docx",
+    "xlsx",
+    "pptx",
+    "odt",
+    "ods",
+    "odp",
+    "zip",
+)
+"""The platform floor for record files: the only extensions ever accepted.
+
+A column or an organization may narrow this list, never widen it. Script-
+bearing types (HTML, SVG, JS, CSS, XML) are absent on purpose and no
+parameter can add them; the magic-byte check in `record_files` is the other
+half of the floor.
+"""
+
+PLATFORM_FILE_MAX_BYTES = 52_428_800
+"""50 MiB: the largest record file the platform stores, whatever a column or org asks."""
+
+PLATFORM_FILE_MAX_PER_CELL = 100
+"""The most files one cell holds, whatever a column or org asks."""
+
+PLATFORM_FILE_RETENTION_DAYS = 3_650
+"""The longest stated record-file retention; no stated period means keep with the record."""
+
+
+def narrow_record_file_extensions(value: list[str] | None) -> list[str] | None:
+    """A column's or organization's allowed extensions, checked against the floor.
+
+    Normalized to sorted lower-case without dots, duplicates dropped. An
+    empty list is refused rather than read as "allow nothing" or "allow
+    all": null is the no-restriction answer, and the two must not blur.
+    """
+    if value is None:
+        return None
+    normalized = sorted({item.strip().lower().lstrip(".") for item in value if item.strip()})
+    if not normalized:
+        raise ValueError("Name at least one allowed file type, or leave it unset")
+    refused = [item for item in normalized if item not in RECORD_FILE_EXTENSIONS]
+    if refused:
+        raise ValueError(
+            "These file types are never accepted: "
+            + ", ".join(refused)
+            + ". Allowed types can only narrow: "
+            + ", ".join(RECORD_FILE_EXTENSIONS)
+        )
+    return normalized
 
 
 class _Schema(BaseModel):
@@ -204,6 +273,39 @@ class ColumnDef(_Schema):
         description="A formula column: an expression over the record's other columns, "
         "each named by its label in braces, such as {Price} * {Quantity}.",
     )
+    file_limit: int | None = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description="A file column: maximum files one cell holds; 1 is a single file. "
+        "Missing means 10. The organization's cap can only lower it.",
+    )
+    file_max_bytes: int | None = Field(
+        default=None,
+        ge=1,
+        le=PLATFORM_FILE_MAX_BYTES,
+        description="A file column: largest file it accepts, in bytes. Missing means 50 MiB. "
+        "The organization's cap can only lower it.",
+    )
+    file_retention_days: int | None = Field(
+        default=None,
+        ge=1,
+        le=PLATFORM_FILE_RETENTION_DAYS,
+        description="A file column: days an uploaded file is kept before the retention "
+        "sweep removes it and its cell reference. Missing keeps it until the record "
+        "is deleted. The organization's table_files retention can only shorten it.",
+    )
+    file_allowed_extensions: list[str] | None = Field(
+        default=None,
+        description="A file column: the extensions it accepts, narrowing the platform "
+        "list. Missing accepts every platform type the organization allows.",
+    )
+
+    @field_validator("file_allowed_extensions")
+    @classmethod
+    def _narrow_extensions(cls, value: list[str] | None) -> list[str] | None:
+        return narrow_record_file_extensions(value)
+
     revision: int = Field(
         default=0,
         ge=0,
@@ -259,6 +361,38 @@ class ColumnInput(_Request):
         description="A formula column: an expression over the record's other columns, "
         "each named by its label in braces, such as {Price} * {Quantity}.",
     )
+    file_limit: int | None = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description="A file column: maximum files one cell holds; 1 is a single file. "
+        "Omit to preserve an existing column's limit; null clears it to the default.",
+    )
+    file_max_bytes: int | None = Field(
+        default=None,
+        ge=1,
+        le=PLATFORM_FILE_MAX_BYTES,
+        description="A file column: largest file it accepts, in bytes. "
+        "Omit to preserve an existing column's cap; null clears it.",
+    )
+    file_retention_days: int | None = Field(
+        default=None,
+        ge=1,
+        le=PLATFORM_FILE_RETENTION_DAYS,
+        description="A file column: days an uploaded file is kept. Omit to preserve "
+        "an existing column's retention; null clears it. It applies to uploads made "
+        "after the change.",
+    )
+    file_allowed_extensions: list[str] | None = Field(
+        default=None,
+        description="A file column: the extensions it accepts, narrowing the platform "
+        "list. Omit to preserve an existing column's list; null clears it.",
+    )
+
+    @field_validator("file_allowed_extensions")
+    @classmethod
+    def _narrow_extensions(cls, value: list[str] | None) -> list[str] | None:
+        return narrow_record_file_extensions(value)
 
     @model_validator(mode="before")
     @classmethod
@@ -596,6 +730,27 @@ class RecordUpsert(_Request):
     expected_revision: int | None = Field(default=None, ge=1)
 
 
+class RecordFileRead(_Schema):
+    """One file a file column holds: metadata only, never bytes or storage details.
+
+    `url` is the permission-checked download address; holding it grants nothing -
+    every read rechecks the record's visibility for the caller.
+    """
+
+    id: UUID
+    column_id: UUID
+    filename: str
+    mime_type: str
+    size: int
+    sha256: str = Field(description="Hex SHA-256 of the exact bytes, recorded at upload")
+    url: str
+    uploaded_by: UUID | None = None
+    uploaded_at: datetime
+    expires_at: datetime | None = Field(
+        default=None, description="When retention removes it; null keeps it with the record"
+    )
+
+
 class LinkedRecord(_Schema):
     """One record a link column points at, named for whoever reads the link."""
 
@@ -650,6 +805,12 @@ class RecordRead(_Schema):
         default_factory=dict,
         description="Each link column's records, by column id, with a label to show them by. "
         "A table the reader may not see is left out.",
+    )
+    files: dict[str, list[RecordFileRead]] = Field(
+        default_factory=dict,
+        description="Each file column's files, by column id, in cell order: metadata and "
+        "the permission-checked download address, never bytes. Present only on records "
+        "the reader may see.",
     )
 
 

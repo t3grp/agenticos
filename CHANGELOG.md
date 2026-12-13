@@ -29,6 +29,17 @@ Two things are versioned separately from this file and worth knowing about:
   organization settings (audited), inside the deployment's
   `OUTBOUND_PRIVATE_ALLOWLIST` ceiling; step config may only tighten the
   organization's limits.
+- **File columns on tables.** A `file` column holds binaries attached to the
+  record itself - upload, preview and download under the record's own
+  access (row policy and grants rechecked on every read, including through
+  app pages), SHA-256 recorded at upload, type decided by content, bytes
+  counted in the organization storage quota. Limits are parameters at
+  three layers - column, organization caps, platform ceilings, smallest
+  wins; allowed types only narrow, script-bearing types stay refused;
+  retention is the `table_files` class of the organization retention
+  policy capping the column's period. The store is shared with
+  record-page attachments. See [Virtual Tables](docs/virtual-tables.md#file-columns).
+
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent
   and page, with model, connection and secret needs declared rather than

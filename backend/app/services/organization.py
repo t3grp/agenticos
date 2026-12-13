@@ -160,6 +160,7 @@ def _org_read(
         public_agenticos_attribution=org.public_agenticos_attribution,
         public_live_data=org.public_live_data,
         malware_scan=malware_scan,
+        graph_mailbox_enabled=org.graph_mailbox_enabled,
         text_to_speech=org.text_to_speech,
         speech_to_text_provider=org.speech_to_text_provider,
         speech_to_text_model=org.speech_to_text_model,
@@ -167,6 +168,9 @@ def _org_read(
         speech_to_text_language=org.speech_to_text_language,
         dictation_max_seconds=org.dictation_max_seconds,
         max_agents_per_chat=org.max_agents_per_chat,
+        table_file_max_bytes=org.table_file_max_bytes,
+        table_file_max_per_cell=org.table_file_max_per_cell,
+        table_file_allowed_extensions=org.table_file_allowed_extensions,
         created_at=org.created_at,
         updated_at=org.updated_at,
     )
@@ -586,6 +590,10 @@ class OrganizationService:
         them changes it (saving the value it already has is not a change), since it
         widens who reads the organization's tables. Audited
         `organization.public_live_data_changed` with the old and the new value.
+        `graph_mailbox_enabled` - whether workflow steps may poll a Microsoft
+        Graph mailbox here - is the same shape for the same reason: it widens
+        what can read the organization's mail, so it is `org:settings`, signed
+        in as themselves, audited `organization.graph_mailbox_changed`.
 
         `malware_scan` - whether workflow steps may send this organization's
         files to its own clamd endpoint, and under what limits - is the same
@@ -620,6 +628,7 @@ class OrganizationService:
         wants_trust = "routines_may_trust_agent" in data.model_fields_set
         wants_public_data = "public_live_data" in data.model_fields_set
         wants_malware_scan = "malware_scan" in data.model_fields_set
+        wants_graph_mailbox = "graph_mailbox_enabled" in data.model_fields_set
         wants_metadata = bool(
             data.model_fields_set
             - {
@@ -630,6 +639,7 @@ class OrganizationService:
                 "routines_may_trust_agent",
                 "public_live_data",
                 "malware_scan",
+                "graph_mailbox_enabled",
             }
             - _PROACTIVE_FIELDS
         )
@@ -664,6 +674,21 @@ class OrganizationService:
         if wants_public_data and not holds(Perm.ORG_SETTINGS):
             raise AuthorizationError(
                 message="Changing whether pages may show data publicly requires 'org:settings'"
+            )
+        if wants_graph_mailbox and not holds(Perm.ORG_SETTINGS):
+            raise AuthorizationError(
+                message="Changing whether workflows may poll a mailbox requires 'org:settings'"
+            )
+        if (
+            wants_graph_mailbox
+            and data.graph_mailbox_enabled != org.graph_mailbox_enabled
+            and current_impersonator() is not None
+        ):
+            raise AuthorizationError(
+                message=(
+                    "Changing whether workflows may poll a mailbox is not allowed while "
+                    "impersonating another account."
+                )
             )
         if (
             wants_public_data
@@ -848,6 +873,48 @@ class OrganizationService:
                 self.db, org, limit=data.max_agents_per_chat
             )
 
+        table_file_fields = data.model_fields_set & {
+            "table_file_max_bytes",
+            "table_file_max_per_cell",
+            "table_file_allowed_extensions",
+        }
+        if table_file_fields:
+            # Named-or-preserved like the budget: an explicit null removes
+            # that cap, an unnamed one keeps it. org:settings already gated
+            # this through `wants_metadata`.
+            org = await organization_repo.set_table_file_limits(
+                self.db,
+                org,
+                max_bytes=(
+                    data.table_file_max_bytes
+                    if "table_file_max_bytes" in table_file_fields
+                    else org.table_file_max_bytes
+                ),
+                max_per_cell=(
+                    data.table_file_max_per_cell
+                    if "table_file_max_per_cell" in table_file_fields
+                    else org.table_file_max_per_cell
+                ),
+                allowed_extensions=(
+                    data.table_file_allowed_extensions
+                    if "table_file_allowed_extensions" in table_file_fields
+                    else org.table_file_allowed_extensions
+                ),
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.table_file_limits_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={
+                    "table_file_max_bytes": org.table_file_max_bytes,
+                    "table_file_max_per_cell": org.table_file_max_per_cell,
+                    "table_file_allowed_extensions": org.table_file_allowed_extensions,
+                },
+            )
+
         if wants_color:
             # Same field-named-not-valued rule: `null` resets the colour to auto.
             org = await organization_repo.set_avatar_color(self.db, org, color=data.avatar_color)
@@ -922,6 +989,24 @@ class OrganizationService:
                         "to": after_scan.model_dump(mode="json"),
                     },
                 )
+        if (
+            wants_graph_mailbox
+            and data.graph_mailbox_enabled is not None
+            and data.graph_mailbox_enabled != org.graph_mailbox_enabled
+        ):
+            before = org.graph_mailbox_enabled
+            org = await organization_repo.set_graph_mailbox_enabled(
+                self.db, org, enabled=data.graph_mailbox_enabled
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.graph_mailbox_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.graph_mailbox_enabled},
+            )
         if data.public_agenticos_attribution is not None:
             org = await organization_repo.set_public_agenticos_attribution(
                 self.db, org, enabled=data.public_agenticos_attribution
@@ -1333,6 +1418,7 @@ class OrganizationService:
         # only record of the bytes left. One prefix, which also takes the files
         # written before they were recorded - and why the job is now always queued.
         from app.services.generated_media import organization_directory
+        from app.services.virtual_tables.record_files import record_file_prefix
         from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
 
         await queue_external_state_cleanup(
@@ -1340,7 +1426,7 @@ class OrganizationService:
             [],
             [],
             restamps,
-            prefixes=[organization_directory(org.id)],
+            prefixes=[organization_directory(org.id), record_file_prefix(org.id)],
             organization_id=org.id,
             base_purges=[],
         )

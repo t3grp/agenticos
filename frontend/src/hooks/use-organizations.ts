@@ -21,6 +21,7 @@ import type {
   ProactivityChanges,
   VoiceSettingsUpdate,
   TextToSpeechSettingsUpdate,
+  TableFileLimitChanges,
   WelcomeDmChanges,
 } from "@/types";
 
@@ -268,6 +269,15 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setTableFileLimits = useCallback(
+    async (id: string, changes: TableFileLimitChanges): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, changes);
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setAttachmentReader = useCallback(
     async (
       id: string,
@@ -339,6 +349,17 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setGraphMailboxEnabled = useCallback(
+    async (id: string, enabled: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        graph_mailbox_enabled: enabled,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setVoiceSettings = useCallback(
     async (
       id: string,
@@ -402,11 +423,13 @@ export function useOrganizations() {
     setWelcomeDm,
     setChatApprovalWaiver,
     setMaxAgentsPerChat,
+    setTableFileLimits,
     setAttachmentReader,
     setRoutinesMayTrustAgent,
     setPublicAttribution,
     setPublicLiveData,
     setMalwareScan,
+    setGraphMailboxEnabled,
     setMfaPolicy,
     setVoiceSettings,
     deleteOrg,
