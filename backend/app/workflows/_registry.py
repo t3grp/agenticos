@@ -131,6 +131,7 @@ def load_builtins() -> None:
         email_send,
         error_handle,
         error_raise,
+        file_malware_scan,
         file_read,
         file_write,
         flow_await_reply,
