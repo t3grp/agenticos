@@ -8,6 +8,7 @@ off the wire; it is written once in code and looked up by id and version.
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel
 
@@ -110,6 +111,12 @@ class NodeDefinition:
     """Whether new use is enabled on this deployment. Disabled definitions stay
     registered so published graphs and stored results retain their pinned schema;
     each gated handler must independently refuse new execution."""
+    available_for_organization: Callable[[AsyncSession, UUID], Awaitable[bool]] | None = None
+    """Whether new use is enabled in one organization, for a node an
+    organization switches on in its own settings rather than the deployment
+    switching on for everybody. The catalog asks it for the caller's
+    organization (no organization, no new use); publish and execution refuse
+    independently, so the palette is never the gate."""
     retry_guarantee_for: Callable[[BaseModel | None], RetryGuarantee] | None = None
     """The guarantee one configured call gives, when it is not the kind's own.
 

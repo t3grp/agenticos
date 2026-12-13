@@ -1,5 +1,5 @@
 ---
-source_sha: "e4db0c6a5543"
+source_sha: "b1ed20a9c4d9"
 ---
 
 # Węzły workflow { #workflow-nodes }
@@ -1045,6 +1045,47 @@ Poczta nie ma klucza idempotencji, więc ponowiony krok wysyła ponownie.
 ::: app.workflows.nodes.email_send._handler.EmailSendInput
 
 ::: app.workflows.nodes.email_send._handler.EmailSendOutput
+
+## graph_mailbox.poll, graph_mailbox.read_message i graph_mailbox.fetch_attachment { #graph-mailbox }
+
+Te kroki odpytują skrzynkę aplikacyjną Microsoft organizacji przez Microsoft
+Graph, tylko do odczytu. Konto to konto aplikacyjne Entra z uprawnieniem
+aplikacyjnym `Mail.Read`, zgodą administratora i jedną docelową skrzynką;
+jego sekret zostaje w vault. Żaden krok nie może oznaczyć poczty jako
+przeczytanej, przenieść jej, usunąć, odpowiedzieć ani wysłać, a konto
+delegowane, osobiste lub innej organizacji jest odrzucane. Rytm wyznacza
+trigger harmonogramu workflow.
+
+`graph_mailbox.poll` czyta nowe wiadomości w skonfigurowanym folderze od
+kursora delta. Zapisz `next_cursor` dopiero po zarejestrowaniu zwróconych
+wiadomości, na przykład przez upsert po `dedupe_key`: nieudany poll nie
+zwraca kursora, więc zapisana pozycja nigdy nie wyprzedza
+niezarejestrowanej poczty, a ponowienie dostarcza tę samą partię. Bez
+kursora i bez czasu aktywacji pierwszy poll tworzy tylko linię bazową i nie
+zwraca niczego z folderu; bez kursora, ale z czasem aktywacji, odtwarza od
+tego momentu. Folder, czas aktywacji i filtry nadawcy/tematu ograniczają
+każdy odczyt po stronie serwera.
+
+`graph_mailbox.read_message` czyta metadane, treść tekstową i listę
+załączników jednej wiadomości. `graph_mailbox.fetch_attachment` zapisuje
+dokładne bajty załącznika plikowego jako plik runu do późniejszego skanu lub
+parsera; załącznik powyżej `max_bytes` kończy się jawnym błędem i niczego
+nie zapisuje. Te kroki są wyłączone, dopóki Owner lub Admin nie włączy
+**Microsoft mailbox polling** w ustawieniach organizacji; organizacja bez
+opt-in nie widzi ich w palecie, a publikacja i wykonanie są odrzucane.
+Konfiguracja, w tym rejestracja aplikacji Entra i polityka dostępu do
+skrzynki, znajduje się w
+[Wbudowanych integracjach](../integrations.md#exchange-online).
+
+::: app.workflows.nodes.graph_mailbox._handler.GraphMailboxConfig
+
+::: app.workflows.nodes.graph_mailbox._handler.PollInput
+
+::: app.workflows.nodes.graph_mailbox._handler.PollOutput
+
+::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentInput
+
+::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentOutput
 
 ## human.approval { #human-approval }
 
