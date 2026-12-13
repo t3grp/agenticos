@@ -122,9 +122,9 @@ async def download_workflow_bundle(
     response_model=NodeCatalog,
     dependencies=[Depends(require(Perm.WORKFLOWS_VIEW))],
 )
-async def list_node_catalog(service: WorkflowRegistrySvc) -> Any:
+async def list_node_catalog(service: WorkflowRegistrySvc, ctx: Auth) -> Any:
     """Every registered node type, for the editor's palette."""
-    return await service.node_catalog()
+    return await service.node_catalog(ctx)
 
 
 @router.post(

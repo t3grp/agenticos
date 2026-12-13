@@ -226,6 +226,15 @@ class OrganizationUpdate(MonetaryInputSchema):
             "Needs 'org:settings' (Owner or Admin), signed in as themselves."
         ),
     )
+    graph_mailbox_enabled: bool | None = Field(
+        default=None,
+        description=(
+            "Whether workflow steps may poll a Microsoft Graph mailbox in this "
+            "organization, read-only, over an organization application account. "
+            "Omit to leave it alone. Needs 'org:settings' (Owner or Admin), "
+            "signed in as themselves."
+        ),
+    )
     text_to_speech: OrganizationTextToSpeech | None = None
     speech_to_text_provider: str | None = Field(
         default=None,
@@ -360,6 +369,13 @@ class OrganizationRead(BaseSchema, TimestampSchema):
         description=(
             "Whether a page's data may reach anonymous visitors of its public link or its "
             "embeds, where the page's owner has confirmed it"
+        ),
+    )
+    graph_mailbox_enabled: bool = Field(
+        default=False,
+        description=(
+            "Whether workflow steps may poll a Microsoft Graph mailbox in this "
+            "organization, read-only"
         ),
     )
     text_to_speech: OrganizationTextToSpeech | None = None

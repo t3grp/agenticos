@@ -337,6 +337,17 @@ export function useOrganizations() {
 
   // Five fields in one request, because the server validates them together: a
   // provider without its model, or `server` without either, is refused whole.
+  const setGraphMailboxEnabled = useCallback(
+    async (id: string, enabled: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        graph_mailbox_enabled: enabled,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setVoiceSettings = useCallback(
     async (
       id: string,
@@ -405,6 +416,7 @@ export function useOrganizations() {
     setRoutinesMayTrustAgent,
     setPublicAttribution,
     setPublicLiveData,
+    setGraphMailboxEnabled,
     setMfaPolicy,
     setVoiceSettings,
     deleteOrg,

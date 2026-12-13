@@ -254,6 +254,14 @@ class Organization(Base, TimestampMixin):
     public_live_data: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # Whether workflow steps may poll a Microsoft Graph mailbox here (#469).
+    # Off until an Owner or Admin turns it on in organization settings, after
+    # the Entra application account (`Mail.Read` only) and its mailbox access
+    # policy are reviewed; off again refuses publish and execution at once
+    # and leaves the connected account and its vault credential alone.
+    graph_mailbox_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     # A pair from the speech-to-text catalog, both or neither, and the default an
     # agent or a channel bot inherits (#1797). Whether `/chat` dictation uses it

@@ -317,7 +317,7 @@ export default function MarketplacePage() {
         </Card>
       ) : null}
       {catalog.isLoading ? (
-        <CatalogLoading />
+        <CatalogLoading kind="resource" />
       ) : catalog.isError ? (
         <ErrorState />
       ) : (
@@ -361,7 +361,7 @@ export default function MarketplacePage() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {plan.isLoading ? (
-                    <CatalogLoading />
+                    <CatalogLoading kind="resource" />
                   ) : plan.data ? (
                     <>
                       <section>

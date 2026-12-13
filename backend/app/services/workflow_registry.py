@@ -419,16 +419,27 @@ class WorkflowRegistryService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def node_catalog(self) -> NodeCatalog:
+    async def node_catalog(self, ctx: AuthContext | None = None) -> NodeCatalog:
         """Every registered node, for the editor's palette.
 
-        Deployment-wide and gated by `Perm.WORKFLOWS_VIEW` alone - like
-        `CapabilityCatalog`, there is no resource here for a grant to widen.
+        Gated by `Perm.WORKFLOWS_VIEW` alone - like `CapabilityCatalog`,
+        there is no resource here for a grant to widen. A definition an
+        organization switches on for itself is available only in an
+        organization that has; with no caller organization it reads
+        unavailable, which is also its default.
         """
         from app.services.agent_registry import DEFAULT_GRANTED_SCOPES
 
         definitions = all_node_definitions()
         call_names = catalog_call_names(definitions, DEFAULT_GRANTED_SCOPES)
+        organization_available: dict[tuple[str, int], bool] = {}
+        asked: dict[int, bool] = {}
+        for definition in definitions:
+            check = definition.available_for_organization
+            if check is not None:
+                if id(check) not in asked:
+                    asked[id(check)] = ctx is not None and await check(self.db, ctx.organization_id)
+                organization_available[(definition.id, definition.version)] = asked[id(check)]
         items = [
             NodeCatalogEntry(
                 id=definition.id,
@@ -458,7 +469,10 @@ class WorkflowRegistryService:
                 effect_kind=definition.effect_kind,
                 retry_guarantee=definition.retry_guarantee,
                 scopes=sorted(definition.scopes),
-                available=definition.available() if definition.available else True,
+                available=(
+                    (definition.available() if definition.available else True)
+                    and organization_available.get((definition.id, definition.version), True)
+                ),
                 python_callable=python_callable(definition),
                 python_name=call_names.get((definition.id, definition.version)),
                 loop_body_only=definition.loop_body_only,

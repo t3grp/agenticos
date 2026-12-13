@@ -11,9 +11,8 @@ prefix in the durable cleanup job. The tenant RLS policies match the
 Tables family installed by 0328, fingerprints included, so the runtime
 policy inventory accepts this table beside the rest.
 
-0438, not 0437: the Graph mailbox switch (#479) claimed 0437 first, so
-this takes the next number; whichever merges second points its
-`down_revision` at the other before merging.
+0438, not 0437: the Graph mailbox switch (#479) claimed 0437 and
+merged first, so this points its `down_revision` at 0437.
 
 It also adds the organization caps a file column is narrowed by
 (`table_file_max_bytes`, `table_file_max_per_cell`,
@@ -25,7 +24,7 @@ Downgrade refuses while files exist rather than orphaning stored
 objects nobody can reach; delete the records (or the files) first.
 
 Revision ID: 0438_record_files
-Revises: 0436_marketplace_listings
+Revises: 0437_org_graph_mailbox
 Create Date: 2026-12-14
 """
 
@@ -38,7 +37,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "0438_record_files"
-down_revision: str = "0436_marketplace_listings"
+down_revision: str = "0437_org_graph_mailbox"
 branch_labels: None = None
 depends_on: None = None
 

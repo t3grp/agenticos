@@ -1014,6 +1014,45 @@ key, so a retried step sends again.
 
 ::: app.workflows.nodes.email_send._handler.EmailSendOutput
 
+## graph_mailbox.poll, graph_mailbox.read_message and graph_mailbox.fetch_attachment { #graph-mailbox }
+
+These steps poll an organization Microsoft application mailbox through
+Microsoft Graph, read-only. The account is an Entra application account with
+the `Mail.Read` application permission, administrator consent and one target
+mailbox; its secret stays in the vault. No step here can mark mail read, move,
+delete, reply or send, and a delegated, personal or other-organization
+account is refused. Cadence comes from the workflow's schedule trigger.
+
+`graph_mailbox.poll` reads new messages in the configured folder since a
+delta cursor. Persist `next_cursor` only after the returned messages are
+registered, for example upserted by `dedupe_key`: a failed poll returns no
+cursor, so the stored position never advances past unregistered mail, and a
+retry redelivers the same batch. With no cursor and no activation time the
+first poll only baselines and returns nothing already in the folder; passing
+no cursor with an activation time replays from that moment. The folder,
+activation time and sender/subject filters bound every read server-side.
+
+`graph_mailbox.read_message` reads one message's metadata, text body and
+attachment list. `graph_mailbox.fetch_attachment` stores one file
+attachment's exact bytes as a run file for a downstream scan or parser; an
+attachment over `max_bytes` fails explicitly and stores nothing.
+These steps are off until an Owner or Admin turns on **Microsoft mailbox
+polling** in organization settings; an organization that has not opted in
+does not see them in the palette, and publish and execution are refused.
+Setup, including
+the Entra app registration and mailbox access policy, is in
+[Built-in integrations](../integrations.md#exchange-online).
+
+::: app.workflows.nodes.graph_mailbox._handler.GraphMailboxConfig
+
+::: app.workflows.nodes.graph_mailbox._handler.PollInput
+
+::: app.workflows.nodes.graph_mailbox._handler.PollOutput
+
+::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentInput
+
+::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentOutput
+
 ## human.approval { #human-approval }
 
 **Ask for approval** stops the run until a person approves or rejects what it is

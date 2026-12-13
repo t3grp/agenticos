@@ -145,6 +145,7 @@ def _org_read(
         routines_may_trust_agent=org.routines_may_trust_agent,
         public_agenticos_attribution=org.public_agenticos_attribution,
         public_live_data=org.public_live_data,
+        graph_mailbox_enabled=org.graph_mailbox_enabled,
         text_to_speech=org.text_to_speech,
         speech_to_text_provider=org.speech_to_text_provider,
         speech_to_text_model=org.speech_to_text_model,
@@ -574,6 +575,10 @@ class OrganizationService:
         them changes it (saving the value it already has is not a change), since it
         widens who reads the organization's tables. Audited
         `organization.public_live_data_changed` with the old and the new value.
+        `graph_mailbox_enabled` - whether workflow steps may poll a Microsoft
+        Graph mailbox here - is the same shape for the same reason: it widens
+        what can read the organization's mail, so it is `org:settings`, signed
+        in as themselves, audited `organization.graph_mailbox_changed`.
 
         The speech-to-text default falls under `org:settings` with the metadata,
         and is validated only when one of its fields is named - so a rename never
@@ -599,6 +604,7 @@ class OrganizationService:
         wants_waiver = "chat_may_waive_approvals" in data.model_fields_set
         wants_trust = "routines_may_trust_agent" in data.model_fields_set
         wants_public_data = "public_live_data" in data.model_fields_set
+        wants_graph_mailbox = "graph_mailbox_enabled" in data.model_fields_set
         wants_metadata = bool(
             data.model_fields_set
             - {
@@ -608,6 +614,7 @@ class OrganizationService:
                 "chat_may_waive_approvals",
                 "routines_may_trust_agent",
                 "public_live_data",
+                "graph_mailbox_enabled",
             }
             - _PROACTIVE_FIELDS
         )
@@ -642,6 +649,21 @@ class OrganizationService:
         if wants_public_data and not holds(Perm.ORG_SETTINGS):
             raise AuthorizationError(
                 message="Changing whether pages may show data publicly requires 'org:settings'"
+            )
+        if wants_graph_mailbox and not holds(Perm.ORG_SETTINGS):
+            raise AuthorizationError(
+                message="Changing whether workflows may poll a mailbox requires 'org:settings'"
+            )
+        if (
+            wants_graph_mailbox
+            and data.graph_mailbox_enabled != org.graph_mailbox_enabled
+            and current_impersonator() is not None
+        ):
+            raise AuthorizationError(
+                message=(
+                    "Changing whether workflows may poll a mailbox is not allowed while "
+                    "impersonating another account."
+                )
             )
         if (
             wants_public_data
@@ -896,6 +918,24 @@ class OrganizationService:
                 target_type="organization",
                 target_id=str(org.id),
                 details={"from": before, "to": org.public_live_data},
+            )
+        if (
+            wants_graph_mailbox
+            and data.graph_mailbox_enabled is not None
+            and data.graph_mailbox_enabled != org.graph_mailbox_enabled
+        ):
+            before = org.graph_mailbox_enabled
+            org = await organization_repo.set_graph_mailbox_enabled(
+                self.db, org, enabled=data.graph_mailbox_enabled
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.graph_mailbox_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.graph_mailbox_enabled},
             )
         if data.public_agenticos_attribution is not None:
             org = await organization_repo.set_public_agenticos_attribution(
