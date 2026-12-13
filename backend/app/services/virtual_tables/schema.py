@@ -224,6 +224,27 @@ def _column(index: int, submitted: ColumnInput, previous: ColumnDef | None) -> C
         target_column_id=submitted.target_column_id,
         aggregate=submitted.aggregate,
         formula=submitted.formula,
+        file_limit=(
+            submitted.file_limit
+            if submitted.file_limit is not None
+            else previous.file_limit
+            if previous
+            else None
+        ),
+        file_max_bytes=(
+            submitted.file_max_bytes
+            if submitted.file_max_bytes is not None
+            else previous.file_max_bytes
+            if previous
+            else None
+        ),
+        file_retention_days=(
+            submitted.file_retention_days
+            if submitted.file_retention_days is not None
+            else previous.file_retention_days
+            if previous
+            else None
+        ),
     )
     try:
         # Stored in its normalized form, exactly as a cell would be: a default of
@@ -281,6 +302,17 @@ def _check_reference(where: str, submitted: ColumnInput, previous: ColumnDef | N
         )
     if kind == "link" and submitted.default is not None:
         raise InvalidSchemaError(f"{where}.default", "A link column has no default")
+    for field in ("file_limit", "file_max_bytes", "file_retention_days"):
+        if getattr(submitted, field) is not None and kind != "file":
+            raise InvalidSchemaError(
+                f"{where}.{field}", "Only a file column sets file limits or retention"
+            )
+    if kind == "file" and (not submitted.nullable or submitted.default is not None):
+        # Files upload against an existing record, so a required file column
+        # could never be satisfied at create; it has no default either.
+        raise InvalidSchemaError(
+            f"{where}.nullable", "A file column has no default and cannot be required"
+        )
     if (submitted.formula is not None) != (kind == "formula"):
         raise InvalidSchemaError(
             f"{where}.formula", "A formula column holds a formula, and only a formula column does"
@@ -355,6 +387,9 @@ def _meaning(
         column.archived,
         column.link_table_id,
         (column.link_limit or 100) if column.type == "link" else None,
+        (column.file_limit or 10) if column.type == "file" else None,
+        column.file_max_bytes if column.type == "file" else None,
+        column.file_retention_days if column.type == "file" else None,
         column.link_column_id,
         column.target_column_id,
         column.aggregate,

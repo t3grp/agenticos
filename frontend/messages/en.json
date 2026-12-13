@@ -15458,7 +15458,13 @@
       "finding": "Looking…",
       "noRecordsFound": "No records match.",
       "workedOut": "Worked out from other columns",
-      "unnamedRecord": "Unnamed record"
+      "unnamedRecord": "Unnamed record",
+      "attachFile": "Attach a file",
+      "attachingFile": "Attaching…",
+      "attachFileFailed": "That file could not be attached. Check its type and size.",
+      "removeFile": "Remove {filename}",
+      "fileUnavailable": "File unavailable",
+      "saveRecordFirst": "Save the record first, then attach files."
     },
     "create": {
       "title": "New table",
@@ -15489,6 +15495,7 @@
         "single_select": "Single select",
         "multi_select": "Multi select",
         "link": "Link",
+        "file": "Files",
         "lookup": "Lookup",
         "rollup": "Rollup",
         "formula": "Formula",
@@ -15537,6 +15544,7 @@
         "single_select": "Single select",
         "multi_select": "Multi select",
         "link": "Link",
+        "file": "Files",
         "lookup": "Lookup",
         "rollup": "Rollup",
         "formula": "Formula",
@@ -15740,6 +15748,7 @@
         "phone": "not a phone number",
         "rating": "not a rating from 1 to 5",
         "link": "not record ids separated by ;",
+        "file": "files attach to a record after import, so they cannot be imported",
         "computed": "worked out from other columns, so it cannot be imported"
       }
     },

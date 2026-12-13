@@ -293,7 +293,7 @@ export function SchemaEditorDialog({
                     </SelectContent>
                   </Select>
                   {/* Worked out from others: nothing to require of a record. */}
-                  {!COMPUTED_TYPES.has(row.type) && (
+                  {!COMPUTED_TYPES.has(row.type) && row.type !== "file" && (
                     <div className="flex items-center gap-1.5 text-xs whitespace-nowrap">
                       <Switch
                         id={`${row.key}-required`}

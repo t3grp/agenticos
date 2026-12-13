@@ -56,6 +56,7 @@ export function formatCellValue(
         ? value.map((item) => scalarText(item, locale)).join(listSeparator(locale))
         : scalarText(value, locale);
     case "link":
+    case "file":
       // Ids name nothing to a reader; `recordCellText` names them from the record.
       return Array.isArray(value) ? String(value.length) : "";
     case "rating":
@@ -186,6 +187,9 @@ export function recordCellText(
     );
   if (column.type === "link") {
     return (record.links?.[column.id] ?? []).map((linked) => linked.label).join(", ");
+  }
+  if (column.type === "file") {
+    return (record.files?.[column.id] ?? []).map((file) => file.filename).join(", ");
   }
   return formatCellValue(column, record.values[column.id] ?? null, boolLabel, locale, display);
 }

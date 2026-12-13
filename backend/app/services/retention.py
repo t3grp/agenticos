@@ -390,6 +390,44 @@ class RetentionService:
                     extra={"organization_id": str(organization_id), "retention_class": name},
                 )
                 result.failed.append(name)
+        await self._sweep_expired_record_files(organization_id, moment, result, max_batches)
+
+    async def _sweep_expired_record_files(
+        self, organization_id: UUID, moment: datetime, result: SweepResult, max_batches: int
+    ) -> None:
+        """File-column files past the retention their column set (#472).
+
+        `expires_at` was stamped at upload; the sweep removes the row, its
+        cell reference and - through the durable cleanup job queued in this
+        transaction - the stored object. Counted as `table_files`, never
+        named. A file with no expiry is kept until its record is deleted.
+        """
+        from app.repositories import virtual_table_repo
+        from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
+
+        try:
+            for _ in range(max_batches):
+                async with self.db.begin_nested():
+                    removed = await virtual_table_repo.delete_expired_record_files(
+                        self.db, organization_id=organization_id, cutoff=moment, limit=BATCH
+                    )
+                    if removed:
+                        await queue_external_state_cleanup(
+                            self.db,
+                            [],
+                            [],
+                            required_paths=removed,
+                            organization_id=organization_id,
+                        )
+                self._count(result, "table_files", len(removed))
+                if len(removed) < BATCH:
+                    break
+        except Exception:
+            logger.exception(
+                "retention_class_failed",
+                extra={"organization_id": str(organization_id), "retention_class": "table_files"},
+            )
+            result.failed.append("table_files")
 
     @staticmethod
     def _count(result: SweepResult, name: str, removed: int) -> None:

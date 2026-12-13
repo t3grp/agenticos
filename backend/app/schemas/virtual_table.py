@@ -52,6 +52,7 @@ ColumnTypeName = Literal[
     "agent",
     "multi_agent",
     "link",
+    "file",
     "lookup",
     "rollup",
     "formula",
@@ -204,6 +205,27 @@ class ColumnDef(_Schema):
         description="A formula column: an expression over the record's other columns, "
         "each named by its label in braces, such as {Price} * {Quantity}.",
     )
+    file_limit: int | None = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description="A file column: maximum files one cell holds; 1 is a single file. "
+        "Missing means 10.",
+    )
+    file_max_bytes: int | None = Field(
+        default=None,
+        ge=1,
+        le=52_428_800,
+        description="A file column: largest file it accepts, in bytes. Missing means 50 MiB.",
+    )
+    file_retention_days: int | None = Field(
+        default=None,
+        ge=1,
+        le=3_650,
+        description="A file column: days an uploaded file is kept before the retention "
+        "sweep removes it and its cell reference. Missing keeps it until the record "
+        "is deleted.",
+    )
     revision: int = Field(
         default=0,
         ge=0,
@@ -258,6 +280,27 @@ class ColumnInput(_Request):
         max_length=1_000,
         description="A formula column: an expression over the record's other columns, "
         "each named by its label in braces, such as {Price} * {Quantity}.",
+    )
+    file_limit: int | None = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description="A file column: maximum files one cell holds; 1 is a single file. "
+        "Omit to preserve an existing column's limit.",
+    )
+    file_max_bytes: int | None = Field(
+        default=None,
+        ge=1,
+        le=52_428_800,
+        description="A file column: largest file it accepts, in bytes. "
+        "Omit to preserve an existing column's cap.",
+    )
+    file_retention_days: int | None = Field(
+        default=None,
+        ge=1,
+        le=3_650,
+        description="A file column: days an uploaded file is kept. Omit to preserve "
+        "an existing column's retention; it applies to uploads made after the change.",
     )
 
     @model_validator(mode="before")
@@ -596,6 +639,27 @@ class RecordUpsert(_Request):
     expected_revision: int | None = Field(default=None, ge=1)
 
 
+class RecordFileRead(_Schema):
+    """One file a file column holds: metadata only, never bytes or storage details.
+
+    `url` is the permission-checked download address; holding it grants nothing -
+    every read rechecks the record's visibility for the caller.
+    """
+
+    id: UUID
+    column_id: UUID
+    filename: str
+    mime_type: str
+    size: int
+    sha256: str = Field(description="Hex SHA-256 of the exact bytes, recorded at upload")
+    url: str
+    uploaded_by: UUID | None = None
+    uploaded_at: datetime
+    expires_at: datetime | None = Field(
+        default=None, description="When retention removes it; null keeps it with the record"
+    )
+
+
 class LinkedRecord(_Schema):
     """One record a link column points at, named for whoever reads the link."""
 
@@ -650,6 +714,12 @@ class RecordRead(_Schema):
         default_factory=dict,
         description="Each link column's records, by column id, with a label to show them by. "
         "A table the reader may not see is left out.",
+    )
+    files: dict[str, list[RecordFileRead]] = Field(
+        default_factory=dict,
+        description="Each file column's files, by column id, in cell order: metadata and "
+        "the permission-checked download address, never bytes. Present only on records "
+        "the reader may see.",
     )
 
 

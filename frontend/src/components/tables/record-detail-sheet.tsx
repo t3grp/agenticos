@@ -312,6 +312,8 @@ export function RecordDetailSheet({
                     <RecordCellEditor
                       key={`${record.id}:${column.id}`}
                       tableId={tableId}
+                      recordId={record.id}
+                      files={record.files?.[column.id]}
                       column={column}
                       metadata={record}
                       showDocumentMetadata={false}

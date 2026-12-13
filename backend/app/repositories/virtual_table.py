@@ -66,6 +66,7 @@ from app.db.models.virtual_table import (
     VirtualTableOutbox,
     VirtualTableReceipt,
     VirtualTableRecord,
+    VirtualTableRecordFile,
     VirtualTableRecordHistory,
     VirtualTableSchemaVersion,
 )
@@ -90,6 +91,9 @@ async def storage_bytes(db: AsyncSession, *, organization_id: UUID) -> int:
         select(
             func.coalesce(func.sum(func.octet_length(VirtualTableMedia.data)), 0).label("bytes")
         ).where(VirtualTableMedia.organization_id == organization_id),
+        select(
+            func.coalesce(func.sum(VirtualTableRecordFile.size), 0).label("bytes")
+        ).where(VirtualTableRecordFile.organization_id == organization_id),
         select(
             func.coalesce(
                 func.sum(
@@ -1573,3 +1577,185 @@ async def delete_unused_media(
         )
     )
     await db.flush()
+
+
+async def create_record_file(
+    db: AsyncSession,
+    *,
+    file_id: UUID,
+    organization_id: UUID,
+    table_id: UUID,
+    record_id: UUID,
+    column_id: UUID | None,
+    filename: str,
+    mime_type: str,
+    size: int,
+    sha256: str,
+    storage_path: str,
+    expires_at: datetime | None,
+    created_by: UUID | None,
+) -> VirtualTableRecordFile:
+    """Persist one record file's authority row in its quota admission transaction."""
+    row = VirtualTableRecordFile(
+        id=file_id,
+        organization_id=organization_id,
+        table_id=table_id,
+        record_id=record_id,
+        column_id=column_id,
+        filename=filename,
+        mime_type=mime_type,
+        size=size,
+        sha256=sha256,
+        storage_path=storage_path,
+        expires_at=expires_at,
+        created_by=created_by,
+    )
+    db.add(row)
+    await db.flush()
+    await db.refresh(row)
+    return row
+
+
+async def get_record_file(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    table_id: UUID,
+    record_id: UUID,
+    column_id: UUID,
+    file_id: UUID,
+) -> VirtualTableRecordFile | None:
+    """Resolve a file only inside its tenant, table, record and column."""
+    return await db.scalar(
+        select(VirtualTableRecordFile).where(
+            VirtualTableRecordFile.organization_id == organization_id,
+            VirtualTableRecordFile.table_id == table_id,
+            VirtualTableRecordFile.record_id == record_id,
+            VirtualTableRecordFile.column_id == column_id,
+            VirtualTableRecordFile.id == file_id,
+        )
+    )
+
+
+async def record_files_for_records(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    table_id: UUID,
+    record_ids: Collection[UUID],
+    column_ids: Collection[UUID],
+) -> list[VirtualTableRecordFile]:
+    """Every file-column file of these records, for metadata projection."""
+    if not record_ids or not column_ids:
+        return []
+    rows = await db.scalars(
+        select(VirtualTableRecordFile).where(
+            VirtualTableRecordFile.organization_id == organization_id,
+            VirtualTableRecordFile.table_id == table_id,
+            VirtualTableRecordFile.record_id.in_(record_ids),
+            VirtualTableRecordFile.column_id.in_(column_ids),
+        )
+    )
+    return list(rows)
+
+
+async def existing_record_file_ids(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    table_id: UUID,
+    record_id: UUID,
+    column_id: UUID,
+    file_ids: Collection[UUID],
+) -> set[UUID]:
+    """Which of `file_ids` this record's column actually holds, unexpired."""
+    if not file_ids:
+        return set()
+    rows = await db.scalars(
+        select(VirtualTableRecordFile.id).where(
+            VirtualTableRecordFile.organization_id == organization_id,
+            VirtualTableRecordFile.table_id == table_id,
+            VirtualTableRecordFile.record_id == record_id,
+            VirtualTableRecordFile.column_id == column_id,
+            VirtualTableRecordFile.id.in_(file_ids),
+            or_(
+                VirtualTableRecordFile.expires_at.is_(None),
+                VirtualTableRecordFile.expires_at > func.now(),
+            ),
+        )
+    )
+    return set(rows)
+
+
+async def delete_record_file(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    table_id: UUID,
+    record_id: UUID,
+    column_id: UUID,
+    file_id: UUID,
+) -> str | None:
+    """Delete one file row; its storage path, for the durable cleanup job."""
+    path = await db.scalar(
+        delete(VirtualTableRecordFile)
+        .where(
+            VirtualTableRecordFile.organization_id == organization_id,
+            VirtualTableRecordFile.table_id == table_id,
+            VirtualTableRecordFile.record_id == record_id,
+            VirtualTableRecordFile.column_id == column_id,
+            VirtualTableRecordFile.id == file_id,
+        )
+        .returning(VirtualTableRecordFile.storage_path)
+    )
+    await db.flush()
+    return path
+
+
+async def delete_expired_record_files(
+    db: AsyncSession, *, organization_id: UUID, cutoff: datetime, limit: int
+) -> list[str]:
+    """One retention batch: expired rows deleted, cell references removed.
+
+    Returns each file's storage path so the caller queues object cleanup
+    in the same transaction. The cell rewrite
+    is a values update only - no revision, history or trigger, as the file
+    was already unreadable from its expiry moment.
+    """
+    rows = list(
+        await db.scalars(
+            select(VirtualTableRecordFile)
+            .where(
+                VirtualTableRecordFile.organization_id == organization_id,
+                VirtualTableRecordFile.expires_at.is_not(None),
+                VirtualTableRecordFile.expires_at <= cutoff,
+            )
+            .order_by(VirtualTableRecordFile.expires_at, VirtualTableRecordFile.id)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    removed: list[str] = []
+    for row in rows:
+        if row.column_id is not None:
+            record = await db.scalar(
+                select(VirtualTableRecord).where(
+                    VirtualTableRecord.organization_id == organization_id,
+                    VirtualTableRecord.table_id == row.table_id,
+                    VirtualTableRecord.id == row.record_id,
+                )
+            )
+            if record is not None:
+                cell = record.values.get(str(row.column_id))
+                if isinstance(cell, list) and str(row.id) in cell:
+                    values = dict(record.values)
+                    kept = [item for item in cell if item != str(row.id)]
+                    if kept:
+                        values[str(row.column_id)] = kept
+                    else:
+                        values.pop(str(row.column_id), None)
+                    record.values = values
+        removed.append(row.storage_path)
+        await db.delete(row)
+    await db.flush()
+    return removed

@@ -450,3 +450,76 @@ class VirtualTableMedia(Base, TimestampMixin):
 
     def __repr__(self) -> str:
         return f"<VirtualTableMedia(id={self.id}, table={self.table_id})>"
+
+
+class VirtualTableRecordFile(Base, TimestampMixin):
+    """One binary attached to one record: a file column's file, or a page attachment.
+
+    The shared record-binary store (#472): `column_id` names the file column
+    whose cell lists this file's id; NULL is a record-page attachment (#388
+    slice 3, #449), which rebases onto this table rather than keeping its own.
+    Bytes live in general file storage, never inline; this row is the
+    authority record - organization, table and record are bound by composite
+    foreign key, so a download is decided by the record's own access, never
+    by holding the URL or guessing the id. The row dies with its record
+    (cascade); stored objects are removed by the durable cleanup job the
+    delete queues under the record's prefix. `sha256` binds downstream
+    verdicts (for example a malware scan) to the exact bytes; replacing a
+    file uploads a new row with a new hash, never mutates this one.
+    `expires_at` is stamped at upload from the column's retention; the
+    retention sweep removes row, object and cell reference together.
+    """
+
+    __tablename__ = "virtual_table_record_files"
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    record_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    column_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organization_id", "table_id", "record_id"],
+            [
+                "virtual_table_records.organization_id",
+                "virtual_table_records.table_id",
+                "virtual_table_records.id",
+            ],
+            ondelete="CASCADE",
+            name="virtual_table_record_files_record_fkey",
+        ),
+        Index(
+            "virtual_table_record_files_record_idx",
+            "organization_id",
+            "table_id",
+            "record_id",
+            "column_id",
+        ),
+        Index(
+            "virtual_table_record_files_expiry_idx",
+            "organization_id",
+            "expires_at",
+            postgresql_where=text("expires_at IS NOT NULL"),
+        ),
+        CheckConstraint("size BETWEEN 1 AND 52428800", name="record_file_size"),
+        CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="record_file_sha256"),
+        CheckConstraint(
+            "mime_type IN (%s)" % mime,
+            name="record_file_type",
+        ),
+    )
+
+    def __repr__(self) -> str:
+        return f"<VirtualTableRecordFile(id={self.id}, record={self.record_id})>"

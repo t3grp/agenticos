@@ -994,6 +994,14 @@ def shape_for(
                     {"id": str(linked.id), "label": linked.label}
                     for linked in record.links.get(str(column.id), [])
                 ]
+            elif column.type == "file":
+                # Ids only: a binding reads with the page owner's access, so
+                # filenames and metadata stay behind the record's own
+                # authority. Downloading rechecks the viewer (#472).
+                cell = record.values.get(str(column.id))
+                shaped[field] = (
+                    [{"id": str(item)} for item in cell] if isinstance(cell, list) else []
+                )
             else:
                 shaped[field] = readable(column, record.values.get(str(column.id)))
         return shaped

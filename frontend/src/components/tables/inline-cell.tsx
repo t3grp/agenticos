@@ -3,7 +3,13 @@
 import { useEffect, useRef, type FocusEvent, type KeyboardEvent } from "react";
 
 import { RecordCellEditor } from "./record-cell-editor";
-import type { CellValue, ColumnDef, LinkedRecord, RecordLinkChange } from "@/types/tables";
+import type {
+  CellValue,
+  ColumnDef,
+  LinkedRecord,
+  RecordFileRead,
+  RecordLinkChange,
+} from "@/types/tables";
 
 // A select's list, a popover: rendered in a portal, but still this cell's own.
 const POPUP = '[data-radix-popper-content-wrapper], [role="listbox"], [role="dialog"]';
@@ -19,6 +25,9 @@ const POPUP = '[data-radix-popper-content-wrapper], [role="listbox"], [role="dia
  * single choice ends it at once: there is nothing left to do in the cell.
  */
 export function InlineCell({
+  tableId,
+  recordId,
+  files,
   column,
   value,
   links,
@@ -26,6 +35,9 @@ export function InlineCell({
   onCommit,
   onDone,
 }: {
+  tableId?: string;
+  recordId?: string;
+  files?: RecordFileRead[];
   column: ColumnDef;
   value: CellValue;
   /** Why the server refused the value the cell reopened with. */
@@ -98,6 +110,9 @@ export function InlineCell({
       onBlur={focusOut}
     >
       <RecordCellEditor
+        tableId={tableId}
+        recordId={recordId}
+        files={files}
         column={column}
         value={value}
         links={links}

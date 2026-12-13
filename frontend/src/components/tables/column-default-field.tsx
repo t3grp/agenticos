@@ -18,7 +18,12 @@ export function ColumnDefaultField({
   showHint?: boolean;
 }) {
   const t = useTranslations("tables.defaults");
-  if (column.type === "rich_text" || column.type === "link" || COMPUTED_TYPES.has(column.type))
+  if (
+    column.type === "rich_text" ||
+    column.type === "link" ||
+    column.type === "file" ||
+    COMPUTED_TYPES.has(column.type)
+  )
     return null;
   return (
     <div className="space-y-2">
