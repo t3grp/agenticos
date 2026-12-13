@@ -69,6 +69,10 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- **New navigation entries appear for saved sidebar layouts.** A pin list
+  saved before an entry existed (Marketplace) now gains it pinned by
+  default instead of leaving it only in More; unpinning stays unpinned.
+
 - **Table trigger permissions follow workflow sharing.** Trigger listings and
   pause/resume responses expose metadata only for workflows the caller can view.
   Admission history also requires unrestricted row access, so restricted readers
