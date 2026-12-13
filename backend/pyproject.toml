@@ -744,6 +744,9 @@ include = [
     # The client that dials the address it validated, for a URL the party being
     # validated chose. A miss here is an SSRF the operator cannot see.
     "app/core/pinned_http.py",
+    # Which scanner endpoint an organization may name, inside the deployment
+    # allowlist ceiling, and the limits a scan may not widen (#471).
+    "app/services/malware_scan.py",
     # Its first sync connector caller: a crawl whose every link is chosen by the
     # site it reads, and the page text that decides what a sync re-embeds (#984).
     "app/services/rag/connectors/web.py",
@@ -1992,6 +1995,9 @@ include = [
     # The client that dials the address it validated, for a URL the party being
     # validated chose. A miss here is an SSRF the operator cannot see.
     "app/core/pinned_http.py",
+    # Which scanner endpoint an organization may name, inside the deployment
+    # allowlist ceiling, and the limits a scan may not widen (#471).
+    "app/services/malware_scan.py",
     # Its first sync connector caller: a crawl whose every link is chosen by the
     # site it reads, and the page text that decides what a sync re-embeds (#984).
     "app/services/rag/connectors/web.py",

@@ -154,6 +154,7 @@ const BY_ID: Record<string, NodeIcon> = {
   "http.download": Download,
   "http.upload": Upload,
   "file.read": FileText,
+  "file.malware_scan": ShieldAlert,
   "file.write": FilePen,
   "text.extract": ScanText,
   "text.compare": Diff,

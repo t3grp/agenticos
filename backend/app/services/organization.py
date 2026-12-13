@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import logging
 from typing import TYPE_CHECKING
@@ -50,6 +51,12 @@ from app.services.deployment_settings import DeploymentSettingsService
 from app.services.file_storage import avatar_filename, get_file_storage
 from app.services.ingestion_config import IngestionConfigService
 from app.services.invitation_admission import admits
+from app.services.malware_scan import (
+    EndpointRefusedError,
+    MalwareScanSettings,
+    MalwareScanSettingsRead,
+    check_endpoint_within_ceiling,
+)
 from app.services.mfa import require_policy_editor, require_policy_session
 from app.services.model_outputs import model_outputs, not_chat_refusal
 from app.services.model_profile import choosable_for_others
@@ -103,6 +110,13 @@ def _org_read(
     response has to carry them in alongside it. `is_default` is the deployment's
     setting, which is not on the row either.
     """
+    stored_scan = MalwareScanSettings.from_stored(org.malware_scan)
+    if not role_has(role, Perm.ORG_SETTINGS):
+        # The scanner endpoint is internal topology: members who cannot
+        # change it see that scanning is on and under what limits, not where
+        # the daemon lives.
+        stored_scan = stored_scan.model_copy(update={"host": None})
+    malware_scan = MalwareScanSettingsRead.model_validate(stored_scan.model_dump())
     return OrganizationRead(
         id=org.id,
         onboarding_reminders=OnboardingReminderOverrides.model_validate(org.onboarding_reminders)
@@ -145,6 +159,7 @@ def _org_read(
         routines_may_trust_agent=org.routines_may_trust_agent,
         public_agenticos_attribution=org.public_agenticos_attribution,
         public_live_data=org.public_live_data,
+        malware_scan=malware_scan,
         graph_mailbox_enabled=org.graph_mailbox_enabled,
         text_to_speech=org.text_to_speech,
         speech_to_text_provider=org.speech_to_text_provider,
@@ -580,6 +595,14 @@ class OrganizationService:
         what can read the organization's mail, so it is `org:settings`, signed
         in as themselves, audited `organization.graph_mailbox_changed`.
 
+        `malware_scan` - whether workflow steps may send this organization's
+        files to its own clamd endpoint, and under what limits - is the same
+        shape for the same reason: `org:settings`, signed in as themselves,
+        audited `organization.malware_scan_changed`. The endpoint must sit
+        inside the deployment's `OUTBOUND_PRIVATE_ALLOWLIST` ceiling, checked
+        here so the refusal reaches the admin saving it and again, pinned, at
+        scan time.
+
         The speech-to-text default falls under `org:settings` with the metadata,
         and is validated only when one of its fields is named - so a rename never
         trips over a default that went stale (#1797). Calls and dictation are
@@ -604,6 +627,7 @@ class OrganizationService:
         wants_waiver = "chat_may_waive_approvals" in data.model_fields_set
         wants_trust = "routines_may_trust_agent" in data.model_fields_set
         wants_public_data = "public_live_data" in data.model_fields_set
+        wants_malware_scan = "malware_scan" in data.model_fields_set
         wants_graph_mailbox = "graph_mailbox_enabled" in data.model_fields_set
         wants_metadata = bool(
             data.model_fields_set
@@ -614,6 +638,7 @@ class OrganizationService:
                 "chat_may_waive_approvals",
                 "routines_may_trust_agent",
                 "public_live_data",
+                "malware_scan",
                 "graph_mailbox_enabled",
             }
             - _PROACTIVE_FIELDS
@@ -673,6 +698,23 @@ class OrganizationService:
             raise AuthorizationError(
                 message=(
                     "Changing whether pages may show data publicly is not allowed while "
+                    "impersonating another account."
+                )
+            )
+
+        if wants_malware_scan and not holds(Perm.ORG_SETTINGS):
+            raise AuthorizationError(
+                message="Changing malware-scan settings requires 'org:settings'"
+            )
+        if (
+            wants_malware_scan
+            and (data.malware_scan or MalwareScanSettings())
+            != MalwareScanSettings.from_stored(org.malware_scan)
+            and current_impersonator() is not None
+        ):
+            raise AuthorizationError(
+                message=(
+                    "Changing malware-scan settings is not allowed while "
                     "impersonating another account."
                 )
             )
@@ -919,6 +961,34 @@ class OrganizationService:
                 target_id=str(org.id),
                 details={"from": before, "to": org.public_live_data},
             )
+        if wants_malware_scan:
+            before_scan = MalwareScanSettings.from_stored(org.malware_scan)
+            after_scan = data.malware_scan or MalwareScanSettings()
+            if after_scan != before_scan:
+                try:
+                    # May resolve DNS; keep it off the event loop.
+                    await asyncio.to_thread(check_endpoint_within_ceiling, after_scan)
+                except EndpointRefusedError as err:
+                    raise refused_field("malware_scan.host", str(err)) from None
+                org = await organization_repo.set_malware_scan(
+                    self.db,
+                    org,
+                    settings=after_scan.model_dump(mode="json")
+                    if data.malware_scan is not None
+                    else None,
+                )
+                await record_audit(
+                    self.db,
+                    actor_user_id=requester_id,
+                    organization_id=org.id,
+                    action="organization.malware_scan_changed",
+                    target_type="organization",
+                    target_id=str(org.id),
+                    details={
+                        "from": before_scan.model_dump(mode="json"),
+                        "to": after_scan.model_dump(mode="json"),
+                    },
+                )
         if (
             wants_graph_mailbox
             and data.graph_mailbox_enabled is not None

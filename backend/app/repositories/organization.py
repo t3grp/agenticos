@@ -473,6 +473,19 @@ async def set_public_live_data(
     return org
 
 
+async def set_malware_scan(
+    db: AsyncSession, org: Organization, *, settings: dict[str, object] | None
+) -> Organization:
+    """Replace this organization's malware-scan parameters (#471).
+
+    Its own function for the reason :func:`set_public_live_data` is.
+    """
+    org.malware_scan = settings
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
 async def set_graph_mailbox_enabled(
     db: AsyncSession, org: Organization, *, enabled: bool
 ) -> Organization:

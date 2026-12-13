@@ -21,6 +21,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Malware scan workflow node.** `file.malware_scan` scans a run file with
+  the organization's own self-hosted ClamAV daemon and routes only an
+  explicit clean verdict onward; infected or unscannable files go to a
+  quarantine port with a distinct reason. Off by default per organization:
+  an Owner or Admin enables it and sets the clamd endpoint and limits in
+  organization settings (audited), inside the deployment's
+  `OUTBOUND_PRIVATE_ALLOWLIST` ceiling; step config may only tighten the
+  organization's limits.
 - **File columns on tables.** A `file` column holds binaries attached to the
   record itself - upload, preview and download under the record's own
   access (row policy and grants rechecked on every read, including through

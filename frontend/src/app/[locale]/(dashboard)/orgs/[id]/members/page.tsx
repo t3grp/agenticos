@@ -15,6 +15,7 @@ import {
   OrgRoutineTrust,
   OrgAssistant,
   OrgPublicAttribution,
+  OrgMalwareScan,
   OrgPublicLiveData,
   OrgGraphMailbox,
   OrgProactivity,
@@ -430,6 +431,7 @@ export default function OrgMembersPage({ params }: PageProps) {
           {org && <OrgRoutineTrust org={org} />}
           {org && <OrgPublicAttribution org={org} />}
           {org && <OrgPublicLiveData org={org} />}
+          {org && <OrgMalwareScan org={org} />}
           {org && <OrgGraphMailbox org={org} />}
           {org && <BrowserTeachingPolicy />}
         </SettingsDrafts>

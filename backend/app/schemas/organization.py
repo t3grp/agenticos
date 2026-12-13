@@ -19,6 +19,7 @@ from app.schemas.console_presentation import ConsoleNotices, RoleConsoleChanges,
 from app.schemas.currency import MonetaryInputSchema
 from app.schemas.onboarding import MemberSetupPolicy
 from app.schemas.user import UserRead
+from app.services.malware_scan import MalwareScanSettings, MalwareScanSettingsRead
 from app.schemas.virtual_table import (
     PLATFORM_FILE_MAX_BYTES,
     PLATFORM_FILE_MAX_PER_CELL,
@@ -226,6 +227,16 @@ class OrganizationUpdate(MonetaryInputSchema):
             "Needs 'org:settings' (Owner or Admin), signed in as themselves."
         ),
     )
+    malware_scan: MalwareScanSettings | None = Field(
+        default=None,
+        description=(
+            "This organization's malware-scan parameters: whether workflow "
+            "steps may scan files, its own clamd host/port and scan limits. "
+            "Omit to leave them alone; null clears them back to off. Needs "
+            "'org:settings' (Owner or Admin), signed in as themselves. The "
+            "host must sit inside the deployment's OUTBOUND_PRIVATE_ALLOWLIST."
+        ),
+    )
     graph_mailbox_enabled: bool | None = Field(
         default=None,
         description=(
@@ -369,6 +380,14 @@ class OrganizationRead(BaseSchema, TimestampSchema):
         description=(
             "Whether a page's data may reach anonymous visitors of its public link or its "
             "embeds, where the page's owner has confirmed it"
+        ),
+    )
+    malware_scan: MalwareScanSettingsRead = Field(
+        default_factory=MalwareScanSettingsRead,
+        description=(
+            "This organization's malware-scan parameters. The clamd host and "
+            "port are shown only to a member holding 'org:settings'; other "
+            "members see whether scanning is on and its limits."
         ),
     )
     graph_mailbox_enabled: bool = Field(

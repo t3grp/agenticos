@@ -254,6 +254,13 @@ class Organization(Base, TimestampMixin):
     public_live_data: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # Malware-scan parameters (#471): whether `file.malware_scan` steps may
+    # run here, the organization's own clamd host/port and its scan limits,
+    # as `app.services.malware_scan.MalwareScanSettings`. NULL is off with
+    # defaults. The endpoint must sit inside the deployment's
+    # OUTBOUND_PRIVATE_ALLOWLIST ceiling - checked on save and again, pinned,
+    # at scan time - so this column never widens what the deployment may dial.
+    malware_scan: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     # Whether workflow steps may poll a Microsoft Graph mailbox here (#469).
     # Off until an Owner or Admin turns it on in organization settings, after
     # the Entra application account (`Mail.Read` only) and its mailbox access
