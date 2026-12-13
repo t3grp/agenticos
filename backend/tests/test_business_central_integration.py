@@ -277,3 +277,91 @@ async def test_read_back_mismatch_routes_to_exception_state():
         await run(double, payload())
     assert raised.value.details["state"]["stage"] == "exception"
     assert len(double.headers) == 1
+
+
+async def test_connection_settings_bound_lines_attachment_and_reference_reads():
+    from app.core.business_central_credential import BusinessCentralSettings
+
+    settings = BusinessCentralSettings(
+        max_lines=1,
+        max_attachment_bytes=4,
+        max_reference_rows=5,
+        reference_fields={"list_vendors": ["id", "number"]},
+    )
+    double = Double()
+    operation = next(
+        op for op in PRODUCTS["business_central"].operations if op.id == "create_draft"
+    )
+    with pytest.raises(BadRequestError, match="at most 1 lines"):
+        await execute(
+            credential(),
+            operation,
+            parameters={},
+            query={},
+            body=payload(dry_run=True),
+            drafting_enabled=True,
+            transport=double,
+            settings=settings,
+        )
+    assert double.calls == []
+    vendors = next(op for op in PRODUCTS["business_central"].operations if op.id == "list_vendors")
+    with pytest.raises(BadRequestError, match="Choose vendors fields"):
+        await execute(
+            credential(),
+            vendors,
+            parameters={},
+            query={},
+            body={"fields": ["displayName"]},
+            transport=double,
+            settings=settings,
+        )
+    with pytest.raises(BadRequestError, match="at most 5 reference rows"):
+        await execute(
+            credential(),
+            vendors,
+            parameters={},
+            query={},
+            body={"top": 6},
+            transport=double,
+            settings=settings,
+        )
+    assert double.calls == []
+    # Settings can narrow the allowlist, never widen it.
+    with pytest.raises(BadRequestError, match="Choose list_vendors fields"):
+        await execute(
+            credential(),
+            vendors,
+            parameters={},
+            query={},
+            body={},
+            transport=double,
+            settings=BusinessCentralSettings(
+                reference_fields={"list_vendors": ["bankAccountNumber"]}
+            ),
+        )
+
+
+async def test_read_retries_never_resend_a_write():
+    from app.core.business_central_credential import BusinessCentralSettings
+
+    settings = BusinessCentralSettings(read_retries=2)
+    calls: list[str] = []
+
+    async def flaky(method: str, url: str, body: dict | None) -> tuple[int, dict]:
+        calls.append(method)
+        if len(calls) < 3:
+            return 503, {}
+        return 200, {"value": []}
+
+    vendors = next(op for op in PRODUCTS["business_central"].operations if op.id == "list_vendors")
+    result = await execute(
+        credential(),
+        vendors,
+        parameters={},
+        query={},
+        body={},
+        transport=flaky,
+        settings=settings,
+    )
+    assert result == {"result": []}
+    assert calls == ["GET", "GET", "GET"]

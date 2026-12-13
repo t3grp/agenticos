@@ -141,10 +141,20 @@ curl --fail-with-body --config auth.conf --json @account.json \
   https://agenticos.example.com/api/v1/connected-accounts/business-central
 ```
 
-The caller needs `mcp:manage`. The template keeps `write` off: reads work,
-draft creation is refused until an operator reconnects with `write: true`.
-That opt-in, plus human approval before the create step in a workflow (or the
-approval prompt on the agent tool), gates every draft.
+The caller needs `mcp:manage`, or connect from Vault in the console. Every
+knob is a per-organization connection parameter, edited in the console or by
+API with no redeploy: tenant, environment and company; the client secret
+(sealed in the organization vault); `write` drafting opt-in (off by default);
+enablement; and `settings` — request timeout, read retries (writes are never
+resent; they resume by external key), response and attachment byte caps,
+lines and dimensions per draft, reference row counts, and per-operation
+reference fields (which may only narrow the built-in allowlist). Edit them
+without re-entering the secret:
+`PATCH /api/v1/connected-accounts/{id}/business-central` with any of
+`write`, `is_enabled`, `label`, `settings`. That opt-in, plus human approval
+before the create step in a workflow (or the approval prompt on the agent
+tool), gates every draft. Only platform ceilings (field lengths Business
+Central itself imposes, hosts, and the operation catalog) live in code.
 
 The connector surface is deliberately small: read reference data with
 allowlisted fields, find a draft by external key, read a draft, and create or

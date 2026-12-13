@@ -63,7 +63,10 @@ from mcp.shared.auth import (
 from pydantic import AnyUrl, BaseModel, ValidationError
 
 from app.agents.mcp import CONNECT_TIMEOUT_SECS
-from app.core.business_central_credential import BusinessCentralCredential
+from app.core.business_central_credential import (
+    BusinessCentralCredential,
+    BusinessCentralSettings,
+)
 from app.core.config import settings
 from app.core.mail_credential import ImapCredential
 from app.core.odoo_credential import OdooCredential
@@ -290,6 +293,7 @@ class McpOAuthPayload(BaseModel):
     integration_mail: ImapCredential | None = None
     integration_odoo: OdooCredential | None = None
     integration_business_central: BusinessCentralCredential | None = None
+    integration_business_central_settings: BusinessCentralSettings | None = None
     integration_subject: str | None = None
     integration_application_id: str | None = None
     # Preserve legacy payloads' scope-based contract. New grants also retain the

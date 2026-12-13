@@ -14,12 +14,14 @@ from fastapi import APIRouter, Depends, status
 from app.api.deps import Auth, McpConnectionSvc, require
 from app.core.permissions import Perm
 from app.schemas.connected_account import (
+    BusinessCentralParameters,
     ConnectedAccountList,
     ConnectedAccountRead,
     ConnectedAccountStart,
     ConnectedAccountToken,
     ConnectedApplicationAccount,
     ConnectedBusinessCentralAccount,
+    ConnectedBusinessCentralUpdate,
     ConnectedImapAccount,
     ConnectedOdooAccount,
 )
@@ -36,19 +38,20 @@ router = APIRouter()
 async def list_org_accounts(service: McpConnectionSvc, ctx: Auth, provider: str = "google") -> Any:
     """The organization's connected accounts, oldest first."""
     accounts = await service.list_accounts(ctx, for_organization=True, provider=provider)
-    return ConnectedAccountList(
-        items=[
-            ConnectedAccountRead.from_model(
-                account,
-                credentials_source=service.account_credentials_source(account),
-                needs_reconnect=await service.account_needs_reconnect(
-                    account, organization_id=ctx.organization_id
-                ),
-            )
-            for account in accounts
-        ],
-        total=len(accounts),
-    )
+    items = []
+    for account in accounts:
+        item = ConnectedAccountRead.from_model(
+            account,
+            credentials_source=service.account_credentials_source(account),
+            needs_reconnect=await service.account_needs_reconnect(
+                account, organization_id=ctx.organization_id
+            ),
+        )
+        parameters = service.business_central_parameters(account)
+        if parameters is not None:
+            item.business_central = BusinessCentralParameters.model_validate(parameters)
+        items.append(item)
+    return ConnectedAccountList(items=items, total=len(accounts))
 
 
 @router.post(
@@ -180,5 +183,32 @@ async def connect_business_central_account(
         connection_id=data.connection_id,
         label=data.label,
         write=data.write,
+        settings=data.settings,
     )
-    return ConnectedAccountRead.from_model(row)
+    item = ConnectedAccountRead.from_model(row)
+    parameters = service.business_central_parameters(row)
+    item.business_central = (
+        BusinessCentralParameters.model_validate(parameters) if parameters else None
+    )
+    return item
+
+
+@router.patch(
+    "/{account_id}/business-central",
+    response_model=ConnectedAccountRead,
+    dependencies=[Depends(require(Perm.MCP_MANAGE))],
+)
+async def update_business_central_account(
+    account_id: UUID,
+    data: ConnectedBusinessCentralUpdate,
+    service: McpConnectionSvc,
+    ctx: Auth,
+) -> Any:
+    """Edit enablement, drafting opt-in and limits; no secret, no redeploy."""
+    row = await service.update_business_central_account(ctx, account_id, **data.model_dump())
+    item = ConnectedAccountRead.from_model(row)
+    parameters = service.business_central_parameters(row)
+    item.business_central = (
+        BusinessCentralParameters.model_validate(parameters) if parameters else None
+    )
+    return item

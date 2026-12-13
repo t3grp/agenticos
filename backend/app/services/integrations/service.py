@@ -433,9 +433,9 @@ class IntegrationService:
         if product.provider == "business_central":
             from app.services.integrations.business_central import execute as execute_bc
 
-            credential = McpConnectionService(self.db).integration_business_central_credential(
-                account, organization_id=organization_id
-            )
+            credential, settings = McpConnectionService(
+                self.db
+            ).integration_business_central_credential(account, organization_id=organization_id)
             return await execute_bc(
                 credential,
                 operation,
@@ -443,6 +443,7 @@ class IntegrationService:
                 query=query,
                 body=body,
                 drafting_enabled=McpConnectionService.integration_writes_enabled(account),
+                settings=settings,
             )
         if product.provider == "imap":
             from app.services.integrations.imap import execute_mail

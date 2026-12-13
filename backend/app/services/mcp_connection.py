@@ -78,7 +78,10 @@ from app.agents.spec import (
 )
 from app.core.audit import record_audit
 from app.core.background import spawn_after_commit
-from app.core.business_central_credential import BusinessCentralCredential
+from app.core.business_central_credential import (
+    BusinessCentralCredential,
+    BusinessCentralSettings,
+)
 from app.core.config import settings
 from app.core.exceptions import (
     AlreadyExistsError,
@@ -3065,6 +3068,7 @@ class McpConnectionService:
         credential: BusinessCentralCredential,
         label: str,
         write: bool,
+        settings: BusinessCentralSettings | None = None,
         connection_id: UUID | None = None,
     ) -> McpConnection:
         """Seal one pinned Business Central company as an organization account.
@@ -3093,7 +3097,8 @@ class McpConnectionService:
             auth_type="business_central",
             for_organization=True,
         )
-        await identify(credential)
+        settings = settings or BusinessCentralSettings()
+        await identify(credential, settings=settings)
         payload = McpOAuthPayload(
             server_url="https://api.businesscentral.dynamics.com",
             started_at=_now_epoch(),
@@ -3105,11 +3110,10 @@ class McpConnectionService:
             provider="business_central",
             integration_write_enabled=write,
             integration_business_central=credential,
+            integration_business_central_settings=settings,
             account_source_organization_id=ctx.organization_id,
         )
-        sealed = seal(
-            payload.model_dump_json(), scope=VaultScope.organization(ctx.organization_id)
-        )
+        sealed = seal(payload.model_dump_json(), scope=VaultScope.organization(ctx.organization_id))
         row = existing or await mcp_connection_repo.create_org_scoped(
             self.db,
             organization_id=ctx.organization_id,
@@ -3155,8 +3159,8 @@ class McpConnectionService:
 
     def integration_business_central_credential(
         self, account: McpConnection, *, organization_id: UUID
-    ) -> BusinessCentralCredential:
-        """The pinned credential, only for its own organization (cross-org refused)."""
+    ) -> tuple[BusinessCentralCredential, BusinessCentralSettings]:
+        """The pinned credential and parameters, only for its own organization."""
         if (
             account.auth_type != "business_central"
             or account.scope != "org"
@@ -3172,7 +3176,73 @@ class McpConnectionService:
             raise AuthorizationError(
                 message="This Business Central account needs to be connected again"
             )
-        return payload.integration_business_central
+        return (
+            payload.integration_business_central,
+            payload.integration_business_central_settings or BusinessCentralSettings(),
+        )
+
+    def business_central_parameters(self, account: McpConnection) -> dict | None:
+        """Non-secret parameters for the console; None for other providers."""
+        if account.catalog_key != "business_central":
+            return None
+        payload = _decode_payload(account, account.oauth_payload)
+        if payload is None or payload.integration_business_central is None:
+            return None
+        credential = payload.integration_business_central
+        return {
+            "tenant_id": credential.tenant_id,
+            "environment": credential.environment,
+            "company_id": credential.company_id,
+            "client_id": credential.client_id,
+            "write": payload.integration_write_enabled,
+            "is_enabled": account.is_enabled,
+            "settings": payload.integration_business_central_settings or BusinessCentralSettings(),
+        }
+
+    async def update_business_central_account(
+        self,
+        ctx: AuthContext,
+        account_id: UUID,
+        *,
+        write: bool | None,
+        is_enabled: bool | None,
+        label: str | None,
+        settings: BusinessCentralSettings | None,
+    ) -> McpConnection:
+        """Edit enablement, drafting opt-in and limits without the secret."""
+        refuse_binding_while_impersonating("Updating an account")
+        from app.services.integrations.business_central import validate_settings
+
+        account = await self.get_org_account(ctx, account_id)
+        if account.catalog_key != "business_central" or account.auth_type != "business_central":
+            raise AuthorizationError(message="This is not a Business Central account")
+        payload = _decode_payload(account, account.oauth_payload)
+        if payload is None or payload.integration_business_central is None:
+            raise AuthorizationError(
+                message="This Business Central account needs to be connected again"
+            )
+        if settings is not None:
+            validate_settings(settings)
+            payload = payload.model_copy(update={"integration_business_central_settings": settings})
+        if write is not None:
+            payload = payload.model_copy(update={"integration_write_enabled": write})
+        sealed = seal(payload.model_dump_json(), scope=VaultScope.organization(ctx.organization_id))
+        effective_write = payload.integration_write_enabled
+        return await mcp_connection_repo.update(
+            self.db,
+            db_connection=account,
+            update_data={
+                "oauth_payload": sealed.ciphertext,
+                "secret_key_version": sealed.key_version,
+                "granted_scopes": (
+                    ["business_central:read", "business_central:write"]
+                    if effective_write
+                    else ["business_central:read"]
+                ),
+                **({"is_enabled": is_enabled} if is_enabled is not None else {}),
+                **({"label": label} if label is not None else {}),
+            },
+        )
 
     async def connect_slack_token(
         self,

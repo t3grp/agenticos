@@ -30,7 +30,10 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
 
-from app.core.business_central_credential import BusinessCentralCredential
+from app.core.business_central_credential import (
+    BusinessCentralCredential,
+    BusinessCentralSettings,
+)
 from app.core.exceptions import AuthorizationError, BadRequestError, ExternalServiceError
 from app.services.integrations.catalog import PRODUCTS, Operation
 
@@ -52,6 +55,19 @@ _REFERENCE: dict[str, tuple[str, tuple[str, ...]]] = {
     "list_currencies": ("currencies", ("id", "code", "displayName")),
 }
 
+
+def validate_settings(settings: BusinessCentralSettings) -> None:
+    """Reference fields may only narrow the code-owned allowlist."""
+    for operation_id, fields in settings.reference_fields.items():
+        if operation_id not in _REFERENCE:
+            raise BadRequestError(message=f"Unknown reference operation: {operation_id}")
+        allowed = _REFERENCE[operation_id][1]
+        if not fields or not set(fields) <= set(allowed):
+            raise BadRequestError(
+                message=f"Choose {operation_id} fields from: {', '.join(allowed)}"
+            )
+
+
 _EXTERNAL_KEY = Field(
     min_length=1,
     max_length=35,
@@ -63,7 +79,7 @@ _EXTERNAL_KEY = Field(
 class _Reference(BaseModel):
     model_config = ConfigDict(extra="forbid")
     fields: list[str] = Field(default_factory=list, max_length=20)
-    top: int = Field(default=100, ge=1, le=500)
+    top: int | None = Field(default=None, ge=1, le=500)
 
 
 class _Find(BaseModel):
@@ -263,15 +279,38 @@ def _render_calls(
 
 
 class _Client:
-    def __init__(self, credential: BusinessCentralCredential, transport: Transport | None) -> None:
+    def __init__(
+        self,
+        credential: BusinessCentralCredential,
+        transport: Transport | None,
+        settings: BusinessCentralSettings | None = None,
+    ) -> None:
         self.credential = credential
-        self._transport = transport or _live_transport(credential)
+        self.settings = settings or BusinessCentralSettings()
+        self._transport = transport or _live_transport(credential, self.settings)
         self.audit: list[dict[str, JsonValue]] = []
+
+    async def _send(
+        self, method: str, url: str, body: dict[str, JsonValue] | None, audit_path: str
+    ) -> tuple[int, dict]:
+        """Retry reads only; a write is resumed by external key, never resent blind."""
+        attempts = 1 + (self.settings.read_retries if method == "GET" else 0)
+        for attempt in range(attempts):
+            try:
+                status, result = await self._transport(method, url, body)
+            except ExternalServiceError:
+                self.audit.append({"method": method, "path": audit_path, "status": 0})
+                if attempt + 1 == attempts:
+                    raise
+                continue
+            self.audit.append({"method": method, "path": audit_path, "status": status})
+            if status < 500 or attempt + 1 == attempts:
+                return status, result
+        raise AssertionError("unreachable")
 
     async def call(self, method: str, path: str, body: dict[str, JsonValue] | None = None) -> dict:
         url = f"{self.credential.api_base}{path}"
-        status, result = await self._transport(method, url, body)
-        self.audit.append({"method": method, "path": path.split("?")[0], "status": status})
+        status, result = await self._send(method, url, body, path.split("?")[0])
         if not 200 <= status < 300:
             raise ExternalServiceError(
                 message=(
@@ -286,10 +325,9 @@ class _Client:
     async def verify_company(self) -> None:
         """Refuse a wrong-company scope before any write."""
         base = self.credential.api_base.rsplit("/companies(", 1)[0]
-        status, result = await self._transport(
-            "GET", f"{base}/companies({self.credential.company_id})", None
+        status, result = await self._send(
+            "GET", f"{base}/companies({self.credential.company_id})", None, "/companies"
         )
-        self.audit.append({"method": "GET", "path": "/companies", "status": status})
         if not 200 <= status < 300 or str(result.get("id", "")).casefold() != str(
             self.credential.company_id
         ):
@@ -298,7 +336,9 @@ class _Client:
             )
 
 
-def _live_transport(credential: BusinessCentralCredential) -> Transport:
+def _live_transport(
+    credential: BusinessCentralCredential, settings: BusinessCentralSettings
+) -> Transport:
     token: str | None = None
 
     async def transport(
@@ -306,7 +346,9 @@ def _live_transport(credential: BusinessCentralCredential) -> Transport:
     ) -> tuple[int, dict]:
         nonlocal token
         try:
-            async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
+            async with httpx.AsyncClient(
+                timeout=settings.request_timeout_seconds, follow_redirects=False
+            ) as client:
                 if token is None:
                     response = await client.post(
                         credential.token_url,
@@ -336,7 +378,7 @@ def _live_transport(credential: BusinessCentralCredential) -> Transport:
                     content = bytearray()
                     async for chunk in response.aiter_bytes():
                         content.extend(chunk)
-                        if len(content) > 8_000_000:
+                        if len(content) > settings.max_response_bytes:
                             raise ExternalServiceError(
                                 message="Narrow the Business Central request; the response is too large"
                             )
@@ -359,10 +401,13 @@ def _live_transport(credential: BusinessCentralCredential) -> Transport:
 
 
 async def identify(
-    credential: BusinessCentralCredential, transport: Transport | None = None
+    credential: BusinessCentralCredential,
+    transport: Transport | None = None,
+    settings: BusinessCentralSettings | None = None,
 ) -> None:
     """Confirm the pinned company is reachable before sealing the connection."""
-    await _Client(credential, transport).verify_company()
+    validate_settings(settings or BusinessCentralSettings())
+    await _Client(credential, transport, settings).verify_company()
 
 
 def _values(result: dict) -> list[dict]:
@@ -399,15 +444,26 @@ def _line_matches(existing: dict, line: _Line) -> bool:
         return False
     if line.account_id and str(existing.get("accountId", "")).casefold() != str(line.account_id):
         return False
-    return not (
-        line.item_id and str(existing.get("itemId", "")).casefold() != str(line.item_id)
-    )
+    return not (line.item_id and str(existing.get("itemId", "")).casefold() != str(line.item_id))
 
 
 async def _create_draft(
     client: _Client, payload: _Create, *, drafting_enabled: bool
 ) -> dict[str, JsonValue]:
     state = payload.state or DraftState(external_key=payload.external_key, stage="planned")
+    settings = client.settings
+    if len(payload.lines) > settings.max_lines:
+        raise BadRequestError(
+            message=f"This connection allows at most {settings.max_lines} lines per draft"
+        )
+    if len(payload.dimensions) > settings.max_dimensions:
+        raise BadRequestError(
+            message=f"This connection allows at most {settings.max_dimensions} dimensions per draft"
+        )
+    if payload.attachment and len(payload.attachment.content) > settings.max_attachment_bytes:
+        raise BadRequestError(
+            message=f"This connection allows attachments up to {settings.max_attachment_bytes} bytes"
+        )
     if payload.dry_run:
         return {
             "dry_run": True,
@@ -563,6 +619,7 @@ async def execute(
     body: dict[str, JsonValue] | None,
     drafting_enabled: bool = False,
     transport: Transport | None = None,
+    settings: BusinessCentralSettings | None = None,
 ) -> dict[str, JsonValue]:
     """Run one catalogued operation; no other Business Central call is reachable."""
     if (
@@ -577,16 +634,23 @@ async def execute(
         )
     ):
         raise BadRequestError(message="Use an operation from the Business Central catalog")
-    client = _Client(credential, transport)
+    validate_settings(settings or BusinessCentralSettings())
+    client = _Client(credential, transport, settings)
     try:
         if operation.id in _REFERENCE:
             request = _Reference.model_validate(body or {})
-            entity, allowed = _REFERENCE[operation.id]
+            entity, platform_allowed = _REFERENCE[operation.id]
+            allowed = tuple(client.settings.reference_fields.get(operation.id, platform_allowed))
             fields = request.fields or list(allowed)
             if not set(fields) <= set(allowed):
                 raise BadRequestError(message=f"Choose {entity} fields from: {', '.join(allowed)}")
+            top = request.top or client.settings.reference_top
+            if top > client.settings.max_reference_rows:
+                raise BadRequestError(
+                    message=f"This connection allows at most {client.settings.max_reference_rows} reference rows"
+                )
             select = quote(",".join(fields), safe=",")
-            result = await client.call("GET", f"/{entity}?$select={select}&$top={request.top}")
+            result = await client.call("GET", f"/{entity}?$select={select}&$top={top}")
             return {
                 "result": [{field: item.get(field) for field in fields} for item in _values(result)]
             }

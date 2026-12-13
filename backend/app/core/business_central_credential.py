@@ -45,3 +45,26 @@ class BusinessCentralCredential(BaseModel):
     @property
     def token_url(self) -> str:
         return f"https://login.microsoftonline.com/{self.tenant_id}/oauth2/v2.0/token"
+
+
+class BusinessCentralSettings(BaseModel):
+    """Per-connection parameters an organization edits in the console.
+
+    Defaults preserve the connector's original behaviour. Bounds are platform
+    ceilings (memory and abuse limits); within them every value is an
+    organization parameter, never an environment flag or a redeploy.
+    ``reference_fields`` narrows the code-owned field allowlist per operation;
+    it can never widen it.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    request_timeout_seconds: float = Field(default=30, gt=0, le=120)
+    read_retries: int = Field(default=0, ge=0, le=3)
+    max_response_bytes: int = Field(default=8_000_000, ge=10_000, le=32_000_000)
+    max_attachment_bytes: int = Field(default=7_500_000, ge=1, le=7_500_000)
+    max_lines: int = Field(default=500, ge=1, le=500)
+    max_dimensions: int = Field(default=1000, ge=0, le=1000)
+    reference_top: int = Field(default=100, ge=1, le=500)
+    max_reference_rows: int = Field(default=500, ge=1, le=500)
+    reference_fields: dict[str, list[str]] = Field(default_factory=dict, max_length=6)

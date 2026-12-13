@@ -10,11 +10,26 @@ from uuid import UUID
 
 from pydantic import Field, SecretStr
 
-from app.core.business_central_credential import BusinessCentralCredential
+from app.core.business_central_credential import (
+    BusinessCentralCredential,
+    BusinessCentralSettings,
+)
 from app.core.mail_credential import ImapCredential
 from app.core.odoo_credential import OdooCredential
 from app.db.models.mcp_connection import McpConnection
 from app.schemas.base import BaseSchema
+
+
+class BusinessCentralParameters(BaseSchema):
+    """Non-secret connection parameters, as the console edits them."""
+
+    tenant_id: UUID
+    environment: str
+    company_id: UUID
+    client_id: UUID
+    write: bool
+    is_enabled: bool
+    settings: BusinessCentralSettings
 
 
 class ConnectedAccountRead(BaseSchema):
@@ -30,6 +45,7 @@ class ConnectedAccountRead(BaseSchema):
     needs_reconnect: bool
     """Its grant expired, was revoked, or lost its source credential and must be reconnected."""
     auth_type: str = "oauth"
+    business_central: BusinessCentralParameters | None = None
     credentials_source: Literal["own", "agenticos"] = "own"
     polling_failed: bool = False
     created_at: datetime
@@ -148,3 +164,13 @@ class ConnectedBusinessCentralAccount(BaseSchema):
     credential: BusinessCentralCredential
     label: str = Field(default="", max_length=64)
     write: bool = False
+    settings: BusinessCentralSettings = Field(default_factory=BusinessCentralSettings)
+
+
+class ConnectedBusinessCentralUpdate(BaseSchema):
+    """Edit parameters without re-entering the client secret."""
+
+    write: bool | None = None
+    is_enabled: bool | None = None
+    label: str | None = Field(default=None, max_length=64)
+    settings: BusinessCentralSettings | None = None
