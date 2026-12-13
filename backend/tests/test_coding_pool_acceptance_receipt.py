@@ -110,6 +110,7 @@ def test_unbounded_or_incomplete_receipts_are_refused(mutate: Callable[[dict], o
     assert any(fragment in error for error in receipt_tool.validate(receipt))
 
 
+@pytest.mark.security
 def test_secret_like_values_are_refused_without_being_echoed() -> None:
     receipt = valid_receipt()
     receipt["accounts"][0]["snapshot"]["windows"][0]["name"] = "owner@example.invalid"

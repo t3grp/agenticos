@@ -87,8 +87,20 @@ async def test_the_service_reads_a_triggers_admissions_through_its_table() -> No
     service = TableTriggerService(MagicMock())
     trigger = MagicMock(id=uuid.uuid4())
     with (
-        patch.object(service, "_load_table", new=AsyncMock(return_value=MagicMock())),
+        patch.object(
+            service, "_load_table", new=AsyncMock(return_value=MagicMock(row_policy=None))
+        ),
         patch.object(service, "_trigger", new=AsyncMock(return_value=trigger)),
+        patch.object(
+            trigger_module.workflow_repo,
+            "get",
+            new=AsyncMock(return_value=MagicMock(organization_id=ctx.organization_id)),
+        ),
+        patch.object(
+            trigger_module.virtual_table_repo,
+            "get_schema_version",
+            new=AsyncMock(return_value=SimpleNamespace(columns=[])),
+        ),
         patch.object(
             trigger_repo, "list_admissions", new=AsyncMock(return_value=([], 0))
         ) as listed,
@@ -207,6 +219,11 @@ def _trigger_decide_setup(monkeypatch, *, values, role="member"):
     ctx = AuthContext(user_id=_TRIGGER_MEMBER, organization_id=_TRIGGER_ORG, role=role)
     admitted = AsyncMock()
     monkeypatch.setattr(_vt_repo, "get_table", AsyncMock(return_value=table))
+    monkeypatch.setattr(
+        _vt_repo,
+        "get_record",
+        AsyncMock(return_value=SimpleNamespace(values={str(_TRIGGER_ASSIGNEE): values})),
+    )
     monkeypatch.setattr(trigger_repo, "add_admission", admitted)
     monkeypatch.setattr(resource_grant_repo, "record_levels", AsyncMock(return_value={}))
     monkeypatch.setattr(

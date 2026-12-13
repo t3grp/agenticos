@@ -641,7 +641,7 @@ async def revoke_record_group_grant(
 async def upload_table_image(
     table_id: UUID, file: UploadFile, ctx: Auth, service: VirtualTableSvc
 ) -> Any:
-    """Paste a raster image (at most 5 MiB), visible only to table readers."""
+    """Paste a raster image (at most 5 MiB); reads require unrestricted table-row access."""
     try:
         data = await file.read(MAX_IMAGE_BYTES + 1)
     finally:
@@ -657,7 +657,11 @@ async def upload_table_image(
 async def read_table_image(
     table_id: UUID, media_id: UUID, ctx: Auth, service: VirtualTableSvc
 ) -> Any:
-    """Read an image under the table's current grants; never cache private bytes."""
+    """Read an image with unrestricted table-row access; never cache private bytes.
+
+    Row-restricted callers receive 404, including for unreferenced and historical
+    images, because table media does not yet carry a trusted record association.
+    """
     media = await service.read_image(ctx, table_id, media_id)
     return Response(
         content=media.data,

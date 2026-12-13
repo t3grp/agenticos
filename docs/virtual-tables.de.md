@@ -34,6 +34,13 @@ Die Schnelleingabe steht direkt hinter den geladenen Zeilen in deren Scrollberei
 
 Geben Sie in einem Markdown-Dokument `/` am Zeilenanfang ein, um einen Block zu suchen: Aufgabe, Überschrift, Liste, Zitat, Code, Trennlinie, Tabelle, Bild, Video oder Link. Pfeiltasten und Eingabe wählen einen Block; Escape schließt das Menü. Kopierte Bilder lassen sich direkt einfügen. PNG-, JPEG-, GIF- und WebP-Bilder bis 5 MiB werden mit der Tabelle gespeichert, zählen zu ihrem Speicherlimit und unterliegen ihren aktuellen Zugriffsrechten. Sie bleiben nach der Archivierung verfügbar, auch über Verweise im Datensatzverlauf.
 
+Das Lesen von Tabellenbildern erfordert derzeit Zugriff auf alle Zeilen der Tabelle.
+Benutzer mit Zugriff auf ausgewählte Zeilen erhalten 404, auch für Bilder in
+sichtbaren Datensätzen, noch nicht gespeicherten Uploads und im Verlauf. Das gilt
+auch, wenn ein Workflow diese Bilder an E-Mails anhängt. Ein Markdown-Verweis allein
+gewährt keinen Bildzugriff; Medien haben noch keine vertrauenswürdige Zuordnung zu
+einem Datensatz.
+
 Ein Bild aus einer Wissensdatenbank, das ein Agent oder ein Workflow als `![Bildunterschrift](picture:<id>)` schreibt, wird beim Speichern mit dem Zugriff des Schreibenden auf die Wissensdatenbank in die Tabelle kopiert und den Lesern der Tabelle dann wie ein eingefügtes Bild gezeigt; ein Bild, das der Schreibende nicht lesen kann, lehnt den Datensatz als `INVALID_RECORD` ab. Ein Schreibvorgang kopiert höchstens 20 Bilder und liest jedes einmal, wie viele Datensätze und Zellen es auch nennen. Der Workflow-Schritt `convert.markdown_to_email` macht aus einer solchen Zelle einen E-Mail-Text mit inline angehängten Bildern, für einen Versand über Outlook.
 
 Die Spaltentypen `user` und `agent` verweisen auf ein Organisationsmitglied oder einen zugänglichen KI-Agenten; `multi_user` und `multi_agent` auf bis zu 100 verschiedene Identitäten. Wählen Sie nach Namen aus Vorschlägen mit Avataren. Gespeichert werden stabile UUIDs; Mitgliedschaft und Agentenzugriff werden beim Schreiben und bei Standardwerten geprüft. Einzelne Referenzen unterstützen `eq`, `ne`, `in` und `is_null`, mehrere Referenzen `contains` und `is_null`. Identitätsspalten sind nicht sortierbar.
@@ -813,14 +820,13 @@ geändert hat, sofern Spalten gewählt sind.
 Er gibt dem Run den Datensatz: `record_id`, `event`, `values` nach Spalten-ID,
 dieselben Werte als `fields` nach Beschriftung und `author_id`, bei einer Änderung
 oder Löschung auch `before` und die `changed` Spalten nach Beschriftung. **Triggers**
-auf der Seite der Tabelle listet die Workflows, pausiert und setzt jeden fort und
-öffnet seinen Verlauf.
+auf der Tabellenseite zeigt nur Workflows an, die Sie ansehen dürfen; dort können Sie
+jeden davon pausieren oder fortsetzen und seinen Verlauf öffnen.
 
-Ihn dort zu pausieren braucht `tables:edit` auf der Tabelle. Ihn fortzusetzen
-startet den Workflow wieder als die Person, die ihn veröffentlicht hat, und braucht
-deshalb auch `workflows:edit` und `workflows:run` auf diesem Workflow, wie der
-eigene Schalter **Active** des Workflows; ein Mitglied, das die Tabelle bearbeiten
-darf, den Workflow aber nicht, erfährt, dass der Workflow nicht gefunden wurde.
+Zum Pausieren oder Fortsetzen eines Triggers brauchen Sie `tables:edit` für die
+Tabelle und `workflows:view` für den Workflow. Zum Fortsetzen benötigen Sie außerdem
+`workflows:edit` und `workflows:run` für den Workflow, wie beim eigenen Schalter
+**Active** des Workflows.
 
 Ein Trigger startet nur für Datensätze, die hinzukommen, während er eingeschaltet ist.
 Das Einschalten - eine Veröffentlichung oder das Fortsetzen - nimmt die Schema-Sperre der Tabelle, auf die jeder
@@ -829,6 +835,16 @@ nachgeholt wird, was hinzukam, während er aus war. Der Job `workflow-table-trig
 Outbox-Ereignis jedes neuen Datensatzes, sodass ein Trigger nach etwa zehn Sekunden startet. Er entscheidet
 einmal pro Trigger und hält die Entscheidung fest; ein zweiter Durchlauf oder ein zweiter
 Worker findet sie und startet nichts.
+
+Bevor ein Ereignis aus der Warteschlange einen Workflow startet, wird der aktuelle
+Zugriff des veröffentlichenden Mitglieds auf den Datensatz und die gespeicherten
+Ereigniswerte erneut geprüft. Existiert der Datensatz nicht mehr, darf nur ein
+Mitglied mit uneingeschränktem Zeilenzugriff das Ereignis verarbeiten. Frühere Werte
+werden separat geprüft: `before` ist `null`, wenn das Mitglied sie nicht lesen darf.
+
+Zum Öffnen des Verlaufs brauchen Sie `workflows:view` und Zugriff auf jede Zeile der
+Tabelle. Ist Ihr Tabellenzugriff auf bestimmte Zeilen beschränkt, gibt der Server 403
+zurück, bevor er Verlaufseinträge oder ihre Anzahl liefert.
 
 **Verlauf** listet jede Entscheidung, die neueste zuerst, ohne die Werte des Datensatzes:
 

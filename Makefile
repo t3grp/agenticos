@@ -789,16 +789,9 @@ mobile-check:
 # the whole of it; the script's own 0/1/75 is for callers that invoke it directly.
 AUDIT_ATTEMPTS ?= 3
 AUDIT_TIMEOUT ?= 30
-# The backend case of the frontend's AUDIT_IGNORE below: a finding with no
-# fixed release anywhere in its chain is named here, with the condition that
-# removes it, and the audit ignores that advisory only.
-#   PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405, PYSEC-2026-4406:
-#   orjson 3.13.0 is the latest release and pip-audit reports no fix for any
-#   of the four, so there is nothing to bump to. Sherman decided on
-#   2026-12-11 to suppress these four advisories rather than leave the
-#   required Security Scan red on a finding nobody can act on. Remove this
-#   entry once a fixed orjson releases and the lockfile takes it.
-AUDIT_IGNORE_VULNS ?= PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
+# No default advisory exclusions: the patched meteorjson compatibility package
+# replaces upstream orjson throughout the resolved dependency graph.
+AUDIT_IGNORE_VULNS ?=
 
 audit:
 	cd backend && uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt
@@ -821,22 +814,10 @@ audit:
 # by an entry in `overrides` there. Both are in the tree at the moment this
 # target was added: `next` and `postcss` raised, `nanoid` and `js-yaml` pinned
 # forward through their parents.
-AUDIT_LEVEL ?= high
-# The other case is a finding with no fixed release anywhere in its chain: it
-# is named here with the path it arrives by and the condition that removes it,
-# and the audit ignores that advisory only.
-#   GHSA-vfj7-8cjw-p6xm (CVE-2026-93687): braces <= 3.0.3 has no patched release.
-#   It reaches the tree only through eslint-config-next > @next/eslint-plugin-next
-#   > fast-glob > micromatch, a lint-time dependency that the built console does
-#   not ship. Remove when braces publishes a fix or @next/eslint-plugin-next
-#   drops fast-glob. bun matches advisories by their GHSA id, not the CVE.
-#   GHSA-fc5q-39xc-vjpf (CVE-2026-112366): picomatch <= 4.0.7 has no fixed
-#   release. The locked paths are lint/build/test tools and next-intl's source
-#   watcher, absent from the standalone image. Next's bundled matcher is traced
-#   only by image pattern checks; this build has no remote patterns and the
-#   fixed local pattern **. Requests cannot supply glob patterns. Track #3102;
-#   remove after an upstream fix, and reassess if runtime patterns change.
-AUDIT_IGNORE ?= GHSA-vfj7-8cjw-p6xm GHSA-fc5q-39xc-vjpf
+# Include low and moderate findings so dependency regressions are not hidden.
+AUDIT_LEVEL ?= low
+# The former braces and picomatch advisories were withdrawn by GitHub.
+AUDIT_IGNORE ?=
 
 audit-frontend:
 	cd frontend && bun audit --audit-level=$(AUDIT_LEVEL) $(addprefix --ignore=,$(AUDIT_IGNORE))

@@ -12,6 +12,10 @@ dependencies = [
     # IMAP connected accounts reuse Mirage's email protocol and MIME parser.
     # Keep this pin aligned with the optional terminal backends below.
     "mirage-ai[email]==0.1.0",
+    # Patched orjson-compatible runtime for Mirage and optional Chroma imports.
+    # The compatibility extra and uv exclusion below must stay together.
+    # Temporary upstream maintenance ends 2027-05-31; replace before that date.
+    "meteorjson[orjson]==3.13.0",
     # Uncapped on purpose. FastAPI, Pydantic AI, Logfire and genai-prices track
     # the newest release: this platform's whole subject matter moves at their
     # pace, and genai-prices in particular *is* the model price snapshot, so an
@@ -417,6 +421,7 @@ DEP002 = [
     "greenlet",         # SQLAlchemy's async bridge
     "itsdangerous",     # Starlette signs `SessionMiddleware` cookies with it
     "aiohttp",          # `slack_sdk.socket_mode.aiohttp` imports it; nothing here does
+    "meteorjson",       # Mirage/Chroma import its `orjson` compatibility extra
 ]
 
 [tool.ruff]
@@ -1292,6 +1297,7 @@ include = [
     "app/services/artifact_request_service.py",
     "app/services/artifact_requests.py",
     "app/services/artifact_react.py",
+    "app/services/_artifact_builder_launcher.py",
     "app/services/artifact_render.py",
     "app/services/artifact_thumbnails.py",
     "app/api/routes/v1/_artifact_bytes.py",
@@ -2572,6 +2578,7 @@ include = [
     "app/services/artifact_request_service.py",
     "app/services/artifact_requests.py",
     "app/services/artifact_react.py",
+    "app/services/_artifact_builder_launcher.py",
     "app/services/artifact_render.py",
     "app/services/artifact_thumbnails.py",
     "app/api/routes/v1/_artifact_bytes.py",
@@ -3145,6 +3152,11 @@ exclude_also = [
 ]
 
 [tool.uv]
+# PYSEC-2026-4403 through PYSEC-2026-4406 have no upstream orjson fix.
+# meteorjson[orjson] supplies the import without installing the vulnerable wheel.
+# https://github.com/trailofbits/meteorjson#-migrating-from-orjson
+exclude-dependencies = ["orjson"]
+
 # CVE-2026-126360: bound untrusted traceparent parsing in the tracing stack.
 constraint-dependencies = [
     "dnspython>=2.9.2", # GHSA-vvf4-9x63-8xvv: bound WKS service bitmaps.

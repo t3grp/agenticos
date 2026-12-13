@@ -1806,6 +1806,68 @@ restauración en un despliegue desechable antes de producción. Varios hosts,
 superposiciones Compose propias y almacenamiento externo requieren tu pipeline:
 `UPDATE_PIPELINE_URL` muestra su enlace HTTPS sin iniciar el despliegue.
 
+## Compilador de artefactos React { #react-artifact-builder }
+
+Compila proyectos de artefactos React (TSX) enviados por agentes en un único
+documento HTML con Bun y Tailwind, a partir de la plantilla fijada en
+`integrations/artifact-builder/`, y lo publica como una versión de artefacto
+React con la política habitual de sandbox. Está desactivado de forma
+predeterminada. El código fuente no confiable se analiza y se empaqueta, nunca
+se ejecuta; hay límites de tiempo, CPU, memoria y salida, y el entorno está
+depurado. Cada herramienta se inicia mediante un lanzador de Python de confianza
+que antes de `exec` instala un filtro seccomp de Linux que deniega llamadas
+seleccionadas a socket, io_uring y `process-FD`. Si no puede instalar el
+filtro, el proceso no se inicia.
+
+El filtro de llamadas al sistema es una capa de defensa en profundidad; no crea
+un espacio de nombres de red independiente ni un límite completo para el tráfico
+saliente: API y worker conservan sus vistas normales de red y del sistema de
+archivos. Mantén la opción desactivada hasta que las compilaciones se ejecuten
+en un servicio dedicado con `network_mode: none`. Deben cumplirse todas las
+condiciones de activación: la plantilla está montada en solo lectura
+(`docker-compose.artifact-builder.yml`, perfil `artifact-builder`, copia la
+plantilla fijada y Bun en un volumen compartido desde un servicio de
+inicialización sin red); está desplegado el servicio dedicado de compilación sin
+red; y se ha ejecutado la migración que añade el tipo de medio React. Hasta
+entonces, `publish_artifact` rechaza los proyectos React con el error
+`builder_disabled` y la publicación HTML/Markdown no cambia.
+
+| Variable | Significado |
+|---|---|
+| `ARTIFACT_REACT_BUILDER_ENABLED` | Activa el compilador. Por defecto, `false`. |
+| `ARTIFACT_BUILDER_TEMPLATE_DIR` | Directorio instalado de la plantilla fijada. Obligatorio al activarlo. |
+| `ARTIFACT_BUILDER_BUN_PATH` | Ejecutable de Bun. Por defecto, `bun`. |
+| `ARTIFACT_BUILDER_TIMEOUT_SECONDS` | Límite de tiempo de toda la compilación. Por defecto, 30. |
+
+Lista de comprobación de activación para el Lead/operador, en orden. El código
+por sí solo no completa ninguno de estos pasos; la opción seguirá desactivada
+hasta que se cumplan todos para ese despliegue:
+
+1. Se ha ejecutado la migración que añade el tipo de medio React, y API y worker
+   usan una imagen que contiene el código del compilador.
+2. El volumen de plantillas se ha poblado desde la imagen fijada
+   `integrations/artifact-builder/` y se ha montado en solo lectura en API y
+   worker (`docker-compose.artifact-builder.yml`, perfil
+   `artifact-builder`); `ARTIFACT_BUILDER_TEMPLATE_DIR` y
+   `ARTIFACT_BUILDER_BUN_PATH` apuntan a él.
+3. Está desplegado un servicio dedicado con `network_mode: none` (diseño en
+   `docs/design/artifact-react-apps.md`). El filtro seccomp del proceso hijo
+   solo añade defensa en profundidad; no sustituye ese servicio como límite
+   de red de API y worker.
+4. Hay margen de recursos: la compilación tiene límites (30 s, CPU, memoria y
+   salida), y una app del tamaño de la plantilla mide aproximadamente
+   250–450 ms y 273 KB. Dimensiona los contenedores de API/worker para
+   publicaciones simultáneas.
+5. Establece `ARTIFACT_REACT_BUILDER_ENABLED=true` en `backend/.env` (API y
+   worker leen el valor), reinicia y verifica con un proyecto sintético:
+   publícalo, revisa la vista previa en ordenador y teléfono con tema claro y
+   oscuro, confirma que una nueva publicación HTML sin `format: html` se
+   dirige a React y que un artefacto HTML existente sigue actualizándose como
+   HTML.
+6. Para revertirlo, vuelve a establecer la opción en `false` y reinicia: las
+   versiones React ya publicadas siguen sirviendo el documento compilado, se
+   rechazan nuevas publicaciones React y la publicación HTML no cambia.
+
 ## Cuentas de suscripción { #subscription-accounts }
 
 El servicio `subscription-gateway` ejecuta los inicios de sesión de las personas
