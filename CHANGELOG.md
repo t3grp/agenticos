@@ -29,6 +29,10 @@ Two things are versioned separately from this file and worth knowing about:
 - **Marketplace publishing.** Deployment admins publish curated package
   versions from an app, with disclosure preview and attestation; versions
   are immutable and the catalog shows the latest listed version.
+- **Marketplace updates.** Installed packages show available updates with a
+  per-resource diff; applying is opt-in, edited resources keep the
+  installer's copy by default, and destructive schema changes need
+  confirmation.
 
 ### Changed
 

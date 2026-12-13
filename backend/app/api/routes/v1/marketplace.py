@@ -18,11 +18,15 @@ from app.schemas.marketplace import (
     InstallReceipt,
     InstallRequest,
     ListingRead,
+    UpdatePlan,
+    UpdateReceipt,
+    UpdateRequest,
 )
 from app.services.marketplace.install import plan_install
 from app.services.marketplace.export import export_app
 from app.services.marketplace.listings import all_listings, listing_manifest, publish_listing
 from app.services.marketplace.package import export_preview, export_zip
+from app.services.marketplace.updates import MarketplaceUpdates
 
 router = APIRouter()
 
@@ -204,3 +208,21 @@ async def publish_app(
         manifest_sha256=row.manifest_hash,
         state_reason=row.state_reason,
     )
+
+
+@router.get(
+    "/packages/{package_id}/update-plan",
+    response_model=UpdatePlan,
+    dependencies=[Depends(require(Perm.ARTIFACTS_VIEW))],
+)
+async def update_plan(package_id: str, service: MarketplaceSvc, ctx: Auth) -> Any:
+    """Per-resource diff for the opt-in update; nothing applies here."""
+    return await MarketplaceUpdates(service).plan(ctx, package_id)
+
+
+@router.post("/packages/{package_id}/update", response_model=UpdateReceipt)
+async def update_package(
+    package_id: str, request: UpdateRequest, service: MarketplaceSvc, ctx: Auth
+) -> Any:
+    """Apply the reviewed update; edited resources keep the installer's copy."""
+    return await MarketplaceUpdates(service).apply(ctx, package_id, request)

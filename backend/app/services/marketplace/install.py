@@ -121,7 +121,12 @@ def plan_install(manifest: PackageManifest) -> InstallPlan:
     )
 
 
-def _receipt_key(manifest: PackageManifest) -> str:
+def receipt_key(package_id: str) -> str:
+    digest = hashlib.sha256(package_id.encode()).hexdigest()
+    return f"mkt-{digest[:40]}"
+
+
+def _legacy_receipt_key(manifest: PackageManifest) -> str:
     digest = hashlib.sha256(
         f"{manifest.package.id}@{manifest.package.version}".encode()
     ).hexdigest()
@@ -136,16 +141,27 @@ class MarketplaceService:
         entries: list[CatalogEntry] = []
         for manifest in await catalog_manifests(self.db):
             installed = False
+            installed_version = None
             if ctx.subject_id is not None:
-                installed = (
-                    await receipts.get(
+                row = await receipts.get(
+                    self.db,
+                    organization_id=ctx.organization_id,
+                    user_id=ctx.subject_id,
+                    key=receipt_key(manifest.package.id),
+                )
+                if row is not None:
+                    installed = True
+                    installed_version = row.resources.get("__meta__", {}).get("version")
+                else:
+                    legacy = await receipts.get(
                         self.db,
                         organization_id=ctx.organization_id,
                         user_id=ctx.subject_id,
-                        key=_receipt_key(manifest),
+                        key=_legacy_receipt_key(manifest),
                     )
-                    is not None
-                )
+                    if legacy is not None:
+                        installed = True
+                        installed_version = manifest.package.version
             entries.append(
                 CatalogEntry(
                     id=manifest.package.id,
@@ -160,6 +176,11 @@ class MarketplaceService:
                     requirements=manifest.requirements,
                     manifest_sha256=manifest_sha256(manifest),
                     installed=installed,
+                    installed_version=installed_version,
+                    update_available=bool(
+                        installed_version
+                        and installed_version != manifest.package.version
+                    ),
                 )
             )
         return entries
@@ -194,7 +215,7 @@ class MarketplaceService:
             raise AuthorizationError(
                 message="You cannot install this package", details={"required": missing}
             )
-        key = _receipt_key(manifest)
+        key = receipt_key(manifest.package.id)
         await receipts.lock(
             self.db, organization_id=ctx.organization_id, user_id=ctx.subject_id, key=key
         )
@@ -202,8 +223,12 @@ class MarketplaceService:
             self.db, organization_id=ctx.organization_id, user_id=ctx.subject_id, key=key
         )
         if existing is not None:
-            if existing.manifest_hash != plan.manifest_sha256:
-                raise ConflictError(message="Installed package version differs from the catalog")
+            installed_version = existing.resources.get("__meta__", {}).get("version")
+            if installed_version != manifest.package.version:
+                raise ConflictError(
+                    message="Package already installed; apply the update instead",
+                    details={"installed_version": installed_version},
+                )
             return self._receipt(manifest, existing.resources, replayed=True)
 
         notes: list[str] = []
@@ -283,6 +308,11 @@ class MarketplaceService:
             resource.key: {"kind": resource.kind, "id": str(ids[resource.key])}
             for resource in manifest.resources
             if resource.key in ids
+        }
+        stored["__meta__"] = {
+            "kind": "meta",
+            "id": str(app_id or next(iter(ids.values()))),
+            "version": manifest.package.version,
         }
         await receipts.create(
             self.db,

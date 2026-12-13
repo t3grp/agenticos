@@ -19,6 +19,8 @@ export interface CatalogEntry {
   manifest_sha256: string;
   installed: boolean;
   state: string;
+  installed_version: string | null;
+  update_available: boolean;
 }
 
 export interface InstallPlan {
@@ -72,4 +74,32 @@ export interface ExportPreview {
   external_urls: string[];
   secret_findings: string[];
   requirements: MarketplaceRequirements;
+}
+
+export interface UpdateResourceDiff {
+  key: string;
+  kind: string;
+  change: string;
+  edited: boolean;
+  destructive: boolean;
+  details: string[];
+}
+
+export interface UpdatePlan {
+  package_id: string;
+  installed_version: string;
+  target_version: string;
+  manifest_sha256: string;
+  resources: UpdateResourceDiff[];
+  requirement_changes: string[];
+  fingerprint: string;
+}
+
+export interface UpdateReceipt {
+  package_id: string;
+  from_version: string;
+  to_version: string;
+  applied: string[];
+  kept: string[];
+  notes: string[];
 }

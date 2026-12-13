@@ -64,6 +64,34 @@ export default function MarketplacePage() {
     onSuccess: setPreview,
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),
   });
+  const [takeNew, setTakeNew] = useState<Record<string, boolean>>({});
+  const [confirmDestructive, setConfirmDestructive] = useState(false);
+  const updatePlan = useQuery({
+    queryKey: ["marketplace", "update-plan", selected?.id],
+    queryFn: () => marketplaceApi.updatePlan(selected!.id),
+    enabled: selected?.update_available === true,
+    retry: false,
+  });
+  const update = useMutation({
+    mutationFn: () =>
+      marketplaceApi.update(selected!.id, {
+        fingerprint: updatePlan.data!.fingerprint,
+        apply: Object.entries(takeNew)
+          .filter(([, take]) => take)
+          .map(([key]) => key),
+        confirm_destructive: confirmDestructive,
+        model_profile_ids: modelId
+          ? Object.fromEntries(
+              (plan.data?.requirements.models ?? []).map((model) => [model.key, modelId]),
+            )
+          : {},
+      }),
+    onSuccess: () => {
+      toast.success(t("updated"));
+      queryClient.invalidateQueries({ queryKey: ["marketplace"] });
+    },
+    onError: (error) => toast.error(getErrorMessage(error, tErrors)),
+  });
   const publish = useMutation({
     mutationFn: () => marketplaceApi.publish(publishForm.artifactId, publishBody()),
     onSuccess: () => {
@@ -230,7 +258,11 @@ export default function MarketplacePage() {
                 <CardHeader>
                   <CardTitle className="flex items-center justify-between gap-2">
                     {entry.name}
-                    {entry.installed ? <Badge>{t("installed")}</Badge> : null}
+                    {entry.update_available ? (
+                      <Badge>{t("update")}</Badge>
+                    ) : entry.installed ? (
+                      <Badge>{t("installed")}</Badge>
+                    ) : null}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
@@ -305,6 +337,68 @@ export default function MarketplacePage() {
                           />
                           {t("seedRows", { count: plan.data.seed_rows })}
                         </label>
+                      ) : null}
+                      {selected.update_available && updatePlan.data ? (
+                        <section className="space-y-3">
+                          <h3 className="font-semibold">
+                            {t("updateAvailable", {
+                              from: updatePlan.data.installed_version,
+                              to: updatePlan.data.target_version,
+                            })}
+                          </h3>
+                          <ul className="space-y-2 text-sm">
+                            {updatePlan.data.resources
+                              .filter((resource) => resource.change !== "unchanged")
+                              .map((resource) => (
+                                <li key={resource.key} className="space-y-1">
+                                  <span>
+                                    {resource.key} · {resource.change}
+                                    {resource.edited ? ` · ${t("edited")}` : ""}
+                                  </span>
+                                  {resource.details.map((detail) => (
+                                    <span key={detail} className="block text-muted-foreground">
+                                      {detail}
+                                    </span>
+                                  ))}
+                                  {resource.edited && resource.change === "changed" ? (
+                                    <label className="flex items-center gap-2">
+                                      <Checkbox
+                                        checked={takeNew[resource.key] === true}
+                                        onCheckedChange={(value) =>
+                                          setTakeNew({
+                                            ...takeNew,
+                                            [resource.key]: value === true,
+                                          })
+                                        }
+                                      />
+                                      {takeNew[resource.key] ? t("takeNew") : t("keepMine")}
+                                    </label>
+                                  ) : null}
+                                </li>
+                              ))}
+                          </ul>
+                          {updatePlan.data.requirement_changes.map((change) => (
+                            <p key={change} className="text-sm">
+                              {change}
+                            </p>
+                          ))}
+                          {updatePlan.data.resources.some(
+                            (resource) => resource.destructive,
+                          ) ? (
+                            <label className="flex items-center gap-2 text-sm">
+                              <Checkbox
+                                checked={confirmDestructive}
+                                onCheckedChange={(value) =>
+                                  setConfirmDestructive(value === true)
+                                }
+                              />
+                              {t("confirmDestructive")}
+                            </label>
+                          ) : null}
+                          <Button disabled={update.isPending} onClick={() => update.mutate()}>
+                            {t("applyUpdate")}
+                          </Button>
+                        </section>
                       ) : null}
                       <Button
                         disabled={

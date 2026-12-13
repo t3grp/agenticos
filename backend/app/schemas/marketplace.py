@@ -232,6 +232,8 @@ class CatalogEntry(BaseSchema):
     manifest_sha256: str
     installed: bool = False
     state: str = "listed"
+    installed_version: str | None = None
+    update_available: bool = False
 
 
 class InstallPlan(BaseSchema):
@@ -302,3 +304,40 @@ class ListingRead(BaseSchema):
     publisher: str
     manifest_sha256: str
     state_reason: str | None = None
+
+
+class UpdateResourceDiff(BaseSchema):
+    key: str
+    kind: str
+    change: str  # added | removed | changed | unchanged
+    edited: bool = False
+    destructive: bool = False
+    details: list[str] = Field(default_factory=list)
+
+
+class UpdatePlan(BaseSchema):
+    package_id: str
+    installed_version: str
+    target_version: str
+    manifest_sha256: str
+    resources: list[UpdateResourceDiff]
+    requirement_changes: list[str] = Field(default_factory=list)
+    fingerprint: str
+
+
+class UpdateRequest(BaseSchema):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    # Keys the installer chose to take from the new version. Edited
+    # resources default to the installer's copy when omitted.
+    apply: list[str] = Field(default_factory=list, max_length=100)
+    confirm_destructive: bool = False
+    model_profile_ids: dict[str, UUID] = Field(default_factory=dict)
+
+
+class UpdateReceipt(BaseSchema):
+    package_id: str
+    from_version: str
+    to_version: str
+    applied: list[str]
+    kept: list[str]
+    notes: list[str] = Field(default_factory=list)
