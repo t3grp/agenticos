@@ -21,6 +21,11 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Record pages autosave, with hardened page images.** A record's page
+  saves itself as you type, pauses on a conflict instead of overwriting,
+  and accepts dragged-in images. Page images upload under the record's own
+  access, and row policies now gate reading an image a hidden record names.
+
 - **Marketplace with a Document Extraction app.** Curated packages install as
   copies the installing organization owns: tables, workflows, skills, agent
   and page, with model, connection and secret needs declared rather than

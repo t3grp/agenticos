@@ -113,3 +113,26 @@ it("surfaces failed cleanup rather than claiming the paste succeeded", async () 
   expect(screen.getByRole("alert")).toHaveTextContent("Could not paste the image");
   expect(screen.getByRole("textbox")).toHaveValue("");
 });
+it("inserts a dropped image through a record-scoped upload", async () => {
+  const uploadImage = vi.fn().mockResolvedValue({ id: "one", url: "/body-image" });
+  function DropEditor() {
+    const [value, setValue] = useState("");
+    return (
+      <MarkdownInput
+        id="page"
+        aria-label="Page"
+        value={value}
+        onValueChange={setValue}
+        onImageInserted={vi.fn()}
+        uploadImage={uploadImage}
+        discardImage={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+  }
+  render(<DropEditor />);
+  const input = screen.getByRole("textbox", { name: "Page" });
+  fireEvent.drop(input, { dataTransfer: { files: [image()] } });
+  await waitFor(() => expect(input).toHaveValue("![](/body-image)"));
+  expect(uploadImage).toHaveBeenCalledOnce();
+  expect(uploadTableImage).not.toHaveBeenCalled();
+});

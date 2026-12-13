@@ -7,17 +7,23 @@ import { toast } from "sonner";
 import { Button, Label } from "@/components/ui";
 import { isRevisionConflict } from "@/hooks/use-record-mutation";
 import { getErrorMessage } from "@/lib/api-error";
-import { getRecordBody, updateRecordBody } from "@/lib/tables-api";
+import {
+  discardRecordBodyImage,
+  getRecordBody,
+  updateRecordBody,
+  uploadRecordBodyImage,
+} from "@/lib/tables-api";
 import { MarkdownCellEditor } from "./markdown-cell-editor";
 
 /**
  * The record's page: free-form Markdown below its fields, on every table.
  *
  * Loaded on its own endpoint when the sheet opens - list payloads never carry
- * it - and committed on blur like a `rich_text` field, against its own body
- * revision. A refused write keeps the draft on screen: a conflict offers
- * saving the local text over the latest revision or discarding it, never a
- * silent overwrite either way.
+ * it - and autosaved, debounced, against its own body revision; blur and
+ * unmount flush. A refused write keeps the draft on screen and pauses
+ * autosave: a conflict offers saving the local text over the latest revision
+ * or discarding it, never a silent overwrite either way. Page images upload
+ * under the record's authority, so a record-grant writer can paste one.
  */
 export function RecordBodySection({
   tableId,
@@ -36,11 +42,12 @@ export function RecordBodySection({
   const [writable, setWritable] = useState(false);
   const [conflicted, setConflicted] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
   // Writes queue behind each other so a blur commit and a paste-image commit
   // cannot race on the same expected revision.
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const state = useRef({ draft, saved, revision });
-  state.current = { draft, saved, revision };
+  const state = useRef({ draft, saved, revision, conflicted, failed });
+  state.current = { draft, saved, revision, conflicted, failed };
 
   useEffect(() => {
     let active = true;
@@ -64,10 +71,11 @@ export function RecordBodySection({
   }, [tableId, recordId]);
 
   const commit = useCallback(
-    (next: string) => {
+    (next: string, notify = true) => {
       queue.current = queue.current.then(async () => {
         const current = state.current;
-        if (next === current.saved) return;
+        if (next === current.saved || current.conflicted) return;
+        setSaving(true);
         try {
           const body = await updateRecordBody(tableId, recordId, {
             body_markdown: next,
@@ -75,6 +83,14 @@ export function RecordBodySection({
           });
           setSaved(body.body_markdown);
           setRevision(body.body_revision);
+          // A queued write may run before the next render; keep the ref current.
+          state.current = {
+            ...state.current,
+            saved: body.body_markdown,
+            revision: body.body_revision,
+            conflicted: false,
+            failed: false,
+          };
           setConflicted(false);
           setFailed(false);
           // The editor may hold newer text typed while this write flew; only
@@ -84,8 +100,10 @@ export function RecordBodySection({
           if (isRevisionConflict(error)) setConflicted(true);
           else {
             setFailed(true);
-            toast.error(getErrorMessage(error, tErrors));
+            if (notify) toast.error(getErrorMessage(error, tErrors));
           }
+        } finally {
+          setSaving(false);
         }
       });
       return queue.current;
@@ -101,10 +119,14 @@ export function RecordBodySection({
     if (!latest) return;
     setRevision(latest.body_revision);
     setSaved(latest.body_markdown);
+    setConflicted(false);
+    setFailed(false);
     state.current = {
-      draft: state.current.draft,
+      ...state.current,
       saved: latest.body_markdown,
       revision: latest.body_revision,
+      conflicted: false,
+      failed: false,
     };
     if (state.current.draft !== null) void commit(state.current.draft);
   }, [tableId, recordId, commit, tErrors]);
@@ -123,6 +145,27 @@ export function RecordBodySection({
   }, [tableId, recordId, tErrors]);
 
   const disabled = !canEdit || !writable;
+  const dirty = draft !== null && draft !== saved;
+
+  // Debounced autosave. A conflict or a failure pauses it until the person
+  // resolves the conflict or edits again; typing after a failure retries.
+  useEffect(() => {
+    if (disabled || !dirty || conflicted || draft === null) return;
+    const timer = setTimeout(() => void commit(draft, false), 800);
+    return () => clearTimeout(timer);
+  }, [draft, saved, disabled, dirty, conflicted, commit]);
+
+  // Flush a pending edit when the sheet closes or switches record.
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  useEffect(
+    () => () => {
+      const current = state.current;
+      if (current.draft !== null && current.draft !== current.saved && !current.conflicted)
+        void commitRef.current(current.draft, false);
+    },
+    [tableId, recordId],
+  );
   return (
     <div className="space-y-2 border-t pt-6">
       <Label htmlFor={`record-body-${recordId}`}>{t("body")}</Label>
@@ -139,7 +182,12 @@ export function RecordBodySection({
             id={`record-body-${recordId}`}
             label={t("body")}
             value={draft}
-            onChange={setDraft}
+            onChange={(next) => {
+              setDraft(next);
+              setFailed(false);
+            }}
+            uploadImage={(file) => uploadRecordBodyImage(tableId, recordId, file)}
+            discardImage={(mediaId) => discardRecordBodyImage(tableId, recordId, mediaId)}
             onCommitValue={(next) => {
               setDraft(next);
               void commit(next);
@@ -149,6 +197,15 @@ export function RecordBodySection({
             }}
             disabled={disabled}
           />
+          {!disabled && !conflicted && (
+            <p role="status" className="text-muted-foreground text-xs">
+              {saving
+                ? t("bodySaving")
+                : dirty
+                  ? t("bodyUnsaved")
+                  : t("bodySaved")}
+            </p>
+          )}
           {conflicted && (
             <div className="bg-destructive/10 text-destructive space-y-1.5 rounded-md p-2 text-xs">
               <div className="flex items-center gap-1.5">

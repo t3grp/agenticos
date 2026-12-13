@@ -48,12 +48,17 @@ export function MarkdownInput({
   onValueChange,
   onImageInserted,
   tableId,
+  uploadImage,
+  discardImage,
   ...props
 }: Omit<ComponentProps<typeof Textarea>, "value" | "onChange"> & {
   value: string;
   onValueChange: (value: string) => void;
   onImageInserted: (value: string) => void;
   tableId?: string;
+  /** Record-scoped upload/discard, where table edit is not the authority. */
+  uploadImage?: (file: File) => Promise<{ id: string; url: string }>;
+  discardImage?: (mediaId: string) => Promise<void>;
 }) {
   const t = useTranslations("tables.markdown");
   const [slash, setSlash] = useState<Slash | null>(null);
@@ -62,7 +67,8 @@ export function MarkdownInput({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const upload = useTableImageUpload(tableId);
+  const tableUpload = useTableImageUpload(tableId);
+  const upload = uploadImage ?? tableUpload;
   const current = useRef({ value, onValueChange, onImageInserted });
   useLayoutEffect(() => {
     current.current = { value, onValueChange, onImageInserted };
@@ -96,6 +102,53 @@ export function MarkdownInput({
       input.current?.focus();
       input.current?.setSelectionRange(caret, caret);
     });
+  };
+  const insertImages = async (
+    images: File[],
+    element: HTMLTextAreaElement,
+    start: number,
+    end: number,
+  ) => {
+    if (!images.length || props.disabled || props.readOnly || uploading) return;
+    setSlash(null);
+    setError(false);
+    if ((!tableId && !uploadImage) || images.some((file) => file.size > 5 * 1024 * 1024)) {
+      setError(true);
+      return;
+    }
+    setUploading(true);
+    const completed: { id: string; url: string }[] = [];
+    let committed = false;
+    try {
+      for (const image of images) completed.push(await upload(image));
+      const inserted = completed.map((image) => `![](${image.url})`);
+      // A navigation/unmount while uploading must not edit a different record.
+      if (!element.isConnected || current.current.value !== value) return;
+      const text = inserted.join("\n\n");
+      const next = value.slice(0, start) + text + value.slice(end);
+      current.current.onValueChange(next);
+      current.current.onImageInserted(next);
+      committed = true;
+      requestAnimationFrame(() => {
+        if (document.activeElement === element)
+          element.setSelectionRange(start + text.length, start + text.length);
+      });
+    } catch {
+      setError(true);
+    } finally {
+      if (!committed) {
+        const discard =
+          discardImage ??
+          (tableId ? (mediaId: string) => discardTableImage(tableId, mediaId) : null);
+        if (discard) {
+          const cleanup = await Promise.allSettled(
+            completed.map((image) => discard(image.id)),
+          );
+          if (cleanup.some((result) => result.status === "rejected")) setError(true);
+        }
+      }
+      setUploading(false);
+    }
   };
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -131,49 +184,28 @@ export function MarkdownInput({
             insertBlock(matches[active].body, slash);
           }
         }}
-        onPaste={async (event) => {
+        onPaste={(event) => {
           const images = Array.from(event.clipboardData.files).filter((file) =>
             file.type.startsWith("image/"),
           );
           if (!images.length || props.disabled || props.readOnly || uploading) return;
           event.preventDefault();
-          setSlash(null);
-          setError(false);
-          if (!tableId || images.some((file) => file.size > 5 * 1024 * 1024)) {
-            setError(true);
-            return;
-          }
           const element = event.currentTarget;
-          const start = element.selectionStart,
-            end = element.selectionEnd;
-          setUploading(true);
-          const completed: { id: string; url: string }[] = [];
-          let committed = false;
-          try {
-            for (const image of images) completed.push(await upload(image));
-            const inserted = completed.map((image) => `![](${image.url})`);
-            // A navigation/unmount while uploading must not edit a different record.
-            if (!element.isConnected || current.current.value !== value) return;
-            const text = inserted.join("\n\n");
-            const next = value.slice(0, start) + text + value.slice(end);
-            current.current.onValueChange(next);
-            current.current.onImageInserted(next);
-            committed = true;
-            requestAnimationFrame(() => {
-              if (document.activeElement === element)
-                element.setSelectionRange(start + text.length, start + text.length);
-            });
-          } catch {
-            setError(true);
-          } finally {
-            if (!committed) {
-              const cleanup = await Promise.allSettled(
-                completed.map((image) => discardTableImage(tableId, image.id)),
-              );
-              if (cleanup.some((result) => result.status === "rejected")) setError(true);
-            }
-            setUploading(false);
-          }
+          void insertImages(images, element, element.selectionStart, element.selectionEnd);
+        }}
+        onDragOver={(event) => {
+          if (Array.from(event.dataTransfer.items).some((item) => item.kind === "file"))
+            event.preventDefault();
+        }}
+        onDrop={(event) => {
+          const images = Array.from(event.dataTransfer.files).filter((file) =>
+            file.type.startsWith("image/"),
+          );
+          if (!images.length || props.disabled || props.readOnly || uploading) return;
+          event.preventDefault();
+          const element = event.currentTarget;
+          element.focus();
+          void insertImages(images, element, element.selectionStart, element.selectionEnd);
         }}
       />
       {uploading && (

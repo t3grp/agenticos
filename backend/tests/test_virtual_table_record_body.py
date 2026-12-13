@@ -110,3 +110,36 @@ async def test_archived_table_body_is_read_only(setup):
 def test_body_length_ceiling_matches_rich_text():
     with pytest.raises(ValidationError):
         RecordBodyUpdate(body_markdown="x" * (MAX_BODY_MARKDOWN + 1), expected_revision=0)
+
+
+async def test_body_image_upload_uses_record_authority_and_quota(setup, monkeypatch):
+    service, ctx, table, record, _update = setup
+    media = SimpleNamespace(id=uuid4())
+    create = AsyncMock(return_value=media)
+    monkeypatch.setattr(body_module.virtual_table_repo, "create_media", create)
+    uploaded = await service.upload_body_image(
+        ctx, table.id, record.id, b"\x89PNG\r\n\x1a\nexample"
+    )
+    assert uploaded is media
+    assert create.await_args.kwargs["mime_type"] == "image/png"
+    body_module.quotas.enforce_storage.assert_awaited()
+
+
+async def test_body_image_upload_refused_for_reader(setup, monkeypatch):
+    service, ctx, table, record, _update = setup
+    monkeypatch.setattr(body_module, "can_write_record", AsyncMock(return_value=False))
+    create = AsyncMock()
+    monkeypatch.setattr(body_module.virtual_table_repo, "create_media", create)
+    with pytest.raises(AuthorizationError):
+        await service.upload_body_image(ctx, table.id, record.id, b"\x89PNG\r\n\x1a\nexample")
+    create.assert_not_awaited()
+
+
+async def test_body_image_discard_keeps_referenced_images(setup, monkeypatch):
+    service, ctx, table, record, _update = setup
+    discard = AsyncMock()
+    monkeypatch.setattr(body_module.virtual_table_repo, "delete_unused_media", discard)
+    media_id = uuid4()
+    await service.discard_body_image(ctx, table.id, record.id, media_id)
+    discard.assert_awaited_once()
+    assert discard.await_args.kwargs["media_id"] == media_id
