@@ -232,6 +232,7 @@ class CatalogEntry(BaseSchema):
     manifest_sha256: str
     installed: bool = False
     state: str = "listed"
+    state_reason: str | None = None
     installed_version: str | None = None
     update_available: bool = False
 
@@ -340,4 +341,21 @@ class UpdateReceipt(BaseSchema):
     to_version: str
     applied: list[str]
     kept: list[str]
+    notes: list[str] = Field(default_factory=list)
+
+
+class ListingStateRequest(BaseSchema):
+    reason: str = Field(default="", max_length=500)
+
+
+class UninstallRequest(BaseSchema):
+    confirm_delete_rows: bool = False
+
+
+class UninstallReceipt(BaseSchema):
+    package_id: str
+    version: str
+    removed: list[str]
+    kept: list[str]
+    rows_kept: int = 0
     notes: list[str] = Field(default_factory=list)

@@ -7,6 +7,7 @@ import type {
   Listing,
   PublishAppRequest,
   UpdatePlan,
+  UninstallReceipt,
   UpdateReceipt,
 } from "@/types/marketplace";
 

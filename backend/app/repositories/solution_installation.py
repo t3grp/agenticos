@@ -61,3 +61,8 @@ async def update(
     await db.flush()
     await db.refresh(row)
     return row
+
+
+async def delete(db: AsyncSession, row: SolutionInstallation) -> None:
+    await db.delete(row)
+    await db.flush()

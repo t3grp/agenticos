@@ -92,6 +92,25 @@ export default function MarketplacePage() {
     },
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),
   });
+  const [confirmRows, setConfirmRows] = useState(false);
+  const setState = useMutation({
+    mutationFn: (input: {
+      packageId: string;
+      version: string;
+      action: "unpublish" | "relist" | "revoke";
+    }) => marketplaceApi.setListingState(input.packageId, input.version, input.action, ""),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["marketplace"] }),
+    onError: (error) => toast.error(getErrorMessage(error, tErrors)),
+  });
+  const uninstall = useMutation({
+    mutationFn: () => marketplaceApi.uninstall(selected!.id, confirmRows),
+    onSuccess: (result) => {
+      toast.success(t("uninstalled"));
+      for (const note of result.notes) toast(note);
+      queryClient.invalidateQueries({ queryKey: ["marketplace"] });
+    },
+    onError: (error) => toast.error(getErrorMessage(error, tErrors)),
+  });
   const publish = useMutation({
     mutationFn: () => marketplaceApi.publish(publishForm.artifactId, publishBody()),
     onSuccess: () => {
@@ -236,8 +255,59 @@ export default function MarketplacePage() {
                 <h3 className="font-semibold">{t("listings")}</h3>
                 <ul className="space-y-1">
                   {(listings.data ?? []).map((listing) => (
-                    <li key={`${listing.package_id}@${listing.version}`}>
-                      {listing.name} · {listing.version} · {t("state")}: {listing.state}
+                    <li
+                      key={`${listing.package_id}@${listing.version}`}
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <span>
+                        {listing.name} · {listing.version} · {t("state")}: {listing.state}
+                        {listing.state_reason ? ` · ${listing.state_reason}` : ""}
+                      </span>
+                      {listing.state === "listed" ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setState.mutate({
+                              packageId: listing.package_id,
+                              version: listing.version,
+                              action: "unpublish",
+                            })
+                          }
+                        >
+                          {t("unpublish")}
+                        </Button>
+                      ) : null}
+                      {listing.state === "unlisted" ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setState.mutate({
+                              packageId: listing.package_id,
+                              version: listing.version,
+                              action: "relist",
+                            })
+                          }
+                        >
+                          {t("relist")}
+                        </Button>
+                      ) : null}
+                      {listing.state !== "revoked" ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setState.mutate({
+                              packageId: listing.package_id,
+                              version: listing.version,
+                              action: "revoke",
+                            })
+                          }
+                        >
+                          {t("revoke")}
+                        </Button>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -302,6 +372,30 @@ export default function MarketplacePage() {
                           ))}
                         </ul>
                       </section>
+                      {selected.state !== "listed" ? (
+                        <p className="text-sm">
+                          {t("state")}: {selected.state}
+                          {selected.state_reason ? ` · ${selected.state_reason}` : ""}
+                        </p>
+                      ) : null}
+                      {selected.installed ? (
+                        <div className="space-y-2">
+                          <label className="flex items-center gap-2 text-sm">
+                            <Checkbox
+                              checked={confirmRows}
+                              onCheckedChange={(value) => setConfirmRows(value === true)}
+                            />
+                            {t("confirmRows")}
+                          </label>
+                          <Button
+                            variant="outline"
+                            disabled={uninstall.isPending}
+                            onClick={() => uninstall.mutate()}
+                          >
+                            {t("uninstall")}
+                          </Button>
+                        </div>
+                      ) : null}
                       {plan.data.requirements.models.map((model) => (
                         <label key={model.key} className="block space-y-2 text-sm">
                           <span className="font-semibold">{model.label}</span>

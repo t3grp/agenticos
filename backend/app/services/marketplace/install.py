@@ -48,7 +48,7 @@ from app.schemas.virtual_table import (
 from app.schemas.workflow import WorkflowCreate, WorkflowDraftUpdate, WorkflowPublish
 from app.services.agent_registry import AgentRegistryService
 from app.services.artifact import publish_with
-from app.services.marketplace.listings import catalog_manifests, listing_state, resolve_manifest
+from app.services.marketplace.listings import catalog_entries, listing_state, resolve_manifest
 from app.services.marketplace.package import manifest_sha256, scrub_findings, secret_findings
 from app.services.skills import SkillService
 from app.services.virtual_tables import VirtualTableService
@@ -139,7 +139,7 @@ class MarketplaceService:
 
     async def catalog(self, ctx: AuthContext) -> list[CatalogEntry]:
         entries: list[CatalogEntry] = []
-        for manifest in await catalog_manifests(self.db):
+        for manifest, state, state_reason in await catalog_entries(self.db):
             installed = False
             installed_version = None
             if ctx.subject_id is not None:
@@ -162,6 +162,8 @@ class MarketplaceService:
                     if legacy is not None:
                         installed = True
                         installed_version = manifest.package.version
+            if state != "listed" and not installed:
+                continue
             entries.append(
                 CatalogEntry(
                     id=manifest.package.id,
@@ -176,6 +178,8 @@ class MarketplaceService:
                     requirements=manifest.requirements,
                     manifest_sha256=manifest_sha256(manifest),
                     installed=installed,
+                    state=state,
+                    state_reason=state_reason,
                     installed_version=installed_version,
                     update_available=bool(
                         installed_version

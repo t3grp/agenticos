@@ -93,21 +93,89 @@ async def publish_listing(
     return row
 
 
-async def catalog_manifests(db: AsyncSession) -> list[PackageManifest]:
-    """Latest listed version per package, seed catalog included."""
-    latest: dict[str, PackageManifest] = {
-        manifest.package.id: manifest for manifest in catalog_packages()
+async def catalog_entries(
+    db: AsyncSession,
+) -> list[tuple[PackageManifest, str, str | None]]:
+    """Latest version per package with its listing state, seed included.
+
+    The newest row governs: unpublishing or revoking the latest version
+    hides the package from browse (the caller still shows it to an
+    installer, flagged, so uninstall stays reachable).
+    """
+    latest: dict[str, tuple[PackageManifest, str, str | None]] = {
+        manifest.package.id: (manifest, "listed", None) for manifest in catalog_packages()
     }
     for row in await all_listings(db):
-        if row.state != "listed":
-            # An unlisted/revoked row hides its version; an older listed
-            # version (or the seed) stays the catalog entry.
-            continue
         manifest = listing_manifest(row)
         current = latest.get(row.package_id)
-        if current is None or version_key(row.version) >= version_key(current.package.version):
-            latest[row.package_id] = manifest
+        if current is None or version_key(row.version) >= version_key(
+            current[0].package.version
+        ):
+            latest[row.package_id] = (manifest, row.state, row.state_reason)
     return [latest[key] for key in sorted(latest)]
+
+
+async def catalog_manifests(db: AsyncSession) -> list[PackageManifest]:
+    return [
+        manifest for manifest, state, _ in await catalog_entries(db) if state == "listed"
+    ]
+
+
+_TRANSITIONS = {
+    "listed": {"unlisted", "revoked"},
+    "unlisted": {"listed", "revoked"},
+    "revoked": set(),
+}
+
+
+async def set_listing_state(
+    db: AsyncSession,
+    ctx: AuthContext,
+    package_id: str,
+    version: str,
+    state: str,
+    *,
+    reason: str = "",
+) -> MarketplaceListing:
+    """Unpublish, relist or revoke one version. Revoked is terminal.
+
+    Unpublish removes the listing from browse; existing installs keep
+    working and can uninstall, no new installs or updates. Revoke also
+    flags installs in their catalog and blocks updates; it never deletes
+    installer data or resources.
+    """
+    require_curator(ctx)
+    row = await db.scalar(
+        select(MarketplaceListing).where(
+            MarketplaceListing.package_id == package_id,
+            MarketplaceListing.version == version,
+        )
+    )
+    if row is None:
+        raise BadRequestError(message="Listing not found")
+    if state not in _TRANSITIONS.get(row.state, set()):
+        raise BadRequestError(
+            message=f"Cannot move a {row.state} listing to {state}",
+            details={"package_id": package_id, "version": version},
+        )
+    row.state = state
+    row.state_reason = reason or None
+    await db.flush()
+    action = {
+        "unlisted": "marketplace.unpublished",
+        "listed": "marketplace.relisted",
+        "revoked": "marketplace.revoked",
+    }[state]
+    await record_audit(
+        db,
+        actor_user_id=ctx.subject_id,
+        organization_id=ctx.organization_id,
+        action=action,
+        target_type="marketplace_package",
+        target_id=package_id,
+        details={"version": version, "reason": reason},
+    )
+    return row
 
 
 async def resolve_manifest(

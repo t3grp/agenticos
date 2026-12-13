@@ -8,7 +8,12 @@ import pytest
 
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.schemas.marketplace import PackageManifest
-from app.services.marketplace.listings import publish_listing, require_curator, version_key
+from app.services.marketplace.listings import (
+    _TRANSITIONS,
+    publish_listing,
+    require_curator,
+    version_key,
+)
 
 
 def _manifest(content: str = "rules") -> PackageManifest:
@@ -55,3 +60,9 @@ def test_publish_requires_attestation_and_clean_scan() -> None:
                 attested=True,
             )
         )
+
+
+def test_listing_state_transitions() -> None:
+    assert _TRANSITIONS["listed"] == {"unlisted", "revoked"}
+    assert _TRANSITIONS["unlisted"] == {"listed", "revoked"}
+    assert _TRANSITIONS["revoked"] == set()
