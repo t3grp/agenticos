@@ -1766,15 +1766,19 @@ document with Bun and Tailwind, against the pinned template in
 `integrations/artifact-builder/`, and publishes it as a React artifact
 version served under the usual sandbox policy. Off by default. Untrusted
 source is parsed and bundled, never executed, with time, CPU, memory and
-output caps and a scrubbed environment.
+output caps and a scrubbed environment. Each tool starts through a trusted
+Python launcher that installs a fail-closed Linux seccomp filter denying
+selected socket, io_uring and process-FD syscalls before exec.
 
-Enablement conditions, all of them: the template is mounted read-only
-(`docker-compose.artifact-builder.yml`, profile `artifact-builder`,
-copies the pinned template and bun into a shared volume from a
-network-less init service); the builder subprocesses run inside the API
-and worker containers, so enable only where those containers have no
-uncontrolled egress, or accept that as the builder's network; and the
-migration adding the React media type has run. Until then
+The syscall filter is defense in depth, not a separate network namespace
+or a complete egress boundary: the API and worker retain their normal
+network and filesystem views. Keep the flag off until builds run in a
+dedicated `network_mode: none` service. Enablement conditions, all of them:
+the template is mounted read-only (`docker-compose.artifact-builder.yml`,
+profile `artifact-builder`, copies the pinned template and bun into a shared
+volume from a network-less init service); the dedicated network-less builder
+service is deployed; and the migration adding the React media type has run.
+Until then
 `publish_artifact` refuses React projects with a `builder_disabled`
 error and HTML/Markdown publishing is unchanged.
 
@@ -1796,12 +1800,10 @@ for that deployment:
    API and worker (`docker-compose.artifact-builder.yml`, profile
    `artifact-builder`); `ARTIFACT_BUILDER_TEMPLATE_DIR` and
    `ARTIFACT_BUILDER_BUN_PATH` point at it.
-3. Egress is decided explicitly: builds run as subprocesses inside the
-   API and worker containers, so either those containers have no
-   uncontrolled egress, or the operator accepts their network as the
-   builder's. The dedicated network-less builder service (design in
-   `docs/design/artifact-react-apps.md`) removes this condition when it
-   lands; until then this box is the gate.
+3. A dedicated `network_mode: none` builder service is deployed (design in
+   `docs/design/artifact-react-apps.md`). The child seccomp filter is only
+   defense in depth; it does not make the API/worker network boundary a
+   substitute for that service.
 4. Resource headroom: a build is capped (30 s, CPU/memory/output caps)
    and measured at roughly 250-450 ms and 273 KB per template-sized
    app; size the API/worker containers for concurrent publishes.

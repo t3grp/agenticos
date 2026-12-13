@@ -1,6 +1,6 @@
 # Artifact React apps (issue #411)
 
-Status: slice 5 — React default behind the flag, measured. Builder still off by default; enabling it anywhere is a Lead/Infra decision, not part of this slice.
+Status: slice 5 — React default behind the flag, measured. Builder still off by default. The per-process seccomp restriction added for #427 is defense in depth; it does not replace the dedicated network-less service required before enablement.
 Lead direction (2026-12-12): artifacts like Claude artifacts. The agent
 writes a React app (TSX, multi-file project); the platform builds it and
 serves it sandboxed. Not a single static HTML file.
@@ -63,7 +63,9 @@ Server-side, in a dedicated builder (not the API process):
   alone cannot compile Tailwind; Bun + Tailwind CLI is two pinned binaries.
 - Spike (2026-12-12, this machine): two-module TSX app bundled in 45 ms,
   0.54 KB minified with React external. Budget: build timeout 30 s, memory
-  cap, no network, read-only template `node_modules`, writable temp dir only.
+  cap, child-level seccomp network-syscall restriction, read-only template
+  `node_modules`, writable temp dir only. The builder still shares the
+  API/worker network namespace; this is not a complete egress boundary.
 - Output: one HTML document with inlined CSS + JS (React included), so the
   existing artifact content route, CSP and export path serve it unchanged.
   Cache by hash of (source files, template version, builder version);
@@ -92,9 +94,10 @@ Reuse the current isolation, which is already strong
   existing origin rules. Export (PDF) renders the built document through
   the existing renderer.
 - Build-time is the new attack surface, not run-time: untrusted TSX is
-  parsed/bundled, never executed, in a network-less, resource-capped
-  builder with a pinned dependency set. No install scripts, no agent
-  `package.json`, no build plugins from the project.
+  parsed/bundled, never executed, by a resource-capped builder with a pinned
+  dependency set. Its child process filter denies selected network syscalls,
+  but a dedicated network-less service remains required before enablement.
+  No install scripts, no agent `package.json`, no build plugins from the project.
 
 ### Component standard
 
@@ -140,8 +143,9 @@ Reuse the current isolation, which is already strong
    hash, caps time/CPU/memory/output, scrubs the subprocess environment,
    and returns structured build errors. Behind
    `ARTIFACT_REACT_BUILDER_ENABLED` (off by default); synthetic projects
-   only. Network isolation is a deployment property: enable only where
-   the builder subprocesses have no network.
+   only. Each child receives a fail-closed seccomp network-syscall
+   restriction. It does not isolate the API/worker network namespace or
+   close #427's activation gate.
 3. Publish path (this slice): `publish_artifact` accepts a project
    (`project` file map, or JSON `content` with `format="react"`), builds
    it only when `ARTIFACT_REACT_BUILDER_ENABLED` is on, and stores source
@@ -153,11 +157,10 @@ Reuse the current isolation, which is already strong
    phone in light and dark. Deployment wiring is
    `docker-compose.artifact-builder.yml` (profile `artifact-builder`): a
    network-less init service copies the pinned template and bun into a
-   shared volume the API and worker mount read-only. The flag stays off
-   until the operator accepts the enablement conditions in
-   `docs/configuration.md` - in particular that builder subprocesses run
-   in the API/worker containers, so those containers' egress is the
-   builder's network unless the deployment blocks it.
+   shared volume the API and worker mount read-only. A child-level syscall
+   filter is defense in depth. The flag stays off until builds move into a
+   dedicated network-less service, as described below and in
+   `docs/configuration.md`.
 4. Skill/templates rewrite (this slice): the `artifact-pages` skill teaches
    React apps as the default path (Tailwind + shadcn baseline, component
    patterns, no helper text), the template carries shadcn-pattern components
@@ -216,8 +219,10 @@ forces a richer type scale - guidance, not enforcement, carries those.
 ## Dedicated builder service (design, not yet built)
 
 Slice 3 runs builds as subprocesses in the API/worker containers; the
-network-less init service only populates the template volume. The
-dedicated service removes the egress condition from enablement:
+network-less init service only populates the template volume. The child
+seccomp filter refuses the builder's normal socket APIs, but the process
+shares the API/worker network namespace and filesystem view. The dedicated
+service is still the activation gate and removes that exposure:
 
 - One `artifact-builder` service from the pinned template image,
   `network_mode: none`, read-only root, `cap_drop: [ALL]`,
@@ -231,17 +236,17 @@ dedicated service removes the egress condition from enablement:
   scale by replicas behind the socket directory.
 - The template and bun live in the image, not a shared volume; a
   template bump is an image bump, reviewed like a dependency update.
-- Until this lands, enablement keeps the egress condition in
-  `docs/configuration.md#react-artifact-builder`. The compose profile
-  in `docker-compose.artifact-builder.yml` is the current placement;
+- Until this lands, leave the builder disabled. The compose profile in
+  `docker-compose.artifact-builder.yml` only seeds the pinned template;
   this service replaces its init+mount wiring, not the flag.
 
 ## Enablement checklist (Lead/Infra)
 
 The exact checklist lives in
 `docs/configuration.md#react-artifact-builder`: migration run,
-template volume mounted read-only in API and worker, egress decided
-explicitly, resource headroom, flag set in `backend/.env` and restart,
+template volume mounted read-only in API and worker, dedicated
+`network_mode: none` builder service, resource headroom, flag set in
+`backend/.env` and restart,
 synthetic-project verification (publish, four-way preview, HTML steer,
 existing-HTML update), and flag-off rollback. This slice flips no flag
 in any deployed environment and deploys nothing.

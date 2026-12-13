@@ -34,6 +34,13 @@ La entrada rápida está justo después de las filas cargadas, en su área de de
 
 En un documento Markdown, escribe `/` al principio de una línea para buscar un bloque: tarea, título, lista, cita, código, separador, tabla, imagen, vídeo o enlace. Las flechas y Enter eligen el bloque; Escape cierra el menú. Pega imágenes copiadas directamente en el editor. Las imágenes PNG, JPEG, GIF y WebP de hasta 5 MiB se guardan con la tabla, cuentan para su cuota y respetan sus permisos actuales. Siguen disponibles tras archivar la tabla, también mediante las referencias del historial de registros.
 
+Actualmente, leer imágenes de la tabla requiere acceso a todas sus filas. Los
+usuarios con acceso limitado a determinadas filas reciben 404, incluso para imágenes
+en registros visibles, cargas aún no guardadas y el historial. Esto también se aplica
+cuando un workflow adjunta esas imágenes a un correo. Una referencia Markdown por sí
+sola no concede acceso a la imagen; los archivos aún no tienen una asociación fiable
+con un registro.
+
 Una imagen de una base de conocimiento que un agente o un workflow escribe como `![pie](picture:<id>)` se copia a la tabla al guardar, con el acceso de quien escribe a la base de conocimiento, y después se muestra a los lectores de la tabla como una imagen pegada; una imagen que quien escribe no puede leer rechaza el registro como `INVALID_RECORD`. Una escritura copia como máximo 20 imágenes, y lee cada una una sola vez, sin importar cuántos registros y celdas la nombren. El paso de workflow `convert.markdown_to_email` convierte esa celda en el cuerpo de un correo con las imágenes adjuntas en línea, para un envío por Outlook.
 
 Los tipos de columna `user` y `agent` hacen referencia a un miembro de la organización o un agente de IA accesible; `multi_user` y `multi_agent` a un máximo de 100 identidades distintas. Elige por nombre entre sugerencias con avatares. Se guardan UUID estables; la pertenencia y el acceso al agente se comprueban al escribir y al configurar valores predeterminados. Las referencias individuales admiten `eq`, `ne`, `in` e `is_null`; las múltiples, `contains` e `is_null`. Las columnas de identidad no se pueden ordenar.
@@ -766,14 +773,13 @@ las columnas elegidas para la tabla, si hay columnas elegidas.
 
 Pasa al run el registro: `record_id`, `event`, `values` por id de columna, los mismos
 valores como `fields` por etiqueta y `author_id`, y en un cambio o un borrado también
-`before` y las columnas `changed` por etiqueta. **Triggers**, en la página de la
-tabla, enumera los workflows, pausa y reanuda cada uno y abre su historial.
+`before` y las columnas `changed` por etiqueta. **Triggers**, en la página de la tabla,
+solo enumera los workflows que puedes ver; permite pausar y reanudar cada uno y abrir
+su historial.
 
-Pausar uno allí requiere `tables:edit` en la tabla. Reanudarlo vuelve a ejecutar el
-workflow como la persona que lo publicó, así que también requiere `workflows:edit`
-y `workflows:run` en ese workflow, como el propio interruptor **Active** del
-workflow; a un miembro que puede editar la tabla pero no el workflow se le dice que
-el workflow no existe.
+Para pausar o reanudar un trigger allí necesitas `tables:edit` en la tabla y
+`workflows:view` en su workflow. Reanudarlo también requiere `workflows:edit` y
+`workflows:run` en ese workflow, igual que su propio interruptor **Active**.
 
 Un trigger solo se inicia con los registros añadidos mientras está activo. Activarlo - una
 publicación o reanudarlo - toma el bloqueo de esquema de la tabla, el que espera toda escritura de
@@ -781,6 +787,16 @@ registros, así que ningún registro confirmado antes de ese momento lo inicia y
 añadido mientras estuvo apagado se reproduce. El job `workflow-table-triggers`, que se ejecuta cada diez segundos, lee el evento de
 outbox de cada registro nuevo, así que un trigger arranca en unos diez segundos. Decide una vez por trigger y registra
 la decisión; una segunda pasada, o un segundo worker, la encuentra y no inicia nada.
+
+Antes de que un evento en cola inicie un workflow, se vuelve a comprobar el acceso
+actual de quien lo publicó al registro y a los valores guardados en el evento. Si
+el registro ya no existe, solo puede procesarlo quien tenga acceso sin restricciones
+a las filas. Los valores anteriores se comprueban por separado: `before` es `null`
+cuando quien publicó el workflow no puede leerlos.
+
+Para abrir el historial necesitas `workflows:view` y acceso a todas las filas de la
+tabla. Si tu acceso a la tabla está restringido por filas, la solicitud devuelve 403
+antes de devolver filas o recuentos del historial.
 
 **History** lista cada decisión, de la más reciente a la más antigua, sin los valores del
 registro:

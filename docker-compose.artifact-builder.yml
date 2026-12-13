@@ -10,16 +10,14 @@
 # (network_mode: none, no capabilities) that copies the pinned template
 # and the bun binary from integrations/artifact-builder/ into the shared
 # `artifact_builder` volume and exits. The API and worker mount that
-# volume read-only; builds run as subprocesses there, against the
-# read-only template, with a scrubbed environment and time/CPU/memory
-# caps (backend/app/services/artifact_builder.py).
+# volume read-only; a trusted Python launcher applies resource limits and a
+# seccomp network-syscall filter before execing Bun/Tailwind. It closes
+# inherited FDs, but the API/worker remain on their normal networks and this
+# is not a separate network namespace or a complete egress boundary.
 #
-# Enablement conditions (docs/configuration.md#react-artifact-builder):
-# the subprocesses inherit the API/worker containers' network, so enable
-# only where those containers have no uncontrolled egress, or accept that
-# network as the builder's. The init service itself never has one. A
-# future slice may move builds into a dedicated network-less service;
-# until then this file is the placement, and the flag is the gate.
+# Keep ARTIFACT_REACT_BUILDER_ENABLED=false until builds run in a dedicated
+# network_mode:none service. The filter is defense in depth; it does not
+# remove the API/worker containers' network namespace or close #427's gate.
 
 services:
   artifact-builder-template:

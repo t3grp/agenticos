@@ -1771,6 +1771,65 @@ i nie zastępują kopii poza serwerem. Najpierw przetestuj odzyskiwanie na środ
 jednorazowym. Wiele hostów, własne nakładki Compose i zewnętrzny magazyn plików
 obsługuj pipeline’em: `UPDATE_PIPELINE_URL` pokazuje link HTTPS bez uruchamiania wdrożenia.
 
+## Builder artefaktów React { #react-artifact-builder }
+
+Buduje przesłane przez agentów projekty artefaktów React (TSX) do jednego
+dokumentu HTML za pomocą Bun i Tailwind, na podstawie przypiętego szablonu z
+`integrations/artifact-builder/`, a następnie publikuje wersję artefaktu React
+serwowaną zgodnie ze zwykłą polityką sandboxa. Domyślnie wyłączony. Niezaufany
+kod źródłowy jest parsowany i bundlowany, nigdy wykonywany; obowiązują limity
+czasu, CPU, pamięci i wyjścia, a środowisko jest oczyszczone. Każde narzędzie
+uruchamia się przez zaufany launcher Pythona, który przed `exec` instaluje
+filtr seccomp dla Linuksa, odrzucający wybrane wywołania systemowe socket,
+io_uring i `process-FD`. Jeśli konfiguracja filtra się nie powiedzie, proces
+nie zostaje uruchomiony.
+
+Filtr wywołań systemowych jest dodatkową warstwą ochrony, a nie osobną
+przestrzenią nazw sieciowych ani pełną granicą ruchu wychodzącego: API i worker
+zachowują zwykły dostęp do sieci i widok systemu plików. Pozostaw flagę
+wyłączoną, dopóki buildy nie będą działać w dedykowanej usłudze
+`network_mode: none`. Wszystkie warunki aktywacji: szablon jest zamontowany
+tylko do odczytu (`docker-compose.artifact-builder.yml`, profil
+`artifact-builder`, kopiuje przypięty szablon i Bun do współdzielonego wolumenu
+z usługi inicjalizacyjnej bez sieci); wdrożono dedykowaną usługę buildera bez
+sieci; oraz uruchomiono migrację dodającą typ nośnika React. Do tego czasu
+`publish_artifact` odmawia projektom React z błędem `builder_disabled`, a
+publikowanie HTML/Markdown pozostaje bez zmian.
+
+| Zmienna | Znaczenie |
+|---|---|
+| `ARTIFACT_REACT_BUILDER_ENABLED` | Włącza builder. Domyślnie `false`. |
+| `ARTIFACT_BUILDER_TEMPLATE_DIR` | Zainstalowany przypięty katalog szablonu. Wymagany po włączeniu. |
+| `ARTIFACT_BUILDER_BUN_PATH` | Plik wykonywalny Bun. Domyślnie `bun`. |
+| `ARTIFACT_BUILDER_TIMEOUT_SECONDS` | Limit czasu całego buildu. Domyślnie 30. |
+
+Lista kontrolna aktywacji dla Lead/operatora, w podanej kolejności. Samo
+dostarczenie kodu nie realizuje żadnego z punktów; flaga pozostaje wyłączona,
+dopóki nie spełniono wszystkich warunków dla danego wdrożenia:
+
+1. Uruchomiono migrację dodającą typ nośnika React, a API i worker działają
+   na obrazie zawierającym kod buildera.
+2. Wolumen szablonu został zapełniony z przypiętego obrazu
+   `integrations/artifact-builder/` i zamontowany tylko do odczytu w API i
+   workerze (`docker-compose.artifact-builder.yml`, profil
+   `artifact-builder`); `ARTIFACT_BUILDER_TEMPLATE_DIR` i
+   `ARTIFACT_BUILDER_BUN_PATH` wskazują na niego.
+3. Wdrożono dedykowaną usługę buildera z `network_mode: none` (projekt opisano
+   w `docs/design/artifact-react-apps.md`). Filtr seccomp procesu potomnego
+   stanowi tylko dodatkową warstwę ochrony; nie zastępuje tej usługi jako
+   granicy sieciowej API/workerów.
+4. Zapewniono zapas zasobów: build ma limity (30 s, CPU, pamięci i wyjścia),
+   a pomiary dla aplikacji wielkości szablonu wynoszą około 250–450 ms i
+   273 KB; dobierz rozmiar kontenerów API/workerów do równoległych publikacji.
+5. Ustaw `ARTIFACT_REACT_BUILDER_ENABLED=true` w `backend/.env` (odczytują
+   ją API i worker), uruchom ponownie i sprawdź na syntetycznym projekcie:
+   opublikuj go, obejrzyj podgląd na komputerze i telefonie w jasnym i ciemnym
+   motywie, potwierdź, że nowa publikacja HTML bez `format: html` trafia do
+   React, a istniejący artefakt HTML nadal aktualizuje się jako HTML.
+6. Aby wycofać zmianę, ustaw flagę z powrotem na `false` i uruchom ponownie:
+   opublikowane wersje React nadal serwują zbudowany dokument, nowe publikacje
+   React są odrzucane, a publikowanie HTML pozostaje bez zmian.
+
 ## Konta subskrypcyjne { #subscription-accounts }
 
 Usługa `subscription-gateway` obsługuje własne logowania osób do subskrypcji

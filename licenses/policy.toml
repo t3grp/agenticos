@@ -133,8 +133,18 @@ status = "accepted"
 obligations = "Attribution: name the work and its licence, link the source. Browser-support data read by the build tooling and compiled into the console's bundle."
 fulfilled_by = "Named with its source in THIRD_PARTY_NOTICES.md; its LICENSE is collected into the image under /app/licenses/node_modules/caniuse-lite/; source at https://github.com/browserslist/caniuse-lite (data from https://caniuse.com)."
 
-[review.python."orjson"]
+[review.python."meteorjson"]
 license = "MPL-2.0 AND (Apache-2.0 OR MIT)"
 status = "accepted"
-obligations = "Retain the Apache/MIT notices and the MPL text; make the MPL-covered source available. Reached through Mirage's production IMAP support, used unmodified as a separately installed wheel."
-fulfilled_by = "The orjson 3.13.0 wheel ships LICENSE-APACHE, LICENSE-MIT and LICENSE-MPL-2.0 under its dist-info/licenses directory, retained in the backend image. Unmodified source is available at https://github.com/ijl/orjson and in the pinned PyPI source distribution."
+obligations = "Retain the Apache/MIT notices and the MPL text; make the MPL-covered source available. Replaces the vulnerable orjson dependency for Mirage and Chroma, used unmodified as a separately installed wheel."
+fulfilled_by = "The meteorjson wheel's licence files remain in its dist-info directory in the backend image. Unmodified source is available at https://github.com/trailofbits/meteorjson and in the pinned PyPI source distribution."
+
+[review.python."meteorjson-orjson"]
+license = "MPL-2.0"
+status = "accepted"
+obligations = "Retain the MPL text and make the compatibility module's source available. Supplies the orjson import for dependencies without the vulnerable upstream implementation."
+fulfilled_by = "Used unmodified as a replaceable wheel. The shim declares MPL-2.0 but omits the text; the required meteorjson wheel retains LICENSE-MPL-2.0 in its dist-info/licenses directory in the same image. The shim source is available in the pinned PyPI source distribution and https://github.com/trailofbits/meteorjson."
+
+[notices.python."meteorjson-orjson"]
+holder = "William Tan (upstream author; copyright owner not stated)"
+evidence = "The installed shim matches the files in the official trailofbits/meteorjson source and declares SPDX-License-Identifier: MPL-2.0, but does not explicitly state a copyright owner. Upstream PR #101, merged as 81760cd2a4f7517943e6e824887283d27fb6be5f, records William Tan as the author who added the shim files. Attribution is to that source author; the MPL text is copied from the installed meteorjson 3.13.0 wheel's dist-info/licenses/LICENSE-MPL-2.0."

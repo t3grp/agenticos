@@ -141,6 +141,7 @@ class TestPauseAndResume:
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("action", ["pause", "resume"])
+    @pytest.mark.security
     async def test_pausing_takes_the_edit_permission(self, action):
         """Whoever may not edit the agent may not stop it either: the refusal
         is the grant-aware `get`'s, reported as not found."""

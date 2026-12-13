@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,7 +21,7 @@ def test_imported_article_links_keep_their_path_and_fragment() -> None:
     config = mkdocs_config.MkDocsConfig()
     config.site_url = "https://os.t3.group/help/"
     source = '<a href="https://vstorm-co.github.io/agenticos/channels/#the-public-api">API</a>'
-    assert hooks.on_post_page(source, config=config, page=object()) == (
+    assert hooks.on_post_page(source, config=config, page=SimpleNamespace(url="channels.html")) == (
         '<a href="https://os.t3.group/help/channels/#the-public-api">API</a>'
     )
 
@@ -29,7 +30,32 @@ def test_upstream_source_and_other_sites_remain_external() -> None:
     config = mkdocs_config.MkDocsConfig()
     config.site_url = "https://os.t3.group/help/"
     source = "https://github.com/vstorm-co/agenticos https://vstorm-co.github.io/agenticos-other/"
-    assert hooks.on_post_page(source, config=config) == source
+    assert (
+        hooks.on_post_page(source, config=config, page=SimpleNamespace(url="index.html")) == source
+    )
+
+
+def test_mermaid_pages_load_the_local_runtime_before_material_mounts_diagrams() -> None:
+    config = mkdocs_config.MkDocsConfig()
+    config.site_url = "https://os.t3.group/help/"
+    page = SimpleNamespace(url="about/guide.html")
+    source = (
+        "<!doctype html><html><head></head><body>"
+        '<pre><code class="mermaid">graph TD</code></pre></body></html>'
+    )
+    output = hooks.on_post_page(source, config=config, page=page)
+    tag = '<script src="../assets/lib/mermaid-12.1.0.min.js"></script>'
+    assert tag in output
+    assert output.index(tag) < output.index("</head>")
+    assert "unpkg.com/mermaid" not in output
+
+
+def test_non_mermaid_pages_do_not_load_the_diagram_runtime() -> None:
+    config = mkdocs_config.MkDocsConfig()
+    config.site_url = "https://os.t3.group/help/"
+    source = "<!doctype html><html><head></head><body>No diagrams</body></html>"
+    output = hooks.on_post_page(source, config=config, page=SimpleNamespace(url="index.html"))
+    assert output == source
 
 
 def test_distribution_contains_the_original_license_and_notice(tmp_path: Path) -> None:
@@ -70,6 +96,7 @@ def test_built_alias_manifest_matches_the_finished_files(tmp_path: Path) -> None
     hooks.on_post_build(config=config)
     manifest = json.loads((tmp_path / "t3-help-aliases.json").read_text())
     assert manifest == {"": "index.html", "index": "index.html"}
+    assert (tmp_path / hooks.MERMAID_SCRIPT).read_bytes() == hooks.MERMAID_SOURCE.read_bytes()
 
 
 def test_missing_home_page_and_colliding_aliases_fail_the_build(tmp_path: Path) -> None:
