@@ -10,9 +10,17 @@ import { rememberMcpOAuthReturn } from "@/lib/mcp-oauth";
 import { qk } from "@/lib/query-keys";
 import type { ConnectedAccount, ConnectedAccountList } from "@/types/mirage";
 
-export const INTEGRATION_PROVIDERS = ["google", "microsoft", "slack", "imap", "odoo"] as const;
+export const INTEGRATION_PROVIDERS = [
+  "google",
+  "microsoft",
+  "slack",
+  "imap",
+  "odoo",
+  "business_central",
+] as const;
 
-export type IntegrationProvider = "google" | "microsoft" | "slack" | "imap" | "odoo";
+export type IntegrationProvider =
+  "google" | "microsoft" | "slack" | "imap" | "odoo" | "business_central";
 export interface AccountConnectOptions {
   credentials_source?: "own" | "agenticos";
   connection_id?: string;
@@ -59,8 +67,11 @@ export function useConnectedAccounts(
           provider === "google" ? PREFIX[owner] : `${PREFIX[owner]}?provider=${provider}`,
         );
       }
+      const providers = INTEGRATION_PROVIDERS.filter(
+        (id) => owner === "organization" || id !== "business_central",
+      );
       const lists = await Promise.all(
-        INTEGRATION_PROVIDERS.map((id) =>
+        providers.map((id) =>
           apiClient.get<ConnectedAccountList>(
             id === "google" ? PREFIX[owner] : `${PREFIX[owner]}?provider=${id}`,
           ),
@@ -101,6 +112,29 @@ export function useConnectedAccounts(
       label: string;
       write: boolean;
     }) => apiClient.post(`${PREFIX[owner]}/odoo`, data),
+    onSuccess: refreshAccounts,
+    onError: (cause) => toast.error(getErrorMessage(cause, t)),
+  });
+  const connectBusinessCentral = useMutation({
+    mutationFn: (data: {
+      connection_id?: string;
+      credential: {
+        tenant_id: string;
+        environment: string;
+        company_id: string;
+        client_id: string;
+        client_secret: string;
+      };
+      label: string;
+      write: boolean;
+      settings: Record<string, unknown>;
+    }) => apiClient.post(`${PREFIX[owner]}/business-central`, data),
+    onSuccess: refreshAccounts,
+    onError: (cause) => toast.error(getErrorMessage(cause, t)),
+  });
+  const updateBusinessCentral = useMutation({
+    mutationFn: ({ accountId, data }: { accountId: string; data: Record<string, unknown> }) =>
+      apiClient.patch(`${PREFIX[owner]}/${accountId}/business-central`, data),
     onSuccess: refreshAccounts,
     onError: (cause) => toast.error(getErrorMessage(cause, t)),
   });
@@ -155,6 +189,8 @@ export function useConnectedAccounts(
     connectApplication,
     connectImap,
     connectOdoo,
+    connectBusinessCentral,
+    updateBusinessCentral,
     disconnect: (id: string) => disconnect.mutate(id),
   };
 }

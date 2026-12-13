@@ -1,0 +1,18 @@
+{
+  "label": "Business Central Sandbox",
+  "write": false,
+  "credential": {
+    "tenant_id": "00000000-0000-0000-0000-000000000000",
+    "environment": "Sandbox",
+    "company_id": "00000000-0000-0000-0000-000000000000",
+    "client_id": "00000000-0000-0000-0000-000000000000",
+    "client_secret": "REPLACE_WITH_CLIENT_SECRET"
+  },
+  "settings": {
+    "request_timeout_seconds": 30,
+    "read_retries": 0,
+    "max_attachment_bytes": 7500000,
+    "max_lines": 500,
+    "reference_fields": {}
+  }
+}

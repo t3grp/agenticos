@@ -39,7 +39,7 @@ export function IntegrationSetupDialog({
   returnTo: oauthReturnTo,
 }: {
   owner: AccountOwner;
-  provider: Exclude<IntegrationProvider, "imap" | "odoo">;
+  provider: Exclude<IntegrationProvider, "imap" | "odoo" | "business_central">;
   onClose: () => void;
   reconnectAccount?: ConnectedAccount;
   initialProducts?: string[];

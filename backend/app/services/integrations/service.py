@@ -309,7 +309,7 @@ class IntegrationService:
             )
 
         if (
-            account.auth_type in {"application", "oauth", "bearer"}
+            account.auth_type in {"application", "oauth", "bearer", "business_central"}
             and operation.side_effecting
             and not McpConnectionService.integration_writes_enabled(account)
         ):
@@ -429,6 +429,21 @@ class IntegrationService:
             )
             return await execute(
                 credential, operation, parameters=parameters, query=query, body=body
+            )
+        if product.provider == "business_central":
+            from app.services.integrations.business_central import execute as execute_bc
+
+            credential, settings = McpConnectionService(
+                self.db
+            ).integration_business_central_credential(account, organization_id=organization_id)
+            return await execute_bc(
+                credential,
+                operation,
+                parameters=parameters,
+                query=query,
+                body=body,
+                drafting_enabled=McpConnectionService.integration_writes_enabled(account),
+                settings=settings,
             )
         if product.provider == "imap":
             from app.services.integrations.imap import execute_mail

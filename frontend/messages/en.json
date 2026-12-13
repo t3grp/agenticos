@@ -10646,7 +10646,8 @@
             "microsoft": "Microsoft",
             "slack": "Slack",
             "imap": "IMAP",
-            "odoo": "Odoo"
+            "odoo": "Odoo",
+            "business_central": "Business Central"
           },
           "tokenPath": "Use an existing Slack user or bot token",
           "accountLabel": "Account label",
@@ -10697,7 +10698,25 @@
           "bridgeUnavailable": "Not available on this deployment yet.",
           "bridgeRequestAccess": "To request an access code, email <contact></contact>.",
           "ownCredentialsHelp": "Use your organization’s OAuth app.",
-          "bridgeHelp": "Connect without setting up an OAuth app."
+          "bridgeHelp": "Connect without setting up an OAuth app.",
+          "businessCentral": "Organization account pinned to one tenant, environment and company. Drafts stay unposted.",
+          "bcTenant": "Tenant ID",
+          "bcEnvironment": "Environment",
+          "bcCompany": "Company ID",
+          "bcClientId": "Client ID",
+          "bcClientSecret": "Client secret",
+          "bcWrite": "Allow unposted draft creation",
+          "bcEnabled": "Enabled",
+          "bcLimits": "Limits",
+          "bcTimeout": "Request timeout (seconds)",
+          "bcReadRetries": "Read retries",
+          "bcMaxAttachment": "Max attachment bytes",
+          "bcMaxResponse": "Max response bytes",
+          "bcMaxLines": "Max lines per draft",
+          "bcMaxDimensions": "Max dimensions per draft",
+          "bcReferenceTop": "Reference rows by default",
+          "bcMaxReferenceRows": "Max reference rows",
+          "saveParameters": "Save parameters"
         },
         "userAccountsTitle": "Each user’s connected accounts",
         "accountOwner": "Whose accounts to use",
@@ -10723,7 +10742,8 @@
             "microsoft": "Outlook, OneDrive, Office and Teams",
             "slack": "Messages and channels",
             "imap": "Email with an app password",
-            "odoo": "CRM, sales and business records"
+            "odoo": "CRM, sales and business records",
+            "business_central": "Unposted purchase-invoice drafts"
           }
         }
       },

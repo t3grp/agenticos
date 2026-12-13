@@ -122,6 +122,7 @@ _NATIVE_DESTINATIONS = {
     "slack": "Slack Web API for the selected workspace account",
     "imap": "the selected IMAP server on MIRAGE_ALLOWED_HOSTS",
     "odoo": "the selected Odoo database on ODOO_ALLOWED_HOSTS",
+    "business_central": "the pinned Business Central company (api.businesscentral.dynamics.com)",
 }
 
 OUTBOUND_CAPABILITIES: dict[str, str] = {

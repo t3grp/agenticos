@@ -26,6 +26,7 @@ const SERVICE_CATEGORY: Record<IntegrationProvider, string> = {
   slack: "communication",
   imap: "communication",
   odoo: "crm",
+  business_central: "crm",
 };
 const SERVICE_AUTH: Record<IntegrationProvider, readonly McpAuthKind[]> = {
   google: ["oauth"],
@@ -33,6 +34,7 @@ const SERVICE_AUTH: Record<IntegrationProvider, readonly McpAuthKind[]> = {
   slack: ["oauth", "token"],
   imap: ["token"],
   odoo: ["token"],
+  business_central: ["token"],
 };
 
 export const BUILT_IN_CATEGORIES = [...new Set(Object.values(SERVICE_CATEGORY))];
@@ -60,6 +62,7 @@ export function useBuiltInCatalog({
     ...accounts,
     entries: enabled
       ? INTEGRATION_PROVIDERS.flatMap((provider) => {
+          if (provider === "business_central") return [];
           if (category !== "all" && category !== SERVICE_CATEGORY[provider]) return [];
           if (auth !== "all" && !SERVICE_AUTH[provider].includes(auth)) return [];
           const connections = accounts.accounts.filter((account) => account.provider === provider);

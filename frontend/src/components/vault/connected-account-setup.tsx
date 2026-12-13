@@ -4,6 +4,7 @@ import type { AccountOwner, IntegrationProvider } from "@/hooks/use-connected-ac
 import type { ConnectedAccount } from "@/types/mirage";
 import { ImapSetupDialog } from "./imap-setup-dialog";
 import { IntegrationSetupDialog } from "./integration-setup-dialog";
+import { BusinessCentralSetupDialog } from "./business-central-setup-dialog";
 import { OdooSetupDialog } from "./odoo-setup-dialog";
 
 export interface AccountSetupTarget {
@@ -29,6 +30,8 @@ export function ConnectedAccountSetup({
   };
   if (target.provider === "imap") return <ImapSetupDialog {...props} />;
   if (target.provider === "odoo") return <OdooSetupDialog {...props} />;
+  if (target.provider === "business_central")
+    return <BusinessCentralSetupDialog onClose={onClose} reconnectAccount={target.account} />;
   return (
     <IntegrationSetupDialog
       {...props}

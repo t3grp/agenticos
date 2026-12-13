@@ -52,7 +52,9 @@ export function ConnectedAccountPicker({
         </fieldset>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        {INTEGRATION_PROVIDERS.flatMap((provider) =>
+        {INTEGRATION_PROVIDERS.filter(
+          (provider) => owner === "organization" || provider !== "business_central",
+        ).flatMap((provider) =>
           (PROVIDER_PRODUCTS[provider] ?? [{ id: null, brand: provider }]).map((product) => {
             const name = product.id
               ? productName(`${product.id}.name`)
