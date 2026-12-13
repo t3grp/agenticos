@@ -3,7 +3,7 @@ format_version: 1
 package:
   id: group.t3.document-extraction
   name: Document Extraction
-  version: 1.0.0
+  version: 1.1.0
   publisher:
     display_name: T3
   license: proprietary
@@ -42,6 +42,7 @@ resources:
         options: [uploaded, extracting, needs_review, approved, failed]
       - {key: source_name, label: Source name, type: text}
       - {key: summary, label: Summary, type: long_text}
+      - {key: document_text, label: Document text, type: long_text}
   - kind: table
     key: table/extracted-records
     name: Extracted records
@@ -63,6 +64,7 @@ resources:
       - {key: currency, label: Currency, type: text}
       - {key: fields_json, label: Fields JSON, type: long_text}
       - {key: confidence, label: Confidence, type: number}
+      - {key: document_id, label: Document id, type: text}
   - kind: table
     key: table/field-definitions
     name: Extraction field definitions
@@ -87,7 +89,11 @@ resources:
       Read the document as written. Extract only values the document states;
       leave a field empty rather than guessing. Keep dates, amounts and
       references exactly as printed. Report a confidence between 0 and 1.
-      Put type-specific fields in fields_json as a JSON object string.
+      fields_json is a JSON object string: {"fields": [{"key", "label",
+      "type" (text|number|date), "value" as printed, "confidence" 0-1 for
+      that field, "source" the exact quoted text the value came from,
+      "note" why, only when confidence is below 0.8}]}. Also return
+      document_text: the document's full text as read, line breaks kept.
   - kind: workflow
     key: workflow/extract-document
     name: Extract document
@@ -126,7 +132,12 @@ resources:
               instructions: >-
                 Extract structured fields from the attached document. Take
                 values as written, leave missing fields empty, never guess.
-                fields_json is a JSON object string with type-specific fields.
+                fields_json is a JSON object string {"fields": [{"key",
+                "label", "type" (text|number|date), "value" as printed,
+                "confidence" 0-1 for that field, "source" the exact quoted
+                text the value came from, "note" why, only when confidence
+                is below 0.8}]}. document_text is the document's full text
+                as read, line breaks kept.
               model_profile_id: "{{model:extraction_model}}"
             structured_output_schema:
               type: object
@@ -138,9 +149,10 @@ resources:
                 total: {type: string}
                 currency: {type: string}
                 summary: {type: string}
+                document_text: {type: string}
                 fields_json: {type: string}
                 confidence: {type: number}
-              required: [title, fields_json, confidence]
+              required: [title, fields_json, confidence, document_text]
         - key: save_document
           definition_id: table.record.create
           definition_version: 1
@@ -189,6 +201,9 @@ resources:
           target_field: values/Source name
           source: {kind: node_output, node: start, port: out, field_path: [payload, source_name]}
         - target: save_document
+          target_field: values/Document text
+          source: {kind: node_output, node: extract, port: out, field_path: [structured, document_text]}
+        - target: save_document
           target_field: values/Summary
           source: {kind: node_output, node: extract, port: out, field_path: [structured, summary]}
         - target: save_record
@@ -219,6 +234,9 @@ resources:
           target_field: values/Fields JSON
           source: {kind: node_output, node: extract, port: out, field_path: [structured, fields_json]}
         - target: save_record
+          target_field: values/Document id
+          source: {kind: node_output, node: save_document, port: out, field_path: [record_id]}
+        - target: save_record
           target_field: values/Confidence
           source: {kind: node_output, node: extract, port: out, field_path: [structured, confidence]}
         - target: answer
@@ -240,6 +258,11 @@ resources:
             fields:
               - {name: record_id, label: Record, type: text, required: true}
               - {name: fields_json, label: Fields JSON, type: text, required: true}
+              - {name: vendor, label: Vendor, type: text, required: false}
+              - {name: reference, label: Reference, type: text, required: false}
+              - {name: document_date, label: Document date, type: text, required: false}
+              - {name: total, label: Total, type: text, required: false}
+              - {name: currency, label: Currency, type: text, required: false}
               - name: status
                 label: Status
                 type: choice
@@ -267,6 +290,21 @@ resources:
         - target: update
           target_field: values/Fields JSON
           source: {kind: node_output, node: start, port: out, field_path: [payload, fields_json]}
+        - target: update
+          target_field: values/Vendor
+          source: {kind: node_output, node: start, port: out, field_path: [payload, vendor]}
+        - target: update
+          target_field: values/Reference
+          source: {kind: node_output, node: start, port: out, field_path: [payload, reference]}
+        - target: update
+          target_field: values/Document date
+          source: {kind: node_output, node: start, port: out, field_path: [payload, document_date]}
+        - target: update
+          target_field: values/Total
+          source: {kind: node_output, node: start, port: out, field_path: [payload, total]}
+        - target: update
+          target_field: values/Currency
+          source: {kind: node_output, node: start, port: out, field_path: [payload, currency]}
         - target: update
           target_field: values/Status
           source: {kind: node_output, node: start, port: out, field_path: [payload, status]}
@@ -297,11 +335,15 @@ resources:
     bindings:
       documents:
         table_key: table/documents
-        fields: {title: title, document_type: document_type, status: status, source_name: source_name, summary: summary}
+        fields: {title: title, document_type: document_type, status: status, source_name: source_name, summary: summary, document_text: document_text}
+        limit: 100
+      definitions:
+        table_key: table/field-definitions
+        fields: {document_type: document_type, field_name: field_name, field_type: field_type, required: required, guidance: guidance}
         limit: 100
       records:
         table_key: table/extracted-records
-        fields: {title: title, document_type: document_type, status: status, vendor: vendor, reference: reference, document_date: document_date, total: total, currency: currency, fields_json: fields_json, confidence: confidence}
+        fields: {title: title, document_type: document_type, status: status, vendor: vendor, reference: reference, document_date: document_date, total: total, currency: currency, fields_json: fields_json, confidence: confidence, document_id: document_id}
         limit: 100
     actions:
       - {label: Extract document, workflow_key: workflow/extract-document}
@@ -310,9 +352,9 @@ seed:
   - table_key: table/field-definitions
     rows:
       - {document_type: invoice, field_name: vendor, field_type: text, required: true, guidance: Supplier name as printed}
-      - {document_type: invoice, field_name: invoice_number, field_type: text, required: true, guidance: Invoice reference}
+      - {document_type: invoice, field_name: reference, field_type: text, required: true, guidance: Invoice reference}
       - {document_type: invoice, field_name: total, field_type: number, required: true, guidance: Grand total including tax}
-      - {document_type: receipt, field_name: merchant, field_type: text, required: true, guidance: Merchant name}
+      - {document_type: receipt, field_name: vendor, field_type: text, required: true, guidance: Merchant name}
       - {document_type: receipt, field_name: total, field_type: number, required: true, guidance: Amount paid}
       - {document_type: contract, field_name: parties, field_type: text, required: true, guidance: Contracting parties}
       - {document_type: contract, field_name: effective_date, field_type: date, required: false, guidance: Start date}
