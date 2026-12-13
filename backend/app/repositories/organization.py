@@ -452,6 +452,19 @@ async def set_public_live_data(
     return org
 
 
+async def set_malware_scan(
+    db: AsyncSession, org: Organization, *, settings: dict[str, object] | None
+) -> Organization:
+    """Replace this organization's malware-scan parameters (#471).
+
+    Its own function for the reason :func:`set_public_live_data` is.
+    """
+    org.malware_scan = settings
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
 async def set_text_to_speech(
     db: AsyncSession, org: Organization, *, defaults: dict[str, str | bool | None] | None
 ) -> Organization:

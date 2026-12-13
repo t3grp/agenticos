@@ -24,6 +24,7 @@ from app.schemas.deployment_settings import DeploymentLimits
 from app.schemas.organization import OrganizationCreate, OrganizationRead, OrganizationUpdate
 from app.schemas.user import UserCreate
 from app.services.deployment_settings import DeploymentSettingsService, NewAccountPlacement
+from app.services.malware_scan import EndpointRefusedError, MalwareScanSettings
 from app.services.organization import OrganizationService, _org_read
 from app.services.proactive import ProactiveService
 from app.services.user import UserService
@@ -545,6 +546,130 @@ class TestOrganizationService:
             set_impersonator(None)
 
         assert org.public_live_data is False
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("role", ["owner", "admin"])
+    async def test_an_owner_or_admin_sets_malware_scan_and_it_is_audited(
+        self, service, mock_db, role
+    ):
+        org = _org_row(name="Acme")
+        org.malware_scan = None
+        requester = uuid.uuid4()
+        wanted = MalwareScanSettings(enabled=True, host="clamd.internal", max_bytes=1_000)
+
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role=role)))
+            ),
+            patch("app.services.organization.organization_repo.update", new=AsyncMock()),
+            patch("app.services.organization.check_endpoint_within_ceiling") as ceiling,
+            patch("app.services.organization.record_audit", new=AsyncMock()) as audit,
+        ):
+            await service.update(
+                org.id, OrganizationUpdate(malware_scan=wanted), requester_id=requester
+            )
+            ceiling.assert_called_once_with(wanted)
+            assert org.malware_scan == wanted.model_dump(mode="json")
+            audit.assert_awaited_once()
+            assert audit.await_args.kwargs["action"] == "organization.malware_scan_changed"
+            assert audit.await_args.kwargs["details"]["from"]["enabled"] is False
+            assert audit.await_args.kwargs["details"]["to"]["host"] == "clamd.internal"
+            assert audit.await_args.kwargs["actor_user_id"] == requester
+
+            # Saving what it already has changes, and records, nothing.
+            await service.update(
+                org.id, OrganizationUpdate(malware_scan=wanted), requester_id=requester
+            )
+            assert audit.await_count == 1
+
+        # The endpoint is internal topology: only org:settings sees the host.
+        assert _org_read(org, member_count=1, role=role).malware_scan.host == "clamd.internal"
+        member = _org_read(org, member_count=1, role="member").malware_scan
+        assert member.enabled is True and member.host is None
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("role", ["member", "builder", "operator", "viewer"])
+    async def test_nobody_else_sets_malware_scan(self, service, mock_db, role):
+        org = _org_row(name="Acme")
+        org.malware_scan = None
+
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role=role)))
+            ),
+            patch("app.services.organization.record_audit", new=AsyncMock()) as audit,
+            pytest.raises(AuthorizationError, match="org:settings"),
+        ):
+            await service.update(
+                org.id,
+                OrganizationUpdate(
+                    malware_scan=MalwareScanSettings(enabled=True, host="clamd.internal")
+                ),
+                requester_id=uuid.uuid4(),
+            )
+
+        assert org.malware_scan is None
+        audit.assert_not_awaited()
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    async def test_malware_scan_endpoint_outside_the_ceiling_is_refused(self, service, mock_db):
+        org = _org_row(name="Acme")
+        org.malware_scan = None
+
+        with (
+            patch.object(
+                service,
+                "get_for_user",
+                new=AsyncMock(return_value=(org, MagicMock(role="owner"))),
+            ),
+            patch(
+                "app.services.organization.check_endpoint_within_ceiling",
+                side_effect=EndpointRefusedError("outside the ceiling"),
+            ),
+            patch("app.services.organization.record_audit", new=AsyncMock()) as audit,
+            pytest.raises(BadRequestError, match="outside the ceiling"),
+        ):
+            await service.update(
+                org.id,
+                OrganizationUpdate(
+                    malware_scan=MalwareScanSettings(enabled=True, host="clamd.example")
+                ),
+                requester_id=uuid.uuid4(),
+            )
+
+        assert org.malware_scan is None
+        audit.assert_not_awaited()
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    async def test_nobody_impersonating_an_owner_sets_malware_scan(self, service, mock_db):
+        from app.core.audit import set_impersonator
+
+        org = _org_row(name="Acme")
+        org.malware_scan = None
+        set_impersonator(uuid.uuid4())
+        try:
+            with (
+                patch.object(
+                    service,
+                    "get_for_user",
+                    new=AsyncMock(return_value=(org, MagicMock(role="owner"))),
+                ),
+                pytest.raises(AuthorizationError),
+            ):
+                await service.update(
+                    org.id,
+                    OrganizationUpdate(
+                        malware_scan=MalwareScanSettings(enabled=True, host="clamd.internal")
+                    ),
+                    requester_id=uuid.uuid4(),
+                )
+        finally:
+            set_impersonator(None)
+
+        assert org.malware_scan is None
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("role", ["owner", "admin", "operator"])

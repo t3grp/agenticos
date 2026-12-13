@@ -253,6 +253,13 @@ class Organization(Base, TimestampMixin):
     public_live_data: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # Malware-scan parameters (#471): whether `file.malware_scan` steps may
+    # run here, the organization's own clamd host/port and its scan limits,
+    # as `app.services.malware_scan.MalwareScanSettings`. NULL is off with
+    # defaults. The endpoint must sit inside the deployment's
+    # OUTBOUND_PRIVATE_ALLOWLIST ceiling - checked on save and again, pinned,
+    # at scan time - so this column never widens what the deployment may dial.
+    malware_scan: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
 
     # A pair from the speech-to-text catalog, both or neither, and the default an
     # agent or a channel bot inherits (#1797). Whether `/chat` dictation uses it

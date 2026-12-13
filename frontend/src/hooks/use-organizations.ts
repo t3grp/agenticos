@@ -16,6 +16,7 @@ import type {
   AttachmentReaderKind,
   Organization,
   OrganizationList,
+  OrganizationMalwareScan,
   CreateOrganizationInput,
   ProactivityChanges,
   VoiceSettingsUpdate,
@@ -327,6 +328,17 @@ export function useOrganizations() {
 
   // Five fields in one request, because the server validates them together: a
   // provider without its model, or `server` without either, is refused whole.
+  const setMalwareScan = useCallback(
+    async (id: string, settings: OrganizationMalwareScan): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        malware_scan: settings,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setVoiceSettings = useCallback(
     async (
       id: string,
@@ -394,6 +406,7 @@ export function useOrganizations() {
     setRoutinesMayTrustAgent,
     setPublicAttribution,
     setPublicLiveData,
+    setMalwareScan,
     setMfaPolicy,
     setVoiceSettings,
     deleteOrg,

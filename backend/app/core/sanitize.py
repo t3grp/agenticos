@@ -353,6 +353,54 @@ def resolve_pinned_url(
     return _pinned(hostname, port, private_allowlist=private_allowlist)
 
 
+def resolve_pinned_endpoint(
+    hostname: str,
+    port: int,
+    *,
+    private_allowlist: PrivateAllowlist,
+) -> PinnedAddress:
+    """Resolve a bare host/port endpoint, pin it, and hold it inside a ceiling.
+
+    For a non-HTTP service an organization names - a `clamd` scanner (#471) -
+    where there is no URL to check but the same SSRF question: may this
+    deployment dial that host at all? Stricter than :func:`resolve_pinned_url`
+    in one way: *every* resolved address must be admitted by
+    `private_allowlist`, by name or by network, so a public address the
+    operator never vouched for is refused too. The endpoint an organization
+    picks therefore lives inside the operator's `OUTBOUND_PRIVATE_ALLOWLIST`
+    ceiling, and the never-reachable addresses (loopback, link-local, cloud
+    metadata, multicast, unspecified, and IPv6 forms embedding them) stay
+    refused whatever the list says. All answers are checked and pinned; a
+    name answering one admitted and one unadmitted address is refused whole.
+
+    **Only a caller that dials the returned `ips` is protected from DNS
+    rebinding**, exactly as with :func:`resolve_pinned_url`. May resolve DNS:
+    call it off the event loop.
+
+    Raises:
+        SSRFBlockedError: a metadata or loopback name, an address outside the
+            ceiling or never reachable, or a name that does not resolve.
+        UrlRefusedError: the host name is not valid, or the port is not one.
+    """
+    host = hostname.strip().lower().removesuffix(".")
+    if not host or host in METADATA_HOSTS or host == "localhost" or host.endswith(".localhost"):
+        raise SSRFBlockedError(f"Blocked: {hostname!r} can never be an endpoint here")
+    if not 1 <= port <= 65535:
+        raise UrlRefusedError("The endpoint has an invalid port")
+    try:
+        host.encode("idna")
+    except UnicodeError:
+        raise UrlRefusedError("The endpoint host name is not valid") from None
+    pinned = _pinned(host, port, private_allowlist=private_allowlist)
+    if not all(private_allowlist.admits_address(host, ip) for ip in pinned.ips):
+        raise SSRFBlockedError(
+            f"Blocked: {host!r} is outside the deployment's private allowlist. "
+            "SSRF protection does not allow requests to hosts the operator "
+            "has not listed."
+        )
+    return pinned
+
+
 def _checked_target(url: str, allowed_schemes: frozenset[str]) -> tuple[str, int]:
     """The form half of the policy: scheme, hostname, no userinfo, a valid port.
 

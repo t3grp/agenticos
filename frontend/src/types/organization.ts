@@ -68,6 +68,19 @@ export interface WelcomeDmChanges {
   welcome_dm_text?: string | null;
 }
 
+/** Malware-scan parameters an Owner or Admin sets for the organization (#471). */
+export interface OrganizationMalwareScan {
+  enabled: boolean;
+  /** The organization's own clamd host, inside the deployment allowlist ceiling. */
+  host: string | null;
+  port: number;
+  max_bytes: number;
+  timeout_seconds: number;
+  max_signature_age_hours: number;
+  /** Sniffed media types allowed to be scanned; empty allows any. */
+  allowed_content_types: string[];
+}
+
 export interface OrganizationTextToSpeech {
   enabled: boolean;
   provider: string;
@@ -154,6 +167,11 @@ export interface Organization {
   public_agenticos_attribution?: boolean;
   /** Whether a page's data may reach anonymous visitors of its public link or embeds. */
   public_live_data: boolean;
+  /**
+   * This organization's malware-scan parameters (#471). Absent on older
+   * servers: off. The clamd host is null for members without `org:settings`.
+   */
+  malware_scan?: OrganizationMalwareScan;
   /**
    * A provider from the speech-to-text catalog: the default agents and channel
    * bots inherit when they transcribe with a provider.

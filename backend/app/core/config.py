@@ -1351,13 +1351,6 @@ class Settings(BaseSettings):
     WORKFLOW_ASSET_INPUT_ENABLED: bool = False
     WORKFLOW_IMAGE_GENERATION_ENABLED: bool = False
     WORKFLOW_VIDEO_GENERATION_ENABLED: bool = False
-    # Malware scanning (`file.malware_scan`) is off until the operator runs a
-    # self-hosted clamd and names it here. The endpoint is deployment
-    # configuration only: a workflow author naming a host/port would be an
-    # SSRF primitive, and clamd has no credential to seal in the vault.
-    WORKFLOW_MALWARE_SCAN_ENABLED: bool = False
-    WORKFLOW_CLAMD_HOST: str | None = None
-    WORKFLOW_CLAMD_PORT: int = Field(default=3310, ge=1, le=65535)
     # React artifact builder (#411 slice 2): builds an agent-submitted TSX
     # project with Bun + Tailwind against pinned template dependencies.
     # Off until the deployment runs the builder network-less with the
