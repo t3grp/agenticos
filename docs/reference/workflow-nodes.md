@@ -1397,6 +1397,7 @@ grants nothing. A run's files are listed and downloaded from its page.
 | `http.download` | Fetches a file over HTTP, streamed, and stores it | write |
 | `http.upload` | Sends a file to an HTTP endpoint, streamed from storage | write |
 | `file.read` | Reads a file as text, a JSON value or CSV rows | read |
+| `file.malware_scan` | Scans a file with ClamAV; only a clean verdict continues, the rest quarantine | read |
 | `file.write` | Stores text, a JSON value or rows as a file | write |
 | `text.extract` | The text of a TXT, JSON, CSV, text PDF or DOCX file | read |
 | `convert.csv_to_json` | A CSV file as a JSON file of rows | write |
@@ -1436,6 +1437,18 @@ A run's files may add up to `WORKFLOW_RUN_MAX_FILE_BYTES`, and an organization's
 ::: app.workflows.nodes.http_upload._handler.HttpUploadConfig
 
 ::: app.workflows.nodes.file_read._handler.FileReadConfig
+
+`file.malware_scan` is disabled by default. The operator enables it with
+`WORKFLOW_MALWARE_SCAN_ENABLED` and points it at a self-hosted ClamAV daemon
+with `WORKFLOW_CLAMD_HOST` / `WORKFLOW_CLAMD_PORT`; a workflow author cannot
+name the endpoint. Only an explicit clean verdict leaves by the `clean`
+port, bound to the scanned bytes by SHA-256 with the scanner version and
+signature age. Infected files and every unscannable outcome - scanner down,
+timeout, error, stale or unknown signatures, oversized, a disallowed sniffed
+type, an encrypted PDF/ZIP - leave by `quarantine` with a distinct `reason`,
+to route to a human exception queue. Nothing treats "unknown" as clean.
+
+::: app.workflows.nodes.file_malware_scan._handler.MalwareScanConfig
 
 CSV conversions allow at most 10,000 rows, 1,000 columns and 1,000,000 cells. Both directions bound the encoded output by the step's `max_bytes`, before storing it. PDF text extraction refuses more than 2,000 pages and stops reading pages once `max_chars` is exceeded. Literal files are checked again against the run principal's current source-workflow access at admission.
 
