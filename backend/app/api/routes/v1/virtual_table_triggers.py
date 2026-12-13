@@ -58,7 +58,7 @@ _UPDATE_REFUSALS: dict[int | str, dict[str, Any]] = {
 
 @router.get("/{table_id}/triggers", response_model=TableTriggerList, responses=_REFUSALS)
 async def list_table_triggers(table_id: UUID, service: TableTriggerSvc, ctx: Auth) -> Any:
-    """The workflows this table runs when a record is added."""
+    """The table's triggers whose workflows the caller can currently view."""
     return await service.list_for_table(ctx, table_id)
 
 
@@ -77,7 +77,8 @@ async def update_table_trigger(
 ) -> Any:
     """Pause or resume a trigger. It keeps running as whoever published its workflow.
 
-    Pausing needs `tables:edit` on the table. Resuming also needs `workflows:edit` and
+    Both operations need `tables:edit` on the table and `workflows:view` on the
+    workflow whose metadata is returned. Resuming also needs `workflows:edit` and
     `workflows:run` on the workflow, as the workflow's own switch does.
     """
     return await service.set_active(ctx, table_id, trigger_id, data)
@@ -86,7 +87,13 @@ async def update_table_trigger(
 @router.get(
     "/{table_id}/triggers/{trigger_id}/admissions",
     response_model=TableTriggerAdmissionList,
-    responses=_REFUSALS,
+    responses={
+        **_REFUSALS,
+        403: {
+            "model": ErrorEnvelope,
+            "description": "The caller cannot view every row in this table",
+        },
+    },
 )
 async def list_table_trigger_admissions(
     table_id: UUID,
@@ -96,6 +103,10 @@ async def list_table_trigger_admissions(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ) -> Any:
-    """What the trigger decided about each added record, newest first - a run, a filter
-    miss, a block or a failure, with a reason and never the record's data."""
+    """What the trigger decided about each record event, newest first.
+
+    Requires workflow view access and unrestricted table-row view access: the log
+    includes activity and counts for filtered and deleted records. Entries show a
+    run, a filter miss, a block or a failure, without the record's values.
+    """
     return await service.admissions(ctx, table_id, trigger_id, skip=skip, limit=limit)
