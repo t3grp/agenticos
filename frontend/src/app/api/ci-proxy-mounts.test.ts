@@ -6,6 +6,7 @@ import { GET as agentMessagesGet } from "./agent-messages/[[...path]]/route";
 import { GET as appConnectionsGet } from "./me/app-connections/[[...path]]/route";
 import * as personalWhatsApp from "./me/whatsapp-personal/[[...path]]/route";
 import { POST as onboardingPost } from "./onboarding/[[...path]]/route";
+import { GET as marketplaceGet } from "./marketplace/[[...path]]/route";
 
 const mounts = [
   { path: "/failure-learning/patterns", method: "GET", handler: patternsGet, body: undefined },
@@ -37,6 +38,7 @@ const mounts = [
     body: '{"confirm_manual_device_removal":true}',
   },
   { path: "/onboarding/team-proposal", method: "POST", handler: onboardingPost, body: "{}" },
+  { path: "/marketplace/packages", method: "GET", handler: marketplaceGet, body: undefined },
 ] as const;
 
 function request(mount: (typeof mounts)[number], authenticated = true) {
