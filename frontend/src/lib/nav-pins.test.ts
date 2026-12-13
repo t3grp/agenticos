@@ -176,6 +176,17 @@ describe("preference versions", () => {
   it("resets legacy pin lists to every section", () => {
     expect(effectivePins(["skills"], true)).toEqual(defaultPinIds());
   });
+  it("pins entries added since a saved list's format version", () => {
+    // Saved before Marketplace existed: it arrives pinned, not buried in More.
+    expect(effectivePins(["navPinsFormatV2", "chat", "allApps"], true)).toEqual([
+      "chat",
+      "allApps",
+      "marketplace",
+    ]);
+    // Unpinning it saves under the current marker and stays unpinned.
+    const unpinned = toggledPins(["chat", "allApps", "marketplace"], "marketplace");
+    expect(effectivePins(storedPins(unpinned), true)).toEqual(["chat", "allApps"]);
+  });
   it("round trips unpin and re-pin, including former fixed items", () => {
     const unpinned = toggledPins(defaultPinIds(), "chat");
     expect(effectivePins(storedPins(unpinned), true)).not.toContain("chat");

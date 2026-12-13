@@ -18,12 +18,25 @@ export function navItemId(item: NavItem): string {
 }
 
 // Marks lists saved by the new client. Lists saved before the marker came from the old pin-to-show model, so they reset to showing every section.
-const FORMAT_MARKER = "navPinsFormatV2";
+// Each marker version records the entries that existed when it shipped: a list
+// saved under an older marker gains entries added since, pinned by default, so
+// a new destination is visible instead of buried in More. Unpinning saves under
+// the current marker and stays unpinned.
+const FORMAT_MARKER = "navPinsFormatV3";
+const ENTRIES_ADDED_SINCE: Readonly<Record<string, readonly string[]>> = {
+  navPinsFormatV2: ["marketplace"],
+};
 export const defaultPinIds = (): string[] =>
   NAV_GROUPS.flatMap((group) => group.items.map(navItemId));
 export function effectivePins(ids: readonly string[], hasPreferences?: boolean): string[] {
   if (hasPreferences === false) return defaultPinIds();
   if (ids.includes(FORMAT_MARKER)) return ids.filter((id) => id !== FORMAT_MARKER);
+  for (const [marker, added] of Object.entries(ENTRIES_ADDED_SINCE)) {
+    if (ids.includes(marker)) {
+      const saved = ids.filter((id) => id !== marker);
+      return [...saved, ...added.filter((id) => !saved.includes(id))];
+    }
+  }
   return defaultPinIds();
 }
 export function storedPins(ids: readonly string[]): string[] {
