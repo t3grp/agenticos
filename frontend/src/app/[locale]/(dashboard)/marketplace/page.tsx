@@ -9,12 +9,22 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { CatalogLoading } from "@/components/states/catalog-loading";
 import { ErrorState } from "@/components/states";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Input,
+} from "@/components/ui";
+import { useArtifacts } from "@/hooks/use-artifacts";
 import { useModelProfiles } from "@/hooks/use-model-providers";
 import { getErrorMessage } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
 import { marketplaceApi } from "@/lib/marketplace-api";
-import type { CatalogEntry, InstallReceipt } from "@/types/marketplace";
+import type { CatalogEntry, ExportPreview, InstallReceipt } from "@/types/marketplace";
 
 export default function MarketplacePage() {
   const t = useTranslations("marketplace");
@@ -25,6 +35,44 @@ export default function MarketplacePage() {
   const [includeSeed, setIncludeSeed] = useState(false);
   const [receipt, setReceipt] = useState<InstallReceipt | null>(null);
   const { profiles } = useModelProfiles();
+  const { artifacts } = useArtifacts();
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishForm, setPublishForm] = useState({
+    artifactId: "",
+    package_id: "",
+    version: "1.0.0",
+    publisher_name: "T3",
+    summary: "",
+    category: "general",
+    license: "proprietary",
+    attribution: "",
+    attested: false,
+  });
+  const [preview, setPreview] = useState<ExportPreview | null>(null);
+  const listings = useQuery({
+    queryKey: ["marketplace", "listings"],
+    queryFn: marketplaceApi.listings,
+    enabled: publishOpen,
+    retry: false,
+  });
+  const publishBody = () => {
+    const { artifactId: _artifactId, ...body } = publishForm;
+    return body;
+  };
+  const previewPublish = useMutation({
+    mutationFn: () => marketplaceApi.previewPublish(publishForm.artifactId, publishBody()),
+    onSuccess: setPreview,
+    onError: (error) => toast.error(getErrorMessage(error, tErrors)),
+  });
+  const publish = useMutation({
+    mutationFn: () => marketplaceApi.publish(publishForm.artifactId, publishBody()),
+    onSuccess: () => {
+      toast.success(t("published"));
+      setPreview(null);
+      queryClient.invalidateQueries({ queryKey: ["marketplace"] });
+    },
+    onError: (error) => toast.error(getErrorMessage(error, tErrors)),
+  });
 
   const catalog = useQuery({
     queryKey: ["marketplace", "packages"],
@@ -57,7 +105,119 @@ export default function MarketplacePage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6 p-6">
-      <PageHeader title={t("title")} />
+      <div className="flex items-center justify-between gap-4">
+        <PageHeader title={t("title")} />
+        <Button variant="outline" onClick={() => setPublishOpen((open) => !open)}>
+          {t("publish")}
+        </Button>
+      </div>
+      {publishOpen ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("publishApp")}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block space-y-2 text-sm">
+                <span className="font-semibold">{t("app")}</span>
+                <select
+                  className="w-full rounded-md border bg-transparent p-2"
+                  value={publishForm.artifactId}
+                  onChange={(event) =>
+                    setPublishForm({ ...publishForm, artifactId: event.target.value })
+                  }
+                >
+                  <option value="">{t("app")}</option>
+                  {artifacts.map((artifact) => (
+                    <option key={artifact.id} value={artifact.id}>
+                      {artifact.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {(
+                [
+                  ["package_id", "packageId"],
+                  ["version", "version"],
+                  ["publisher_name", "publisher"],
+                  ["summary", "summary"],
+                  ["category", "category"],
+                  ["license", "license"],
+                  ["attribution", "attribution"],
+                ] as const
+              ).map(([field, label]) => (
+                <label key={field} className="block space-y-2 text-sm">
+                  <span className="font-semibold">{t(label)}</span>
+                  <Input
+                    value={publishForm[field]}
+                    onChange={(event) =>
+                      setPublishForm({ ...publishForm, [field]: event.target.value })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={publishForm.attested}
+                onCheckedChange={(value) =>
+                  setPublishForm({ ...publishForm, attested: value === true })
+                }
+              />
+              {t("attest")}
+            </label>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                disabled={!publishForm.artifactId || previewPublish.isPending}
+                onClick={() => previewPublish.mutate()}
+              >
+                {t("preview")}
+              </Button>
+              <Button
+                disabled={
+                  !publishForm.artifactId ||
+                  !publishForm.attested ||
+                  publish.isPending ||
+                  (preview !== null && preview.secret_findings.length > 0)
+                }
+                onClick={() => publish.mutate()}
+              >
+                {t("publish")}
+              </Button>
+            </div>
+            {preview ? (
+              <div className="space-y-2 text-sm">
+                <p>
+                  {t("resources")}: {preview.resources.join(", ")}
+                </p>
+                {preview.external_urls.length > 0 ? (
+                  <p>
+                    {t("externalUrls")}: {preview.external_urls.join(", ")}
+                  </p>
+                ) : null}
+                {preview.secret_findings.map((finding) => (
+                  <p key={finding}>
+                    {t("findings")}: {finding}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+            {(listings.data ?? []).length > 0 ? (
+              <div className="space-y-2 text-sm">
+                <h3 className="font-semibold">{t("listings")}</h3>
+                <ul className="space-y-1">
+                  {(listings.data ?? []).map((listing) => (
+                    <li key={`${listing.package_id}@${listing.version}`}>
+                      {listing.name} · {listing.version} · {t("state")}: {listing.state}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
       {catalog.isLoading ? (
         <CatalogLoading />
       ) : catalog.isError ? (

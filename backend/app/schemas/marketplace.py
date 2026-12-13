@@ -231,6 +231,7 @@ class CatalogEntry(BaseSchema):
     requirements: PackageRequirements
     manifest_sha256: str
     installed: bool = False
+    state: str = "listed"
 
 
 class InstallPlan(BaseSchema):
@@ -287,3 +288,17 @@ class AppExportRequest(BaseSchema):
     version: str = "1.0.0"
     publisher_name: str
     attested: bool = False
+    summary: str = Field(default="", max_length=300)
+    category: str = Field(default="general", max_length=64)
+    license: str = Field(default="proprietary", max_length=64)
+    attribution: str = Field(default="", max_length=200)
+
+
+class ListingRead(BaseSchema):
+    package_id: str
+    name: str
+    version: str
+    state: str
+    publisher: str
+    manifest_sha256: str
+    state_reason: str | None = None

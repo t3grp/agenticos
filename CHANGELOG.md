@@ -26,6 +26,9 @@ Two things are versioned separately from this file and worth knowing about:
   and page, with model, connection and secret needs declared rather than
   copied. Document Extraction reads uploaded PDFs and images into reviewable
   records. See [Marketplace](docs/marketplace.md).
+- **Marketplace publishing.** Deployment admins publish curated package
+  versions from an app, with disclosure preview and attestation; versions
+  are immutable and the catalog shows the latest listed version.
 
 ### Changed
 

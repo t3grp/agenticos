@@ -17,9 +17,11 @@ from app.schemas.marketplace import (
     InstallPlan,
     InstallReceipt,
     InstallRequest,
+    ListingRead,
 )
 from app.services.marketplace.install import plan_install
 from app.services.marketplace.export import export_app
+from app.services.marketplace.listings import all_listings, listing_manifest, publish_listing
 from app.services.marketplace.package import export_preview, export_zip
 
 router = APIRouter()
@@ -40,7 +42,7 @@ async def list_packages(service: MarketplaceSvc, ctx: Auth) -> Any:
 )
 async def install_plan(package_id: str, service: MarketplaceSvc, ctx: Auth) -> Any:
     """Consent disclosure: exactly what install creates and needs."""
-    return plan_install(service.package_or_404(package_id))
+    return plan_install(await service.package_or_404(package_id))
 
 
 @router.post("/packages/{package_id}/install", response_model=InstallReceipt)
@@ -58,7 +60,7 @@ async def install_package(
 )
 async def package_export_preview(package_id: str, service: MarketplaceSvc, ctx: Auth) -> Any:
     """Disclosure preview: free-text locations, external URLs, scan findings."""
-    return export_preview(service.package_or_404(package_id))
+    return export_preview(await service.package_or_404(package_id))
 
 
 @router.post(
@@ -72,7 +74,7 @@ async def export_package(
         raise BadRequestError(
             message="Export requires attestation that the package contains no client data"
         )
-    manifest = service.package_or_404(package_id)
+    manifest = await service.package_or_404(package_id)
     return Response(
         content=export_zip(manifest),
         media_type="application/zip",
@@ -102,6 +104,10 @@ async def preview_app_export(
         package_id=payload.package_id,
         version=payload.version,
         publisher_name=payload.publisher_name,
+        summary=payload.summary,
+        category=payload.category,
+        license=payload.license,
+        attribution=payload.attribution,
     )
     return export_preview(manifest)
 
@@ -124,6 +130,10 @@ async def download_app_export(
         package_id=payload.package_id,
         version=payload.version,
         publisher_name=payload.publisher_name,
+        summary=payload.summary,
+        category=payload.category,
+        license=payload.license,
+        attribution=payload.attribution,
     )
     preview = export_preview(manifest)
     if preview.secret_findings:
@@ -137,4 +147,60 @@ async def download_app_export(
         headers={
             "Content-Disposition": f'attachment; filename="{manifest.package.id}.zip"'
         },
+    )
+
+
+@router.get("/listings", response_model=list[ListingRead])
+async def list_listings(service: MarketplaceSvc, ctx: Auth) -> Any:
+    """Every published version and its state; curator view."""
+    from app.services.marketplace.listings import require_curator
+
+    require_curator(ctx)
+    return [
+        ListingRead(
+            package_id=row.package_id,
+            name=listing_manifest(row).package.name,
+            version=row.version,
+            state=row.state,
+            publisher=listing_manifest(row).package.publisher.display_name,
+            manifest_sha256=row.manifest_hash,
+            state_reason=row.state_reason,
+        )
+        for row in await all_listings(service.db)
+    ]
+
+
+@router.post(
+    "/publish/app/{artifact_id}",
+    response_model=ListingRead,
+    dependencies=[Depends(require(Perm.ARTIFACTS_EDIT))],
+)
+async def publish_app(
+    artifact_id: UUID,
+    payload: AppExportRequest,
+    ctx: Auth,
+    svc: MarketplaceSvc,
+) -> ListingRead:
+    """Publish a curated listing version from an app's served closure."""
+    manifest = await export_app(
+        svc.db,
+        ctx,
+        artifact_id,
+        package_id=payload.package_id,
+        version=payload.version,
+        publisher_name=payload.publisher_name,
+        summary=payload.summary,
+        category=payload.category,
+        license=payload.license,
+        attribution=payload.attribution,
+    )
+    row = await publish_listing(svc.db, ctx, manifest, attested=payload.attested)
+    return ListingRead(
+        package_id=row.package_id,
+        name=manifest.package.name,
+        version=row.version,
+        state=row.state,
+        publisher=manifest.package.publisher.display_name,
+        manifest_sha256=row.manifest_hash,
+        state_reason=row.state_reason,
     )

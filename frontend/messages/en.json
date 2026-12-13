@@ -33658,6 +33658,24 @@
     "connection": "Connection",
     "secret": "Secret",
     "seedRows": "Include {count} sample rows",
-    "openApp": "Open app"
+    "openApp": "Open app",
+    "publish": "Publish",
+    "publishApp": "Publish app",
+    "app": "App",
+    "packageId": "Package ID",
+    "version": "Version",
+    "publisher": "Publisher",
+    "summary": "Summary",
+    "category": "Category",
+    "license": "License",
+    "attribution": "Attribution",
+    "attest": "Contains no client data",
+    "preview": "Preview",
+    "published": "Published",
+    "resources": "Resources",
+    "externalUrls": "External URLs",
+    "findings": "Findings",
+    "listings": "Listings",
+    "state": "State"
   }
 }
