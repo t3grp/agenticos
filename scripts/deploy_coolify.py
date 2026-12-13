@@ -133,8 +133,8 @@ class Coolify:
                     raise fail(f"could not verify deletion of scheduled task {name}")
                 if any(task["uuid"] == task_uuid for task in tasks):
                     raise fail(f"scheduled task {name} still exists after deletion")
-            except SystemExit:
-                raise fail(f"scheduled task {name} cleanup failed; remove it manually") from None
+            except SystemExit as error:
+                raise fail(f"scheduled task {name} cleanup failed ({error}); remove it manually") from None
 
 
 def rewrite_compose(compose: str, tag: str) -> tuple[str, list[str]]:
@@ -205,8 +205,15 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
     if not blob.startswith(f"{prefix_dir}/"):
         raise fail(f"backup blob {blob!r} is outside {prefix_dir}/; refusing")
     prefix = f"deploy-{env_name}-{stamp}"
-    log("checking curl exists in database container")
-    coolify.run_task(f"{prefix}-preflight", "agenticos-db", "command -v curl >/dev/null")
+    log("ensuring curl exists in database container (installing if missing)")
+    coolify.run_task(
+        f"{prefix}-preflight",
+        "agenticos-db",
+        "command -v curl >/dev/null || (apt-get update -qq && "
+        "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "
+        "--no-install-recommends curl ca-certificates)",
+        timeout=600,
+    )
     log("dumping database")
     output = coolify.run_task(
         f"{prefix}-dump",
@@ -223,7 +230,7 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
         )
     expected_sha = match.group(0)
     log("uploading backup to Azure Blob")
-    coolify.run_task(f"{prefix}-url0", "agenticos-db", "rm -f /tmp/up.url")
+    coolify.run_task(f"{prefix}-url0", "agenticos-db", "umask 077; rm -f /tmp/up.url; touch /tmp/up.url")
     for index in range(0, len(sas_url), 180):
         part = sas_url[index : index + 180].replace("'", "'\\''")
         coolify.run_task(
@@ -235,7 +242,7 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
         f"{prefix}-upload",
         "agenticos-db",
         "curl -fsS -T /tmp/predeploy.dump -H 'x-ms-blob-type: BlockBlob' "
-        '"$(cat /tmp/up.url)" && rm -f /tmp/predeploy.dump /tmp/up.url',
+        '"$(cat /tmp/up.url)"; rc=$?; rm -f /tmp/predeploy.dump /tmp/up.url; exit $rc',
         timeout=1800,
     )
     log("downloading backup back to verify SHA-256")
