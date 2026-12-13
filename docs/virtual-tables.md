@@ -26,6 +26,12 @@ Quick add sits directly after the loaded rows in their scroll area. The console'
 
 In a Markdown document, type `/` at the beginning of a line to search for a block: to-do, heading, list, quote, code, divider, table, image, video or link. Arrow keys and Enter choose a block; Escape closes the menu. Paste copied images directly into the editor. PNG, JPEG, GIF and WebP images up to 5 MiB are stored with the table, count against its storage quota and follow its current access grants. Images remain available when the table is archived, including references retained in record history.
 
+Reading table images currently requires access to every row in the table. Users
+limited to selected rows receive 404, including for images in visible records,
+unsaved uploads and history. This also applies when a workflow attaches those
+images to email. A Markdown reference alone does not grant image access; media
+does not yet have a trusted record association.
+
 A knowledge base picture an agent or a workflow writes as `![caption](picture:<id>)` is copied into the table on save, under the writer's access to the knowledge base, and is then shown to the table's readers like a pasted image; a picture the writer cannot read refuses the record as `INVALID_RECORD`. One write copies at most 20 pictures, each read once however many records and cells name it. The workflow step `convert.markdown_to_email` turns such a cell into an email body with its images attached inline, for an Outlook send.
 
 The `user` and `agent` column types reference one organization member or accessible AI agent; `multi_user` and `multi_agent` reference up to 100 distinct identities. Choose by name from suggestions with avatars. Stored values are stable UUIDs, and membership or agent visibility is checked on writes and defaults. Single references support `eq`, `ne`, `in` and `is_null`; multiple references support `contains` and `is_null`. Identity columns are not sortable.
@@ -726,13 +732,12 @@ the columns chosen for the table changed, when columns are chosen.
 
 It hands the run the record: `record_id`, `event`, `values` by column id, the same
 values as `fields` by label and `author_id`, and for a change or a deletion `before`
-and the `changed` columns by label. **Triggers** on the table's page lists the
-workflows that start from it, pauses and resumes each, and opens its history.
+and the `changed` columns by label. **Triggers** on the table's page lists only
+workflows you can view, pauses and resumes each, and opens its history.
 
-Pausing one there needs `tables:edit` on the table. Resuming one starts the workflow
-as its publisher again, so it also needs `workflows:edit` and `workflows:run` on that
-workflow, as the workflow's own **Active** switch does; a member who can edit the
-table but not the workflow is told the workflow was not found.
+Pausing or resuming one there requires `tables:edit` on the table and `workflows:view`
+on its workflow. Resuming also requires `workflows:edit` and `workflows:run` on that
+workflow, as its own **Active** switch does.
 
 A trigger starts only for records added while it is on. Switching it on - a publish,
 or resuming it - takes the table's schema lock, the one every record write waits on, so no record
@@ -740,6 +745,16 @@ committed before that moment ever starts it, and nothing added while it was off 
 replayed. The `workflow-table-triggers` job, which runs every ten seconds, reads each new
 record's outbox event, so a trigger starts within about ten seconds. It decides once per trigger and records the decision; a second pass, or a
 second worker, finds that decision and starts nothing.
+
+Before a queued event starts a workflow, the publisher's current access to the
+record is checked again, as well as access to the event's stored values. If the
+record no longer exists, only a publisher with unrestricted row access may process
+the event. Previous values are checked separately: `before` is `null` when the
+publisher cannot view those values.
+
+Opening a trigger's history requires `workflows:view` and access to every row in the
+table. A caller whose table access is row-restricted receives 403 before any history
+entries or counts are returned.
 
 **History** lists each decision, newest first, without the record's values:
 

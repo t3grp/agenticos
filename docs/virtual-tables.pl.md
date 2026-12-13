@@ -33,6 +33,12 @@ Szybkie dodawanie jest bezpośrednio za załadowanymi wierszami, w ich obszarze 
 
 W dokumencie Markdown wpisz `/` na początku wiersza, aby wyszukać blok: zadanie, nagłówek, listę, cytat, kod, separator, tabelę, zdjęcie, wideo lub link. Strzałki i Enter wybierają blok; Escape zamyka menu. Skopiowane zdjęcia można wkleić bezpośrednio do edytora. Zdjęcia PNG, JPEG, GIF i WebP do 5 MiB są przechowywane z tabelą, wliczane do jej limitu miejsca i objęte jej bieżącymi uprawnieniami dostępu. Pozostają dostępne po archiwizacji tabeli, również przez odwołania zachowane w historii rekordów.
 
+Odczyt obrazów tabeli wymaga obecnie dostępu do wszystkich jej wierszy. Użytkownicy
+z dostępem tylko do wybranych wierszy otrzymują 404, także dla obrazów w widocznych
+rekordach, niezapisanych przesłanych plikach i historii. Dotyczy to również obrazów
+dołączanych do wiadomości e-mail przez workflow. Samo odwołanie w Markdownie nie
+nadaje dostępu do obrazu; media nie mają jeszcze zaufanego powiązania z rekordem.
+
 Obraz z bazy wiedzy, który agent lub workflow zapisze jako `![podpis](picture:<id>)`, jest przy zapisie kopiowany do tabeli na podstawie dostępu zapisującego do bazy wiedzy, a potem pokazywany czytelnikom tabeli jak wklejone zdjęcie; obraz, którego zapisujący nie może odczytać, odrzuca rekord jako `INVALID_RECORD`. Jeden zapis kopiuje najwyżej 20 obrazów, każdy czytany raz, niezależnie od tego, ile rekordów i komórek go wskazuje. Krok workflow `convert.markdown_to_email` zamienia taką komórkę na treść e-maila z obrazami dołączonymi w treści, do wysłania przez Outlook.
 
 Typy kolumn `user` i `agent` wskazują jednego członka organizacji lub dostępnego agenta AI; `multi_user` i `multi_agent` wskazują do 100 różnych osób lub agentów. Wybierasz je po nazwie z podpowiedzi z avatarami. Zapisane wartości to stabilne UUID, a członkostwo lub dostęp do agenta są sprawdzane przy zapisie i ustawianiu wartości domyślnej. Pojedyncze referencje obsługują `eq`, `ne`, `in` i `is_null`, a wielokrotne `contains` i `is_null`. Kolumn tożsamości nie można sortować.
@@ -758,15 +764,13 @@ gdy zmieniła się jedna z kolumn wybranych dla tabeli, o ile kolumny są wybran
 
 Przekazuje runowi rekord: `record_id`, `event`, `values` według id kolumn, te same
 wartości jako `fields` według etykiet i `author_id`, a przy zmianie lub usunięciu
-także `before` oraz kolumny `changed` według etykiet. **Triggers** na stronie tabeli
-wymienia workflow, które od niej startują, wstrzymuje i wznawia każdy z nich oraz
-otwiera jego historię.
+także `before` oraz kolumny `changed` według etykiet. Lista **Triggers** na stronie
+tabeli pokazuje tylko workflow, które możesz przeglądać; pozwala wstrzymać lub wznowić
+każde z nich oraz otworzyć jego historię.
 
-Wstrzymanie go tam wymaga `tables:edit` na tabeli. Wznowienie znowu uruchamia
-workflow jako osobę, która go opublikowała, więc wymaga też `workflows:edit` i
-`workflows:run` na tym workflow, tak jak własny przełącznik **Active** workflow;
-członek, który może edytować tabelę, ale nie workflow, dostaje odpowiedź, że
-workflow nie istnieje.
+Do wstrzymania lub wznowienia wyzwalacza potrzebujesz `tables:edit` na tabeli i
+`workflows:view` dla danego workflow. Wznowienie wymaga ponadto `workflows:edit` i
+`workflows:run` dla tego workflow, tak jak jego własny przełącznik **Active**.
 
 Wyzwalacz startuje tylko dla rekordów dodanych, gdy jest włączony. Włączenie -
 publikacja albo wznowienie - bierze blokadę schematu tabeli, na którą czeka każdy zapis rekordu, więc żaden
@@ -774,6 +778,16 @@ rekord zatwierdzony przed tą chwilą go nie uruchomi, a nic dodanego, gdy był 
 nie zostanie odtworzone. Job `workflow-table-triggers`, uruchamiany co dziesięć sekund, odczytuje zdarzenie
 outbox każdego nowego rekordu, więc wyzwalacz startuje w ciągu około dziesięciu sekund. Decyduje raz na wyzwalacz i zapisuje decyzję;
 drugi przebieg albo drugi worker znajduje tę decyzję i niczego nie uruchamia.
+
+Zanim zdarzenie z kolejki uruchomi workflow, ponownie sprawdzany jest bieżący dostęp
+publikującego do rekordu oraz do wartości zapisanych w zdarzeniu. Jeśli rekord już
+nie istnieje, zdarzenie może przetworzyć tylko publikujący z nieograniczonym dostępem
+do wierszy. Poprzednie wartości są sprawdzane osobno: `before` ma wartość `null`,
+jeśli publikujący nie może ich odczytać.
+
+Otwarcie historii wyzwalacza wymaga `workflows:view` i dostępu do każdego wiersza
+tabeli. Jeśli dostęp do tabeli jest ograniczony do części wierszy, serwer zwraca 403,
+zanim zwróci jakiekolwiek wpisy historii lub ich liczbę.
 
 **Historia** wymienia każdą decyzję, od najnowszej, bez wartości rekordu:
 

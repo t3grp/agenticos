@@ -39,6 +39,25 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- **Table trigger permissions follow workflow sharing.** Trigger listings and
+  pause/resume responses expose metadata only for workflows the caller can view.
+  Admission history also requires unrestricted row access, so restricted readers
+  cannot learn activity or counts for other records.
+
+- **Delayed table events recheck current row access.** A trigger publisher must
+  still be able to read the current record and the event's stored values before
+  a run is admitted. Deleted records require unrestricted row access. Previous
+  values are checked separately and omitted as `before: null` when inaccessible.
+
+- **Table images respect row restrictions.** Image downloads now require access
+  to every row in the table, including for unreferenced and historical images.
+  Row-restricted readers receive 404 until media has a trusted per-record
+  association; editable Markdown references do not grant access to image bytes.
+
+- **Patched the frontend's Undici dependency.** The jsdom test environment now
+  resolves Undici 8.14.1 through the manifest override and checked lockfile,
+  replacing the affected 8.12.2 release.
+
 - **Patched JSON dependency runtime.** Mirage and optional Chroma integrations
   now use MeteorJSON's compatibility package instead of the vulnerable upstream
   orjson wheel. The four orjson audit exclusions and two withdrawn frontend
