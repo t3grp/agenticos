@@ -96,6 +96,11 @@ export function FileCell({
             <input
               ref={input}
               type="file"
+              accept={
+                column.file_allowed_extensions?.length
+                  ? column.file_allowed_extensions.map((ext) => `.${ext}`).join(",")
+                  : undefined
+              }
               multiple={limit > 1}
               className="hidden"
               onChange={(event) => void attach(event.target.files)}

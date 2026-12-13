@@ -25,16 +25,31 @@ the serving layer decides inline vs attachment by suffix. Replacing a file
 uploads a new row with a new SHA-256; bytes are never mutated in place, so
 a downstream verdict (for example a malware scan) binds to exact bytes.
 
-Retention is explicit: a file dies with its record unless the column set
-`file_retention_days`, in which case `expires_at` is stamped at upload and
-the retention sweep removes row, object and cell reference together.
-Removing an id from a cell does not delete bytes; discard does, and only
-for a file no cell references.
+Every knob is a parameter with three layers, resolved in one place
+(:func:`effective_file_policy`): the column's own setting, the
+organization's cap, and the platform ceiling - the effective value is the
+smallest of the three. Allowed types narrow the same way by intersection:
+column list, organization list, platform list. No parameter widens
+anything: a column or organization asking for more than the platform
+allows gets the platform, and script-bearing types stay refused whatever
+is configured, because they are not in the platform list to intersect with.
+
+Retention is explicit and lives in the organization's retention policy:
+the `table_files` class of `organizations.retention_days` (with the
+deployment defaults and ceilings that policy already resolves) caps the
+column's `file_retention_days`. A file dies with its record unless a
+period is stated at either layer, in which case `expires_at` is stamped
+at upload with the shorter period and the retention sweep removes row,
+object and cell reference together; an organization shortening its period
+later reaches older files through the sweep's age cutoff. Removing an id
+from a cell does not delete bytes; discard does, and only for a file no
+cell references.
 """
 
 import asyncio
 import hashlib
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
@@ -45,15 +60,22 @@ from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundErr
 from app.core.permissions import AuthContext, Perm
 from app.db.models.virtual_table import VirtualTable, VirtualTableRecord, VirtualTableRecordFile
 from app.repositories import virtual_table_repo
-from app.schemas.virtual_table import ColumnDef, RecordFileRead
+from app.schemas.virtual_table import (
+    PLATFORM_FILE_MAX_BYTES,
+    PLATFORM_FILE_MAX_PER_CELL,
+    PLATFORM_FILE_RETENTION_DAYS,
+    RECORD_FILE_EXTENSIONS,
+    ColumnDef,
+    RecordFileRead,
+)
 from app.services.file_storage import get_file_storage, sniff_image_header
 from app.services.virtual_tables import quotas
 from app.services.virtual_tables._base import Operations
 from app.services.virtual_tables.record_access import can_write_record
 from app.services.virtual_tables.row_policy import may_view_row
 
-MAX_RECORD_FILE_BYTES = 50 * 1024 * 1024
-"""The platform ceiling for one record file; a column may set a lower cap."""
+MAX_RECORD_FILE_BYTES = PLATFORM_FILE_MAX_BYTES
+"""The platform ceiling for one record file; column and org may set lower caps."""
 
 RecordFileKind = Literal["image", "video", "audio", "file"]
 
@@ -97,6 +119,10 @@ RECORD_FILE_TYPES: dict[str, tuple[str, RecordFileKind]] = {
     "zip": ("application/zip", "file"),
 }
 
+assert set(RECORD_FILE_TYPES) == set(RECORD_FILE_EXTENSIONS), (
+    "the schema's platform extension list and the magic-byte table drifted"
+)
+
 _ZIP_CONTAINER = frozenset({"zip", "docx", "xlsx", "pptx", "odt", "ods", "odp"})
 _OLE_CONTAINER = frozenset({"doc", "xls", "ppt"})
 _TEXT = frozenset({"txt", "md", "csv"})
@@ -110,6 +136,92 @@ class ValidatedRecordFile:
     filename: str
     mime_type: str
     kind: RecordFileKind
+
+
+@dataclass(frozen=True)
+class EffectiveFilePolicy:
+    """What one file column actually accepts, after every layer has spoken."""
+
+    max_bytes: int
+    max_per_cell: int
+    retention_days: int | None
+    allowed_extensions: frozenset[str]
+
+
+def effective_file_policy(
+    column: ColumnDef,
+    *,
+    org_max_bytes: int | None = None,
+    org_max_per_cell: int | None = None,
+    org_allowed_extensions: Collection[str] | None = None,
+    org_retention_days: int | None = None,
+) -> EffectiveFilePolicy:
+    """The smallest of column, organization cap and platform ceiling, per knob.
+
+    An unset column limit reads as its default (10 files, 50 MiB), so an
+    organization cap above the default changes nothing until the column
+    asks for more. Retention is the exception: unset at both layers means
+    keep with the record, and the platform ceiling only caps a period
+    somebody actually stated. Types intersect, so each layer can only
+    refuse more than the one above it.
+    """
+    from app.services.virtual_tables.types import MAX_FILES
+
+    stated_retention = [
+        days for days in (column.file_retention_days, org_retention_days) if days is not None
+    ]
+    allowed = set(RECORD_FILE_TYPES)
+    if column.file_allowed_extensions is not None:
+        allowed &= set(column.file_allowed_extensions)
+    if org_allowed_extensions is not None:
+        allowed &= set(org_allowed_extensions)
+    return EffectiveFilePolicy(
+        max_bytes=min(
+            column.file_max_bytes or MAX_RECORD_FILE_BYTES,
+            org_max_bytes or MAX_RECORD_FILE_BYTES,
+            MAX_RECORD_FILE_BYTES,
+        ),
+        max_per_cell=min(
+            column.file_limit or MAX_FILES,
+            org_max_per_cell or PLATFORM_FILE_MAX_PER_CELL,
+            PLATFORM_FILE_MAX_PER_CELL,
+        ),
+        retention_days=(
+            min(*stated_retention, PLATFORM_FILE_RETENTION_DAYS) if stated_retention else None
+        ),
+        allowed_extensions=frozenset(allowed),
+    )
+
+
+async def org_file_policy(db, organization_id: UUID, column: ColumnDef) -> EffectiveFilePolicy:
+    """`effective_file_policy` with this organization's caps and retention read.
+
+    The retention period is the resolved `table_files` class - the
+    organization's own setting against the deployment's defaults and
+    ceilings, by the one resolver that policy has - so a deployment
+    ceiling shortens record files exactly as it shortens every other
+    class, and no second retention arithmetic grows here.
+    """
+    from app.core.retention import effective_policy
+    from app.repositories import deployment_settings_repo, organization_repo
+
+    organization = await organization_repo.get_by_id(db, organization_id)
+    if organization is None:
+        return effective_file_policy(column)
+    settings_row = await deployment_settings_repo.get(db)
+    retention = effective_policy(
+        organization=organization.retention_days,
+        defaults=getattr(settings_row, "retention_defaults", None),
+        ceilings=getattr(settings_row, "retention_max_days", None),
+        audit_floor_days=getattr(settings_row, "audit_retention_floor_days", None),
+    )["table_files"]
+    return effective_file_policy(
+        column,
+        org_max_bytes=organization.table_file_max_bytes,
+        org_max_per_cell=organization.table_file_max_per_cell,
+        org_allowed_extensions=organization.table_file_allowed_extensions,
+        org_retention_days=retention,
+    )
 
 
 def record_file_prefix(
@@ -204,7 +316,12 @@ def _magic_ok(extension: str, header: bytes) -> bool:
 
 
 def validate_record_file(
-    filename: str, size: int, header: bytes, *, max_bytes: int = MAX_RECORD_FILE_BYTES
+    filename: str,
+    size: int,
+    header: bytes,
+    *,
+    max_bytes: int = MAX_RECORD_FILE_BYTES,
+    allowed_extensions: Collection[str] | None = None,
 ) -> ValidatedRecordFile:
     """The stored name/type/kind for an upload, or a refusal naming the rules.
 
@@ -214,16 +331,21 @@ def validate_record_file(
     """
     name = PurePosixPath(filename.replace("\\", "/")).name
     extension = name.rpartition(".")[2].lower() if "." in name else ""
-    accepted = ", ".join(sorted(RECORD_FILE_TYPES))
+    # Intersection, never union: a caller naming types outside the platform
+    # list (a stale stored list, a hand-built call) still cannot admit them.
+    allowed = set(RECORD_FILE_TYPES)
+    if allowed_extensions is not None:
+        allowed &= set(allowed_extensions)
+    accepted = ", ".join(sorted(allowed))
     if size < 1 or size > max_bytes:
         raise BadRequestError(
             message=f"Attach a file up to {max_bytes} bytes",
             details={"max_bytes": max_bytes},
         )
-    if extension not in RECORD_FILE_TYPES or not _magic_ok(extension, header):
+    if extension not in allowed or not _magic_ok(extension, header):
         raise BadRequestError(
             message=f"Attach one of: {accepted}",
-            details={"accepted_extensions": sorted(RECORD_FILE_TYPES)},
+            details={"accepted_extensions": sorted(allowed)},
         )
     mime_type, kind = RECORD_FILE_TYPES[extension]
     stem = _UNSAFE_STEM.sub("-", name.rpartition(".")[0]).strip(" .-")[:200] or "file"
@@ -278,9 +400,14 @@ class RecordFileOperations(Operations):
         columns = await self._columns(table)
         await self._require_write(ctx, table, columns, record)
         column = self._file_column(columns, column_id)
+        policy = await org_file_policy(self.db, ctx.organization_id, column)
         size, header, sha256 = await asyncio.to_thread(_measure, source)
         validated = validate_record_file(
-            filename, size, header, max_bytes=column.file_max_bytes or MAX_RECORD_FILE_BYTES
+            filename,
+            size,
+            header,
+            max_bytes=policy.max_bytes,
+            allowed_extensions=policy.allowed_extensions,
         )
         file_id = uuid4()
         storage_path = (
@@ -288,8 +415,8 @@ class RecordFileOperations(Operations):
             f"{file_id}-{validated.filename}"
         )
         expires_at = (
-            datetime.now(UTC) + timedelta(days=column.file_retention_days)
-            if column.file_retention_days is not None
+            datetime.now(UTC) + timedelta(days=policy.retention_days)
+            if policy.retention_days is not None
             else None
         )
         async with self.db.begin_nested():
@@ -332,9 +459,7 @@ class RecordFileOperations(Operations):
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
         record = await self._file_record(ctx, table, record_id)
         columns = await self._columns(table)
-        if not await may_view_row(
-            self.db, ctx, table, columns, record.values, record_id=record.id
-        ):
+        if not await may_view_row(self.db, ctx, table, columns, record.values, record_id=record.id):
             raise NotFoundError(message="Record not found", details={"record_id": record_id})
         row = await virtual_table_repo.get_record_file(
             self.db,
@@ -387,9 +512,7 @@ class RecordFileOperations(Operations):
         if storage_path is not None:
             from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
 
-            await queue_external_state_cleanup(
-                self.db, [], [], required_paths=[storage_path]
-            )
+            await queue_external_state_cleanup(self.db, [], [], required_paths=[storage_path])
 
     @staticmethod
     def _file_column(columns: list[ColumnDef], column_id: UUID) -> ColumnDef:
@@ -407,9 +530,7 @@ class RecordFileOperations(Operations):
     ) -> None:
         if await can_write_record(self.db, ctx, table, record.id, columns, record.values):
             return
-        if not await may_view_row(
-            self.db, ctx, table, columns, record.values, record_id=record.id
-        ):
+        if not await may_view_row(self.db, ctx, table, columns, record.values, record_id=record.id):
             raise NotFoundError(message="Record not found", details={"record_id": record.id})
         raise AuthorizationError(
             message="You do not have permission to write this record's files",

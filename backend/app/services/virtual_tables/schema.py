@@ -63,6 +63,13 @@ class SchemaDiff:
     """Columns whose type changed, whose values every record must be rewritten for."""
 
 
+def _file_parameter(submitted: ColumnInput, previous: ColumnDef | None, field: str) -> object:
+    """One file parameter as submitted, preserved, or cleared (see `_column`)."""
+    if field in submitted.model_fields_set:
+        return getattr(submitted, field)
+    return getattr(previous, field) if previous else None
+
+
 def _options(
     field: str, submitted: Sequence[OptionInput], previous: Sequence[OptionDef]
 ) -> list[OptionDef]:
@@ -224,27 +231,14 @@ def _column(index: int, submitted: ColumnInput, previous: ColumnDef | None) -> C
         target_column_id=submitted.target_column_id,
         aggregate=submitted.aggregate,
         formula=submitted.formula,
-        file_limit=(
-            submitted.file_limit
-            if submitted.file_limit is not None
-            else previous.file_limit
-            if previous
-            else None
-        ),
-        file_max_bytes=(
-            submitted.file_max_bytes
-            if submitted.file_max_bytes is not None
-            else previous.file_max_bytes
-            if previous
-            else None
-        ),
-        file_retention_days=(
-            submitted.file_retention_days
-            if submitted.file_retention_days is not None
-            else previous.file_retention_days
-            if previous
-            else None
-        ),
+        # Named-or-preserved, not valued-or-preserved: an explicit null clears
+        # a cap the console editor shows, an omitted field keeps it, so a
+        # client that knows nothing of file parameters cannot reset them by
+        # resubmitting a column it read.
+        file_limit=_file_parameter(submitted, previous, "file_limit"),
+        file_max_bytes=_file_parameter(submitted, previous, "file_max_bytes"),
+        file_retention_days=_file_parameter(submitted, previous, "file_retention_days"),
+        file_allowed_extensions=_file_parameter(submitted, previous, "file_allowed_extensions"),
     )
     try:
         # Stored in its normalized form, exactly as a cell would be: a default of
@@ -302,7 +296,12 @@ def _check_reference(where: str, submitted: ColumnInput, previous: ColumnDef | N
         )
     if kind == "link" and submitted.default is not None:
         raise InvalidSchemaError(f"{where}.default", "A link column has no default")
-    for field in ("file_limit", "file_max_bytes", "file_retention_days"):
+    for field in (
+        "file_limit",
+        "file_max_bytes",
+        "file_retention_days",
+        "file_allowed_extensions",
+    ):
         if getattr(submitted, field) is not None and kind != "file":
             raise InvalidSchemaError(
                 f"{where}.{field}", "Only a file column sets file limits or retention"
@@ -390,6 +389,7 @@ def _meaning(
         (column.file_limit or 10) if column.type == "file" else None,
         column.file_max_bytes if column.type == "file" else None,
         column.file_retention_days if column.type == "file" else None,
+        tuple(column.file_allowed_extensions or ()) if column.type == "file" else None,
         column.link_column_id,
         column.target_column_id,
         column.aggregate,

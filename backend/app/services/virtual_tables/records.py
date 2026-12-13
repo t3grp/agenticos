@@ -1902,6 +1902,20 @@ class RecordOperations(Operations):
             ids = submitted.get(str(column.id))
             if column.type != "file" or not isinstance(ids, list) or not ids:
                 continue
+            # The cell validator held the column's own limit; the
+            # organization's cap can only lower it, and only this layer
+            # knows the organization.
+            from app.services.virtual_tables.record_files import org_file_policy
+
+            policy = await org_file_policy(self.db, ctx.organization_id, column)
+            if len(ids) > policy.max_per_cell:
+                problems.append(
+                    (
+                        f"values.{column.id}",
+                        f"A cell holds at most {policy.max_per_cell} files",
+                    )
+                )
+                continue
             if record_id is None:
                 problems.append(
                     (
@@ -1919,9 +1933,7 @@ class RecordOperations(Operations):
                 file_ids=[UUID(str(item)) for item in ids],
             )
             if {str(item) for item in ids} - {str(item) for item in found}:
-                problems.append(
-                    (f"values.{column.id}", "No such file on this record")
-                )
+                problems.append((f"values.{column.id}", "No such file on this record"))
         if problems:
             raise InvalidRecordError(problems, names=_column_names(columns))
 

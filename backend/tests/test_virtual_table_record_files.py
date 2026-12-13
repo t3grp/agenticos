@@ -112,3 +112,93 @@ def test_file_limits_belong_to_file_columns_only():
     )
     assert columns[0].file_limit == 1
     assert columns[0].file_retention_days == 30
+
+
+def test_effective_policy_is_the_smallest_of_column_org_and_platform():
+    from app.services.virtual_tables.record_files import effective_file_policy
+
+    column = _column(
+        file_limit=50,
+        file_max_bytes=40 * 1024 * 1024,
+        file_retention_days=365,
+        file_allowed_extensions=["pdf", "png", "zip"],
+    )
+    policy = effective_file_policy(
+        column,
+        org_max_bytes=10 * 1024 * 1024,
+        org_max_per_cell=3,
+        org_allowed_extensions=["pdf", "docx"],
+        org_retention_days=30,
+    )
+    assert policy.max_bytes == 10 * 1024 * 1024
+    assert policy.max_per_cell == 3
+    assert policy.retention_days == 30
+    assert policy.allowed_extensions == frozenset({"pdf"})
+
+    # Unset column reads as its default; an org cap above it changes nothing,
+    # and no stated retention at either layer keeps the file with the record.
+    policy = effective_file_policy(_column(), org_max_per_cell=50, org_retention_days=None)
+    assert policy.max_per_cell == 10
+    assert policy.max_bytes == 50 * 1024 * 1024
+    assert policy.retention_days is None
+
+    # Org retention alone states a period; the platform ceiling caps a long one.
+    assert effective_file_policy(_column(), org_retention_days=90).retention_days == 90
+    assert effective_file_policy(_column(), org_retention_days=9999).retention_days == 3650
+
+
+def test_allowed_types_only_narrow_and_script_types_stay_refused():
+    # A column cannot configure HTML/SVG in, whatever it asks for.
+    with pytest.raises(ValueError):
+        ColumnInput(label="Source", type="file", file_allowed_extensions=["html"])
+    with pytest.raises(ValueError):
+        ColumnInput(label="Source", type="file", file_allowed_extensions=[])
+    column = ColumnInput(
+        label="Source", type="file", file_allowed_extensions=[".PDF", "pdf", "PNG"]
+    )
+    assert column.file_allowed_extensions == ["pdf", "png"]
+    # Even a hand-built allowed set cannot admit a script type at upload.
+    with pytest.raises(BadRequestError):
+        validate_record_file("page.html", 9, b"<html>hi", allowed_extensions={"html", "pdf"})
+    with pytest.raises(BadRequestError) as refused:
+        validate_record_file("scan.png", len(PNG), PNG, allowed_extensions={"pdf"})
+    assert refused.value.details == {"accepted_extensions": ["pdf"]}
+
+
+def test_file_parameters_clear_on_explicit_null_and_preserve_when_omitted():
+    built = build_columns(
+        [
+            ColumnInput(
+                label="Source",
+                type="file",
+                file_limit=1,
+                file_max_bytes=1024,
+                file_retention_days=30,
+                file_allowed_extensions=["pdf"],
+            )
+        ],
+        [],
+    )
+    omitted = build_columns([ColumnInput(id=built[0].id, label="Source", type="file")], built)
+    assert omitted[0].file_limit == 1
+    assert omitted[0].file_allowed_extensions == ["pdf"]
+    cleared = build_columns(
+        [
+            ColumnInput(
+                id=built[0].id,
+                label="Source",
+                type="file",
+                file_limit=None,
+                file_max_bytes=None,
+                file_retention_days=None,
+                file_allowed_extensions=None,
+            )
+        ],
+        built,
+    )
+    assert cleared[0].file_limit is None
+    assert cleared[0].file_max_bytes is None
+    assert cleared[0].file_retention_days is None
+    assert cleared[0].file_allowed_extensions is None
+    with pytest.raises(InvalidSchemaError):
+        build_columns([ColumnInput(label="Name", type="text", file_allowed_extensions=["pdf"])], [])

@@ -311,7 +311,10 @@ class RetentionService:
         result = SweepResult(organization_id=organization_id)
         for name in RETENTION_CLASSES:
             days = policy[name]
-            if days is None or name == AUDIT:
+            # `table_files` sweeps with the table data below: a column's own
+            # period expires files even where the organization set none, so
+            # it cannot be skipped on a missing org period like other classes.
+            if days is None or name == AUDIT or name == "table_files":
                 continue
             cutoff = moment - timedelta(days=days)
             try:
@@ -325,11 +328,15 @@ class RetentionService:
                     extra={"organization_id": str(organization_id), "retention_class": name},
                 )
                 result.failed.append(name)
-        await self._sweep_table_data(organization_id, moment, result)
+        await self._sweep_table_data(organization_id, moment, result, policy)
         return result
 
     async def _sweep_table_data(
-        self, organization_id: UUID, moment: datetime, result: SweepResult
+        self,
+        organization_id: UUID,
+        moment: datetime,
+        result: SweepResult,
+        policy: dict[RetentionClass, int | None],
     ) -> None:
         """Virtual Tables' receipts, dispatched outbox rows and history, on the deployment's terms.
 
@@ -390,17 +397,27 @@ class RetentionService:
                     extra={"organization_id": str(organization_id), "retention_class": name},
                 )
                 result.failed.append(name)
-        await self._sweep_expired_record_files(organization_id, moment, result, max_batches)
+        await self._sweep_expired_record_files(
+            organization_id, moment, result, max_batches, policy["table_files"]
+        )
 
     async def _sweep_expired_record_files(
-        self, organization_id: UUID, moment: datetime, result: SweepResult, max_batches: int
+        self,
+        organization_id: UUID,
+        moment: datetime,
+        result: SweepResult,
+        max_batches: int,
+        org_days: int | None,
     ) -> None:
-        """File-column files past the retention their column set (#472).
+        """Record files past the retention their column or organization set (#472).
 
-        `expires_at` was stamped at upload; the sweep removes the row, its
-        cell reference and - through the durable cleanup job queued in this
-        transaction - the stored object. Counted as `table_files`, never
-        named. A file with no expiry is kept until its record is deleted.
+        `expires_at` was stamped at upload with the shorter period then in
+        force; `org_days` is the organization's resolved `table_files`
+        period now, applied by age so shortening it reaches older files.
+        The sweep removes the row, its cell reference and - through the
+        durable cleanup job queued in this transaction - the stored object.
+        Counted as `table_files`, never named. A file under no stated
+        period is kept until its record is deleted.
         """
         from app.repositories import virtual_table_repo
         from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
@@ -409,7 +426,13 @@ class RetentionService:
             for _ in range(max_batches):
                 async with self.db.begin_nested():
                     removed = await virtual_table_repo.delete_expired_record_files(
-                        self.db, organization_id=organization_id, cutoff=moment, limit=BATCH
+                        self.db,
+                        organization_id=organization_id,
+                        cutoff=moment,
+                        limit=BATCH,
+                        created_before=(
+                            moment - timedelta(days=org_days) if org_days is not None else None
+                        ),
                     )
                     if removed:
                         await queue_external_state_cleanup(

@@ -152,6 +152,9 @@ def _org_read(
         speech_to_text_language=org.speech_to_text_language,
         dictation_max_seconds=org.dictation_max_seconds,
         max_agents_per_chat=org.max_agents_per_chat,
+        table_file_max_bytes=org.table_file_max_bytes,
+        table_file_max_per_cell=org.table_file_max_per_cell,
+        table_file_allowed_extensions=org.table_file_allowed_extensions,
         created_at=org.created_at,
         updated_at=org.updated_at,
     )
@@ -804,6 +807,48 @@ class OrganizationService:
         if data.max_agents_per_chat is not None:
             org = await organization_repo.set_max_agents_per_chat(
                 self.db, org, limit=data.max_agents_per_chat
+            )
+
+        table_file_fields = data.model_fields_set & {
+            "table_file_max_bytes",
+            "table_file_max_per_cell",
+            "table_file_allowed_extensions",
+        }
+        if table_file_fields:
+            # Named-or-preserved like the budget: an explicit null removes
+            # that cap, an unnamed one keeps it. org:settings already gated
+            # this through `wants_metadata`.
+            org = await organization_repo.set_table_file_limits(
+                self.db,
+                org,
+                max_bytes=(
+                    data.table_file_max_bytes
+                    if "table_file_max_bytes" in table_file_fields
+                    else org.table_file_max_bytes
+                ),
+                max_per_cell=(
+                    data.table_file_max_per_cell
+                    if "table_file_max_per_cell" in table_file_fields
+                    else org.table_file_max_per_cell
+                ),
+                allowed_extensions=(
+                    data.table_file_allowed_extensions
+                    if "table_file_allowed_extensions" in table_file_fields
+                    else org.table_file_allowed_extensions
+                ),
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.table_file_limits_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={
+                    "table_file_max_bytes": org.table_file_max_bytes,
+                    "table_file_max_per_cell": org.table_file_max_per_cell,
+                    "table_file_allowed_extensions": org.table_file_allowed_extensions,
+                },
             )
 
         if wants_color:

@@ -189,6 +189,8 @@ export interface ColumnDef {
   file_max_bytes?: number | null;
   /** A file column: days an uploaded file is kept; absent keeps it with the record. */
   file_retention_days?: number | null;
+  /** A file column: extensions it accepts, narrowing the platform list; absent is all of it. */
+  file_allowed_extensions?: string[] | null;
 }
 
 /** A column as the client submits it on a schema change - no id for a new one. */
@@ -217,8 +219,10 @@ export interface ColumnInput {
   file_limit?: number | null;
   /** A file column: largest file it accepts, in bytes. */
   file_max_bytes?: number | null;
-  /** A file column: days an uploaded file is kept; absent keeps it with the record. */
+  /** A file column: days an uploaded file is kept; null clears it, absent preserves it. */
   file_retention_days?: number | null;
+  /** A file column: extensions it accepts; null clears the restriction, absent preserves it. */
+  file_allowed_extensions?: string[] | null;
 }
 
 export interface TableSummary {

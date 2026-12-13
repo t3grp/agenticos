@@ -32,6 +32,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -47,7 +48,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy.orm import Mapped, deferred, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.resource_icons import ResourceIconName
 from app.db.base import Base, TimestampMixin
@@ -516,7 +517,17 @@ class VirtualTableRecordFile(Base, TimestampMixin):
         CheckConstraint("size BETWEEN 1 AND 52428800", name="record_file_size"),
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="record_file_sha256"),
         CheckConstraint(
-            "mime_type IN (%s)" % mime,
+            "mime_type IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp', "
+            "'video/mp4', 'video/webm', 'audio/mpeg', 'audio/wav', 'audio/mp4', "
+            "'audio/ogg', 'application/pdf', 'text/plain', 'text/markdown', "
+            "'text/csv', 'application/msword', 'application/vnd.ms-excel', "
+            "'application/vnd.ms-powerpoint', "
+            "'application/vnd.openxmlformats-officedocument.wordprocessingml.document', "
+            "'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', "
+            "'application/vnd.openxmlformats-officedocument.presentationml.presentation', "
+            "'application/vnd.oasis.opendocument.text', "
+            "'application/vnd.oasis.opendocument.spreadsheet', "
+            "'application/vnd.oasis.opendocument.presentation', 'application/zip')",
             name="record_file_type",
         ),
     )

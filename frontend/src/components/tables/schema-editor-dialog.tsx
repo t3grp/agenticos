@@ -53,6 +53,8 @@ interface Row extends Omit<ColumnInput, "options"> {
   nullable: boolean;
   archived: boolean;
   options: OptionRow[];
+  /** A file column's allowed extensions as typed, comma-separated; empty is no restriction. */
+  fileAllowedText: string;
 }
 
 function toRows(table: TableRead): Row[] {
@@ -78,6 +80,11 @@ function toRows(table: TableRead): Row[] {
     target_column_id: column.target_column_id ?? null,
     aggregate: column.aggregate ?? null,
     formula: column.formula ?? null,
+    file_limit: column.file_limit ?? null,
+    file_max_bytes: column.file_max_bytes ?? null,
+    file_retention_days: column.file_retention_days ?? null,
+    file_allowed_extensions: column.file_allowed_extensions ?? null,
+    fileAllowedText: (column.file_allowed_extensions ?? []).join(", "),
   }));
 }
 
@@ -99,7 +106,21 @@ function blankRow(): Row {
     nullable: true,
     archived: false,
     options: [],
+    file_limit: null,
+    file_max_bytes: null,
+    file_retention_days: null,
+    file_allowed_extensions: null,
+    fileAllowedText: "",
   };
+}
+
+/** "pdf, png" as the server takes it; empty is no restriction. */
+function parseExtensions(text: string): string[] | null {
+  const extensions = text
+    .split(/[\s,]+/)
+    .map((item) => item.trim().toLowerCase().replace(/^\./, ""))
+    .filter(Boolean);
+  return extensions.length ? [...new Set(extensions)] : null;
 }
 
 /**
@@ -231,7 +252,7 @@ export function SchemaEditorDialog({
 
   function submit() {
     onSave(
-      rows.map(({ key: _key, savedType, ...column }) => {
+      rows.map(({ key: _key, savedType, fileAllowedText, ...column }) => {
         const retyped = savedType !== undefined && column.type !== savedType;
         return {
           ...column,
@@ -242,6 +263,14 @@ export function SchemaEditorDialog({
           default: retyped && column.type !== "rich_text" ? null : column.default,
           options: OPTION_TYPES.has(column.type) ? column.options : [],
           formula: column.type === "formula" ? (column.formula ?? "") : null,
+          // File parameters travel only on a file column; an empty field is
+          // an explicit null, which clears the cap server-side.
+          file_limit: column.type === "file" ? (column.file_limit ?? null) : null,
+          file_max_bytes: column.type === "file" ? (column.file_max_bytes ?? null) : null,
+          file_retention_days:
+            column.type === "file" ? (column.file_retention_days ?? null) : null,
+          file_allowed_extensions:
+            column.type === "file" ? parseExtensions(fileAllowedText) : null,
         };
       }),
     );
@@ -378,6 +407,93 @@ export function SchemaEditorDialog({
                     onChange={(formula) => updateRow(row.key, { formula })}
                     error={problemFor(index, "formula")}
                   />
+                )}
+                {row.type === "file" && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label htmlFor={`${row.key}-file-limit`}>{t("fileLimit")}</Label>
+                      <Input
+                        id={`${row.key}-file-limit`}
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={row.file_limit ?? ""}
+                        placeholder="10"
+                        onChange={(event) =>
+                          updateRow(row.key, {
+                            file_limit: event.target.value
+                              ? Number(event.target.value)
+                              : null,
+                          })
+                        }
+                        aria-invalid={problemFor(index, "file_limit") ? true : undefined}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor={`${row.key}-file-max-mb`}>{t("fileMaxMb")}</Label>
+                      <Input
+                        id={`${row.key}-file-max-mb`}
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={
+                          row.file_max_bytes
+                            ? Math.round(row.file_max_bytes / (1024 * 1024))
+                            : ""
+                        }
+                        placeholder="50"
+                        onChange={(event) =>
+                          updateRow(row.key, {
+                            file_max_bytes: event.target.value
+                              ? Number(event.target.value) * 1024 * 1024
+                              : null,
+                          })
+                        }
+                        aria-invalid={problemFor(index, "file_max_bytes") ? true : undefined}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor={`${row.key}-file-retention`}>
+                        {t("fileRetentionDays")}
+                      </Label>
+                      <Input
+                        id={`${row.key}-file-retention`}
+                        type="number"
+                        min={1}
+                        max={3650}
+                        value={row.file_retention_days ?? ""}
+                        onChange={(event) =>
+                          updateRow(row.key, {
+                            file_retention_days: event.target.value
+                              ? Number(event.target.value)
+                              : null,
+                          })
+                        }
+                        aria-invalid={
+                          problemFor(index, "file_retention_days") ? true : undefined
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor={`${row.key}-file-types`}>{t("fileTypes")}</Label>
+                      <Input
+                        id={`${row.key}-file-types`}
+                        value={row.fileAllowedText}
+                        placeholder="pdf, png"
+                        onChange={(event) =>
+                          updateRow(row.key, { fileAllowedText: event.target.value })
+                        }
+                        aria-invalid={
+                          problemFor(index, "file_allowed_extensions") ? true : undefined
+                        }
+                      />
+                    </div>
+                    {problemFor(index, "file_allowed_extensions") && (
+                      <p className="text-destructive col-span-2 text-xs">
+                        {problemFor(index, "file_allowed_extensions")}
+                      </p>
+                    )}
+                  </div>
                 )}
                 {(row.type === "single_select" || row.type === "multi_select") && (
                   <MoreOptions

@@ -11,10 +11,20 @@ prefix in the durable cleanup job. The tenant RLS policies match the
 Tables family installed by 0328, fingerprints included, so the runtime
 policy inventory accepts this table beside the rest.
 
+0438, not 0437: the Graph mailbox switch (#479) claimed 0437 first, so
+this takes the next number; whichever merges second points its
+`down_revision` at the other before merging.
+
+It also adds the organization caps a file column is narrowed by
+(`table_file_max_bytes`, `table_file_max_per_cell`,
+`table_file_allowed_extensions` on `organizations`, all null = no org
+cap). Retention needs no column here: `table_files` joins the existing
+per-class `organizations.retention_days` policy.
+
 Downgrade refuses while files exist rather than orphaning stored
 objects nobody can reach; delete the records (or the files) first.
 
-Revision ID: 0437_record_files
+Revision ID: 0438_record_files
 Revises: 0436_marketplace_listings
 Create Date: 2026-12-14
 """
@@ -27,7 +37,7 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0437_record_files"
+revision: str = "0438_record_files"
 down_revision: str = "0436_marketplace_listings"
 branch_labels: None = None
 depends_on: None = None
@@ -72,9 +82,7 @@ def _install_policies(connection: sa.Connection) -> None:
     ).mappings()
     for row in rows:
         definition = [row[key] for key in ("qual", "check", "permissive", "cmd", "roles")]
-        digest = hashlib.sha256(
-            json.dumps(definition, separators=(",", ":")).encode()
-        ).hexdigest()
+        digest = hashlib.sha256(json.dumps(definition, separators=(",", ":")).encode()).hexdigest()
         major = int(row["server_version"]) // 10000
         stamp = f"{_VERSION}.pg{major}:{digest}"
         policy = row["polname"]
@@ -82,6 +90,32 @@ def _install_policies(connection: sa.Connection) -> None:
 
 
 def upgrade() -> None:
+    op.add_column(
+        "organizations",
+        sa.Column("table_file_max_bytes", sa.BigInteger(), nullable=True),
+    )
+    op.add_column(
+        "organizations",
+        sa.Column("table_file_max_per_cell", sa.Integer(), nullable=True),
+    )
+    op.add_column(
+        "organizations",
+        sa.Column(
+            "table_file_allowed_extensions",
+            postgresql.JSONB(none_as_null=True),
+            nullable=True,
+        ),
+    )
+    op.create_check_constraint(
+        "ck_organization_table_file_max_bytes",
+        "organizations",
+        "table_file_max_bytes IS NULL OR table_file_max_bytes BETWEEN 1 AND 52428800",
+    )
+    op.create_check_constraint(
+        "ck_organization_table_file_max_per_cell",
+        "organizations",
+        "table_file_max_per_cell IS NULL OR table_file_max_per_cell BETWEEN 1 AND 100",
+    )
     op.create_table(
         _TABLE,
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
@@ -125,7 +159,10 @@ def upgrade() -> None:
             name="virtual_table_record_files_record_file_type_check",
         ),
         sa.ForeignKeyConstraint(
-            ["created_by"], ["users.id"], name="virtual_table_record_files_created_by_fkey", ondelete="SET NULL"
+            ["created_by"],
+            ["users.id"],
+            name="virtual_table_record_files_created_by_fkey",
+            ondelete="SET NULL",
         ),
         sa.ForeignKeyConstraint(
             ["organization_id", "table_id", "record_id"],
@@ -138,9 +175,7 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name="virtual_table_record_files_pkey"),
-        sa.UniqueConstraint(
-            "storage_path", name="virtual_table_record_files_storage_path_key"
-        ),
+        sa.UniqueConstraint("storage_path", name="virtual_table_record_files_storage_path_key"),
     )
     op.create_index(
         "virtual_table_record_files_organization_id_idx",
@@ -166,12 +201,15 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     connection = op.get_bind()
-    files = connection.execute(
-        sa.text(f"SELECT count(*) FROM {_TABLE}")
-    ).scalar_one()
+    files = connection.execute(sa.text(f"SELECT count(*) FROM {_TABLE}")).scalar_one()
     if files:
         raise RuntimeError(
             f"{files} record file(s) exist; delete them "
-            "before downgrading past 0437, or their stored objects orphan."
+            "before downgrading past 0438, or their stored objects orphan."
         )
     op.drop_table(_TABLE)
+    op.drop_constraint("ck_organization_table_file_max_per_cell", "organizations", type_="check")
+    op.drop_constraint("ck_organization_table_file_max_bytes", "organizations", type_="check")
+    op.drop_column("organizations", "table_file_allowed_extensions")
+    op.drop_column("organizations", "table_file_max_per_cell")
+    op.drop_column("organizations", "table_file_max_bytes")

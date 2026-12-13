@@ -176,7 +176,7 @@ SHA-256, uploader, expiry and the permission-checked download address.
 List and query payloads carry that metadata, never bytes.
 
 Upload is `POST /tables/{table_id}/records/{record_id}/files/{column_id}`
-(multipart, at most 50 MiB or the column's `file_max_bytes`), under the
+(multipart, at most the effective size cap below), under the
 record's write authority; naming the returned id in a normal
 revision-checked record update references it, so history, triggers and
 conflicts stay the record write's. A file id from another record, column,
@@ -197,11 +197,27 @@ what table images lack, which is why images stay behind unrestricted row
 visibility while record files follow the row. Images, video, audio and
 PDF preview inline; everything else downloads, always `private, no-store`.
 
-Retention is explicit. A file dies with its record - rows cascade and the
-stored objects are removed by the durable cleanup job - unless the column
-sets `file_retention_days`, in which case expiry is stamped at upload and
-the retention sweep removes row, object and cell reference together,
-counted as `table_files` in its audit entry. Removing an id from a cell
+The limits are parameters at three layers, and the effective value is the
+smallest of them: the column's own (`file_limit`, `file_max_bytes`,
+`file_allowed_extensions`, `file_retention_days` - edited in the column
+editor), the organization's caps (`table_file_max_per_cell`,
+`table_file_max_bytes`, `table_file_allowed_extensions` on the
+organization, set by an Owner or Admin), and the platform ceilings (100
+files per cell, 50 MiB, 3,650 days, the platform type list). Allowed types
+intersect across the layers, so a column or organization can only narrow
+them; script-bearing types are not in the platform list and no setting
+admits them. Omitting a parameter in a schema change preserves it; sending
+`null` clears it.
+
+Retention is explicit and sits in the organization's retention policy:
+the `table_files` class caps the column's `file_retention_days`, with the
+deployment defaults and ceilings that policy already resolves. A file
+dies with its record - rows cascade and the stored objects are removed by
+the durable cleanup job - unless a period is stated at either layer, in
+which case expiry is stamped at upload with the shorter period and the
+retention sweep removes row, object and cell reference together, counted
+as `table_files` in its audit entry; shortening the organization's period
+reaches older files by age at the next sweep. Removing an id from a cell
 does not delete bytes; `DELETE .../files/{column_id}/{file_id}` discards a
 file no cell references. File bytes count in the organization storage
 quota, admitted before any byte lands.
@@ -882,7 +898,7 @@ data, hard-deleting in batches, for every organization:
 | Outbox rows | Dispatched more than 3 days ago | `TABLES_OUTBOX_RETENTION_DAYS` |
 | Undispatched outbox rows | Never dispatched and 30 days old: the trigger heartbeat has not run for that long, and no trigger will start for those records | `TABLES_OUTBOX_UNDISPATCHED_RETENTION_DAYS` |
 | History | Older than 365 days, for a deleted record as much as a live one | `TABLES_HISTORY_RETENTION_DAYS` |
-| Record files | Past the `file_retention_days` their column set, stamped at upload; no expiry keeps a file until its record is deleted | per column |
+| Record files | Past the shorter of their column's `file_retention_days` (stamped at upload) and the organization's `table_files` retention (by age); no stated period keeps a file until its record is deleted | per column and per organization |
 
 The sweep writes one audit entry per organization, naming the class (`table_receipts`,
 `table_outbox`, `table_history`, `table_files`) and the count. These are deployment settings, not

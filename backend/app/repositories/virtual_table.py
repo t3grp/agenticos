@@ -91,9 +91,9 @@ async def storage_bytes(db: AsyncSession, *, organization_id: UUID) -> int:
         select(
             func.coalesce(func.sum(func.octet_length(VirtualTableMedia.data)), 0).label("bytes")
         ).where(VirtualTableMedia.organization_id == organization_id),
-        select(
-            func.coalesce(func.sum(VirtualTableRecordFile.size), 0).label("bytes")
-        ).where(VirtualTableRecordFile.organization_id == organization_id),
+        select(func.coalesce(func.sum(VirtualTableRecordFile.size), 0).label("bytes")).where(
+            VirtualTableRecordFile.organization_id == organization_id
+        ),
         select(
             func.coalesce(
                 func.sum(
@@ -1713,24 +1713,38 @@ async def delete_record_file(
 
 
 async def delete_expired_record_files(
-    db: AsyncSession, *, organization_id: UUID, cutoff: datetime, limit: int
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    cutoff: datetime,
+    limit: int,
+    created_before: datetime | None = None,
 ) -> list[str]:
     """One retention batch: expired rows deleted, cell references removed.
+
+    A row is due when its stamped `expires_at` has passed - the shorter of
+    the column's and the organization's period at upload - or, when the
+    organization's `table_files` retention gives `created_before`, when it
+    is simply older than that period now. The second half is what makes
+    shortening the organization's period reach files uploaded under a
+    longer one, the way every other retention class reads age.
 
     Returns each file's storage path so the caller queues object cleanup
     in the same transaction. The cell rewrite
     is a values update only - no revision, history or trigger, as the file
     was already unreadable from its expiry moment.
     """
+    due = VirtualTableRecordFile.expires_at <= cutoff
+    if created_before is not None:
+        due = or_(due, VirtualTableRecordFile.created_at <= created_before)
     rows = list(
         await db.scalars(
             select(VirtualTableRecordFile)
             .where(
                 VirtualTableRecordFile.organization_id == organization_id,
-                VirtualTableRecordFile.expires_at.is_not(None),
-                VirtualTableRecordFile.expires_at <= cutoff,
+                due,
             )
-            .order_by(VirtualTableRecordFile.expires_at, VirtualTableRecordFile.id)
+            .order_by(VirtualTableRecordFile.created_at, VirtualTableRecordFile.id)
             .limit(limit)
             .with_for_update(skip_locked=True)
         )
