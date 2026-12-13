@@ -25,6 +25,7 @@ export const COLUMN_TYPES = [
   "agent",
   "multi_agent",
   "link",
+  "file",
   "lookup",
   "rollup",
   "formula",
@@ -52,6 +53,7 @@ export const UNSORTABLE_TYPES: ReadonlySet<ColumnTypeName> = new Set([
   "agent",
   "multi_agent",
   "link",
+  "file",
   "lookup",
   "rollup",
   "formula",
@@ -110,6 +112,7 @@ export const COLUMN_CONVERSIONS: Record<ColumnTypeName, readonly ColumnTypeName[
   agent: ["multi_agent"],
   multi_agent: ["agent"],
   link: [],
+  file: [],
   lookup: [],
   rollup: [],
   formula: [],
@@ -180,6 +183,14 @@ export interface ColumnDef {
   aggregate?: Aggregate | null;
   /** A formula column: an expression over the record's columns, each `{Label}`. */
   formula?: string | null;
+  /** A file column: maximum files one cell holds; 1 is a single file. */
+  file_limit?: number | null;
+  /** A file column: largest file it accepts, in bytes. */
+  file_max_bytes?: number | null;
+  /** A file column: days an uploaded file is kept; absent keeps it with the record. */
+  file_retention_days?: number | null;
+  /** A file column: extensions it accepts, narrowing the platform list; absent is all of it. */
+  file_allowed_extensions?: string[] | null;
 }
 
 /** A column as the client submits it on a schema change - no id for a new one. */
@@ -204,6 +215,14 @@ export interface ColumnInput {
   aggregate?: Aggregate | null;
   /** A formula column: an expression over the record's columns, each `{Label}`. */
   formula?: string | null;
+  /** A file column: maximum files one cell holds; 1 is a single file. */
+  file_limit?: number | null;
+  /** A file column: largest file it accepts, in bytes. */
+  file_max_bytes?: number | null;
+  /** A file column: days an uploaded file is kept; null clears it, absent preserves it. */
+  file_retention_days?: number | null;
+  /** A file column: extensions it accepts; null clears the restriction, absent preserves it. */
+  file_allowed_extensions?: string[] | null;
 }
 
 export interface TableSummary {
@@ -384,6 +403,25 @@ export interface RecordRead {
    * the reader may not see is left out.
    */
   links?: Record<string, LinkedRecord[]>;
+  /**
+   * Each file column's files, by column id, in cell order: metadata and the
+   * permission-checked download address, never bytes.
+   */
+  files?: Record<string, RecordFileRead[]>;
+}
+
+/** One file a file column holds: metadata only, never bytes or storage details. */
+export interface RecordFileRead {
+  id: string;
+  column_id: string;
+  filename: string;
+  mime_type: string;
+  size: number;
+  sha256: string;
+  url: string;
+  uploaded_by?: string | null;
+  uploaded_at: string;
+  expires_at?: string | null;
 }
 
 /** One record's page body: free-form Markdown below its fields, on every table. */

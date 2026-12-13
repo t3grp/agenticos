@@ -356,6 +356,9 @@ export function TableGridView({
     if (editing?.recordId === record.id && editing.columnId === column.id) {
       return (
         <InlineCell
+          tableId={tableId}
+          recordId={record.id}
+          files={record.files?.[column.id]}
           column={column}
           value={editing.refused ? editing.refused.value : value}
           error={editing.refused?.problem}

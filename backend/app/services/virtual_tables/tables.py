@@ -875,7 +875,7 @@ def _check_reading(index: int, column: ColumnDef, target_columns: list[ColumnDef
     target = next((c for c in target_columns if c.id == column.target_column_id), None)
     if target is None or target.archived:
         raise InvalidSchemaError(where, "That is not a live column of the linked table")
-    if target.type in COMPUTED_TYPES or target.type == "link":
+    if target.type in COMPUTED_TYPES or target.type in ("link", "file"):
         raise InvalidSchemaError(
             where, "A lookup reads a column holding values, not another link or worked-out one"
         )

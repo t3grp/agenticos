@@ -49,6 +49,7 @@ def test_every_declared_type_is_registered():
         "agent",
         "multi_agent",
         "link",
+        "file",
         "lookup",
         "rollup",
         "formula",

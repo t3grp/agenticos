@@ -5,10 +5,11 @@ import { Archive } from "lucide-react";
 
 import { RetentionFormLoading } from "@/components/orgs/retention-table";
 import { RetentionForm } from "@/components/orgs/retention-form";
+import { TableFileLimitsForm } from "@/components/orgs/table-file-limits-form";
 import { EmptyState, ErrorState } from "@/components/states";
 import { SettingsDrafts } from "@/components/settings/settings-drafts";
 import { SectionCard } from "@/components/settings/settings-section";
-import { usePermissions, useRetention } from "@/hooks";
+import { useOrganizations, usePermissions, useRetention } from "@/hooks";
 import { Perm } from "@/types/permissions";
 import { useTranslations } from "next-intl";
 
@@ -30,6 +31,8 @@ export default function RetentionPage({ params }: PageProps) {
   const { id: orgId } = use(params);
   const { can, isLoaded, error: permissionsError } = usePermissions();
   const { policy, isLoading, error, refetch, isSaving, save } = useRetention(orgId);
+  const { orgs } = useOrganizations();
+  const org = orgs.find((candidate) => candidate.id === orgId);
   const [saved, setSaved] = useState(false);
 
   // The confirmation is a moment, not a state: it clears itself so a person who
@@ -88,6 +91,11 @@ export default function RetentionPage({ params }: PageProps) {
             />
           )}
         </SectionCard>
+        {org ? (
+          <SectionCard framed title={t("tableFileLimits")}>
+            <TableFileLimitsForm key={org.id} org={org} />
+          </SectionCard>
+        ) : null}
       </SettingsDrafts>
     </div>
   );

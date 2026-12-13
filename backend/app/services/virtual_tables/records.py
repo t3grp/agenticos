@@ -453,6 +453,10 @@ def _export_cell(column: ColumnDef, record: RecordRead) -> str:
         return _neutralized(
             "; ".join(linked.label for linked in record.links.get(str(column.id), []))
         )
+    if column.type == "file":
+        return _neutralized(
+            "; ".join(item.filename for item in record.files.get(str(column.id), []))
+        )
     return _cell_text(column, record.values.get(str(column.id)))
 
 
@@ -1623,6 +1627,20 @@ class RecordOperations(Operations):
                 resource_id=record.id,
             )
             await virtual_table_repo.delete_record(self.db, record)
+            # Record files die with the record: rows cascade, and the stored
+            # objects go through the durable cleanup job queued in this
+            # transaction, under the record's file prefix. History keeps
+            # the file ids; the bytes are not retained for it.
+            from app.services.virtual_tables.record_files import record_file_prefix
+            from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
+
+            await queue_external_state_cleanup(
+                self.db,
+                [],
+                [],
+                prefixes=[record_file_prefix(ctx.organization_id, table.id, record.id)],
+                organization_id=ctx.organization_id,
+            )
             return DeleteOutcome(record_id=record_id)
 
         await run_once(
@@ -1863,6 +1881,62 @@ class RecordOperations(Operations):
         if problems:
             raise InvalidRecordError(problems, names=_column_names(columns))
 
+    async def _check_files(
+        self,
+        ctx: AuthContext,
+        table: VirtualTable,
+        record_id: UUID | None,
+        columns: list[ColumnDef],
+        submitted: dict[str, CellValue],
+    ) -> None:
+        """Require every submitted file id to be this record's own upload.
+
+        A file binds to one record and column at upload, so an id from
+        another record, column, table or organization - or an expired one -
+        fails with the same message as a missing one: the error is no
+        oracle for which ids exist. On create there is no record to upload
+        against yet, so any file id is refused; upload after creating.
+        """
+        problems: list[tuple[str, str]] = []
+        for column in columns:
+            ids = submitted.get(str(column.id))
+            if column.type != "file" or not isinstance(ids, list) or not ids:
+                continue
+            # The cell validator held the column's own limit; the
+            # organization's cap can only lower it, and only this layer
+            # knows the organization.
+            from app.services.virtual_tables.record_files import org_file_policy
+
+            policy = await org_file_policy(self.db, ctx.organization_id, column)
+            if len(ids) > policy.max_per_cell:
+                problems.append(
+                    (
+                        f"values.{column.id}",
+                        f"A cell holds at most {policy.max_per_cell} files",
+                    )
+                )
+                continue
+            if record_id is None:
+                problems.append(
+                    (
+                        f"values.{column.id}",
+                        "Upload files after creating the record, then name them here",
+                    )
+                )
+                continue
+            found = await virtual_table_repo.existing_record_file_ids(
+                self.db,
+                organization_id=ctx.organization_id,
+                table_id=table.id,
+                record_id=record_id,
+                column_id=column.id,
+                file_ids=[UUID(str(item)) for item in ids],
+            )
+            if {str(item) for item in ids} - {str(item) for item in found}:
+                problems.append((f"values.{column.id}", "No such file on this record"))
+        if problems:
+            raise InvalidRecordError(problems, names=_column_names(columns))
+
     @staticmethod
     def _already_exists(external_id: str | None) -> AlreadyExistsError:
         return AlreadyExistsError(
@@ -1938,6 +2012,7 @@ class RecordOperations(Operations):
                 names=_column_names(columns),
             )
         await self._check_links(ctx, columns, values)
+        await self._check_files(ctx, table, None, columns, values)
         await quotas.enforce_record_size(ctx, table, merged)
         await quotas.enforce_record_count(self.db, ctx, table)
         # What is created must be visible to its creator: a row assigned to
@@ -2059,6 +2134,7 @@ class RecordOperations(Operations):
         # A submitted ID needs current Read even when it is already linked or
         # would leave the row unchanged. Only omitted hidden links are retained.
         await self._check_links(ctx, columns, values)
+        await self._check_files(ctx, table, record.id, columns, values)
         await self._preserve_unreadable_links(ctx, columns, values, baseline, merged)
         await require_access_fields(self.db, ctx, table, columns, baseline, merged)
         if merged == baseline:

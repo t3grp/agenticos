@@ -153,6 +153,9 @@ def _org_read(
         speech_to_text_language=org.speech_to_text_language,
         dictation_max_seconds=org.dictation_max_seconds,
         max_agents_per_chat=org.max_agents_per_chat,
+        table_file_max_bytes=org.table_file_max_bytes,
+        table_file_max_per_cell=org.table_file_max_per_cell,
+        table_file_allowed_extensions=org.table_file_allowed_extensions,
         created_at=org.created_at,
         updated_at=org.updated_at,
     )
@@ -828,6 +831,48 @@ class OrganizationService:
                 self.db, org, limit=data.max_agents_per_chat
             )
 
+        table_file_fields = data.model_fields_set & {
+            "table_file_max_bytes",
+            "table_file_max_per_cell",
+            "table_file_allowed_extensions",
+        }
+        if table_file_fields:
+            # Named-or-preserved like the budget: an explicit null removes
+            # that cap, an unnamed one keeps it. org:settings already gated
+            # this through `wants_metadata`.
+            org = await organization_repo.set_table_file_limits(
+                self.db,
+                org,
+                max_bytes=(
+                    data.table_file_max_bytes
+                    if "table_file_max_bytes" in table_file_fields
+                    else org.table_file_max_bytes
+                ),
+                max_per_cell=(
+                    data.table_file_max_per_cell
+                    if "table_file_max_per_cell" in table_file_fields
+                    else org.table_file_max_per_cell
+                ),
+                allowed_extensions=(
+                    data.table_file_allowed_extensions
+                    if "table_file_allowed_extensions" in table_file_fields
+                    else org.table_file_allowed_extensions
+                ),
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.table_file_limits_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={
+                    "table_file_max_bytes": org.table_file_max_bytes,
+                    "table_file_max_per_cell": org.table_file_max_per_cell,
+                    "table_file_allowed_extensions": org.table_file_allowed_extensions,
+                },
+            )
+
         if wants_color:
             # Same field-named-not-valued rule: `null` resets the colour to auto.
             org = await organization_repo.set_avatar_color(self.db, org, color=data.avatar_color)
@@ -1303,6 +1348,7 @@ class OrganizationService:
         # only record of the bytes left. One prefix, which also takes the files
         # written before they were recorded - and why the job is now always queued.
         from app.services.generated_media import organization_directory
+        from app.services.virtual_tables.record_files import record_file_prefix
         from app.worker.tasks.teardown_tasks import queue_external_state_cleanup
 
         await queue_external_state_cleanup(
@@ -1310,7 +1356,7 @@ class OrganizationService:
             [],
             [],
             restamps,
-            prefixes=[organization_directory(org.id)],
+            prefixes=[organization_directory(org.id), record_file_prefix(org.id)],
             organization_id=org.id,
             base_purges=[],
         )

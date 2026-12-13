@@ -58,6 +58,8 @@ from app.api.deps import (
 from app.api.public_api import PUBLIC
 from app.api.routes.v1._path_convertors import ANYTEXT
 from app.api.routes.v1._table_responses import answer
+from app.api.routes.v1._workspace_bytes import streamed_file_response
+from app.core.exceptions import NotFoundError
 from app.core.permissions import Perm
 from app.schemas.table_record_access import RecordAccessRead, RecordGrantUpdate
 from app.schemas.virtual_table import (
@@ -71,6 +73,7 @@ from app.schemas.virtual_table import (
     RecordCountQuery,
     RecordCreate,
     RecordExists,
+    RecordFileRead,
     RecordExportQuery,
     RecordList,
     RecordQuery,
@@ -91,6 +94,7 @@ from app.schemas.virtual_table import (
 )
 from app.schemas.virtual_table_relation import BacklinkQuery
 from app.services.virtual_tables.media import MAX_IMAGE_BYTES, media_url
+from app.services.virtual_tables.record_files import record_file_read
 
 router = APIRouter(dependencies=[PUBLIC])
 
@@ -682,6 +686,103 @@ async def discard_table_image(
 ) -> Any:
     """Discard an abandoned upload; images in records or their history are retained."""
     await service.discard_image(ctx, table_id, media_id)
+
+
+@router.post(
+    "/{table_id}/records/{record_id}/files/{column_id}",
+    status_code=201,
+    response_model=RecordFileRead,
+    responses={
+        **_STORING_REFUSALS,
+        400: {"model": ErrorEnvelope, "description": "Unsupported or oversized file"},
+    },
+    dependencies=[Depends(limit_table_write)],
+)
+async def upload_record_file(
+    table_id: UUID,
+    record_id: UUID,
+    column_id: UUID,
+    file: UploadFile,
+    ctx: Auth,
+    service: VirtualTableSvc,
+) -> Any:
+    """Attach a file (at most 50 MiB, or the column's cap) to a record's file column.
+
+    Record-write authority. The type is decided by extension and magic
+    bytes, never the declared content type; script-bearing types are
+    refused. Bytes land in general file storage, counted in the
+    organization storage quota, with their SHA-256 recorded. The cell is
+    not changed: name the returned id in a record update to reference it.
+    """
+    try:
+        row = await service.upload_record_file(
+            ctx, table_id, record_id, column_id, filename=file.filename or "file", source=file.file
+        )
+    finally:
+        await file.close()
+    return record_file_read(row, organization_id=ctx.organization_id)
+
+
+@router.get(
+    "/{table_id}/records/{record_id}/files/{column_id}/{file_id}/{filename}",
+    response_model=None,
+    responses=_REFUSALS,
+)
+async def read_record_file(
+    table_id: UUID,
+    record_id: UUID,
+    column_id: UUID,
+    file_id: UUID,
+    filename: str,
+    ctx: Auth,
+    service: VirtualTableSvc,
+    download: bool = Query(False, description="Force a download rather than a preview"),
+    range_header: str | None = Header(
+        None, alias="Range", description="One byte range, for a player"
+    ),
+) -> Any:
+    """Read a record file under its record's current authority; never cache it.
+
+    Every request - preview and range included - rechecks table access,
+    row policy and record grants for the caller, so an id learned through
+    an app binding still refuses a viewer without record access. A `Range`
+    request is answered `206` with that slice. Images, video, audio and
+    PDF display inline; everything else downloads. The stored filename is
+    authoritative, so a renamed link still serves the same file.
+    """
+    row = await service.read_record_file(ctx, table_id, record_id, column_id, file_id)
+    try:
+        response = await streamed_file_response(
+            row.storage_path,
+            size=row.size,
+            path=row.filename,
+            download=download,
+            byte_range=range_header,
+        )
+    except FileNotFoundError as exc:
+        raise NotFoundError(message="File not found", details={"file_id": file_id}) from exc
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-SHA256"] = row.sha256
+    return response
+
+
+@router.delete(
+    "/{table_id}/records/{record_id}/files/{column_id}/{file_id}",
+    response_model=None,
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=_WRITE_REFUSALS,
+    dependencies=[Depends(limit_table_write)],
+)
+async def discard_record_file(
+    table_id: UUID,
+    record_id: UUID,
+    column_id: UUID,
+    file_id: UUID,
+    ctx: Auth,
+    service: VirtualTableSvc,
+) -> Any:
+    """Discard an unreferenced upload; a file a cell names is retained."""
+    await service.discard_record_file(ctx, table_id, record_id, column_id, file_id)
 
 
 @router.get("/{table_id}/assignee-options", response_model=list[RecordSource] | None)

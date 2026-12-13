@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import JsonValue
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -323,6 +324,18 @@ class Organization(Base, TimestampMixin):
 
     retention_days: Mapped[dict[str, int | None] | None] = mapped_column(JSONB, nullable=True)
 
+    # Caps on table record files (#472), null = this organization sets none.
+    # They only ever narrow a file column: the effective limit is the
+    # smallest of the column's, these, and the platform ceiling, and the
+    # allowed extensions intersect the platform list, which no parameter
+    # widens. How long files live is not here - that is the `table_files`
+    # class of `retention_days` above.
+    table_file_max_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    table_file_max_per_cell: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    table_file_allowed_extensions: Mapped[list[str] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+
     # Navigation preferences only: authorization still comes from permissions
     # and resource grants. Null preserves the existing sidebar for every role.
     role_navigation: Mapped[dict[str, list[str]] | None] = mapped_column(JSONB, nullable=True)
@@ -370,6 +383,14 @@ class Organization(Base, TimestampMixin):
         CheckConstraint(
             "(speech_to_text_provider IS NULL) = (speech_to_text_model IS NULL)",
             name="ck_organization_speech_pair",
+        ),
+        CheckConstraint(
+            "table_file_max_bytes IS NULL OR table_file_max_bytes BETWEEN 1 AND 52428800",
+            name="ck_organization_table_file_max_bytes",
+        ),
+        CheckConstraint(
+            "table_file_max_per_cell IS NULL OR table_file_max_per_cell BETWEEN 1 AND 100",
+            name="ck_organization_table_file_max_per_cell",
         ),
         CheckConstraint(
             "dictation_max_seconds BETWEEN 10 AND 600",

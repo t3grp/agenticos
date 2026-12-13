@@ -8775,6 +8775,10 @@
       "atLeastDays": "Kept at least {days} days",
       "cappedByDeployment": "Deleted after {days} days - the deployment's limit",
       "conflictingBounds": "This deployment's own bounds contradict each other for: {classes}. An administrator has to settle which applies before those periods mean anything.",
+      "tableFileLimits": "Table file limits",
+      "tableFileMaxMb": "Max size (MB)",
+      "tableFileMaxPerCell": "Max files per cell",
+      "tableFileTypes": "File types",
       "hardDeleteNotice": "A sweep runs once a day and deletes for good. What a purged run spent still counts toward the month's bill.",
       "save": "Save",
       "saving": "Saving…",
@@ -8785,6 +8789,7 @@
         "workspaces": "Documents",
         "memory": "Agent memory",
         "knowledge_documents": "Uploaded documents",
+        "table_files": "Files attached to table records",
         "audit": "Audit trail",
         "artifacts": "Published pages and their versions"
       }
@@ -15466,7 +15471,13 @@
       "finding": "Looking…",
       "noRecordsFound": "No records match.",
       "workedOut": "Worked out from other columns",
-      "unnamedRecord": "Unnamed record"
+      "unnamedRecord": "Unnamed record",
+      "attachFile": "Attach a file",
+      "attachingFile": "Attaching…",
+      "attachFileFailed": "That file could not be attached. Check its type and size.",
+      "removeFile": "Remove {filename}",
+      "fileUnavailable": "File unavailable",
+      "saveRecordFirst": "Save the record first, then attach files."
     },
     "create": {
       "title": "New table",
@@ -15497,6 +15508,7 @@
         "single_select": "Single select",
         "multi_select": "Multi select",
         "link": "Link",
+        "file": "Files",
         "lookup": "Lookup",
         "rollup": "Rollup",
         "formula": "Formula",
@@ -15545,6 +15557,7 @@
         "single_select": "Single select",
         "multi_select": "Multi select",
         "link": "Link",
+        "file": "Files",
         "lookup": "Lookup",
         "rollup": "Rollup",
         "formula": "Formula",
@@ -15562,7 +15575,11 @@
       "restore": "Restore",
       "retype": "Saving turns every value from {from} into {to}. If one does not read as {to}, nothing is saved and the dialog says which.",
       "retypeToChoice": "Saving turns every value from {from} into {to}: each different value becomes one of its choices.",
-      "optionsCount": "{count, plural, one {# option} other {# options}}"
+      "optionsCount": "{count, plural, one {# option} other {# options}}",
+      "fileLimit": "Max files",
+      "fileMaxMb": "Max size (MB)",
+      "fileRetentionDays": "Keep for (days)",
+      "fileTypes": "File types"
     },
     "sheet": {
       "title": "Record",
@@ -15748,6 +15765,7 @@
         "phone": "not a phone number",
         "rating": "not a rating from 1 to 5",
         "link": "not record ids separated by ;",
+        "file": "files attach to a record after import, so they cannot be imported",
         "computed": "worked out from other columns, so it cannot be imported"
       }
     },

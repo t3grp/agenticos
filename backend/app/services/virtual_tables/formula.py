@@ -332,7 +332,7 @@ def check_formula(
             raise FormulaProblem(
                 f"{{{label}}} is not a live column of this table", "not_a_column", label=label
             )
-        if target.type in ("formula", "link"):
+        if target.type in ("formula", "link", "file"):
             raise FormulaProblem(
                 f"{{{label}}} is a {target.type} column; a formula reads columns holding values",
                 "not_a_value",

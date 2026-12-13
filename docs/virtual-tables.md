@@ -131,6 +131,7 @@ you leave out; a cell you send as `null` stays empty.
 | `single_select` | The id of an option | `eq` `ne` `in` `is_null` |
 | `multi_select` | A list of option ids | `contains` `is_null` |
 | `link` | A list of up to 100 record ids of the table it links to | `contains` (a record id) `is_null` |
+| `file` | A list of file ids attached to the record itself (default at most 10, `file_limit` 1 is a single file); bytes live in file storage, never in the cell | `contains` (a file id) `is_null` |
 | `lookup`, `rollup` | Nothing: worked out when a record is read | none |
 | `formula` | Nothing: worked out from the record's other columns when it is read | none |
 
@@ -164,6 +165,66 @@ Document properties sit above the Markdown editor. **Created**, **Last updated**
 Store document properties in typed table columns; the Markdown editor no longer adds or edits YAML properties. New notebook templates contain only Markdown. Existing imported headers are retained byte for byte during body edits, so removing the property editor does not discard historical data. Automatic dates and source identities still come from the record.
 
 Choose a default document template when creating a rich-text column or in **Columns**. Start from a blank document, note, meeting notes or project brief and customize the text. This uses the column's existing `default`: console, API and workflow creation apply it when the cell is omitted. An explicitly supplied value, including an empty string, wins. Changing the template affects new records only. **Use column template** replaces an existing document body after confirmation and keeps its properties. Text queries and conversions retain their existing contracts.
+
+## File columns and record files { #file-columns }
+
+A `file` column holds binaries attached to the record itself - a source
+document beside the row it produced. The cell lists file ids; the bytes live
+in general file storage under the record, and a record reads its files back
+as metadata in `files`, by column id, in cell order: filename, type, size,
+SHA-256, uploader, expiry and the permission-checked download address.
+List and query payloads carry that metadata, never bytes.
+
+Upload is `POST /tables/{table_id}/records/{record_id}/files/{column_id}`
+(multipart, at most the effective size cap below), under the
+record's write authority; naming the returned id in a normal
+revision-checked record update references it, so history, triggers and
+conflicts stay the record write's. A file id from another record, column,
+table or organization is refused like a missing one. Files upload against
+an existing record, so a file column cannot be required and has no default.
+The type is decided by extension and magic bytes, never the declared
+content type: images, video, audio, PDF, text, office documents and ZIP
+are accepted, and script-bearing types (HTML, SVG, JS, CSS, XML) are
+refused outright. Replacing a file uploads a new one with a new hash;
+bytes are never mutated, so a downstream verdict binds to exact bytes.
+
+Every download - preview and byte-range included - rechecks table access,
+the row policy and per-record grants for the caller. Holding the address
+or learning an id through an app page (whose bindings read with the page
+owner's access) grants nothing to a viewer without record access, and ids
+do not resolve across organizations. This trusted record association is
+what table images lack, which is why images stay behind unrestricted row
+visibility while record files follow the row. Images, video, audio and
+PDF preview inline; everything else downloads, always `private, no-store`.
+
+The limits are parameters at three layers, and the effective value is the
+smallest of them: the column's own (`file_limit`, `file_max_bytes`,
+`file_allowed_extensions`, `file_retention_days` - edited in the column
+editor), the organization's caps (`table_file_max_per_cell`,
+`table_file_max_bytes`, `table_file_allowed_extensions` on the
+organization, set by an Owner or Admin), and the platform ceilings (100
+files per cell, 50 MiB, 3,650 days, the platform type list). Allowed types
+intersect across the layers, so a column or organization can only narrow
+them; script-bearing types are not in the platform list and no setting
+admits them. Omitting a parameter in a schema change preserves it; sending
+`null` clears it.
+
+Retention is explicit and sits in the organization's retention policy:
+the `table_files` class caps the column's `file_retention_days`, with the
+deployment defaults and ceilings that policy already resolves. A file
+dies with its record - rows cascade and the stored objects are removed by
+the durable cleanup job - unless a period is stated at either layer, in
+which case expiry is stamped at upload with the shorter period and the
+retention sweep removes row, object and cell reference together, counted
+as `table_files` in its audit entry; shortening the organization's period
+reaches older files by age at the next sweep. Removing an id from a cell
+does not delete bytes; `DELETE .../files/{column_id}/{file_id}` discards a
+file no cell references. File bytes count in the organization storage
+quota, admitted before any byte lands.
+
+This is the same store a record page's attachments use: a page attachment
+is a record file with no column, so the page body (#388) and file columns
+share storage, authority, quota and cleanup rather than duplicating them.
 
 ## Links, lookups and rollups { #links-lookups-and-rollups }
 
@@ -837,9 +898,10 @@ data, hard-deleting in batches, for every organization:
 | Outbox rows | Dispatched more than 3 days ago | `TABLES_OUTBOX_RETENTION_DAYS` |
 | Undispatched outbox rows | Never dispatched and 30 days old: the trigger heartbeat has not run for that long, and no trigger will start for those records | `TABLES_OUTBOX_UNDISPATCHED_RETENTION_DAYS` |
 | History | Older than 365 days, for a deleted record as much as a live one | `TABLES_HISTORY_RETENTION_DAYS` |
+| Record files | Past the shorter of their column's `file_retention_days` (stamped at upload) and the organization's `table_files` retention (by age); no stated period keeps a file until its record is deleted | per column and per organization |
 
 The sweep writes one audit entry per organization, naming the class (`table_receipts`,
-`table_outbox`, `table_history`) and the count. These are deployment settings, not
+`table_outbox`, `table_history`, `table_files`) and the count. These are deployment settings, not
 per-organization ones. The records themselves and the tables are never removed by it.
 
 `RATE_LIMIT_TABLE_WRITES_PER_MINUTE` is a *per-member* allowance, so one pass's budget for

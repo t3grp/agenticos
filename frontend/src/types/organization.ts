@@ -63,6 +63,13 @@ export interface ProactivityChanges {
 }
 
 /** What the welcome-message settings send. */
+/** What the table-file limits settings send: named fields change, null removes a cap. */
+export interface TableFileLimitChanges {
+  table_file_max_bytes?: number | null;
+  table_file_max_per_cell?: number | null;
+  table_file_allowed_extensions?: string[] | null;
+}
+
 export interface WelcomeDmChanges {
   welcome_dm_enabled?: boolean;
   welcome_dm_text?: string | null;
@@ -179,6 +186,12 @@ export interface Organization {
    * and those brought in with `@`. Absent on older servers, which allow one.
    */
   max_agents_per_chat?: number;
+  /** Cap on one table record file, in bytes; null/absent is no organization cap. */
+  table_file_max_bytes?: number | null;
+  /** Cap on files in one table cell; null/absent is no organization cap. */
+  table_file_max_per_cell?: number | null;
+  /** Record-file extensions this organization accepts; null/absent is the platform list. */
+  table_file_allowed_extensions?: string[] | null;
   /**
    * What reads the documents attached to the organization's chats: the built-in
    * reader, a document parser connection, or nothing (an agent gets the file

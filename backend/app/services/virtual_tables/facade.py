@@ -2,6 +2,7 @@
 
 from app.services.virtual_tables.body import BodyOperations
 from app.services.virtual_tables.media import MediaOperations
+from app.services.virtual_tables.record_files import RecordFileOperations
 from app.services.virtual_tables.record_grants import RecordAccessOperations
 from app.services.virtual_tables.records import RecordOperations
 from app.services.virtual_tables.relations import RelationOperations
@@ -14,6 +15,7 @@ class VirtualTableService(
     RecordOperations,
     BodyOperations,
     MediaOperations,
+    RecordFileOperations,
     RecordAccessOperations,
     RelationOperations,
 ):
