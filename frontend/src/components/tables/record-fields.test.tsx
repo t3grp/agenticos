@@ -282,4 +282,28 @@ describe("useRecordEditing", () => {
     await waitFor(() => expect(result.current.refused).toEqual({ "r1:c1": "Too long" }));
     expect(useTableViewStore.getState().conflicts).toEqual({});
   });
+
+  it("a later accepted value clears the refusal shown under the field", async () => {
+    mutation.commit.mockRejectedValueOnce(new Error("invalid"));
+    mutation.cellProblem.mockReturnValue("Too long");
+    const onRecordUpdated = vi.fn();
+    const { result } = renderHook(() =>
+      useRecordEditing({
+        tableId: "t1",
+        record,
+        open: true,
+        onRecordUpdated,
+        onGone: vi.fn(),
+      }),
+    );
+    act(() => result.current.commitField(record, "c1", "Mine"));
+    await waitFor(() => expect(result.current.refused).toEqual({ "r1:c1": "Too long" }));
+
+    const updated = { ...record, values: { c1: "Short" }, revision: 2 };
+    mutation.commit.mockResolvedValue(updated);
+    act(() => result.current.commitField(record, "c1", "Short"));
+
+    await waitFor(() => expect(result.current.refused).toEqual({}));
+    expect(onRecordUpdated).toHaveBeenCalledWith(updated);
+  });
 });

@@ -143,6 +143,9 @@ describe("useSharedNetworkTargets", () => {
     await waitFor(() => expect(result.current.targets).toEqual([target]));
 
     const probing = result.current.probe(target.id);
+    // The request must be in flight before the scope moves, or the refusal
+    // is the pre-flight check and the landing result is never judged.
+    await waitFor(() => expect(probeNetworkTarget).toHaveBeenCalledWith(target.id));
     act(() => useOrgStore.setState({ activeOrgId: "org-2" }));
     land({ reachable: true, status: 200, truncated: false });
 
@@ -190,6 +193,39 @@ describe("useConnectionNetworkTargets", () => {
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: qk.networkTargets.shared("user-1", "org-1"),
     });
+  });
+
+  it("refuses a create that lands after the organization changed", async () => {
+    let land!: (value: NetworkTarget) => void;
+    vi.mocked(listConnectionNetworkTargets).mockResolvedValue({ items: [target], total: 1 });
+    vi.mocked(createNetworkTarget).mockReturnValue(
+      new Promise((resolve) => {
+        land = resolve;
+      }),
+    );
+    const client = makeClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined);
+    const { result } = renderHook(() => useConnectionNetworkTargets("conn-1", true), {
+      wrapper: wrapper(client),
+    });
+    await waitFor(() => expect(result.current.targets).toEqual([target]));
+
+    const creating = result.current.create({
+      peer_id: "peer-1",
+      hostname: "nas",
+      dns_name: null,
+      service_type: "https",
+      port: 443,
+      path_prefix: null,
+      allowed_actions: ["probe"],
+      label: "NAS API",
+    });
+    await waitFor(() => expect(createNetworkTarget).toHaveBeenCalled());
+    act(() => useOrgStore.setState({ activeOrgId: "org-2" }));
+    land(target);
+
+    await expect(creating).rejects.toMatchObject({ name: "AbortError" });
+    expect(invalidate).not.toHaveBeenCalled();
   });
 
   it("refuses writes and skips invalidation once the scope is gone", async () => {

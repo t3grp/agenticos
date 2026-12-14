@@ -62,6 +62,16 @@ describe("NetworkTargetPicker", () => {
     expect(onChange).toHaveBeenCalledWith("nt-4");
   });
 
+  it("does not call a still-shared selection orphaned", async () => {
+    render(<NetworkTargetPicker value="nt-1" onChange={vi.fn()} />);
+
+    expect(await screen.findByRole("combobox", { name: "Network target" })).toHaveTextContent(
+      "Internal API",
+    );
+    expect(screen.queryByText(/no longer shared with you/)).toBeNull();
+    expect(screen.queryByText(/No HTTP, HTTPS or MCP target is shared/)).toBeNull();
+  });
+
   it("says when nothing is shared, and when the named target no longer is", async () => {
     list.mockResolvedValue({ items: [], total: 0 });
     render(
