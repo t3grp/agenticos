@@ -1825,6 +1825,22 @@ export const TOUR_STEPS: readonly TourStep[] = [
     optional: true,
     feature: "networks",
   },
+  {
+    id: "network-shared",
+    page: ROUTES.CONNECTOR_DEVICES,
+    target: "network-tab-shared",
+    permission: Perm.networksUse,
+    optional: true,
+    feature: "networks",
+  },
+  {
+    id: "network-admin",
+    page: ROUTES.CONNECTOR_DEVICES,
+    target: "network-tab-admin",
+    permission: Perm.networksManage,
+    optional: true,
+    feature: "networks",
+  },
 
   // The chat platforms the organization is reachable on — beside MCP because it
   // is the same kind of thing, a connection the organization owns. The add button

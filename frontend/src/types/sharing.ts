@@ -38,6 +38,8 @@ export type SharingResourceType =
   | "artifact"
   | "dataset"
   | "mcp_connection"
+  | "network_connection"
+  | "network_target"
   | "project";
 
 interface GrantBase {

@@ -41,6 +41,8 @@ const SHARING_ROOT = {
   dataset: "/datasets",
   // An organization's MCP server, narrowed to the groups that use it (#2072).
   mcp_connection: "/mcp-connections",
+  network_connection: "/network-connections",
+  network_target: "/network-targets",
   project: "/projects",
 } as const satisfies Record<SharingResourceType, string>;
 
@@ -64,6 +66,8 @@ const RESOURCE_KEYS = {
   artifact: qk.artifacts.all,
   dataset: qk.datasets.all,
   mcp_connection: qk.mcpConnections.org,
+  network_connection: qk.networkConnections.all,
+  network_target: qk.networkTargets.all,
   project: qk.projects.all,
 } as const satisfies Record<SharingResourceType, () => readonly string[]>;
 

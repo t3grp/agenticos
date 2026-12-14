@@ -437,9 +437,6 @@ function NetworkConnectionsForScope() {
           {t("deploymentUnavailable")}
         </p>
       )}
-      <p role="note" className="bg-muted text-muted-foreground rounded-lg p-4 text-sm">
-        {t("serviceAdaptersUnavailable")}
-      </p>
       <ListCard
         fill
         namedByPage

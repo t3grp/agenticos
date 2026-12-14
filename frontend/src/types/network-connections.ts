@@ -27,6 +27,8 @@ export interface NetworkConnection {
   created_at: string;
   updated_at: string;
   can_manage: boolean;
+  /** Peer snapshot the list read carries; absent on older payloads. */
+  peers?: NetworkPeer[];
 }
 
 export interface NetworkConnectionList {
@@ -62,6 +64,18 @@ export interface NetworkConnectionScopeKey {
 }
 
 export type NetworkServiceType = "http" | "https" | "mcp" | "ssh" | "sftp" | "smb" | "tcp";
+export type NetworkTargetAction = "probe" | "open" | "request" | "read" | "write" | "exec";
+
+/** Closed action vocabulary per service, mirroring the backend schema (#485). */
+export const NETWORK_TARGET_ACTIONS: Record<NetworkServiceType, readonly NetworkTargetAction[]> = {
+  http: ["probe", "open", "request", "read", "write"],
+  https: ["probe", "open", "request", "read", "write"],
+  mcp: ["probe", "open", "request", "read", "write"],
+  ssh: ["probe", "open", "exec"],
+  sftp: ["probe", "open", "read", "write"],
+  smb: ["probe", "open", "read", "write"],
+  tcp: ["probe", "open"],
+};
 
 /** One shared service on a device of an organization connection (#485). */
 export interface NetworkTarget {
@@ -76,7 +90,7 @@ export interface NetworkTarget {
   service_type: NetworkServiceType;
   port: number;
   path_prefix: string | null;
-  allowed_actions: string[];
+  allowed_actions: NetworkTargetAction[];
   label: string;
   can_use: boolean;
   can_manage: boolean;
@@ -87,4 +101,21 @@ export interface NetworkTarget {
 export interface NetworkTargetList {
   items: NetworkTarget[];
   total: number;
+}
+
+export interface NetworkTargetCreateInput {
+  peer_id: string;
+  hostname: string;
+  dns_name: string | null;
+  service_type: NetworkServiceType;
+  port: number;
+  path_prefix: string | null;
+  allowed_actions: NetworkTargetAction[];
+  label: string;
+}
+
+export interface NetworkTargetProbe {
+  reachable: boolean;
+  status: number | null;
+  truncated: boolean;
 }

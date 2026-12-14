@@ -43,6 +43,16 @@ export function levelOptions(
   { mayGrantEditData, held }: { mayGrantEditData: boolean; held?: GrantLevel },
 ): LevelOption[] {
   const retired = RETIRED[resourceType];
+  // Network rows resolve `use` and `edit` only (#485): `read` would name a
+  // level admission never consults, so it is not offered - except to a row
+  // that already holds it, which must stay readable and movable down.
+  if (resourceType === "network_connection" || resourceType === "network_target") {
+    const network: LevelOption[] = [
+      { value: "use", words: "levelUse" },
+      { value: "edit", words: "levelEdit" },
+    ];
+    return held === "read" ? [{ value: "read", words: "levelRead" }, ...network] : network;
+  }
   const base: LevelOption[] =
     resourceType === "agent"
       ? [

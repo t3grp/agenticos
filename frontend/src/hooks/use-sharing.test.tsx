@@ -67,6 +67,25 @@ describe("useSharing", () => {
     });
   });
 
+  it.each([
+    ["network_target", "t1", "/network-targets/t1/sharing"],
+    ["network_connection", "c1", "/network-connections/c1/sharing"],
+  ] as const)("addresses %s sharing at its own endpoints (#485)", async (type, id, base) => {
+    vi.mocked(apiClient.put).mockResolvedValue({});
+    vi.mocked(apiClient.delete).mockResolvedValue(undefined);
+    const { result } = renderHook(() => useSharing(type, id), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(apiClient.get).toHaveBeenCalledWith(base);
+
+    await result.current.share.mutateAsync({ subject_group_id: "g-ops", level: "use" });
+    expect(apiClient.put).toHaveBeenCalledWith(`${base}/grants`, {
+      subject_group_id: "g-ops",
+      level: "use",
+    });
+    await result.current.revoke.mutateAsync({ kind: "group", id: "g-ops" });
+    expect(apiClient.delete).toHaveBeenCalledWith(`${base}/group-grants/g-ops`);
+  });
+
   it("exposes a failed sharing read and retries the same resource", async () => {
     const refusal = new ApiError(403, "Access denied");
     vi.mocked(apiClient.get).mockRejectedValueOnce(refusal).mockResolvedValue(SHARING);
