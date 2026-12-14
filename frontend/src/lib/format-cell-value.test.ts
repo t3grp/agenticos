@@ -215,6 +215,17 @@ describe("recordCellText", () => {
       ),
     ).toBe("");
   });
+
+  it("names a file cell by its files, and an unloaded one as empty", () => {
+    const withFiles = {
+      ...record,
+      files: { c1: [{ filename: "a.pdf" }, { filename: "b.png" }] },
+    } as unknown as RecordRead;
+    expect(recordCellText(column({ id: "c1", type: "file" }), withFiles, boolLabel)).toBe(
+      "a.pdf, b.png",
+    );
+    expect(recordCellText(column({ id: "c1", type: "file" }), record, boolLabel)).toBe("");
+  });
 });
 
 describe("view date and time formats", () => {

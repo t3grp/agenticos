@@ -137,6 +137,7 @@ in [Capabilities](capabilities.md).
 | Odoo Invoicing | `odoo_accounting` |
 | Odoo Inventory | `odoo_inventory` |
 | Odoo Projects | `odoo_projects` |
+| Business Central | `business_central` |
 | Slack | `slack` |
 | Teams | `teams` |
 | Excel | `excel` |

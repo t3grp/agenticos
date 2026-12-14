@@ -184,6 +184,52 @@ export interface ToolEntry {
  * there.
  */
 export const TOOL_CATALOG: Record<string, ToolEntry> = {
+  business_central_create_draft: {
+    kind: "write",
+    render: "generic",
+    verbs: { now: "writing", done: "wrote" },
+  },
+
+  business_central_find_draft: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_accounts: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_currencies: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_dimension_values: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_dimensions: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_tax_groups: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_list_vendors: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
+  business_central_read_draft: {
+    kind: "read",
+    render: "generic",
+    verbs: { now: "reading", done: "read" },
+  },
   odoo_sales_confirm_orders: {
     kind: "write",
     render: "generic",

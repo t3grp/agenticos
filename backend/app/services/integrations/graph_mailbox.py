@@ -1,16 +1,16 @@
 """Read-only Microsoft Graph mailbox polling for workflows (#469).
 
 This is the pull surface a document-intake workflow needs: an organization
-application account (Entra app, vault-held secret, ``Mail.Read`` application
+application account (Entra app, vault-held secret, `Mail.Read` application
 permission, one target mailbox) polled on the workflow's own cadence. It is
 deliberately not the delegated Outlook product: no operation here can mark
 mail read, move, delete, reply or send, because the operation set is an
-allowlist of three reads and every request this module sends is a ``GET``
+allowlist of three reads and every request this module sends is a `GET`
 against a code-owned Graph path for the account's own mailbox.
 
 Cursor contract: :func:`poll` returns messages and the cursor that resumes
 after them together, and returns nothing on failure. The caller persists
-``next_cursor`` only after it has durably registered the messages, so a
+`next_cursor` only after it has durably registered the messages, so a
 failed run redelivers instead of skipping mail; overlapping re-polls are
 safe because every message and attachment carries a stable dedupe key.
 """
@@ -192,7 +192,7 @@ class PollPage(BaseModel):
     baseline: bool
     """True when this poll only established the starting position and returned no mail."""
     has_more: bool
-    """True when a further poll with ``next_cursor`` has more of this batch to return."""
+    """True when a further poll with `next_cursor` has more of this batch to return."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,10 +206,10 @@ class FetchedAttachment:
 class _Cursor(BaseModel):
     """The resumable position, bound to one mailbox and folder.
 
-    ``link`` is Graph's own next/delta link, revalidated against the mailbox
+    `link` is Graph's own next/delta link, revalidated against the mailbox
     and folder before every use, so a cursor copied from another account or
     edited to point elsewhere is refused before a bearer token is sent.
-    ``pending`` holds summaries already read past the delta link but not yet
+    `pending` holds summaries already read past the delta link but not yet
     handed to a caller, so a bounded batch never skips the rest of a page.
     """
 
@@ -465,7 +465,7 @@ async def poll(
 ) -> PollPage:
     """One bounded delta poll. On any failure this raises and no cursor moves.
 
-    With no cursor and no ``activation_from`` the first poll only baselines:
+    With no cursor and no `activation_from` the first poll only baselines:
     connecting a mailbox returns none of the mail already in it. With an
     activation time, a missing cursor replays from that moment, which is also
     what resetting a cursor means; dedupe keys make the replay safe.

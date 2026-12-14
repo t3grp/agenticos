@@ -830,6 +830,34 @@ describe("useAgents mutations", () => {
     expect(toast.error).toHaveBeenCalledWith("gone");
   });
 
+  it("pauses an agent with its reason, and resumes it", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(apiClient.post).mockResolvedValue({ id: "a1" });
+    const { result } = renderHook(() => useAgents(), { wrapper });
+
+    await result.current.pause.mutateAsync({ id: "a1", reason: "maintenance" });
+    expect(apiClient.post).toHaveBeenCalledWith("/agents/a1/pause", { reason: "maintenance" });
+
+    await result.current.pause.mutateAsync({ id: "a1" });
+    expect(apiClient.post).toHaveBeenCalledWith("/agents/a1/pause", { reason: null });
+
+    await result.current.resume.mutateAsync("a1");
+    expect(apiClient.post).toHaveBeenCalledWith("/agents/a1/resume", {});
+    expect(toast.success).toHaveBeenCalledWith("Agent resumed.");
+  });
+
+  it("reports a failed pause and a failed resume", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(apiClient.post).mockRejectedValue(new Error("busy"));
+    const { result } = renderHook(() => useAgents(), { wrapper });
+
+    await expect(result.current.pause.mutateAsync({ id: "a1" })).rejects.toThrow();
+    await expect(result.current.resume.mutateAsync("a1")).rejects.toThrow();
+
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    expect(toast.error).toHaveBeenCalledWith("busy");
+  });
+
   it("deletes an agent and refreshes the usage left by its routines", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ items: [], total: 0 });
     vi.mocked(apiClient.delete).mockResolvedValue(undefined);

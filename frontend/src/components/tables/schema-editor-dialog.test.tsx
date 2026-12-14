@@ -139,6 +139,94 @@ describe("SchemaEditorDialog", () => {
     expect(screen.getByDisplayValue("Status")).toBeInTheDocument();
   });
 
+  it("edits a file column's caps, clearing one back to no cap", async () => {
+    const onSave = vi.fn();
+    const fileColumn = {
+      ...table().columns[0]!,
+      label: "Attachments",
+      type: "file" as const,
+      file_limit: 3,
+      file_max_bytes: 5 * 1024 * 1024,
+      file_retention_days: 90,
+      file_allowed_extensions: ["pdf"],
+    };
+    render(
+      <SchemaEditorDialog
+        open
+        onOpenChange={vi.fn()}
+        table={table({ columns: [fileColumn] })}
+        onSave={onSave}
+        isSaving={false}
+        error={null}
+      />,
+    );
+
+    expect(screen.getByLabelText("Max files")).toHaveValue(3);
+    expect(screen.getByLabelText("Max size (MB)")).toHaveValue(5);
+    expect(screen.getByLabelText("Keep for (days)")).toHaveValue(90);
+    expect(screen.getByLabelText("File types")).toHaveValue("pdf");
+
+    fireEvent.change(screen.getByLabelText("Max files"), { target: { value: "4" } });
+    fireEvent.change(screen.getByLabelText("Max size (MB)"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Keep for (days)"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("File types"), { target: { value: ".PDF, pdf PNG" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSave).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          type: "file",
+          file_limit: 4,
+          file_max_bytes: null,
+          file_retention_days: null,
+          file_allowed_extensions: ["pdf", "png"],
+        }),
+      ],
+      expect.objectContaining({ clear_unconvertible: [] }),
+    );
+  });
+
+  it("an emptied file column saves no caps and no type restriction", async () => {
+    const onSave = vi.fn();
+    const fileColumn = {
+      ...table().columns[0]!,
+      label: "Attachments",
+      type: "file" as const,
+      file_limit: 3,
+      file_max_bytes: 5 * 1024 * 1024,
+      file_retention_days: 90,
+      file_allowed_extensions: ["pdf"],
+    };
+    render(
+      <SchemaEditorDialog
+        open
+        onOpenChange={vi.fn()}
+        table={table({ columns: [fileColumn] })}
+        onSave={onSave}
+        isSaving={false}
+        error={null}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Max files"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Max size (MB)"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Keep for (days)"), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("File types"), { target: { value: "" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSave).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          file_limit: null,
+          file_max_bytes: 2 * 1024 * 1024,
+          file_retention_days: 30,
+          file_allowed_extensions: null,
+        }),
+      ],
+      expect.objectContaining({ clear_unconvertible: [] }),
+    );
+  });
+
   it("offers a saved column only the types its values convert to, and says what saving does", async () => {
     const onSave = vi.fn();
     const user = userEvent.setup();

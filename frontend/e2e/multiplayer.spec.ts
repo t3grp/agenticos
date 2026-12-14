@@ -116,7 +116,15 @@ async function fillMessage(page: Page, box: Locator, content: string, agent?: st
     return;
   }
   await mentionAgent(page, box, agent);
-  await box.pressSequentially(content);
+  // Fill, do not type: pressSequentially at zero delay dropped single
+  // characters at scattered positions from a long CALL-TOOL directive in
+  // the thread composer under CI load (run 49352687722), so the stub model
+  // could not decode it and the run completed instead of parking. The
+  // mention pick above is still driven by the keyboard; what this spec
+  // proves is submission, not typing speed. Assert the whole value landed
+  // so a future drop fails here, naming the box, not downstream.
+  await box.fill(`@${agent} ${content}`);
+  await expect(box).toHaveValue(`@${agent} ${content}`);
 }
 
 async function postMessage(page: Page, roomId: string, content: string, agent?: string) {

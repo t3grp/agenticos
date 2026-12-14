@@ -53,7 +53,7 @@ class BusinessCentralSettings(BaseModel):
     Defaults preserve the connector's original behaviour. Bounds are platform
     ceilings (memory and abuse limits); within them every value is an
     organization parameter, never an environment flag or a redeploy.
-    ``reference_fields`` narrows the code-owned field allowlist per operation;
+    `reference_fields` narrows the code-owned field allowlist per operation;
     it can never widen it.
     """
 

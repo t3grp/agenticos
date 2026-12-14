@@ -13,7 +13,9 @@ after this revision (0427, 0428) and are carried in the union below, in the
 models' order: this revision runs after both in upgrade order, so without
 them a fresh upgrade to head would end with a CHECK narrower than the
 models' (the same staleness `0350_room_mention_requests` guards against
-for its own cycle).
+for its own cycle). The `table_cells_review` and `memory_deadline_change`
+types (0436, 0441) are carried for the same reason: neither revision is
+an ancestor of this merge, so this rewrite can also run after both.
 
 A deployment whose rows already hold a fork value still fails earlier, at
 0414_merge_native_channels, because Postgres validates a new CHECK against
@@ -51,7 +53,8 @@ _EVENT_TYPES = (
     "'eval_suite_reevaluated', 'eval_run_finished', 'case_generation_finished', "
     "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned', "
     "'channel_binding_requested', 'channel_binding_decided', "
-    "'content_reported', 'workflow_input_requested'"
+    "'content_reported', 'workflow_input_requested', 'table_cells_review', "
+    "'memory_deadline_change'"
 )
 
 # Upstream's 0414 list: the union above without the fork's event types.

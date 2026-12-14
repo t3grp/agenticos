@@ -6,11 +6,11 @@ Safety shape, by construction:
   operation, and this module builds every URL from the credential's pinned
   tenant/environment/company. Run input cannot name a host, tenant or company.
 - Draft creation is idempotent on a deterministic external key carried in
-  ``vendorInvoiceNumber`` (the standard API has no external-document field;
+  `vendorInvoiceNumber` (the standard API has no external-document field;
   the key is therefore capped at that field's 35 characters). A retry first
   finds the existing draft and reconciles lines, dimensions and attachment
   against it, appending only what is missing. A mismatch, a duplicate, or a
-  draft that is no longer ``Draft`` routes to an exception state instead of
+  draft that is no longer `Draft` routes to an exception state instead of
   a silent retry.
 - The resumable state is returned to the caller on every outcome so a
   workflow can persist it in its tables; server-side reconciliation by

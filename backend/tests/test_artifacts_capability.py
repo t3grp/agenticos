@@ -583,7 +583,7 @@ class TestThePageContract:
         voices = [page_contract(react_builder_enabled=True), tool.description or "", guide.content]
         for voice in voices:
             assert "React" in voice
-            assert "custom CSS" in voice.lower() or "Custom CSS" in voice
+            assert "custom css" in voice.lower()
             assert "brand" in voice.lower()
         assert "Custom CSS, palettes" not in (tool.description or "")
         assert "React is the default path" in guide.content

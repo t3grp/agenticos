@@ -406,6 +406,22 @@ describe("useOrganizations", () => {
     await waitFor(() => expect(result.current.orgs[0]?.max_agents_per_chat).toBe(3));
   });
 
+  it("saves the table file caps and updates the organization cache", async () => {
+    const result = await hook();
+    const changes = {
+      table_file_max_bytes: 5 * 1024 * 1024,
+      table_file_max_per_cell: 3,
+      table_file_allowed_extensions: ["pdf"],
+    };
+    vi.mocked(apiClient.patch).mockResolvedValue(org(changes));
+
+    const updated = await result.current.setTableFileLimits("org-1", changes);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", changes);
+    expect(updated.table_file_max_per_cell).toBe(3);
+    await waitFor(() => expect(result.current.orgs[0]?.table_file_max_bytes).toBe(5 * 1024 * 1024));
+  });
+
   it("persists an explicit footer opt-out and updates the organization cache", async () => {
     const result = await hook();
     vi.mocked(apiClient.patch).mockResolvedValue(org({ public_agenticos_attribution: false }));

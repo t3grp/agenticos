@@ -3075,7 +3075,7 @@ class McpConnectionService:
         """Seal one pinned Business Central company as an organization account.
 
         Organization-only by design (one organization per company): there is
-        no personal variant, and ``write`` (unposted-draft creation) is an
+        no personal variant, and `write` (unposted-draft creation) is an
         explicit opt-in that defaults off at the API schema.
         """
         refuse_binding_while_impersonating("Connecting an account")

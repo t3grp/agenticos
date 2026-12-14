@@ -1,8 +1,8 @@
 """App marketplace package format: logical keys only, requirements declared.
 
 A package definition never carries source UUIDs, records, secrets or
-connections. Cross-resource references are logical keys (``table/invoices``)
-or placeholders (``{{table:table/invoices}}``) the installer rewires to the
+connections. Cross-resource references are logical keys (`table/invoices`)
+or placeholders (`{{table:table/invoices}}`) the installer rewires to the
 cloned resources in the installer's organization.
 """
 

@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import {
   AUTH_STATE,
   DRAFT_AGENT_NAME,
+  FAKE_KEY_LABEL,
   SEEDED_MODEL_ID,
   SEEDED_MODEL_LABEL,
   expectNoRenderedSecret,
@@ -120,6 +121,29 @@ test.describe("Models", () => {
     });
     await pickProvider(page, "Anthropic");
     await pickProvider(page, "OpenAI");
+    // The model id is the missing requirement in this test. Supply the seeded
+    // provider key first: with multiple keys, the form correctly asks which one
+    // pays for the model instead of silently choosing an account (the fork's
+    // rule, kept in the 1.122.0 merge over upstream's first-key default), and
+    // until one is chosen the picker cannot save a model as it is picked.
+    // The control id is scoped to this form's generated field id; address it
+    // by its label so this contract survives harmless field-id changes.
+    const key = page.getByRole("combobox", { name: "Key", exact: true });
+    const automaticKey = page.getByText(FAKE_KEY_LABEL, { exact: true });
+    // The key lives under the collapsed "Connection settings" disclosure.
+    const access = page.getByRole("button", { name: /^Connection settings/ });
+    if (!(await key.isVisible()) && (await access.count()) > 0) await access.first().click();
+    await expect(key.or(automaticKey).first()).toBeVisible();
+    if (await key.isVisible()) {
+      await key.click();
+      await page.getByRole("option", { name: new RegExp(FAKE_KEY_LABEL) }).click();
+      // The chosen key reads back from the control itself, whatever its name becomes
+      // once it holds a value.
+      await expect(page.locator('[id$="-add-model-key"]:visible')).toContainText(FAKE_KEY_LABEL);
+    } else {
+      // A sole matching key is selected automatically and named in the form.
+      await expect(automaticKey).toBeVisible();
+    }
     // Nothing is saved: a profile with a provider and no model id is one that
     // fails at the moment a run needs it rather than here. The Builder's picker
     // saves a model as it is picked, so there is no Add model to press either.

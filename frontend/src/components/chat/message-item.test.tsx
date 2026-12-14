@@ -122,6 +122,22 @@ vi.mock("./turn-shortcuts", () => ({
 vi.mock("@/components/datasets/use-dataset-target", () => ({ useCanAddToDataset: () => true }));
 const reactionsApi = vi.hoisted(() => ({ addReaction: vi.fn(), removeReaction: vi.fn() }));
 vi.mock("@/lib/message-reactions-api", () => reactionsApi);
+// The room reactions hook is covered in its own suite; here it echoes what
+// MessageItem hands it, so the mapping into the room's shape is what's tested.
+vi.mock("@/hooks/use-room-message-reactions", () => ({
+  useRoomMessageReactions: (
+    _conversationId: string,
+    _messageId: string,
+    initialReactions: unknown[],
+  ) => ({
+    reactions: initialReactions,
+    add: vi.fn(),
+    remove: vi.fn(),
+    retry: vi.fn(),
+    isPending: false,
+    hasError: false,
+  }),
+}));
 // What a turn left - memory notes, cards - is tested on its own; here only that
 // it sits above the time and actions, named by the agent that answered.
 vi.mock("./turn-extras", () => ({
@@ -196,6 +212,8 @@ function item(
     onTogglePin?: (messageId: string, pinned: boolean) => void;
     pinPending?: boolean;
     sideThreadActions?: ConversationSideThreadActions;
+    roomReactionsEnabled?: boolean;
+    canReactToRoomMessages?: boolean;
   } = {},
 ) {
   return render(<MessageItem message={message(overrides)} {...props} />);
@@ -1684,6 +1702,30 @@ describe("reactions", () => {
     const party = screen.getByRole("button", { name: "🎉 3: Anna Kowal, Marek Wolny, Kacper" });
     expect(party).toHaveTextContent("3");
     expect(party).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("hands a room message its reactions in the room's own shape", () => {
+    item(
+      {
+        conversationId: "c-1",
+        reactions: [
+          {
+            emoji: "👍",
+            count: 2,
+            mine: undefined as unknown as boolean,
+            reacted_by_me: true,
+            people: ["Anna Kowal"],
+          },
+          { emoji: "🎉", count: 3, mine: false, reacted_by_me: true, people: [] },
+        ],
+      },
+      { roomReactionsEnabled: true, canReactToRoomMessages: true },
+    );
+
+    // `mine` wins where the upstream shape carries it; `reacted_by_me` stands
+    // in where it does not.
+    expect(screen.getByRole("button", { name: "👍 2" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "🎉 3" })).toHaveAttribute("aria-pressed", "false");
   });
 
   const react = async (emoji: string) => {

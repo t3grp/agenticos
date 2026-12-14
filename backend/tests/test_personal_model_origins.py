@@ -315,6 +315,11 @@ def _delegation(owner: AuthContext) -> _Delegation:
         test_connections=_TestConnections(),
         isolation=None,
         personal_model_root=AgentSpec(name="Personal assistant", model_profile_id=uuid4()),
+        # The owner's private web conversation, continued by an approver: the
+        # root run's audience terms, as `_assemble` derives them for it.
+        with_the_person=True,
+        read_alone=True,
+        quotes_others=False,
     )
 
 

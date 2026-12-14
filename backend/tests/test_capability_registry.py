@@ -615,6 +615,7 @@ class TestReadOnlyDeclarations:
     WRITES = frozenset(
         {
             ("babysit_pr", "babysit_pr_stop"),
+            ("business_central", "business_central_create_draft"),
             ("network_targets", "network_request"),
             ("gmail", "gmail_create_draft"),
             ("gmail", "gmail_send_message"),

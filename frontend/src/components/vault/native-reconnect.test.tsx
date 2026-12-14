@@ -78,6 +78,8 @@ beforeEach(() => {
     connectToken: { mutate: token, isPending: false },
     connectImap: { mutate: imap, isPending: false },
     connectOdoo: { mutate: odoo, isPending: false },
+    connectBusinessCentral: { mutate: vi.fn(), isPending: false },
+    updateBusinessCentral: { mutate: vi.fn(), isPending: false },
   });
 });
 
@@ -281,4 +283,19 @@ it("repairs the selected Odoo database account", async () => {
     },
     expect.any(Object),
   );
+});
+
+it("repairs a Business Central account on its own dialog, keeping its label", () => {
+  render(
+    <ConnectedAccountSetup
+      target={{
+        owner: "organization",
+        provider: "business_central",
+        account: { ...account, provider: "business_central" },
+      }}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.getByLabelText("Account label")).toHaveValue("Work");
+  expect(screen.getByLabelText("Tenant ID")).toHaveValue("");
 });

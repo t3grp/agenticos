@@ -230,9 +230,15 @@ for (const device of [
           panel.getByRole("switch", { name: "Run completed - Email", exact: true }),
         ).toBeEnabled();
         await panel.getByRole("button", { name: "Next page", exact: true }).click();
-        await expect(
-          panel.getByRole("heading", { name: "Department budget at 80%", exact: true }),
-        ).toBeInViewport({ ratio: 1 });
+        // Paging scrolls back to the card's top, and the fork's catalog puts
+        // the room events ahead of this one on page two, so on a phone it
+        // starts below the fold: bring it into view before asserting on it.
+        const budgetHeading = panel.getByRole("heading", {
+          name: "Department budget at 80%",
+          exact: true,
+        });
+        await budgetHeading.scrollIntoViewIfNeeded();
+        await expect(budgetHeading).toBeInViewport({ ratio: 1 });
         await expect(
           panel.getByRole("switch", { name: "Run completed - Email", exact: true }),
         ).toHaveCount(0);

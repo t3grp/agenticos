@@ -132,6 +132,15 @@ describe("useChatProject", () => {
     expect(await screen.findByTestId("chat-project-name")).toHaveTextContent("Launch");
   });
 
+  it("leaves the pending project from the chip, starting outside it", async () => {
+    useConversationStore.getState().setPendingProjectId("p-1");
+    chip(null);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Start outside Launch" }));
+
+    expect(useConversationStore.getState().pendingProjectId).toBeNull();
+  });
+
   it("opens the picker for an existing chat's project", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ id: "c-1", project_id: "p-2" });
     const onPickerOpenChange = vi.fn();

@@ -17907,6 +17907,14 @@
       "example2": "Prepare a change and request approval",
       "needs": "An Odoo 19+ account connected in Vault, installed business modules and matching Odoo access rights.",
       "never": "Never reads another person’s account; writes require approval."
+    },
+    "business_central": {
+      "name": "Business Central",
+      "does": "Read Business Central vendors, accounts, dimensions, tax groups and currencies, and create unposted purchase-invoice drafts through the organization account pinned to one company.",
+      "example1": "List the vendors in the pinned company",
+      "example2": "Draft a purchase invoice for approval",
+      "needs": "A Business Central organization account connected in Vault and pinned to one company; drafting must be enabled on the connection to create drafts.",
+      "never": "Never posts, approves or deletes a draft; creating one always requires approval."
     }
   },
   "capabilityCategories": {
@@ -19277,6 +19285,32 @@
       "connection_ids": {
         "title": "Organization accounts",
         "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+      }
+    },
+    "business_central": {
+      "account": {
+        "title": "Account owner",
+        "description": "Use each person's own account or an organization account."
+      },
+      "account_name": {
+        "title": "Account name",
+        "description": "The connected account's name or label. Leave empty to make the current person's accounts available and ask which one to use when needed."
+      },
+      "connection_id": {
+        "title": "Organization account",
+        "description": "The organization account to use when account owner is organization."
+      },
+      "connection_ids": {
+        "title": "Organization accounts",
+        "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+      },
+      "channels": {
+        "title": "Conversations",
+        "description": "Conversation IDs to read in Slack or Teams change feeds. Teams channels use channel/team-id/channel-id. Leave empty for Teams app-only reads of all chats for the configured subject."
+      },
+      "disabled_tools": {
+        "title": "Disabled tools",
+        "description": "Stable tool IDs this capability must not offer."
       }
     }
   },
@@ -25010,6 +25044,62 @@
       "memory_observe": {
         "name": "Record memory observation",
         "description": "Record a verified delivery in organization memory, with its date and evidence."
+      },
+      "integration_business_central_create_draft": {
+        "name": "Business Central: create draft",
+        "description": "Create or resume exactly one unposted purchase-invoice draft. Body: external_key (deterministic, max 35 chars), vendor_id, invoice_date, optional posting_date/due_date/currency_code, lines, dimensions, attachment (file_name, content_base64), dry_run, and the state returned by a previous attempt. Human approval must precede this step; drafting must be enabled on the connection. Dry-run renders the calls and mutates nothing. The draft is read back and compared before success; it is never posted, approved or deleted."
+      },
+      "integration_business_central_find_draft": {
+        "name": "Business Central: find draft",
+        "description": "Find purchase-invoice drafts by body (vendor_id, external_key). The external key is the deterministic source-document key stored as vendorInvoiceNumber."
+      },
+      "integration_business_central_list_accounts": {
+        "name": "Business Central: list accounts",
+        "description": "List G/L accounts with body (fields, top); fields are allowlisted."
+      },
+      "integration_business_central_list_currencies": {
+        "name": "Business Central: list currencies",
+        "description": "List currencies with body (fields, top); fields are allowlisted."
+      },
+      "integration_business_central_list_dimension_values": {
+        "name": "Business Central: list dimension values",
+        "description": "List dimension values with body (fields, top); fields are allowlisted."
+      },
+      "integration_business_central_list_dimensions": {
+        "name": "Business Central: list dimensions",
+        "description": "List dimensions with body (fields, top); fields are allowlisted."
+      },
+      "integration_business_central_list_tax_groups": {
+        "name": "Business Central: list tax groups",
+        "description": "List tax groups with body (fields, top); fields are allowlisted."
+      },
+      "integration_business_central_list_vendors": {
+        "name": "Business Central: list vendors",
+        "description": "List vendors with body (fields, top); fields are allowlisted. Read-only: vendors are never created or modified."
+      },
+      "integration_business_central_read_draft": {
+        "name": "Business Central: read draft",
+        "description": "Read one purchase-invoice draft with lines, dimensions and attachments by body (draft_id)."
+      },
+      "file_malware_scan": {
+        "name": "Scan a file for malware",
+        "description": "Scan one of the run's files with this organization's ClamAV service. Only a clean verdict continues; infected or unscannable files route to quarantine."
+      },
+      "network_request": {
+        "name": "Network target request",
+        "description": "Call a shared HTTP, HTTPS or MCP service on the organization's private network, pinned to the target an administrator shared."
+      },
+      "graph_mailbox_fetch_attachment": {
+        "name": "Fetch a Microsoft mailbox attachment",
+        "description": "Fetch one file attachment's exact bytes into the run for scanning or parsing. Oversized attachments fail; nothing is truncated."
+      },
+      "graph_mailbox_poll": {
+        "name": "Poll a Microsoft mailbox",
+        "description": "Read new messages from an organization Microsoft application mailbox since a delta cursor. Read-only; persist next_cursor only after registering the messages."
+      },
+      "graph_mailbox_read_message": {
+        "name": "Read a Microsoft mailbox message",
+        "description": "Read one message's metadata, text body and attachment list from an organization Microsoft application mailbox. Read-only."
       }
     },
     "port": {
@@ -25030,7 +25120,9 @@
       "scored": "Scored",
       "true": "True",
       "unsure": "Unsure",
-      "yes": "Yes"
+      "yes": "Yes",
+      "quarantine": "Quarantine",
+      "clean": "Clean"
     },
     "field": {
       "agent_run": {
@@ -26683,6 +26775,22 @@
           "columns__items__link_limit": {
             "title": "Link Limit",
             "description": "Maximum linked records. Omit to preserve an existing field's limit."
+          },
+          "columns__items__file_limit": {
+            "title": "File Limit",
+            "description": "A file column: maximum files one cell holds; 1 is a single file. Omit to preserve an existing column's limit; null clears it to the default."
+          },
+          "columns__items__file_max_bytes": {
+            "title": "File Max Bytes",
+            "description": "A file column: largest file it accepts, in bytes. Omit to preserve an existing column's cap; null clears it."
+          },
+          "columns__items__file_retention_days": {
+            "title": "File Retention Days",
+            "description": "A file column: days an uploaded file is kept. Omit to preserve an existing column's retention; null clears it. It applies to uploads made after the change."
+          },
+          "columns__items__file_allowed_extensions": {
+            "title": "File Allowed Extensions",
+            "description": "A file column: the extensions it accepts, narrowing the platform list. Omit to preserve an existing column's list; null clears it."
           }
         }
       },
@@ -32974,6 +33082,543 @@
           "subject": {
             "title": "Property",
             "description": "Use deadline for Gmail."
+          }
+        }
+      },
+      "integration_business_central_create_draft": {
+        "config": {
+          "account": {
+            "title": "Account owner",
+            "description": "Use each person's own account or an organization account."
+          },
+          "account_name": {
+            "title": "Account name",
+            "description": "The connected account's name or label. Leave empty to make the current person's accounts available and ask which one to use when needed."
+          },
+          "connection_id": {
+            "title": "Organization account",
+            "description": "The organization account to use when account owner is organization."
+          },
+          "connection_ids": {
+            "title": "Organization accounts",
+            "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+          },
+          "channels": {
+            "title": "Conversations",
+            "description": "Conversation IDs to read in Slack or Teams change feeds. Teams channels use channel/team-id/channel-id. Leave empty for Teams app-only reads of all chats for the configured subject."
+          },
+          "disabled_tools": {
+            "title": "Disabled tools",
+            "description": "Stable tool IDs this capability must not offer."
+          }
+        },
+        "input": {
+          "account_name": {
+            "title": "Account name"
+          },
+          "parameters": {
+            "title": "Identifiers"
+          },
+          "query": {
+            "title": "Query"
+          },
+          "body": {
+            "title": "Request body"
+          }
+        }
+      },
+      "integration_business_central_find_draft": {
+        "config": {
+          "account": {
+            "title": "Account owner",
+            "description": "Use each person's own account or an organization account."
+          },
+          "account_name": {
+            "title": "Account name",
+            "description": "The connected account's name or label. Leave empty to make the current person's accounts available and ask which one to use when needed."
+          },
+          "connection_id": {
+            "title": "Organization account",
+            "description": "The organization account to use when account owner is organization."
+          },
+          "connection_ids": {
+            "title": "Organization accounts",
+            "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+          },
+          "channels": {
+            "title": "Conversations",
+            "description": "Conversation IDs to read in Slack or Teams change feeds. Teams channels use channel/team-id/channel-id. Leave empty for Teams app-only reads of all chats for the configured subject."
+          },
+          "disabled_tools": {
+            "title": "Disabled tools",
+            "description": "Stable tool IDs this capability must not offer."
+          }
+        },
+        "input": {
+          "account_name": {
+            "title": "Account name"
+          },
+          "parameters": {
+            "title": "Identifiers"
+          },
+          "query": {
+            "title": "Query"
+          },
+          "body": {
+            "title": "Request body"
+          }
+        }
+      },
+      "integration_business_central_list_accounts": {
+        "config": {
+          "account": {
+            "title": "Account owner",
+            "description": "Use each person's own account or an organization account."
+          },
+          "account_name": {
+            "title": "Account name",
+            "description": "The connected account's name or label. Leave empty to make the current person's accounts available and ask which one to use when needed."
+          },
+          "connection_id": {
+            "title": "Organization account",
+            "description": "The organization account to use when account owner is organization."
+          },
+          "connection_ids": {
+            "title": "Organization accounts",
+            "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+          },
+          "channels": {
+            "title": "Conversations",
+            "description": "Conversation IDs to read in Slack or Teams change feeds. Teams channels use channel/team-id/channel-id. Leave empty for Teams app-only reads of all chats for the configured subject."
+          },
+          "disabled_tools": {
+            "title": "Disabled tools",
+            "description": "Stable tool IDs this capability must not offer."
+          }
+        },
+        "input": {
+          "account_name": {
+            "title": "Account name"
+          },
+          "parameters": {
+            "title": "Identifiers"
+          },
+          "query": {
+            "title": "Query"
+          },
+          "body": {
+            "title": "Request body"
+          }
+        }
+      },
+      "integration_business_central_list_currencies": {
+        "config": {
+          "account": {
+            "title": "Account owner",
+            "description": "Use each person's own account or an organization account."
+          },
+          "account_name": {
+            "title": "Account name",
+            "description": "The connected account's name or label. Leave empty to make the current person's accounts available and ask which one to use when needed."
+          },
+          "connection_id": {
+            "title": "Organization account",
+            "description": "The organization account to use when account owner is organization."
+          },
+          "connection_ids": {
+            "title": "Organization accounts",
+            "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+          },
+          "channels": {
+            "title": "Conversations",
+            "description": "Conversation IDs to read in Slack or Teams change feeds. Teams channels use channel/team-id/channel-id. Leave empty for Teams app-only reads of all chats for the configured subject."
+          },
+          "disabled_tools": {
+            "title": "Disabled tools",
+            "description": "Stable tool IDs this capability must not offer."
+          }
+        },
+        "input": {
+          "account_name": {
+            "title": "Account name"
+          },
+          "parameters": {
+            "title": "Identifiers"
+          },
+          "query": {
+            "title": "Query"
+          },
+          "body": {
+            "title": "Request body"
+          }
+        }
+      },
+      "integration_business_central_list_dimension_values": {
+        "config": {
+          "account": {
+            "title": "Account owner",
+            "description": "Use each person's own account or an organization account."
+          },
+          "account_name": {
+            "title": "Account name",
+            "description": "The connected account's name or label. Leave empty to make the current person's accounts available and ask which one to use when needed."
+          },
+          "connection_id": {
+            "title": "Organization account",
+            "description": "The organization account to use when account owner is organization."
+          },
+          "connection_ids": {
+            "title": "Organization accounts",
+            "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+          },
+          "channels": {
+            "title": "Conversations",
+            "description": "Conversation IDs to read in Slack or Teams change feeds. Teams channels use channel/team-id/channel-id. Leave empty for Teams app-only reads of all chats for the configured subject."
+          },
+          "disabled_tools": {
+            "title": "Disabled tools",
+            "description": "Stable tool IDs this capability must not offer."
+          }
+        },
+        "input": {
+          "account_name": {
+            "title": "Account name"
+          },
+          "parameters": {
+            "title": "Identifiers"
+          },
+          "query": {
+            "title": "Query"
+          },
+          "body": {
+            "title": "Request body"
+          }
+        }
+      },
+      "integration_business_central_list_dimensions": {
+        "config": {
+          "account": {
+            "title": "Account owner",
+            "description": "Use each person's own account or an organization account."
+          },
+          "account_name": {
+            "title": "Account name",
+            "description": "The connected account's name or label. Leave empty to make the current person's accounts available and ask which one to use when needed."
+          },
+          "connection_id": {
+            "title": "Organization account",
+            "description": "The organization account to use when account owner is organization."
+          },
+          "connection_ids": {
+            "title": "Organization accounts",
+            "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+          },
+          "channels": {
+            "title": "Conversations",
+            "description": "Conversation IDs to read in Slack or Teams change feeds. Teams channels use channel/team-id/channel-id. Leave empty for Teams app-only reads of all chats for the configured subject."
+          },
+          "disabled_tools": {
+            "title": "Disabled tools",
+            "description": "Stable tool IDs this capability must not offer."
+          }
+        },
+        "input": {
+          "account_name": {
+            "title": "Account name"
+          },
+          "parameters": {
+            "title": "Identifiers"
+          },
+          "query": {
+            "title": "Query"
+          },
+          "body": {
+            "title": "Request body"
+          }
+        }
+      },
+      "integration_business_central_list_tax_groups": {
+        "config": {
+          "account": {
+            "title": "Account owner",
+            "description": "Use each person's own account or an organization account."
+          },
+          "account_name": {
+            "title": "Account name",
+            "description": "The connected account's name or label. Leave empty to make the current person's accounts available and ask which one to use when needed."
+          },
+          "connection_id": {
+            "title": "Organization account",
+            "description": "The organization account to use when account owner is organization."
+          },
+          "connection_ids": {
+            "title": "Organization accounts",
+            "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+          },
+          "channels": {
+            "title": "Conversations",
+            "description": "Conversation IDs to read in Slack or Teams change feeds. Teams channels use channel/team-id/channel-id. Leave empty for Teams app-only reads of all chats for the configured subject."
+          },
+          "disabled_tools": {
+            "title": "Disabled tools",
+            "description": "Stable tool IDs this capability must not offer."
+          }
+        },
+        "input": {
+          "account_name": {
+            "title": "Account name"
+          },
+          "parameters": {
+            "title": "Identifiers"
+          },
+          "query": {
+            "title": "Query"
+          },
+          "body": {
+            "title": "Request body"
+          }
+        }
+      },
+      "integration_business_central_list_vendors": {
+        "config": {
+          "account": {
+            "title": "Account owner",
+            "description": "Use each person's own account or an organization account."
+          },
+          "account_name": {
+            "title": "Account name",
+            "description": "The connected account's name or label. Leave empty to make the current person's accounts available and ask which one to use when needed."
+          },
+          "connection_id": {
+            "title": "Organization account",
+            "description": "The organization account to use when account owner is organization."
+          },
+          "connection_ids": {
+            "title": "Organization accounts",
+            "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+          },
+          "channels": {
+            "title": "Conversations",
+            "description": "Conversation IDs to read in Slack or Teams change feeds. Teams channels use channel/team-id/channel-id. Leave empty for Teams app-only reads of all chats for the configured subject."
+          },
+          "disabled_tools": {
+            "title": "Disabled tools",
+            "description": "Stable tool IDs this capability must not offer."
+          }
+        },
+        "input": {
+          "account_name": {
+            "title": "Account name"
+          },
+          "parameters": {
+            "title": "Identifiers"
+          },
+          "query": {
+            "title": "Query"
+          },
+          "body": {
+            "title": "Request body"
+          }
+        }
+      },
+      "integration_business_central_read_draft": {
+        "config": {
+          "account": {
+            "title": "Account owner",
+            "description": "Use each person's own account or an organization account."
+          },
+          "account_name": {
+            "title": "Account name",
+            "description": "The connected account's name or label. Leave empty to make the current person's accounts available and ask which one to use when needed."
+          },
+          "connection_id": {
+            "title": "Organization account",
+            "description": "The organization account to use when account owner is organization."
+          },
+          "connection_ids": {
+            "title": "Organization accounts",
+            "description": "The organization accounts this capability may use. With several accounts, the agent asks which one to use when the request is ambiguous."
+          },
+          "channels": {
+            "title": "Conversations",
+            "description": "Conversation IDs to read in Slack or Teams change feeds. Teams channels use channel/team-id/channel-id. Leave empty for Teams app-only reads of all chats for the configured subject."
+          },
+          "disabled_tools": {
+            "title": "Disabled tools",
+            "description": "Stable tool IDs this capability must not offer."
+          }
+        },
+        "input": {
+          "account_name": {
+            "title": "Account name"
+          },
+          "parameters": {
+            "title": "Identifiers"
+          },
+          "query": {
+            "title": "Query"
+          },
+          "body": {
+            "title": "Request body"
+          }
+        }
+      },
+      "file_malware_scan": {
+        "config": {
+          "max_bytes": {
+            "title": "Max Bytes",
+            "description": "Files larger than this are quarantined unscanned. The organization's limit applies too; the smaller wins."
+          },
+          "timeout_seconds": {
+            "title": "Timeout Seconds",
+            "description": "Total budget for the signature check and the scan; expiry quarantines. The organization's limit applies too; the smaller wins."
+          },
+          "max_signature_age_hours": {
+            "title": "Max Signature Age Hours",
+            "description": "Signatures older than this quarantine instead of scanning. The organization's limit applies too; the smaller wins."
+          },
+          "allowed_content_types": {
+            "title": "Allowed Content Types",
+            "description": "Sniffed media types allowed to be scanned, e.g. application/pdf. Empty allows any type the organization allows; anything else is quarantined unscanned."
+          }
+        },
+        "input": {
+          "file__kind": {
+            "title": "Kind"
+          },
+          "file__file_id": {
+            "title": "File Id"
+          },
+          "file__content_type": {
+            "title": "Content Type"
+          },
+          "file__byte_size": {
+            "title": "Byte Size"
+          }
+        }
+      },
+      "network_request": {
+        "config": {
+          "target_id": {
+            "title": "Target Id",
+            "description": "The shared network target this step calls, pinned when published."
+          },
+          "max_response_bytes": {
+            "title": "Max Response Bytes",
+            "description": "The most response body this step takes; more is truncated."
+          }
+        },
+        "input": {
+          "method": {
+            "title": "Method"
+          },
+          "path": {
+            "title": "Path",
+            "description": "A path inside the target's pinned prefix, query included."
+          },
+          "headers": {
+            "title": "Headers"
+          },
+          "body": {
+            "title": "Body"
+          }
+        }
+      },
+      "graph_mailbox_fetch_attachment": {
+        "config": {
+          "connection_id": {
+            "title": "Mailbox account",
+            "description": "An organization Microsoft application account with Mail.Read and a target mailbox. The credential stays in the vault."
+          },
+          "folder": {
+            "title": "Folder",
+            "description": "A well-known folder name (inbox) or a path of display names (Inbox/Invoices)."
+          },
+          "activation_from": {
+            "title": "Read mail from",
+            "description": "Only mail received at or after this moment is read. Leave empty to baseline at the first poll and read only mail that arrives after it."
+          },
+          "sender_contains": {
+            "title": "Sender contains",
+            "description": "Only mail whose sender name or address contains this text."
+          },
+          "subject_contains": {
+            "title": "Subject contains",
+            "description": "Only mail whose subject contains this text."
+          }
+        },
+        "input": {
+          "message_id": {
+            "title": "Message ID"
+          },
+          "attachment_id": {
+            "title": "Attachment ID"
+          },
+          "max_bytes": {
+            "title": "Largest attachment (bytes)",
+            "description": "Refuse an attachment larger than this; never truncate it."
+          }
+        }
+      },
+      "graph_mailbox_poll": {
+        "config": {
+          "connection_id": {
+            "title": "Mailbox account",
+            "description": "An organization Microsoft application account with Mail.Read and a target mailbox. The credential stays in the vault."
+          },
+          "folder": {
+            "title": "Folder",
+            "description": "A well-known folder name (inbox) or a path of display names (Inbox/Invoices)."
+          },
+          "activation_from": {
+            "title": "Read mail from",
+            "description": "Only mail received at or after this moment is read. Leave empty to baseline at the first poll and read only mail that arrives after it."
+          },
+          "sender_contains": {
+            "title": "Sender contains",
+            "description": "Only mail whose sender name or address contains this text."
+          },
+          "subject_contains": {
+            "title": "Subject contains",
+            "description": "Only mail whose subject contains this text."
+          }
+        },
+        "input": {
+          "cursor": {
+            "title": "Cursor",
+            "description": "The next_cursor a previous poll returned, persisted after its messages were registered. Empty baselines, or replays from the activation time."
+          },
+          "max_messages": {
+            "title": "Most messages"
+          }
+        }
+      },
+      "graph_mailbox_read_message": {
+        "config": {
+          "connection_id": {
+            "title": "Mailbox account",
+            "description": "An organization Microsoft application account with Mail.Read and a target mailbox. The credential stays in the vault."
+          },
+          "folder": {
+            "title": "Folder",
+            "description": "A well-known folder name (inbox) or a path of display names (Inbox/Invoices)."
+          },
+          "activation_from": {
+            "title": "Read mail from",
+            "description": "Only mail received at or after this moment is read. Leave empty to baseline at the first poll and read only mail that arrives after it."
+          },
+          "sender_contains": {
+            "title": "Sender contains",
+            "description": "Only mail whose sender name or address contains this text."
+          },
+          "subject_contains": {
+            "title": "Subject contains",
+            "description": "Only mail whose subject contains this text."
+          }
+        },
+        "input": {
+          "message_id": {
+            "title": "Message ID"
           }
         }
       }

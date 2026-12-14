@@ -12,6 +12,7 @@ export const DRAWN_HUE: Readonly<Record<string, number>> = {
   odoo_accounting: 280,
   odoo_inventory: 280,
   odoo_projects: 280,
+  business_central: 210,
 
   gmail: 220,
   google_calendar: 220,
@@ -588,6 +589,17 @@ const NETWORK_TARGETS =
   '<circle class="ac" cx="118" cy="58" r="6"/>' +
   "</svg>";
 
+/** Business Central: a purchase-invoice draft on the ledger, unposted. */
+const BUSINESS_CENTRAL =
+  '<svg viewBox="0 0 240 135" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' +
+  '<polygon class="ishb" points="120,46.5 195.7,90.2 120,133.8 44.3,90.2"/>' +
+  '<polygon class="ict" points="120,35 195,78 120,121 45,78"/>' +
+  '<path class="igrid" d="M76 70L118 94L165 67M118 94V55"/>' +
+  '<g class="breathe"><rect class="int" x="88" y="20" width="52" height="62" rx="4"/>' +
+  '<path class="igrid2" d="M98 34H130M98 44H130M98 54H118M98 68H124"/></g>' +
+  '<g class="bob"><circle class="ac" cx="152" cy="78" r="7"/></g>' +
+  "</svg>";
+
 export const DRAWN_ART: Readonly<Record<string, string>> = {
   external_acp: EXTERNAL_ACP,
   channel_actions: CHANNEL_ACTIONS,
@@ -616,4 +628,5 @@ export const DRAWN_ART: Readonly<Record<string, string>> = {
   burst: BURST,
   proof_scenario: PROOF_SCENARIO,
   secret_request: SECRET_REQUEST,
+  business_central: BUSINESS_CENTRAL,
 };

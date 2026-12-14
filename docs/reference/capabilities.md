@@ -231,6 +231,7 @@ and records:
 | `ask_user` | `ask_user_question` |
 | `background_tasks` | `start_background_task`, `list_background_tasks`, `stop_background_task` |
 | `babysit_pr` | `babysit_pr_stop` |
+| `business_central` | `business_central_create_draft` |
 | `network_targets` | `network_request` |
 | `browser_use` | `browse_web`, `browser_open`, `browser_new_tab`, `browser_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_read`, `browser_click`, `browser_type`, `browser_select`, `browser_scroll`, `browser_back`, `browser_procedures`, `browser_credential_options`, `browser_fill_credential` |
 | `burst` | `run_burst` |
@@ -289,6 +290,7 @@ these, recorded with the reason `external`:
 | id | Tools that only read and are still held |
 |---|---|
 | `artifacts` | `preview_artifact` |
+| `business_central` | `business_central_find_draft`, `business_central_list_accounts`, `business_central_list_currencies`, `business_central_list_dimension_values`, `business_central_list_dimensions`, `business_central_list_tax_groups`, `business_central_list_vendors`, `business_central_read_draft` |
 | `channel_actions` | `list_chat_connections`, `find_chat_channels`, `read_chat_messages` |
 | `channel_tools` | `get_channel_info`, `list_channel_members`, `search_channels`, `read_channel_history`, `send_channel_file` |
 | `excel` | `excel_list_sheets` |

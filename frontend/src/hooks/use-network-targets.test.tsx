@@ -128,6 +128,26 @@ describe("useSharedNetworkTargets", () => {
     await expect(result.current.probe(target.id)).rejects.toMatchObject({ name: "AbortError" });
     expect(probeNetworkTarget).not.toHaveBeenCalled();
   });
+
+  it("refuses a result that lands after the organization changed", async () => {
+    let land!: (value: { reachable: boolean; status: number; truncated: boolean }) => void;
+    vi.mocked(listSharedNetworkTargets).mockResolvedValue({ items: [target], total: 1 });
+    vi.mocked(probeNetworkTarget).mockReturnValue(
+      new Promise((resolve) => {
+        land = resolve;
+      }),
+    );
+    const { result } = renderHook(() => useSharedNetworkTargets(true), {
+      wrapper: wrapper(makeClient()),
+    });
+    await waitFor(() => expect(result.current.targets).toEqual([target]));
+
+    const probing = result.current.probe(target.id);
+    act(() => useOrgStore.setState({ activeOrgId: "org-2" }));
+    land({ reachable: true, status: 200, truncated: false });
+
+    await expect(probing).rejects.toMatchObject({ name: "AbortError" });
+  });
 });
 
 describe("useConnectionNetworkTargets", () => {

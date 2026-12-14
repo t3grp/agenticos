@@ -3,7 +3,7 @@
 Repository-authored curated packages remain the seed catalog. A published
 listing row for the same package id supersedes the seed at its version;
 versions are immutable, so publishing an existing package id + version is
-refused. Only ``listed`` rows are browsable or installable.
+refused. Only `listed` rows are browsable or installable.
 """
 
 from sqlalchemy import select

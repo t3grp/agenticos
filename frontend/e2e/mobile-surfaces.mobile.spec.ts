@@ -306,7 +306,9 @@ for (const platform of ["ios", "android"] as const) {
       await page.goto("/inbox");
       // t3 titles this queue "Needs you"; upstream calls it "Approval requests".
       const queue = page.getByRole("region", { name: "Needs you" });
-      const details = queue.getByRole("button", { name: "Details", exact: true });
+      // The request sentence itself unfolds the arguments now; the card draws
+      // no separate Details button (upstream declutter, kept in the merge).
+      const details = queue.locator("button[aria-expanded]:visible");
       await expect(details).toHaveAttribute("aria-expanded", "false");
       // A channel message keeps its text under Details now, so there is no
       // pre-expansion summary to clamp: the message is asserted after opening.

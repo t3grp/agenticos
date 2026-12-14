@@ -117,6 +117,10 @@ describe("links and worked-out columns", () => {
     expect(readCell(col("link"), "Atlas")).toEqual({ problem: "link" });
   });
 
+  it("refuses a file cell, whose bytes a CSV cannot carry", () => {
+    expect(readCell(col("file"), "invoice.pdf")).toEqual({ problem: "file" });
+  });
+
   it("refuses a value for a column worked out from a link", () => {
     expect(readCell(col("lookup"), "x")).toEqual({ problem: "computed" });
     expect(readCell(col("rollup"), "3")).toEqual({ problem: "computed" });

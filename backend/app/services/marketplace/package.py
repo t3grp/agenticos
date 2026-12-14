@@ -1,8 +1,8 @@
 """Curated package catalog, integrity, disclosure scan and ZIP export.
 
 Phase 1 is T3-curated: packages are authored in the repository under
-``app/core/catalog/marketplace/<slug>/package.yaml`` (app bodies may live in
-sibling files referenced as ``body_file``). The same manifest shape is what
+`app/core/catalog/marketplace/<slug>/package.yaml` (app bodies may live in
+sibling files referenced as `body_file`). The same manifest shape is what
 export writes and install reads, so open publishing later only changes how a
 listing is admitted, not the format.
 """

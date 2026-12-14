@@ -1061,7 +1061,8 @@ def test_the_openapi_document_lists_403_on_the_gated_routes_and_only_on_them():
     # The collection's role gate, and refusals about something the caller can already
     # see, so answered outright rather than as a 404: changes to a task board itself, a
     # view's visibility, which only its owner changes, resuming a table trigger
-    # without the right to run its workflow, somebody else's comment, and a draft or a
+    # without the right to run its workflow, a trigger's admissions log, which
+    # counts rows the caller may not see, somebody else's comment, and a draft or a
     # comment's question for an agent the caller may read but not run.
     assert with_403 == {
         (prefix, "get"),
@@ -1074,6 +1075,7 @@ def test_the_openapi_document_lists_403_on_the_gated_routes_and_only_on_them():
         (f"{prefix}/{{table_id}}/schema", "put"),
         (f"{prefix}/{{table_id}}/schema/preview", "post"),
         (f"{prefix}/{{table_id}}/triggers/{{trigger_id}}", "patch"),
+        (f"{prefix}/{{table_id}}/triggers/{{trigger_id}}/admissions", "get"),
         (f"{prefix}/{{table_id}}/views/{{view_id}}", "patch"),
         (f"{prefix}/{{table_id}}/views/{{view_id}}", "delete"),
         (f"{prefix}/{{table_id}}/records/{{record_id}}/comments/{{comment_id}}", "patch"),
@@ -1383,6 +1385,8 @@ def test_the_openapi_document_lists_429_on_every_write_and_402_only_where_someth
         (f"{prefix}/{{table_id}}/records/{{record_id}}", "patch"),
         (f"{prefix}/{{table_id}}/records/by-external-id/{{external_id}}", "put"),
         (f"{prefix}/{{table_id}}/records/{{record_id}}/revisions/{{revision}}/restore", "post"),
+        (f"{prefix}/{{table_id}}/records/{{record_id}}/body", "put"),
+        (f"{prefix}/{{table_id}}/records/{{record_id}}/files/{{column_id}}", "post"),
     }
 
     limited = writes | {(f"{prefix}/{{table_id}}/records/export", "post")}

@@ -18,6 +18,8 @@ import {
   countRecords,
   uploadTableImage,
   discardTableImage,
+  uploadRecordFile,
+  discardRecordFile,
   batchRefusal,
   createRecord,
   createRecords,
@@ -397,6 +399,20 @@ it("counts matching records and scopes image uploads and abandoned-image cleanup
   expect(apiClient.upload).toHaveBeenCalledWith("/tables/table/media", file);
   await discardTableImage("table", "image");
   expect(apiClient.delete).toHaveBeenCalledWith("/tables/table/media/image");
+});
+
+it("uploads a record file against its column and discards an unreferenced one", async () => {
+  const file = new File(["pdf"], "invoice.pdf", { type: "application/pdf" });
+  vi.mocked(apiClient.upload).mockResolvedValueOnce({ id: "f1", filename: "invoice.pdf" });
+
+  expect(await uploadRecordFile("t1", "r1", "c1", file)).toEqual({
+    id: "f1",
+    filename: "invoice.pdf",
+  });
+  expect(apiClient.upload).toHaveBeenCalledWith("/tables/t1/records/r1/files/c1", file);
+
+  await discardRecordFile("t1", "r1", "c1", "f1");
+  expect(apiClient.delete).toHaveBeenCalledWith("/tables/t1/records/r1/files/c1/f1");
 });
 
 it("loads table-specific authorized assignees", async () => {
