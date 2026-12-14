@@ -227,6 +227,105 @@ def rewrite_compose(compose: str, tag: str) -> tuple[str, list[str]]:
     return "\n".join(out) + "\n", old_images
 
 
+# Scheduled tasks exec into a compose service by name, and service names
+# differ per environment (staging: agenticos-api/agenticos-db, the
+# production compose: app/db). Hardcoding the staging name failed
+# production pre-backup with "No valid container was found" (Deploy
+# #16), so both names are discovered from the fetched compose.
+SERVICE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+NON_API_MARKERS = (
+    "migrate", "worker", "wa-", "whatsapp", "keeper", "subscription",
+    "sandbox", "rehearse", "backup", "browser", "visual",
+)
+
+
+def parse_compose_services(compose: str) -> dict[str, str]:
+    """Map compose service name -> its block text (no YAML dependency)."""
+    services: dict[str, str] = {}
+    in_services = False
+    service_indent: int | None = None
+    current: str | None = None
+    for line in compose.splitlines():
+        if re.match(r"^services:\s*(#.*)?$", line):
+            in_services = True
+            continue
+        if in_services and line and not line[0].isspace():
+            break  # next top-level key ends the services mapping
+        if not in_services or not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        match = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*):\s*(#.*)?$", line)
+        if match and (service_indent is None or indent <= service_indent):
+            service_indent = indent
+            current = match.group(1)
+            services[current] = ""
+            continue
+        if current is not None:
+            services[current] += line + "\n"
+    return services
+
+
+def _service_image(block: str) -> str:
+    match = re.search(r"^\s*image:\s*[\"']?([^\"\s]+)", block, re.MULTILINE)
+    return match.group(1) if match else ""
+
+
+def discover_api_container(compose: str) -> str:
+    """API service name: backend image, not a sidecar, serving HTTP."""
+    scored: list[tuple[int, str]] = []
+    for name, block in parse_compose_services(compose).items():
+        image = _service_image(block)
+        if "agenticos-backend" not in image and not image.endswith("-backend") \
+                and "-backend:" not in image and "-backend}" not in image:
+            continue
+        if "whatsapp-bridge" in image:
+            continue
+        lowered = name.lower()
+        command = " ".join(
+            line.split(":", 1)[1] for line in block.splitlines()
+            if re.match(r"^\s*(command|entrypoint):", line)
+        ).lower()
+        if any(marker in lowered or marker in command for marker in NON_API_MARKERS):
+            continue
+        score = 0
+        if lowered in ("agenticos-api", "api", "app", "backend"):
+            score += 40
+        elif "api" in lowered:
+            score += 30
+        if "uvicorn" in block or "gunicorn" in block:
+            score += 50
+        if "/api/v1/health" in block:
+            score += 30
+        if "loadbalancer.server.port=8000" in block or ":8000" in block:
+            score += 10
+        scored.append((score, name))
+    if not scored:
+        raise fail("no API service (backend image) found in compose; refusing to deploy")
+    scored.sort(reverse=True)
+    if len(scored) > 1 and scored[0][0] == scored[1][0]:
+        raise fail(
+            "ambiguous API service in compose "
+            f"({[name for _, name in scored]}); refusing to guess"
+        )
+    name = scored[0][1]
+    if not SERVICE_NAME_RE.match(name):
+        raise fail(f"discovered API service name {name!r} is not shell-safe")
+    return name
+
+
+def discover_db_host(compose: str) -> str:
+    """Database service name, for the POSTGRES_HOST fallback in pg_dump."""
+    for name, block in parse_compose_services(compose).items():
+        image = _service_image(block)
+        if "pgvector" in image or re.search(r"(^|/)postgres[:@]", image):
+            if SERVICE_NAME_RE.match(name):
+                return name
+    for fallback in ("agenticos-db", "db", "postgres"):
+        if fallback in parse_compose_services(compose):
+            return fallback
+    return "agenticos-db"
+
+
 def azure_blob_download(account: str, container: str, blob: str, dest: str) -> None:
     subprocess.run(
         [
@@ -244,7 +343,10 @@ def azure_blob_download(account: str, container: str, blob: str, dest: str) -> N
     )
 
 
-def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, str]:
+def backup_database(
+    coolify: Coolify, env_name: str, stamp: str,
+    api_container: str, db_host: str,
+) -> tuple[str, str]:
     account = os.environ.get("AZURE_STORAGE_ACCOUNT", "")
     container = os.environ.get("AZURE_STORAGE_CONTAINER", "")
     sas_url = os.environ.get("AZURE_BACKUP_SAS_URL", "")
@@ -268,17 +370,17 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
     # Upload the setup script in chunks (255-char task limit), same
     # pattern as the SAS URL below, then run it.
     encoded = base64.b64encode(PG_DUMP_SETUP.encode()).decode()
-    coolify.run_task(f"{prefix}-pg0", "agenticos-api", "rm -f /tmp/pgsetup.b64", timeout=300)
+    coolify.run_task(f"{prefix}-pg0", api_container, "rm -f /tmp/pgsetup.b64", timeout=300)
     for index in range(0, len(encoded), 180):
         coolify.run_task(
             f"{prefix}-pg{index // 180 + 1}",
-            "agenticos-api",
+            api_container,
             f"printf %s '{encoded[index:index + 180]}' >> /tmp/pgsetup.b64",
             timeout=300,
         )
     coolify.run_task(
         f"{prefix}-preflight",
-        "agenticos-api",
+        api_container,
         "base64 -d /tmp/pgsetup.b64 > /tmp/pgsetup.sh && "
         "sh /tmp/pgsetup.sh && rm -f /tmp/pgsetup.b64 /tmp/pgsetup.sh",
         timeout=600,
@@ -286,9 +388,9 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
     log("dumping database")
     output = coolify.run_task(
         f"{prefix}-dump",
-        "agenticos-api",
+        api_container,
         'PGPASSWORD="$POSTGRES_PASSWORD" "$(command -v pg_dump || echo /tmp/pg/pg_dump)" -Fc '
-        '-h "${POSTGRES_HOST:-agenticos-db}" -p "${POSTGRES_PORT:-5432}" '
+        f'-h "${{POSTGRES_HOST:-{db_host}}}" -p "${{POSTGRES_PORT:-5432}}" '
         '-U "$POSTGRES_USER" -d "$POSTGRES_DB" '
         "-f /tmp/d && sha256sum /tmp/d",
         timeout=1800,
@@ -301,19 +403,19 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
         )
     expected_sha = match.group(0)
     log("uploading backup to Azure Blob")
-    coolify.run_task(f"{prefix}-url0", "agenticos-api", "umask 077; rm -f /tmp/u; touch /tmp/u", timeout=300)
+    coolify.run_task(f"{prefix}-url0", api_container, "umask 077; rm -f /tmp/u; touch /tmp/u", timeout=300)
     for index in range(0, len(sas_url), 180):
         part = sas_url[index : index + 180].replace("'", "'\\''")
         coolify.run_task(
             f"{prefix}-url{index // 180 + 1}",
-            "agenticos-api",
+            api_container,
             f"printf %s '{part}' >> /tmp/u",
             timeout=300,
         )
     try:
         coolify.run_task(
             f"{prefix}-upload",
-            "agenticos-api",
+            api_container,
             "python3 -c \"import os,urllib.request as q;"
             "f=open('/tmp/d','rb');"
             "r=q.Request(open('/tmp/u').read(),data=f,method='PUT',"
@@ -324,7 +426,7 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
         )
     finally:
         try:
-            coolify.run_task(f"{prefix}-cleanup", "agenticos-api", "rm -rf /tmp/d /tmp/u /tmp/pg", timeout=300)
+            coolify.run_task(f"{prefix}-cleanup", api_container, "rm -rf /tmp/d /tmp/u /tmp/pg", timeout=300)
         except SystemExit:
             log("WARNING: backup temp cleanup failed; remove /tmp/d, /tmp/u and /tmp/pg manually")
     log("downloading backup back to verify SHA-256")
@@ -425,9 +527,10 @@ def verify(coolify: Coolify, env_name: str, tag: str, stamp: str) -> list[str]:
         # one-minute cron interval, piling up overlapping executions.
         # Expected head comes from the migration files in this checkout.
         expected = expected_alembic_head()
+        api_container = discover_api_container(compose)
         output = coolify.run_task(
             f"deploy-{env_name}-{stamp}-alembic",
-            "agenticos-api",
+            api_container,
             "timeout 120 python -c \"from sqlalchemy import create_engine,text;"
             "from app.core.config import settings;"
             "e=create_engine(settings.DATABASE_URL_SYNC);"
@@ -526,7 +629,12 @@ def main() -> int:
             "healthy", 600, "health endpoint after restart",
         ):
             raise fail("service still unhealthy after restart; refusing to deploy")
-    backup_blob, backup_sha = backup_database(coolify, args.env, stamp)
+    api_container = discover_api_container(original_compose)
+    db_host = discover_db_host(original_compose)
+    log(f"API container: {api_container} (db host fallback: {db_host})")
+    backup_blob, backup_sha = backup_database(
+        coolify, args.env, stamp, api_container, db_host
+    )
     log("switching images and restarting")
     switch(coolify, new_compose)
     problems = verify(coolify, args.env, args.tag, stamp)
