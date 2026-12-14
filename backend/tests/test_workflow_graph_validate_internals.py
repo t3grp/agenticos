@@ -6,9 +6,9 @@ to reach them would be more contrived than informative.
 """
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Annotated, Any
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -840,8 +840,25 @@ def test_a_read_that_is_safe_to_repeat_may_retry():
         (tuple[int, ...], list[Any], True),
         (list[str], tuple[str, ...], True),
         (tuple[str, ...], list[int], False),
+        # A `files` input field carries `Annotated[FileRef, Field(strict=False)]`
+        # elements; the metadata is not part of what the binding carries.
+        (list[Annotated[str, "strict=False"]], tuple[str, ...], True),
+        (Annotated[list[str], "min_length=1"], tuple[str, ...], True),
+        # A UUID crosses a binding as its JSON string spelling, both ways.
+        (str, UUID, True),
+        (UUID, str, True),
+        (str, int, False),
     ],
-    ids=["tuple-into-open-list", "list-into-tuple", "wrong-element"],
+    ids=[
+        "tuple-into-open-list",
+        "list-into-tuple",
+        "wrong-element",
+        "annotated-element",
+        "annotated-list",
+        "text-into-uuid",
+        "uuid-into-text",
+        "text-into-int",
+    ],
 )
 def test_a_list_and_a_tuple_bind_to_each_other_by_what_they_hold(source, target, fits):
     assert _types_compatible(source, target) is fits

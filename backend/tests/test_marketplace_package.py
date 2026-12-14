@@ -65,9 +65,7 @@ def test_curated_workflows_rewire_to_valid_graphs() -> None:
     workflows = [r for r in manifest.resources if isinstance(r, WorkflowContent)]
     assert workflows
     for resource in workflows:
-        graph = service._graph(
-            resource, ids, {}, {"extraction_model": uuid4()}, []
-        )
+        graph = service._graph(resource, ids, {}, {"extraction_model": uuid4()}, [])
         WorkflowGraph.model_validate(graph)
 
 
@@ -99,3 +97,128 @@ def test_plan_fingerprint_binds_manifest_hash() -> None:
     assert plan.manifest_sha256 == manifest_sha256(manifest)
     assert plan.created == ["Table Invoices (1 columns)"]
     assert "tables:create" in plan.permissions
+
+
+def test_curated_package_installs_end_to_end(monkeypatch) -> None:
+    # Regression: graph-schema validation alone passed while install failed
+    # twice in production - first a template part keeping its package-local
+    # `node` key, then `bindings.0` type incompatibility (an Annotated file
+    # list into `attachments`, a text record id into a `UUID` field). Run the
+    # whole install path with downstream services mocked, but real graph
+    # validation, agent spec and app binding/action construction.
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.core.permissions import AuthContext, OrgRoleName
+    from app.schemas.marketplace import InstallRequest, TableContent
+    from app.services.marketplace import install as install_module
+    from app.workflows.graph import validate as validate_module
+    from app.workflows.graph.validate import validate_graph
+
+    async def no_problems(*args: object, **kwargs: object) -> list:
+        return []
+
+    async def identity(db: object, ctx: object, graph: WorkflowGraph) -> WorkflowGraph:
+        return graph
+
+    # DB-backed checks (table/file/resource resolution) need live rows the
+    # mocked install does not create; every structural rule still runs.
+    monkeypatch.setattr(validate_module, "_table_binding_problems", no_problems)
+    monkeypatch.setattr(validate_module, "file_binding_problems", no_problems)
+    monkeypatch.setattr(validate_module, "_resource_problems", no_problems)
+    monkeypatch.setattr(validate_module, "resolve_workflow_tools", identity)
+
+    manifest = catalog_packages()[0]
+    tables = {r.name: r for r in manifest.resources if isinstance(r, TableContent)}
+    published: dict[str, object] = {}
+
+    class FakeTables:
+        def __init__(self, db: object) -> None: ...
+
+        async def create_table(self, ctx: object, request: object) -> SimpleNamespace:
+            resource = tables[request.name]  # type: ignore[attr-defined]
+            return SimpleNamespace(
+                id=uuid4(),
+                name=request.name,  # type: ignore[attr-defined]
+                columns=[SimpleNamespace(id=uuid4(), label=c.label) for c in resource.columns],
+            )
+
+        async def create_records(self, *args: object) -> SimpleNamespace:
+            return SimpleNamespace(failed=[])
+
+    class FakeSkills:
+        def __init__(self, db: object) -> None: ...
+
+        async def create(self, ctx: object, **kwargs: object) -> SimpleNamespace:
+            return SimpleNamespace(id=uuid4(), name=kwargs["name"])
+
+    class FakeWorkflows:
+        def __init__(self, db: object) -> None: ...
+
+        async def create(self, ctx: object, request: object) -> SimpleNamespace:
+            return SimpleNamespace(id=uuid4(), name=request.name, draft_revision=1)  # type: ignore[attr-defined]
+
+        async def update_draft(
+            self, ctx: AuthContext, workflow_id: object, request: object
+        ) -> SimpleNamespace:
+            graph = WorkflowGraph.model_validate(request.graph)  # type: ignore[attr-defined]
+            await validate_graph(AsyncMock(), ctx, graph)
+            return SimpleNamespace(id=workflow_id, name="workflow", draft_revision=2)
+
+        async def publish(self, *args: object) -> SimpleNamespace:
+            return SimpleNamespace(id=args[1], name="workflow", draft_revision=3)
+
+    class FakeAgents:
+        def __init__(self, db: object) -> None: ...
+
+        async def create(self, ctx: object, spec: object, **kwargs: object) -> SimpleNamespace:
+            published["agent_spec"] = spec
+            return SimpleNamespace(id=uuid4(), name=spec.name)  # type: ignore[attr-defined]
+
+        async def publish(self, ctx: object, agent_id: object) -> SimpleNamespace:
+            return SimpleNamespace(id=agent_id)
+
+    async def fake_publish_with(db: object, **kwargs: object) -> SimpleNamespace:
+        published.update(kwargs)
+        for binding in kwargs["bindings"].values():  # type: ignore[attr-defined]
+            labels = set(binding.fields.values())
+            assert any(labels <= {c.label for c in t.columns} for t in tables.values())
+        return SimpleNamespace(artifact_id=uuid4())
+
+    monkeypatch.setattr(install_module, "VirtualTableService", FakeTables)
+    monkeypatch.setattr(install_module, "SkillService", FakeSkills)
+    monkeypatch.setattr(install_module, "WorkflowRegistryService", FakeWorkflows)
+    monkeypatch.setattr(install_module, "AgentRegistryService", FakeAgents)
+    monkeypatch.setattr(install_module, "publish_with", fake_publish_with)
+    monkeypatch.setattr(install_module, "record_audit", AsyncMock())
+    monkeypatch.setattr(install_module, "listing_state", AsyncMock(return_value="listed"))
+    monkeypatch.setattr(install_module.receipts, "lock", AsyncMock())
+    monkeypatch.setattr(install_module.receipts, "get", AsyncMock(return_value=None))
+    monkeypatch.setattr(install_module.receipts, "create", AsyncMock())
+
+    async def run_install() -> object:
+        service = MarketplaceService(AsyncMock())
+        service.package_or_404 = AsyncMock(return_value=manifest)  # type: ignore[method-assign]
+        ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role=OrgRoleName.OWNER.value)
+        request = InstallRequest(
+            fingerprint=plan_install(manifest).fingerprint,
+            model_profile_ids={"extraction_model": uuid4()},
+            include_seed=True,
+        )
+        return await service.install(ctx, manifest.package.id, request)
+
+    receipt = asyncio.run(run_install())
+    assert [resource.kind for resource in receipt.resources] == [  # type: ignore[attr-defined]
+        "table",
+        "table",
+        "table",
+        "skill",
+        "workflow",
+        "workflow",
+        "agent",
+        "app",
+    ]
+    assert receipt.app_id is not None  # type: ignore[attr-defined]
+    assert len(published["actions"]) == 2  # type: ignore[arg-type]
+    assert set(published["bindings"]) == {"documents", "definitions", "records"}  # type: ignore[arg-type]
