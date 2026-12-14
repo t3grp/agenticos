@@ -240,25 +240,49 @@ NON_API_MARKERS = (
 
 
 def parse_compose_services(compose: str) -> dict[str, str]:
-    """Map compose service name -> its block text (no YAML dependency)."""
+    """Map compose service name -> its block text (no YAML dependency).
+
+    Tolerates the shapes Coolify round-trips: any indentation, quoted
+    or unquoted keys/values, inline comments, column-0 comments inside
+    the services mapping (hand-edited staging compose, Deploy #17),
+    and flow-style service values. Falls back to treating top-level
+    keys as services when there is no services: wrapper.
+    """
+    lines = compose.expandtabs(8).splitlines()
+    # Locate the services: key at any indent; remember its indent so
+    # only keys at the first child indent count as service names.
+    services_at = None
+    services_indent = 0
+    for i, line in enumerate(lines):
+        match = re.match(r"^(\s*)[\"']?services[\"']?\s*:\s*(#.*)?$", line)
+        if match:
+            services_at, services_indent = i, len(match.group(1))
+            break
+    body = lines[services_at + 1:] if services_at is not None else lines
+    base_indent = services_indent if services_at is not None else -1
+
     services: dict[str, str] = {}
-    in_services = False
     service_indent: int | None = None
     current: str | None = None
-    for line in compose.splitlines():
-        if re.match(r"^services:\s*(#.*)?$", line):
-            in_services = True
-            continue
-        if in_services and line and not line[0].isspace():
-            break  # next top-level key ends the services mapping
-        if not in_services or not line.strip() or line.lstrip().startswith("#"):
-            continue
+    key_re = re.compile(
+        r"^(\s*)[\"']?([A-Za-z0-9][A-Za-z0-9_.-]*)[\"']?\s*:(?:\s+(.*))?$"
+    )
+    for line in body:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue  # comments/blanks never end the mapping
         indent = len(line) - len(line.lstrip())
-        match = re.match(r"^\s*([A-Za-z0-9][A-Za-z0-9_.-]*):\s*(#.*)?$", line)
-        if match and (service_indent is None or indent <= service_indent):
-            service_indent = indent
-            current = match.group(1)
-            services[current] = ""
+        if service_indent is not None and indent <= base_indent:
+            break  # dedent to/below services: -> next top-level key
+        match = key_re.match(line)
+        if match and (service_indent is None or indent == service_indent):
+            if service_indent is None:
+                if indent <= base_indent:
+                    continue  # stray key above service level
+                service_indent = indent
+            current = match.group(2)
+            # Flow-style value (name: {image: ...}) is part of block.
+            services[current] = (match.group(3) or "") + "\n"
             continue
         if current is not None:
             services[current] += line + "\n"
@@ -266,8 +290,11 @@ def parse_compose_services(compose: str) -> dict[str, str]:
 
 
 def _service_image(block: str) -> str:
-    match = re.search(r"^\s*image:\s*[\"']?([^\"\s]+)", block, re.MULTILINE)
-    return match.group(1) if match else ""
+    match = re.search(
+        r"(?:^|[\s{,])image\s*:\s*[\"']?([^\"\'\s#,]+)",
+        block, re.MULTILINE,
+    )
+    return match.group(1).rstrip("}") if match else ""
 
 
 def discover_api_container(compose: str) -> str:
