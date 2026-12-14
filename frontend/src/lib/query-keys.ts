@@ -1213,6 +1213,13 @@ export const qk = {
     peers: (userId: string, orgId: string | null, id: string) =>
       ["network-connections", userId, orgId, "peers", id] as const,
   },
+  networkTargets: {
+    all: () => ["network-targets"] as const,
+    shared: (userId: string, orgId: string | null) =>
+      ["network-targets", userId, orgId, "shared"] as const,
+    byConnection: (userId: string, orgId: string | null, connectionId: string) =>
+      ["network-targets", userId, orgId, "connection", connectionId] as const,
+  },
   connectedAccounts: {
     setup: (provider: string) => ["connected-accounts", "setup", provider] as const,
     all: () => ["connected-accounts"] as const,

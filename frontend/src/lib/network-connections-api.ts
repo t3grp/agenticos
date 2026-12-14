@@ -5,7 +5,10 @@ import type {
   NetworkConnectionScope,
   NetworkEnrollment,
   NetworkPeerList,
+  NetworkTarget,
+  NetworkTargetCreateInput,
   NetworkTargetList,
+  NetworkTargetProbe,
 } from "@/types/network-connections";
 
 const ROOT = "/network-connections";
@@ -73,4 +76,38 @@ export async function listSharedNetworkTargets(signal?: AbortSignal): Promise<Ne
     params: { skip: "0", limit: "100" },
     signal,
   });
+}
+
+/** One organization connection's targets, as far as the caller reaches. */
+export async function listConnectionNetworkTargets(
+  connectionId: string,
+  signal?: AbortSignal,
+): Promise<NetworkTargetList> {
+  return apiClient.get<NetworkTargetList>(`${ROOT}/${encodeURIComponent(connectionId)}/targets`, {
+    params: { skip: "0", limit: "100" },
+    signal,
+  });
+}
+
+export async function createNetworkTarget(
+  connectionId: string,
+  input: NetworkTargetCreateInput,
+): Promise<NetworkTarget> {
+  return apiClient.post<NetworkTarget>(
+    `${ROOT}/${encodeURIComponent(connectionId)}/targets`,
+    input,
+  );
+}
+
+export async function deleteNetworkTarget(connectionId: string, targetId: string): Promise<void> {
+  return apiClient.delete<void>(
+    `${ROOT}/${encodeURIComponent(connectionId)}/targets/${encodeURIComponent(targetId)}`,
+  );
+}
+
+/** Any HTTP status counts as reachable; an unreachable service answers false. */
+export async function probeNetworkTarget(targetId: string): Promise<NetworkTargetProbe> {
+  return apiClient.post<NetworkTargetProbe>(
+    `/network-targets/${encodeURIComponent(targetId)}/probe`,
+  );
 }

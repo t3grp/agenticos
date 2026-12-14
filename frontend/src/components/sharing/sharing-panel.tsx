@@ -78,6 +78,8 @@ const RUNTIME_NOTE: Partial<Record<SharingResourceType, string>> = {
   collection: "collectionRuntimeNote",
   workflow: "workflowRuntimeNote",
   event_source: "eventSourceRuntimeNote",
+  network_connection: "networkConnectionRuntimeNote",
+  network_target: "networkTargetRuntimeNote",
 };
 
 /**

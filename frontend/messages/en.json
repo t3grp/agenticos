@@ -7800,6 +7800,14 @@
         "body": "Add a personal or organization-owned connection record. Creation does not start enrollment or compute.",
         "title": "Add a Tailscale connection"
       },
+      "network-shared": {
+        "body": "Services an administrator shared with you live here. Test one from T3OS, or copy its target ID to bind it in a workflow step or agent.",
+        "title": "Shared with me"
+      },
+      "network-admin": {
+        "body": "Name a service on a device of an organization connection, then share the target and the connection with the members or groups who may use it.",
+        "title": "Organization services"
+      },
       "flow-tailscale-add": {
         "title": "Add a connection",
         "body": "Choose Add Tailscale to create a personal or organization-owned connection. This only saves a record."
@@ -11658,6 +11666,8 @@
     "visibilityUpdated": "Visibility updated",
     "workflowPrivateReaches": "The owner, people and groups listed above, and roles that can access all workflows. Roles limited to shared workflows can lose access when you make it private.",
     "eventSourceRuntimeNote": "“Can use” includes listening to the source’s unfiltered payloads.",
+    "networkConnectionRuntimeNote": "Sharing the connection alone opens nothing: a member also needs a share on each service target, and the target share alone is not enough either.",
+    "networkTargetRuntimeNote": "A member also needs “Can use” on the connection itself before they can call this service.",
     "workflowRuntimeNote": "People you give access to workflow runs may see delivered event data, including in past runs. Sharing the workflow does not grant access to the event source, pause schedules, or disable webhooks.",
     "groupsHeading": "Groups",
     "membersHeading": "Members",
@@ -32818,6 +32828,49 @@
       "revoke": "Revoke"
     },
     "addTailscale": "Add Tailscale",
+    "admin": {
+      "addTarget": "Add service",
+      "columnActions": "Allowed actions",
+      "columnEndpoint": "Endpoint",
+      "columnHost": "Device",
+      "columnLabel": "Service",
+      "columnVisibility": "Visibility",
+      "deleteDescription": "The target and its shares are removed. Workflows and agents bound to it will fail until they are pointed elsewhere. The device and service themselves are untouched.",
+      "deleteTarget": "Delete",
+      "deleteTitle": "Delete {label}?",
+      "description": "Name one service on a device of an organization connection, then share that target — and the connection — with the members or groups who may use it. Both shares are required before anyone can call it.",
+      "emptyDescription": "Create an organization-owned connection under My devices and enroll it before naming services on its devices.",
+      "emptyTitle": "No organization connections",
+      "form": {
+        "actions": "Allowed actions",
+        "actionsRequired": "Allow at least one action.",
+        "label": "Label",
+        "labelPlaceholder": "What members will see, e.g. Warehouse API",
+        "labelRequired": "Give the service a label.",
+        "pathHint": "Requests stay inside this prefix. Leave empty for the root.",
+        "pathInvalid": "A path prefix starts with / and contains no ..",
+        "pathPrefix": "Path prefix (optional)",
+        "peer": "Device",
+        "peerPlaceholder": "Choose a device",
+        "peerRequired": "Choose a device.",
+        "peersEmpty": "No devices are known on this connection yet. Connect it or refresh its status first.",
+        "port": "Port",
+        "portInvalid": "Port must be between 1 and 65535.",
+        "service": "Service type",
+        "submit": "Create service"
+      },
+      "noTargets": "No services named on this connection yet.",
+      "shareConnection": "Share connection",
+      "shareTarget": "Share",
+      "shareTargetNamed": "Share {label}",
+      "deleteTargetNamed": "Delete {label}",
+      "targetsTitle": "Services",
+      "title": "Organization services",
+      "visibility": {
+        "org": "Organization",
+        "private": "Private"
+      }
+    },
     "cancel": "Cancel",
     "cleanup": {
       "complete": "Cleanup complete",
@@ -32834,7 +32887,7 @@
     },
     "deploymentUnavailable": "Tailscale is not enabled for this organization, or the runtime is not configured for this deployment. Existing connections can still be paused or revoked, but adding, connecting and refreshing are disabled.",
     "enrollment": {
-      "adapterNotice": "Network enrollment and peer metadata are separate from service access. Remote browser and terminal adapters are not connected here.",
+      "adapterNotice": "Enrollment and peer metadata are separate from service access. Shared services appear under Shared with me once an administrator names and shares them.",
       "approval": "The device is waiting for approval in Tailscale. Complete approval there, then refresh status here.",
       "checking": "Checking the enrollment state…",
       "description": "Complete provider sign-in or approval, then return here to review the distinct enrollment and runtime states.",
@@ -32846,7 +32899,7 @@
       "openLogin": "Open Tailscale sign-in",
       "refreshFailed": "The latest enrollment state could not be loaded.",
       "restart": "Start enrollment again",
-      "runtimeReady": "The network runtime reports running. Remote service adapters are not available here yet.",
+      "runtimeReady": "The network runtime reports running. Shared services are managed under Org admin and used from Shared with me.",
       "runtimeUnavailable": "The network runtime is unavailable. Service access cannot start from this connection.",
       "signIn": "Sign in to Tailscale in the new tab, then return here. If the device needs approval, Tailscale will show that separately.",
       "starting": "The network runtime is starting.",
@@ -32889,7 +32942,44 @@
       "org": "Organization-owned",
       "user": "Personal"
     },
-    "serviceAdaptersUnavailable": "Tailscale enrollment and peer metadata are separate from service access. This page does not start remote browser or terminal sessions.",
+    "shareDialog": {
+      "connectionTitle": "Share {name}",
+      "description": "“Can use” lets a member or group call the service; “Can edit” also lets them change its sharing and settings.",
+      "targetTitle": "Share {label}"
+    },
+    "shared": {
+      "action": {
+        "exec": "Execute",
+        "open": "Open",
+        "probe": "Test",
+        "read": "Read",
+        "request": "Request",
+        "write": "Write"
+      },
+      "actionsLabel": "Allowed actions",
+      "connectionState": "Connection: {state}",
+      "count": "{count, plural, =0 {No services} =1 {1 service} other {# services}}",
+      "copied": "Target ID copied. Use it to bind this service in a workflow step or agent.",
+      "copyFailed": "The target ID could not be copied.",
+      "copyId": "Copy target ID",
+      "description": "Services an administrator shared with you. Testing runs from T3OS through the pinned connection; opening goes from your browser, so it needs this device on the same tailnet.",
+      "emptyDescription": "When an administrator shares a service on an organization connection, it appears here.",
+      "emptyTitle": "Nothing shared with you yet",
+      "groupUnknown": "Shared services",
+      "openNote": "Opens the tailnet DNS name in a new tab. It resolves only on a device joined to that tailnet.",
+      "openTailnet": "Open (tailnet address)",
+      "probeFailed": "Test failed: {message}",
+      "probeNotAllowed": "Testing is not among this service's allowed actions.",
+      "probeReachable": "Reachable · HTTP {status} · {latency} ms",
+      "probeReachableNoStatus": "Reachable · {latency} ms",
+      "probeUnreachable": "Not reachable · {latency} ms",
+      "probeUnsupported": "Testing is available for HTTP, HTTPS and MCP services.",
+      "serviceBadge": "{service} · port {port}",
+      "stateUnknown": "State unknown",
+      "test": "Test connection",
+      "testing": "Testing…",
+      "title": "Shared with me"
+    },
     "status": {
       "auth": {
         "approval_required": "Tailscale approval required",
@@ -32913,7 +33003,14 @@
       "created": "Connection record created.",
       "paused": "Connection paused.",
       "refreshQueued": "Status refresh queued.",
-      "revoked": "Connection revoked."
+      "revoked": "Connection revoked.",
+      "targetCreated": "Service created. Share it — and its connection — before members can use it.",
+      "targetDeleted": "Service deleted."
+    },
+    "tabs": {
+      "myDevices": "My devices",
+      "orgAdmin": "Org admin",
+      "sharedWithMe": "Shared with me"
     }
   },
   "appUpdate": {
