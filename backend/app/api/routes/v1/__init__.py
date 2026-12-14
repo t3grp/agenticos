@@ -16,6 +16,7 @@ from app.api.routes.v1 import (
     health,
     mcp_oauth,
     network_connections,
+    network_targets,
     public_openapi,
 )
 from app.api.routes.v1 import admin_users, auth, mfa, users
@@ -443,6 +444,24 @@ from app.api.routes.v1 import personal_model_keys
 
 v1_router.include_router(
     network_connections.router, prefix="/network-connections", tags=["network-connections"]
+)
+v1_router.include_router(
+    network_targets.connection_router,
+    prefix="/network-connections",
+    tags=["network-targets"],
+)
+v1_router.include_router(
+    sharing.network_connection_sharing_router,
+    prefix="/network-connections",
+    tags=["network-connections:sharing"],
+)
+v1_router.include_router(
+    network_targets.router, prefix="/network-targets", tags=["network-targets"]
+)
+v1_router.include_router(
+    sharing.network_target_sharing_router,
+    prefix="/network-targets",
+    tags=["network-targets:sharing"],
 )
 
 v1_router.include_router(

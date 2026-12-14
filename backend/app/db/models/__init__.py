@@ -80,6 +80,7 @@ from app.db.models.nav_pins import NavPins
 from app.db.models.dashboard_preset import DashboardPreset
 from app.db.models.mcp_connection import McpConnection
 from app.db.models.network_connection import NetworkConnection
+from app.db.models.network_target import NetworkTarget
 from app.db.models.mcp_registry_server import McpRegistryServer
 from app.db.models.mcp_server_check import McpServerCheck
 from app.db.models.agent_embed import AgentEmbed
@@ -425,6 +426,7 @@ __all__ = [
     "DashboardPreset",
     "McpConnection",
     "NetworkConnection",
+    "NetworkTarget",
     "McpRegistryServer",
     "McpServerCheck",
     "AgentEmbed",

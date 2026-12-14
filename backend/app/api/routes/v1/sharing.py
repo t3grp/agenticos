@@ -14,6 +14,8 @@ from app.api.routes.v1._sharing_loaders import (
     load_dataset,
     load_event_source,
     load_mcp_connection,
+    load_network_connection,
+    load_network_target,
     load_project,
     load_secret,
     load_skill,
@@ -29,6 +31,8 @@ from app.services.access import (
     DATASET,
     EVENT_SOURCE,
     MCP_CONNECTION,
+    NETWORK_CONNECTION,
+    NETWORK_TARGET,
     PROJECT,
     SECRET,
     SKILL,
@@ -52,4 +56,11 @@ project_sharing_router = build_sharing_router(resource_type=PROJECT, load=load_p
 
 event_source_sharing_router = build_sharing_router(
     resource_type=EVENT_SOURCE, load=load_event_source
+)
+
+network_connection_sharing_router = build_sharing_router(
+    resource_type=NETWORK_CONNECTION, load=load_network_connection
+)
+network_target_sharing_router = build_sharing_router(
+    resource_type=NETWORK_TARGET, load=load_network_target
 )

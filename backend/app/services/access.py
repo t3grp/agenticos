@@ -96,6 +96,17 @@ MCP_CONNECTION = ResourceType(key="mcp_connection", view=Perm.MCP_USE, edit=Perm
 NETWORK_CONNECTION = ResourceType(
     key="network_connection", view=Perm.NETWORKS_VIEW, edit=Perm.NETWORKS_MANAGE
 )
+# A named service on a peer of an organization connection (#485). Private or
+# org visibility only - never team - and private by default, because org
+# visibility under a `shared` scope reaches its holders with no grant at all.
+# Grants are to a member or a group; there is no role subject, so a role
+# reaches a target only through these scopes.
+NETWORK_TARGET = ResourceType(
+    key="network_target",
+    view=Perm.NETWORKS_VIEW,
+    edit=Perm.NETWORKS_MANAGE,
+    visibilities=(Visibility.PRIVATE, Visibility.ORG),
+)
 
 
 # The grant level a member needs before a scope-based check is even consulted.

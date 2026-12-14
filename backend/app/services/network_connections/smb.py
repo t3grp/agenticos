@@ -22,10 +22,12 @@ from pydantic import SecretStr, ValidationError
 from app.core.config import settings
 from app.core.exceptions import BadRequestError
 from app.core.vault import seal, unseal
-from app.db.models.network_connection import NetworkConnection
 from app.db.session import get_worker_db_context
 from app.repositories import network_connection_repo
-from app.services.network_connections.authority import tailscale_enabled_for_org
+from app.services.network_connections.authority import (
+    connection_problem,
+    tailscale_enabled_for_org,
+)
 from app.services.network_connections.broker import BrokerFailure, TailscaleBroker
 from app.services.network_connections.protocol import (
     HEARTBEAT_SECONDS,
@@ -92,21 +94,6 @@ class ShareEntryError(BadRequestError):
             message=f"A file on the share was not read: {_ENTRY_REASONS[reason]}.",
             details={"reason": reason},
         )
-
-
-def connection_problem(row: NetworkConnection | None, peer_id: str) -> str | None:
-    """Why this connection cannot back a share source now, or `None` if it can."""
-    if row is None or row.scope != "org":
-        return "The organization network connection for this source does not exist."
-    if row.desired_state == "revoked":
-        return "The network connection was revoked."
-    if row.desired_state != "active":
-        return "The network connection is paused."
-    if row.auth_state != "authenticated" or row.state_payload is None:
-        return "The network connection is not signed in."
-    if not any(peer.get("id") == peer_id for peer in row.peers):
-        return "The selected device is not on this network connection."
-    return None
 
 
 @dataclass(frozen=True)

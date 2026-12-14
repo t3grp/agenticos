@@ -29,6 +29,16 @@ Two things are versioned separately from this file and worth knowing about:
   organization in before members can add, connect or refresh a connection;
   existing connections stay readable and can still be paused or revoked,
   and logout cleanup still settles.
+- **Shared network targets.** An administrator can name one service (HTTP,
+  HTTPS, MCP, SSH, SFTP, SMB or raw TCP, with a closed set of allowed
+  actions per service) on a device of an organization Tailscale connection
+  and share that target - and the connection itself - with a member or a
+  group at `use` or `edit` through the usual sharing model. Targets are
+  private by default, personal connections cannot hold or share them, and
+  using one rechecks the organization switch, `networks:use` on both the
+  target and its connection, the allowed action, and the device still being
+  on the connection. This slice is the model, API and admission check;
+  opening a target from an agent or app follows.
 - **Malware scan workflow node.** `file.malware_scan` scans a run file with
   the organization's own self-hosted ClamAV daemon and routes only an
   explicit clean verdict onward; infected or unscannable files go to a
