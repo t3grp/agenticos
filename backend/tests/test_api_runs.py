@@ -507,7 +507,7 @@ async def test_a_run_asked_in_a_record_thread_quotes_others(
     run = MagicMock(cost_usd=None, input_tokens=0, output_tokens=0)
     service = ApiRunService(MagicMock())
     job = MagicMock(
-        conversation_id=None,
+        conversation_id=uuid.uuid4(),
         file_ids=[],
         execution_token=None,
         parks_questions=False,
@@ -522,6 +522,9 @@ async def test_a_run_asked_in_a_record_thread_quotes_others(
         parked_calls=AsyncMock(return_value=[]),
     )
     with (
+        # The fork's admission claim wraps the run; the real claim would
+        # insert a claim row for a conversation that has no row.
+        patch("app.services.api_runs.claim", _claim_with_lock(asyncio.Lock(), [])),
         patch.object(service, "_context", new=AsyncMock(return_value=MagicMock())),
         patch("app.services.api_runs.ConversationService") as conversations,
         patch("app.services.api_runs.load_attached_files", new=AsyncMock(return_value=[])),

@@ -444,27 +444,27 @@ class ColumnInput(_Request):
         ge=1,
         le=100,
         description="A file column: maximum files one cell holds; 1 is a single file. "
-        "Omit to preserve an existing column's limit; null clears it to the default.",
+        "Omit to preserve an existing column's limit; clearing it restores the default.",
     )
     file_max_bytes: int | None = Field(
         default=None,
         ge=1,
         le=PLATFORM_FILE_MAX_BYTES,
         description="A file column: largest file it accepts, in bytes. "
-        "Omit to preserve an existing column's cap; null clears it.",
+        "Omit to preserve an existing column's cap; clearing it removes the cap.",
     )
     file_retention_days: int | None = Field(
         default=None,
         ge=1,
         le=PLATFORM_FILE_RETENTION_DAYS,
-        description="A file column: days an uploaded file is kept. Omit to preserve "
-        "an existing column's retention; null clears it. It applies to uploads made "
-        "after the change.",
+        description="A file column: days an uploaded file is kept. "
+        "Omit to preserve an existing column's retention; clearing it removes "
+        "the limit. It applies to uploads made after the change.",
     )
     file_allowed_extensions: list[str] | None = Field(
         default=None,
         description="A file column: the extensions it accepts, narrowing the platform "
-        "list. Omit to preserve an existing column's list; null clears it.",
+        "list. Omit to preserve an existing column's list; clearing it removes the restriction.",
     )
     prefix: NumberPrefix | None = Field(
         default=None,

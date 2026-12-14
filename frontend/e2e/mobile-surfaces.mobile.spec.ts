@@ -308,7 +308,9 @@ for (const platform of ["ios", "android"] as const) {
       const queue = page.getByRole("region", { name: "Needs you" });
       // The request sentence itself unfolds the arguments now; the card draws
       // no separate Details button (upstream declutter, kept in the merge).
-      const details = queue.locator("button[aria-expanded]:visible");
+      // "Reject with feedback" also carries aria-expanded, as a dialog trigger
+      // (aria-haspopup), so the unfold is the expanded button without one.
+      const details = queue.locator("button[aria-expanded]:not([aria-haspopup]):visible");
       await expect(details).toHaveAttribute("aria-expanded", "false");
       // A channel message keeps its text under Details now, so there is no
       // pre-expansion summary to clamp: the message is asserted after opening.

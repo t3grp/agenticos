@@ -13,7 +13,7 @@ from app.core.audit import record_audit
 from app.core.exceptions import AlreadyExistsError, AuthorizationError, BadRequestError
 from app.core.permissions import AuthContext
 from app.db.models.marketplace_listing import MarketplaceListing
-from app.schemas.marketplace import PackageManifest
+from app.schemas.marketplace import ListingRead, PackageManifest
 from app.services.marketplace.package import (
     catalog_packages,
     manifest_sha256,
@@ -36,6 +36,19 @@ def require_curator(ctx: AuthContext) -> None:
 async def all_listings(db: AsyncSession) -> list[MarketplaceListing]:
     rows = await db.scalars(select(MarketplaceListing))
     return sorted(rows, key=lambda row: (row.package_id, version_key(row.version)))
+
+
+def listing_read(row: MarketplaceListing) -> ListingRead:
+    manifest = listing_manifest(row)
+    return ListingRead(
+        package_id=row.package_id,
+        name=manifest.package.name,
+        version=row.version,
+        state=row.state,
+        publisher=manifest.package.publisher.display_name,
+        manifest_sha256=row.manifest_hash,
+        state_reason=row.state_reason,
+    )
 
 
 def listing_manifest(row: MarketplaceListing) -> PackageManifest:

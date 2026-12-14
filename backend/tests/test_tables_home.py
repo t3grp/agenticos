@@ -289,9 +289,9 @@ class TestPageSearch:
     async def test_searches_only_tables_with_documents_titled_by_their_first_text(self) -> None:
         from app.services.virtual_tables import VirtualTableService
 
-        notes = SimpleNamespace(id=uuid.uuid4(), name="Notes")
-        plain = SimpleNamespace(id=uuid.uuid4(), name="Plain")
-        untitled = SimpleNamespace(id=uuid.uuid4(), name="Untitled")
+        notes = SimpleNamespace(id=uuid.uuid4(), name="Notes", row_policy=None)
+        plain = SimpleNamespace(id=uuid.uuid4(), name="Plain", row_policy=None)
+        untitled = SimpleNamespace(id=uuid.uuid4(), name="Untitled", row_policy=None)
         record = uuid.uuid4()
         columns = {
             notes.id: self._columns(
@@ -320,6 +320,7 @@ class TestPageSearch:
             "titles": {notes.id: "name"},
             "search": "acme",
             "limit": 2,
+            "extra_by_table": {},
         }
         assert listed.await_args.kwargs["sort"] == "last_change"
         assert [(hit.table_name, hit.record_id, hit.title) for hit in pages.items] == [

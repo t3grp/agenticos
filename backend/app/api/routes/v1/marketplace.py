@@ -28,7 +28,7 @@ from app.services.marketplace.export import export_app
 from app.services.marketplace.install import plan_install
 from app.services.marketplace.listings import (
     all_listings,
-    listing_manifest,
+    listing_read,
     publish_listing,
     set_listing_state,
 )
@@ -163,18 +163,7 @@ async def list_listings(service: MarketplaceSvc, ctx: Auth) -> Any:
     from app.services.marketplace.listings import require_curator
 
     require_curator(ctx)
-    return [
-        ListingRead(
-            package_id=row.package_id,
-            name=listing_manifest(row).package.name,
-            version=row.version,
-            state=row.state,
-            publisher=listing_manifest(row).package.publisher.display_name,
-            manifest_sha256=row.manifest_hash,
-            state_reason=row.state_reason,
-        )
-        for row in await all_listings(service.db)
-    ]
+    return [listing_read(row) for row in await all_listings(service.db)]
 
 
 @router.post(
@@ -202,15 +191,7 @@ async def publish_app(
         attribution=payload.attribution,
     )
     row = await publish_listing(svc.db, ctx, manifest, attested=payload.attested)
-    return ListingRead(
-        package_id=row.package_id,
-        name=manifest.package.name,
-        version=row.version,
-        state=row.state,
-        publisher=manifest.package.publisher.display_name,
-        manifest_sha256=row.manifest_hash,
-        state_reason=row.state_reason,
-    )
+    return listing_read(row)
 
 
 @router.get(
@@ -231,29 +212,6 @@ async def update_package(
     return await MarketplaceUpdates(service).apply(ctx, package_id, request)
 
 
-async def _set_state(
-    package_id: str,
-    version: str,
-    state: str,
-    request: ListingStateRequest,
-    service: MarketplaceSvc,
-    ctx: Auth,
-) -> ListingRead:
-    row = await set_listing_state(
-        service.db, ctx, package_id, version, state, reason=request.reason
-    )
-    manifest = listing_manifest(row)
-    return ListingRead(
-        package_id=row.package_id,
-        name=manifest.package.name,
-        version=row.version,
-        state=row.state,
-        publisher=manifest.package.publisher.display_name,
-        manifest_sha256=row.manifest_hash,
-        state_reason=row.state_reason,
-    )
-
-
 @router.post("/listings/{package_id}/{version}/unpublish", response_model=ListingRead)
 async def unpublish_listing(
     package_id: str,
@@ -263,7 +221,10 @@ async def unpublish_listing(
     ctx: Auth,
 ) -> Any:
     """Remove from browse; installs keep working, no new installs/updates."""
-    return await _set_state(package_id, version, "unlisted", request, service, ctx)
+    row = await set_listing_state(
+        service.db, ctx, package_id, version, "unlisted", reason=request.reason
+    )
+    return listing_read(row)
 
 
 @router.post("/listings/{package_id}/{version}/relist", response_model=ListingRead)
@@ -274,7 +235,10 @@ async def relist_listing(
     service: MarketplaceSvc,
     ctx: Auth,
 ) -> Any:
-    return await _set_state(package_id, version, "listed", request, service, ctx)
+    row = await set_listing_state(
+        service.db, ctx, package_id, version, "listed", reason=request.reason
+    )
+    return listing_read(row)
 
 
 @router.post("/listings/{package_id}/{version}/revoke", response_model=ListingRead)
@@ -286,7 +250,10 @@ async def revoke_listing(
     ctx: Auth,
 ) -> Any:
     """Safety path: flagged in installers' catalogs, updates blocked, data kept."""
-    return await _set_state(package_id, version, "revoked", request, service, ctx)
+    row = await set_listing_state(
+        service.db, ctx, package_id, version, "revoked", reason=request.reason
+    )
+    return listing_read(row)
 
 
 @router.post("/packages/{package_id}/uninstall", response_model=UninstallReceipt)

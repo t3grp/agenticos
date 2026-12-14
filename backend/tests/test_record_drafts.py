@@ -147,7 +147,7 @@ class TestAcceptingADraft:
         scout = RecordSource(kind="agent", id=agent_id, name="Scout")
         seen: list[RecordSource | None] = []
 
-        async def update(*_args):
+        async def update(*_args, **_kwargs):
             seen.append(record_sources._drafted.get())
             return "written"
 
@@ -171,7 +171,7 @@ class TestAcceptingADraft:
         service = VirtualTableService(MagicMock())
         seen: list[RecordSource | None] = []
 
-        async def update(*_args):
+        async def update(*_args, **_kwargs):
             seen.append(record_sources._drafted.get())
             return "written"
 
