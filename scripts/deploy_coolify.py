@@ -46,6 +46,12 @@ def log(message: str) -> None:
     print(f"[deploy] {message}", flush=True)
 
 
+def redact(text: str) -> str:
+    """Strip SAS/query-string secrets from task output before logging."""
+    text = re.sub(r"\?[A-Za-z0-9_=&%+./~-]{20,}", "?<redacted>", text)
+    return re.sub(r"\b(sig|se|st|sp|spr|sv|sr)=[^&\s'\"]+", r"\1=<redacted>", text)
+
+
 def fail(message: str) -> SystemExit:
     return SystemExit(f"[deploy] ERROR: {message}")
 
@@ -119,7 +125,11 @@ class Coolify:
                     if status == "success":
                         return str(latest.get("message") or "")
                     if status in {"failed", "failure", "error"}:
-                        raise fail(f"scheduled task {name} failed in {container}")
+                        detail = redact(str(latest.get("message") or ""))[-2000:]
+                        raise fail(
+                            f"scheduled task {name} failed in {container}"
+                            + (f": {detail}" if detail else "")
+                        )
                 time.sleep(15)
             raise fail(f"scheduled task {name} did not finish in time")
         finally:
@@ -205,21 +215,27 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
     if not blob.startswith(f"{prefix_dir}/"):
         raise fail(f"backup blob {blob!r} is outside {prefix_dir}/; refusing")
     prefix = f"deploy-{env_name}-{stamp}"
-    log("ensuring curl exists in database container (installing if missing)")
+    # Dump and upload from the API container, not the database one:
+    # production keeps the database on an internal network with no
+    # internet route, so apt and the Blob upload cannot run there.
+    # The API container is on both networks and ships Python.
+    log("ensuring pg_dump exists in API container (installing if missing)")
     coolify.run_task(
         f"{prefix}-preflight",
-        "agenticos-db",
-        "command -v curl >/dev/null || (apt-get update -qq && "
+        "agenticos-api",
+        "command -v pg_dump >/dev/null || (apt-get update -qq && "
         "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "
-        "--no-install-recommends curl ca-certificates)",
+        "--no-install-recommends postgresql-client)",
         timeout=600,
     )
     log("dumping database")
     output = coolify.run_task(
         f"{prefix}-dump",
-        "agenticos-db",
-        'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB" '
-        "-f /tmp/predeploy.dump && sha256sum /tmp/predeploy.dump",
+        "agenticos-api",
+        'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -Fc '
+        '-h "${POSTGRES_HOST:-agenticos-db}" -p "${POSTGRES_PORT:-5432}" '
+        '-U "$POSTGRES_USER" -d "$POSTGRES_DB" '
+        "-f /tmp/d && sha256sum /tmp/d",
         timeout=1800,
     )
     match = re.search(r"\b[0-9a-f]{64}\b", output)
@@ -230,21 +246,31 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
         )
     expected_sha = match.group(0)
     log("uploading backup to Azure Blob")
-    coolify.run_task(f"{prefix}-url0", "agenticos-db", "umask 077; rm -f /tmp/up.url; touch /tmp/up.url")
+    coolify.run_task(f"{prefix}-url0", "agenticos-api", "umask 077; rm -f /tmp/u; touch /tmp/u")
     for index in range(0, len(sas_url), 180):
         part = sas_url[index : index + 180].replace("'", "'\\''")
         coolify.run_task(
             f"{prefix}-url{index // 180 + 1}",
-            "agenticos-db",
-            f"printf %s '{part}' >> /tmp/up.url",
+            "agenticos-api",
+            f"printf %s '{part}' >> /tmp/u",
         )
-    coolify.run_task(
-        f"{prefix}-upload",
-        "agenticos-db",
-        "curl -fsS -T /tmp/predeploy.dump -H 'x-ms-blob-type: BlockBlob' "
-        '"$(cat /tmp/up.url)"; rc=$?; rm -f /tmp/predeploy.dump /tmp/up.url; exit $rc',
-        timeout=1800,
-    )
+    try:
+        coolify.run_task(
+            f"{prefix}-upload",
+            "agenticos-api",
+            "python3 -c \"import os,urllib.request as q;"
+            "f=open('/tmp/d','rb');"
+            "r=q.Request(open('/tmp/u').read(),data=f,method='PUT',"
+            "headers={'x-ms-blob-type':'BlockBlob',"
+            "'Content-Length':str(os.path.getsize('/tmp/d'))});"
+            "q.urlopen(r,timeout=900)\"",
+            timeout=1800,
+        )
+    finally:
+        try:
+            coolify.run_task(f"{prefix}-cleanup", "agenticos-api", "rm -f /tmp/d /tmp/u")
+        except SystemExit:
+            log("WARNING: backup temp cleanup failed; remove /tmp/d and /tmp/u manually")
     log("downloading backup back to verify SHA-256")
     dest = f"/tmp/{env_name}-predeploy-download.dump"
     try:
