@@ -1,15 +1,30 @@
 """Re-establish the initiating person and session before each node heartbeat."""
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.permissions import Perm
 from app.db.models.network_connection import NetworkConnection
-from app.repositories import session_repo
+from app.repositories import organization_repo, session_repo
 from app.services.access import NETWORK_CONNECTION, member_context, resolve_access
 from app.services.network_connections.broker import BrokerFailure
 from app.worker.jobs import RunNetworkConnection
+
+
+async def tailscale_enabled_for_org(db: AsyncSession, organization_id: UUID) -> bool:
+    """The effective gate (#485): deployment ceiling AND the org parameter.
+
+    Fail-closed: a missing organization, or one that never opted in, is off.
+    Callers that settle logout or cleanup do not consult this - turning the
+    parameter off must never strand a node identity that needs removing.
+    """
+    if not settings.TAILSCALE_ENABLED:
+        return False
+    org = await organization_repo.get_by_id(db, organization_id)
+    return org is not None and org.tailscale_enabled is True
 
 
 async def authorize_node(
@@ -20,6 +35,11 @@ async def authorize_node(
         raise BrokerFailure("authority_revoked")
     if job.mode == "logout":
         return
+    # Turning the organization parameter off mid-run withdraws authority at
+    # the next heartbeat, like a revoked session; logout above is exempt so
+    # cleanup can always settle.
+    if not await tailscale_enabled_for_org(db, row.organization_id):
+        raise BrokerFailure("authority_revoked")
     if (
         row.enrollment_id != job.enrollment_id
         or row.enrollment_expires_at is None

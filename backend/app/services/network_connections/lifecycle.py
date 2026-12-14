@@ -95,7 +95,10 @@ async def recover() -> int:
                 continue
             changes: network_connection_repo.NetworkConnectionSettlement
             if row.desired_state == "revoked" and row.cleanup_state == "pending":
-                if row.state_payload and NetworkConnectionService.available():
+                # Cleanup settles on the deployment ceiling alone: an
+                # organization that switched its parameter off still gets
+                # its logout queued rather than its keys discarded here.
+                if row.state_payload and NetworkConnectionService.deployment_available():
                     await NetworkConnectionService(db)._queue(row, "logout")
                     continue
                 changes = {

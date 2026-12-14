@@ -30,6 +30,7 @@ from app.schemas.network_connection import (
 from app.services.access import NETWORK_CONNECTION, resolve_access, visible_resource_ids
 from app.services.background_jobs import enqueue
 from app.services.network_connections.admission import guard_member
+from app.services.network_connections.authority import tailscale_enabled_for_org
 from app.services.network_connections.broker import TailscaleBroker
 from app.services.network_connections.secrets import connection_scope
 from app.worker.jobs import RUN_NETWORK_CONNECTION, RunNetworkConnection
@@ -47,10 +48,21 @@ class NetworkConnectionService:
         self.db = db
 
     @staticmethod
-    def available() -> bool:
+    def deployment_available() -> bool:
+        """The deployment ceiling alone: feature on and a broker to run it.
+
+        Cleanup paths consult only this, so an organization switching its
+        own parameter off still gets its logout jobs queued and settled.
+        """
         return (
             settings.TAILSCALE_ENABLED
             and TailscaleBroker(settings.TAILSCALE_BROKER_PATH).available()
+        )
+
+    async def available(self, organization_id: UUID) -> bool:
+        """Whether this organization may enroll or use a connection now (#485)."""
+        return self.deployment_available() and await tailscale_enabled_for_org(
+            self.db, organization_id
         )
 
     async def _interactive(self, ctx: AuthContext, session_id: UUID | None) -> UUID:
@@ -164,7 +176,7 @@ class NetworkConnectionService:
         return NetworkConnectionList(
             items=[await self._read(ctx, row) for row in rows],
             total=total,
-            available=self.available(),
+            available=await self.available(ctx.organization_id),
         )
 
     async def get(
@@ -178,7 +190,7 @@ class NetworkConnectionService:
     ) -> NetworkConnectionRead:
         """Save a connection record. Only connect starts a node or enrolls a device."""
         await self._interactive(ctx, session_id)
-        self._runtime_required()
+        await self._runtime_required(ctx.organization_id)
         await self._write_guard(ctx, admission=True)
         scope = ctx.scope_for(Perm.NETWORKS_MANAGE)
         if scope < Scope.OWN or (data.scope == "org" and scope < Scope.SHARED):
@@ -204,7 +216,7 @@ class NetworkConnectionService:
         session = await self._interactive(ctx, session_id)
         await self._write_guard(ctx, admission=True)
         row = await self._get(ctx, connection_id, permission=Perm.NETWORKS_MANAGE, for_update=True)
-        self._runtime_required()
+        await self._runtime_required(ctx.organization_id)
         if row.desired_state == "revoked":
             raise BadRequestError(message="Add a new connection after revoking this one")
         now = datetime.now(UTC)
@@ -283,7 +295,7 @@ class NetworkConnectionService:
         session = await self._interactive(ctx, session_id)
         await self._write_guard(ctx, admission=True)
         row = await self._get(ctx, connection_id, permission=Perm.NETWORKS_MANAGE, for_update=True)
-        self._runtime_required()
+        await self._runtime_required(ctx.organization_id)
         if row.desired_state != "active" or row.auth_state != "authenticated":
             raise BadRequestError(message="Connect this network before refreshing its devices")
         if row.runtime_state in ("starting", "running"):
@@ -488,10 +500,11 @@ class NetworkConnectionService:
             details={"scope": row.scope, "policy_generation": row.policy_generation},
         )
 
-    @staticmethod
-    def _runtime_required() -> None:
-        if not NetworkConnectionService.available():
+    async def _runtime_required(self, organization_id: UUID) -> None:
+        if not self.deployment_available():
             raise ConfigurationError(message="Tailscale is not enabled on this deployment")
+        if not await tailscale_enabled_for_org(self.db, organization_id):
+            raise ConfigurationError(message="Tailscale is not enabled for this organization")
 
     @staticmethod
     async def run_node(job: RunNetworkConnection) -> None:

@@ -176,6 +176,8 @@ export interface Organization {
   public_live_data: boolean;
   /** Whether workflow steps may poll a Microsoft Graph mailbox here, read-only. Absent on older servers: off. */
   graph_mailbox_enabled?: boolean;
+  /** Whether members here may enroll and use Tailscale network connections. Absent on older servers: off. */
+  tailscale_enabled?: boolean;
   /**
    * This organization's malware-scan parameters (#471). Absent on older
    * servers: off. The clamd host is null for members without `org:settings`.

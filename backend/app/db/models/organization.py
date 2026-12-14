@@ -269,6 +269,15 @@ class Organization(Base, TimestampMixin):
     graph_mailbox_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # Whether members here may enroll and use Tailscale network connections
+    # (#485). Off until an Owner or Admin turns it on in organization
+    # settings, and only ever inside the deployment's TAILSCALE_ENABLED
+    # ceiling: the effective gate is both. Off again refuses new enrollment
+    # and use at once; existing connections stay readable and can still be
+    # paused or revoked, and logout cleanup still settles.
+    tailscale_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     # A pair from the speech-to-text catalog, both or neither, and the default an
     # agent or a channel bot inherits (#1797). Whether `/chat` dictation uses it

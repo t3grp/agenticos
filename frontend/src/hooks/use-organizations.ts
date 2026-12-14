@@ -360,6 +360,17 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setTailscaleEnabled = useCallback(
+    async (id: string, enabled: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        tailscale_enabled: enabled,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setVoiceSettings = useCallback(
     async (
       id: string,
@@ -430,6 +441,7 @@ export function useOrganizations() {
     setPublicLiveData,
     setMalwareScan,
     setGraphMailboxEnabled,
+    setTailscaleEnabled,
     setMfaPolicy,
     setVoiceSettings,
     deleteOrg,

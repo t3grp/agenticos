@@ -107,6 +107,8 @@ def env(monkeypatch):
     settled = AsyncMock(side_effect=settle)
     monkeypatch.setattr(network_connection_repo, "settle_inactive", settled)
     monkeypatch.setattr(settings, "TAILSCALE_ENABLED", True)
+    org = SimpleNamespace(tailscale_enabled=True)
+    monkeypatch.setattr(authority.organization_repo, "get_by_id", AsyncMock(return_value=org))
     return SimpleNamespace(
         row=row,
         job=job,
@@ -123,6 +125,7 @@ def env(monkeypatch):
         claimed=claimed,
         released=released,
         settled=settled,
+        org=org,
     )
 
 
@@ -179,6 +182,7 @@ async def test_membership_or_management_loss_withdraws_the_running_node(env):
 
 async def test_revocation_cleanup_survives_removal_of_the_initiating_member(env):
     env.row.desired_state = "revoked"
+    env.org.tailscale_enabled = False
     job = node_job(env.row, mode="logout")
     await authority.authorize_node(env.db, job, env.row)
     env.get_session.assert_not_awaited()
@@ -366,6 +370,44 @@ async def test_logout_scrubs_local_state_and_reports_manual_remote_removal(env, 
     assert env.row.lease_id is None
 
 
+@pytest.mark.security
+async def test_turning_the_org_off_stops_the_next_lease_heartbeat(env):
+    """#485: mid-run, the parameter going off withdraws authority."""
+    env.org.tailscale_enabled = False
+    with pytest.raises(BrokerFailure, match="authority_revoked"):
+        await env.node.heartbeat()
+    env.renewed.assert_not_awaited()
+
+
+async def test_an_org_that_is_off_refuses_a_new_enrollment_claim(env, monkeypatch):
+    env.row.lease_id = env.row.lease_expires_at = None
+    env.org.tailscale_enabled = False
+    run = AsyncMock()
+    monkeypatch.setattr(runtime.TailscaleBroker, "run", run)
+    with pytest.raises(BrokerFailure, match="runtime_unavailable"):
+        await runtime.run_node(env.job)
+    run.assert_not_awaited()
+    assert env.row.desired_state == "paused" and env.row.runtime_state == "stopped"
+    assert env.row.last_error_code == "runtime_unavailable"
+
+
+async def test_logout_still_settles_after_the_org_is_turned_off(env, monkeypatch):
+    """Cleanup is exempt from the parameter (#485), or keys would strand."""
+    env.row.desired_state = "revoked"
+    env.row.cleanup_state = "pending"
+    env.row.state_payload = seal(
+        '{"state":{"key":"YQ=="}}', scope=connection_scope(env.row)
+    ).ciphertext
+    env.org.tailscale_enabled = False
+    job = node_job(env.row, mode="logout")
+    monkeypatch.setattr(runtime.TailscaleBroker, "run", AsyncMock(return_value="logged_out"))
+    await runtime.run_node(job)
+    assert env.row.state_payload is None
+    assert env.row.cleanup_state == "manual"
+    assert env.row.auth_state == "not_connected"
+    assert env.row.lease_id is None
+
+
 async def test_terminal_failure_before_claim_stops_the_pending_enrollment(env, monkeypatch):
     env.row.lease_id = env.row.lease_expires_at = None
     monkeypatch.setattr(settings, "TAILSCALE_ENABLED", False)
@@ -424,7 +466,9 @@ async def test_disabled_runtime_does_not_leave_revoked_keys_retained_forever(env
     env.row.cleanup_state = "pending"
     env.row.state_payload = "encrypted-node-state"
     env.row.lease_id = env.row.lease_expires_at = None
-    monkeypatch.setattr(NetworkConnectionService, "available", staticmethod(lambda: False))
+    monkeypatch.setattr(
+        NetworkConnectionService, "deployment_available", staticmethod(lambda: False)
+    )
     monkeypatch.setattr(
         network_connection_repo,
         "list_recovery_candidates",

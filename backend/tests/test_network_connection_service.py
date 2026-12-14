@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.config import settings
 from app.core.exceptions import (
     AuthorizationError,
     BadRequestError,
@@ -22,6 +23,7 @@ from app.schemas.network_connection import NetworkConnectionCreate
 from app.services.network_connections import (
     NetworkConnectionService,
     admission,
+    authority,
     connection_scope,
     facade,
 )
@@ -90,7 +92,12 @@ def env(monkeypatch):
     audited = AsyncMock()
     monkeypatch.setattr(facade, "enqueue", queued)
     monkeypatch.setattr(facade, "record_audit", audited)
-    monkeypatch.setattr(NetworkConnectionService, "available", staticmethod(lambda: True))
+    # The effective gate (#485): deployment ceiling on, broker present, and
+    # this organization opted in. Tests flip `org.tailscale_enabled` off.
+    org = SimpleNamespace(tailscale_enabled=True)
+    monkeypatch.setattr(settings, "TAILSCALE_ENABLED", True)
+    monkeypatch.setattr(facade.TailscaleBroker, "available", lambda _self: True)
+    monkeypatch.setattr(authority.organization_repo, "get_by_id", AsyncMock(return_value=org))
     return SimpleNamespace(
         row=row,
         ctx=ctx,
@@ -107,6 +114,7 @@ def env(monkeypatch):
         settle=settle,
         queued=queued,
         audited=audited,
+        org=org,
     )
 
 
@@ -242,8 +250,8 @@ async def test_a_member_cannot_create_a_shared_network(env):
 
 
 async def test_creation_is_refused_while_the_feature_is_off(env, monkeypatch):
-    monkeypatch.setattr(NetworkConnectionService, "available", staticmethod(lambda: False))
-    with pytest.raises(ConfigurationError):
+    env.org.tailscale_enabled = False
+    with pytest.raises(ConfigurationError, match="not enabled for this organization"):
         await env.service.create(
             env.ctx,
             NetworkConnectionCreate(name="My devices", scope="user"),
@@ -439,9 +447,37 @@ async def test_refresh_is_explicit_and_uses_the_existing_identity(env):
 async def test_unenrolled_refresh_and_disabled_connect_do_no_network_work(env, monkeypatch):
     with pytest.raises(BadRequestError):
         await env.service.refresh(env.ctx, connection_id=env.row.id, session_id=env.session_id)
-    monkeypatch.setattr(NetworkConnectionService, "available", staticmethod(lambda: False))
-    with pytest.raises(ConfigurationError):
+    env.org.tailscale_enabled = False
+    with pytest.raises(ConfigurationError, match="not enabled for this organization"):
         await env.service.connect(env.ctx, connection_id=env.row.id, session_id=env.session_id)
+    env.queued.assert_not_awaited()
+
+
+async def test_list_reports_unavailable_but_still_reads_when_the_org_is_off(env):
+    """#485: `available` is org-aware; reads are not gated by the parameter."""
+    env.org.tailscale_enabled = False
+    listing = await env.service.list(env.ctx, session_id=env.session_id)
+    assert listing.total == 1 and listing.available is False
+    detail = await env.service.get(env.ctx, connection_id=env.row.id, session_id=env.session_id)
+    assert detail.id == env.row.id
+
+
+async def test_pause_and_revoke_stay_available_when_the_org_is_off(env):
+    """Turning the parameter off must never strand a connection (#485)."""
+    env.org.tailscale_enabled = False
+    env.row.desired_state = "active"
+    paused = await env.service.pause(env.ctx, connection_id=env.row.id, session_id=env.session_id)
+    assert paused.desired_state == "paused"
+    revoked = await env.service.revoke(env.ctx, connection_id=env.row.id, session_id=env.session_id)
+    assert revoked.desired_state == "revoked"
+
+
+async def test_refresh_is_refused_when_the_org_is_off(env):
+    env.row.desired_state = "active"
+    env.row.auth_state = "authenticated"
+    env.org.tailscale_enabled = False
+    with pytest.raises(ConfigurationError, match="not enabled for this organization"):
+        await env.service.refresh(env.ctx, connection_id=env.row.id, session_id=env.session_id)
     env.queued.assert_not_awaited()
 
 

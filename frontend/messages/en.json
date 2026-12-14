@@ -12307,6 +12307,14 @@
     "graphMailboxConfirmTitle": "Turn on Microsoft mailbox polling?",
     "graphMailboxConfirmWhy": "Workflow steps in this organization will be able to read mail and attachments from a connected Microsoft application mailbox holding Mail.Read. Nothing can mark, move, delete or send mail. Turning this off stops polling at once.",
     "graphMailboxConfirm": "Turn on",
+    "tailscale": "Tailscale network connections",
+    "tailscaleDescription": "Members may enroll devices and reach them on a tailnet from this organization. Needs the deployment runtime too.",
+    "tailscaleOn": "Tailscale network connections are on",
+    "tailscaleOff": "Tailscale network connections are off",
+    "tailscaleFailed": "Could not change Tailscale network connections",
+    "tailscaleConfirmTitle": "Turn on Tailscale network connections?",
+    "tailscaleConfirmWhy": "Members of this organization will be able to enroll Tailscale connections and reach devices on their tailnet from here, where the deployment runtime allows it. Each enrollment and change is audited. Turning this off stops new enrollment and use at once; existing connections can still be paused or revoked.",
+    "tailscaleConfirm": "Turn on",
     "proactive": {
       "budgetTitle": "Budget and limits",
       "budgetHint": "Monthly background-work allowance for each member.",
@@ -32805,7 +32813,7 @@
       "submit": "Create connection",
       "title": "Add Tailscale"
     },
-    "deploymentUnavailable": "Tailscale runtime is not configured for this deployment. You can save a connection record, but Connect and status refresh are disabled.",
+    "deploymentUnavailable": "Tailscale is not enabled for this organization, or the runtime is not configured for this deployment. Existing connections can still be paused or revoked, but adding, connecting and refreshing are disabled.",
     "enrollment": {
       "adapterNotice": "Network enrollment and peer metadata are separate from service access. Remote browser and terminal adapters are not connected here.",
       "approval": "The device is waiting for approval in Tailscale. Complete approval there, then refresh status here.",

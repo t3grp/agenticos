@@ -128,8 +128,13 @@ async def test_recovery_queues_only_pending_logout_when_runtime_is_available(
     env.row.cleanup_state = "pending"
     env.row.state_payload = "encrypted-state"
     env.row.lease_id = env.row.lease_expires_at = None
+    # Even with the organization parameter off (#485): cleanup settles on the
+    # deployment ceiling alone, so the logout is queued, not discarded.
+    env.org.tailscale_enabled = False
     queued = AsyncMock()
-    monkeypatch.setattr(NetworkConnectionService, "available", staticmethod(lambda: True))
+    monkeypatch.setattr(
+        NetworkConnectionService, "deployment_available", staticmethod(lambda: True)
+    )
     monkeypatch.setattr(NetworkConnectionService, "_queue", queued)
     monkeypatch.setattr(
         network_connection_repo,

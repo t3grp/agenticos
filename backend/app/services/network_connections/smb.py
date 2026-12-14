@@ -25,6 +25,7 @@ from app.core.vault import seal, unseal
 from app.db.models.network_connection import NetworkConnection
 from app.db.session import get_worker_db_context
 from app.repositories import network_connection_repo
+from app.services.network_connections.authority import tailscale_enabled_for_org
 from app.services.network_connections.broker import BrokerFailure, TailscaleBroker
 from app.services.network_connections.protocol import (
     HEARTBEAT_SECONDS,
@@ -239,6 +240,10 @@ class SmbShare(TailscaleBroker):
                 connection_id=self.connection_id,
                 for_update=True,
             )
+            if not await tailscale_enabled_for_org(db, self.organization_id):
+                raise ShareUnavailableError(
+                    message="Tailscale is not enabled for this organization."
+                )
             problem = connection_problem(row, self.target.peer_id)
             if row is None or problem is not None:
                 raise ShareUnavailableError(message=problem or _UNAVAILABLE)
@@ -276,6 +281,10 @@ class SmbShare(TailscaleBroker):
         if self._authorize is not None:
             await self._authorize()
         async with get_worker_db_context() as db:
+            if not await tailscale_enabled_for_org(db, self.organization_id):
+                raise ShareUnavailableError(
+                    message="Tailscale is not enabled for this organization."
+                )
             row = await network_connection_repo.get_by_id(
                 db, organization_id=self.organization_id, connection_id=self.connection_id
             )

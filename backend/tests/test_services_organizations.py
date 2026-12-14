@@ -62,6 +62,7 @@ def _org_row(*, name: str) -> Organization:
         ai_assistance_enabled=True,
         public_live_data=False,
         graph_mailbox_enabled=False,
+        tailscale_enabled=False,
         public_agenticos_attribution=True,
         proactive_enabled=False,
         proactive_days=[1, 2, 3, 4, 5],
@@ -625,6 +626,85 @@ class TestOrganizationService:
             set_impersonator(None)
 
         assert org.graph_mailbox_enabled is False
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("role", ["owner", "admin"])
+    async def test_an_owner_or_admin_switches_tailscale_and_it_is_audited(
+        self, service, mock_db, role
+    ):
+        """#485: Tailscale is this organization's parameter, off by default."""
+        org = _org_row(name="Acme")
+        requester = uuid.uuid4()
+        assert org.tailscale_enabled is False
+
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role=role)))
+            ),
+            patch("app.services.organization.organization_repo.update", new=AsyncMock()),
+            patch("app.services.organization.record_audit", new=AsyncMock()) as audit,
+        ):
+            await service.update(
+                org.id, OrganizationUpdate(tailscale_enabled=True), requester_id=requester
+            )
+            assert org.tailscale_enabled is True
+            audit.assert_awaited_once()
+            assert audit.await_args.kwargs["action"] == "organization.tailscale_changed"
+            assert audit.await_args.kwargs["details"] == {"from": False, "to": True}
+            assert audit.await_args.kwargs["actor_user_id"] == requester
+
+            # Saving what it already has changes, and records, nothing.
+            await service.update(
+                org.id, OrganizationUpdate(tailscale_enabled=True), requester_id=requester
+            )
+            assert audit.await_count == 1
+        assert _org_read(org, member_count=1, role=role).tailscale_enabled is True
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("role", ["member", "builder", "operator", "viewer"])
+    async def test_nobody_else_switches_tailscale(self, service, mock_db, role):
+        org = _org_row(name="Acme")
+
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role=role)))
+            ),
+            patch("app.services.organization.record_audit", new=AsyncMock()) as audit,
+            pytest.raises(AuthorizationError),
+        ):
+            await service.update(
+                org.id, OrganizationUpdate(tailscale_enabled=True), requester_id=uuid.uuid4()
+            )
+
+        assert org.tailscale_enabled is False
+        audit.assert_not_awaited()
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    async def test_nobody_impersonating_an_owner_switches_tailscale(self, service, mock_db):
+        from app.core.audit import set_impersonator
+
+        org = _org_row(name="Acme")
+        set_impersonator(uuid.uuid4())
+        try:
+            with (
+                patch.object(
+                    service,
+                    "get_for_user",
+                    new=AsyncMock(return_value=(org, MagicMock(role="owner"))),
+                ),
+                pytest.raises(AuthorizationError),
+            ):
+                await service.update(
+                    org.id,
+                    OrganizationUpdate(tailscale_enabled=True),
+                    requester_id=uuid.uuid4(),
+                )
+        finally:
+            set_impersonator(None)
+
+        assert org.tailscale_enabled is False
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("role", ["owner", "admin"])

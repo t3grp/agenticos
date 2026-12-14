@@ -246,6 +246,15 @@ class OrganizationUpdate(MonetaryInputSchema):
             "signed in as themselves."
         ),
     )
+    tailscale_enabled: bool | None = Field(
+        default=None,
+        description=(
+            "Whether members of this organization may enroll and use Tailscale "
+            "network connections, inside the deployment's TAILSCALE_ENABLED "
+            "ceiling. Omit to leave it alone. Needs 'org:settings' (Owner or "
+            "Admin), signed in as themselves."
+        ),
+    )
     text_to_speech: OrganizationTextToSpeech | None = None
     speech_to_text_provider: str | None = Field(
         default=None,
@@ -395,6 +404,13 @@ class OrganizationRead(BaseSchema, TimestampSchema):
         description=(
             "Whether workflow steps may poll a Microsoft Graph mailbox in this "
             "organization, read-only"
+        ),
+    )
+    tailscale_enabled: bool = Field(
+        default=False,
+        description=(
+            "Whether members of this organization may enroll and use Tailscale "
+            "network connections, inside the deployment ceiling"
         ),
     )
     text_to_speech: OrganizationTextToSpeech | None = None
