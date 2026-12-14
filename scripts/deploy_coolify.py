@@ -24,6 +24,7 @@ deleted afterwards, and the SAS expires within the hour.
 from __future__ import annotations
 
 import argparse
+import ast
 import base64
 import hashlib
 import json
@@ -359,19 +360,43 @@ def poll_url(url: str, needle: str, timeout: int, label: str) -> bool:
     return False
 
 
-def expected_alembic_head() -> str:
-    """Single migration head from backend/alembic/versions in checkout."""
-    versions = Path(__file__).resolve().parent.parent / "backend/alembic/versions"
+def expected_alembic_head(versions: Path | None = None) -> str:
+    """Single migration head from backend/alembic/versions in checkout.
+
+    Parse with AST, not regex: merge migrations declare down_revision as
+    a tuple spanning several lines, and a line regex sees none of the
+    parents, reporting every merged branch as a head (Deploy #15).
+    """
+    if versions is None:
+        versions = Path(__file__).resolve().parent.parent / "backend/alembic/versions"
     revisions: set[str] = set()
     parents: set[str] = set()
     for path in versions.glob("*.py"):
-        text = path.read_text(errors="replace")
-        rev = re.search(r'^revision[^=]*=\s*["\']([^"\']+)', text, re.M)
-        if rev:
-            revisions.add(rev.group(1))
-        down = re.search(r"^down_revision[^=]*=\s*(.+)$", text, re.M)
-        if down:
-            parents.update(re.findall(r'["\']([^"\']+)["\']', down.group(1)))
+        tree = ast.parse(path.read_text(errors="replace"), filename=str(path))
+        for node in tree.body:
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                name, value = node.target.id, node.value
+            elif (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+            ):
+                name, value = node.targets[0].id, node.value
+            else:
+                continue
+            if name not in ("revision", "down_revision") or value is None:
+                continue
+            try:
+                literal = ast.literal_eval(value)
+            except (ValueError, SyntaxError):
+                raise fail(f"non-literal {name} in {path.name}; cannot compute Alembic head")
+            if name == "revision":
+                if isinstance(literal, str):
+                    revisions.add(literal)
+            elif isinstance(literal, str):
+                parents.add(literal)
+            elif isinstance(literal, (tuple, list)):
+                parents.update(item for item in literal if isinstance(item, str))
     heads = revisions - parents
     if len(heads) != 1:
         raise fail(f"expected one Alembic head in checkout, found {sorted(heads)}")
