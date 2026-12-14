@@ -33,7 +33,10 @@ class ReactVersion:
 
 
 def parse_project(text: str) -> dict[str, str]:
-    """The file map in a project submission, or ``ValueError`` saying how.
+    """The file map in a project submission, or an error saying how.
+
+    ``ValueError`` for a submission that is not a project, ``TypeError``
+    where a file does not map a path to its source text.
 
     Accepts ``{"files": {path: source}}`` - the shape ``read_artifact``
     returns for a React version, so an edit round-trips - or the bare file
@@ -57,7 +60,7 @@ def parse_project(text: str) -> dict[str, str]:
         )
     for path, source in files.items():
         if not isinstance(path, str) or not isinstance(source, str):
-            raise ValueError(
+            raise TypeError(
                 f"Project file {path!r} must map a path to its source text."
             )
     return dict(files)

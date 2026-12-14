@@ -138,7 +138,7 @@ class AppActionContent(BaseSchema):
     agent_key: LogicalKey | None = None
 
     @model_validator(mode="after")
-    def _one_target(self) -> "AppActionContent":
+    def _one_target(self) -> AppActionContent:
         if (self.workflow_key is None) == (self.agent_key is None):
             raise ValueError("An app action names exactly one workflow or agent")
         return self
@@ -177,7 +177,7 @@ class PackageManifest(BaseSchema):
     seed: list[SeedRows] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
-    def _keys(self) -> "PackageManifest":
+    def _keys(self) -> PackageManifest:
         keys = [resource.key for resource in self.resources]
         if len(keys) != len(set(keys)):
             raise ValueError("Package resources need distinct logical keys")

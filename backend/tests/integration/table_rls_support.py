@@ -19,9 +19,17 @@ from sqlalchemy.pool import NullPool
 from app.core.permissions import AuthContext
 from app.db import table_rls
 from app.db.models.organization import Organization
+from app.db.models.record_comment import RecordComment, RecordCommentAnswer
 from app.db.models.resource_grant import ResourceGrant
+from app.db.models.table_column_fill import TableColumnFill, TableFillAttempt
+from app.db.models.table_import import TableImport
 from app.db.models.user import User
-from app.db.models.virtual_table import VirtualTableMedia, VirtualTableOutbox
+from app.db.models.virtual_table import (
+    VirtualTableCounter,
+    VirtualTableMedia,
+    VirtualTableOutbox,
+    VirtualTableRecordFile,
+)
 from app.db.models.virtual_table_relation import VirtualTableLinkEvidence
 from app.db.models.virtual_table_trigger import (
     TableTriggerAdmission,
@@ -118,6 +126,88 @@ async def _tenant(db: AsyncSession, name: str) -> Tenant:
             table_id=source.id,
             mime_type="image/png",
             data=b"disposable-test-payload",
+        )
+    )
+    comment = RecordComment(
+        organization_id=organization.id,
+        table_id=source.id,
+        record_id=source_record,
+        author_user_id=owner.id,
+        source={"kind": "user", "id": str(owner.id)},
+        body=f"{name} comment",
+        mentions=[],
+    )
+    db.add(comment)
+    await db.flush()
+    db.add(
+        RecordCommentAnswer(
+            request_id=uuid4(),
+            organization_id=organization.id,
+            record_id=source_record,
+            comment_id=comment.id,
+            decision="posted",
+        )
+    )
+    db.add(
+        TableColumnFill(
+            organization_id=organization.id,
+            table_id=source.id,
+            column_id=UUID(cid(source, "Name")),
+            agent_id=uuid4(),
+            runs_as_user_id=owner.id,
+            started_by=owner.id,
+            trigger="manual",
+            refill=False,
+            state="done",
+            pending=[],
+            total=1,
+            filled=1,
+            review=0,
+            failed=0,
+            skipped=0,
+        )
+    )
+    db.add(TableFillAttempt(organization_id=organization.id, table_id=source.id))
+    db.add(
+        TableImport(
+            organization_id=organization.id,
+            table_id=source.id,
+            created_by=owner.id,
+            file_name=f"{name}.csv",
+            size_bytes=10,
+            received_bytes=10,
+            part_bytes=10,
+            delimiter=",",
+            mapping=[],
+            targets={},
+            update_existing=False,
+            time_zone="UTC",
+            state="done",
+            offset=10,
+            rows_read=1,
+            created=1,
+            updated=0,
+            refused=0,
+            failures=[],
+            stored=False,
+        )
+    )
+    db.add(
+        VirtualTableCounter(
+            table_id=source.id, column_id=UUID(cid(source, "Name")), last_value=1
+        )
+    )
+    db.add(
+        VirtualTableRecordFile(
+            organization_id=organization.id,
+            table_id=source.id,
+            record_id=source_record,
+            filename=f"{name}.txt",
+            mime_type="text/plain",
+            size=1,
+            sha256="0" * 64,
+            storage_path=f"table-attachments/{organization.id}/{source.id}/{source_record}/{name}",
+            created_by=owner.id,
         )
     )
     db.add(

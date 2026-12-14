@@ -347,6 +347,7 @@ class TestProviderCatalog:
             ("cline", "https://api.cline.bot/api/v1/"),
             ("martllm", "https://api.martllm.com/v1/"),
             ("requesty", "https://router.requesty.ai/v1/"),
+            ("atlara", "https://api.atlara.ai/v1/"),
             ("chutes", "https://llm.chutes.ai/v1/"),
             ("synthetic", "https://api.synthetic.new/openai/v1/"),
         ],
@@ -362,7 +363,7 @@ class TestProviderCatalog:
         model = build_model(
             ResolvedCredential(provider=provider, secret=ApiKeySecret(api_key="plan-key")), "m"
         )
-        if provider in {"martllm", "requesty"}:
+        if provider in {"martllm", "requesty", "atlara"}:
             assert isinstance(model, PriceRequiredModel)
             model = model.wrapped
         assert isinstance(model, OpenAIChatModel)
@@ -376,7 +377,7 @@ class TestProviderCatalog:
             ),
             "m",
         )
-        if provider in {"martllm", "requesty"}:
+        if provider in {"martllm", "requesty", "atlara"}:
             assert isinstance(regional, PriceRequiredModel)
             regional = regional.wrapped
         assert isinstance(regional, OpenAIChatModel)

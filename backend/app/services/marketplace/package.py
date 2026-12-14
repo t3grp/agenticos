@@ -70,7 +70,7 @@ def manifest_sha256(manifest: PackageManifest) -> str:
 def _load_package(path: Path) -> PackageManifest:
     raw: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
-        raise ValueError(f"{path} is not a package manifest")
+        raise TypeError(f"{path} is not a package manifest")
     for resource in raw.get("resources", []):
         if isinstance(resource, dict) and "body_file" in resource:
             body_path = (path.parent / str(resource.pop("body_file"))).resolve()

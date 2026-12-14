@@ -594,9 +594,9 @@ async def test_managed_link_identifiers_cannot_change_provider_paths(session_id,
 def test_provider_origin_accepts_only_composio_or_a_loopback_double(base_url):
     from app.core.config import Settings
 
-    assert Settings(_env_file=None, COMPOSIO_BASE_URL=base_url).COMPOSIO_BASE_URL == (
+    assert (
         base_url.rstrip("/")
-    )
+    ) == Settings(_env_file=None, COMPOSIO_BASE_URL=base_url).COMPOSIO_BASE_URL
 
 
 @pytest.mark.security

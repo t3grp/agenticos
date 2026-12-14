@@ -1,5 +1,6 @@
 "use client";
 
+import { clientUuid } from "@/lib/ids";
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui";
@@ -28,7 +29,7 @@ export function BrowserContinuationPrepare({
     if (writing.current || !available) return;
     writing.current = true;
     try {
-      const attempt = slot.attempt ?? { kind: "prepare" as const, request_id: crypto.randomUUID() };
+      const attempt = slot.attempt ?? { kind: "prepare" as const, request_id: clientUuid() };
       if (attempt.kind !== "prepare" || !retainBrowserContinuationAttempt(key, attempt)) {
         setSlot({ attempt: null, unavailable: true });
         return;

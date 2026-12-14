@@ -305,9 +305,11 @@ async def test_every_tool_definition_and_the_complete_catalog_fit_discovery_allo
     async with Client(server) as client:
         tools = await client.list_tools()
     rows = [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in tools]
-    # 231,948 bytes at the 1.98.0 sync (203 tools); the allowance is the
-    # discovery budget, not a count, so it moves with the catalog's real size.
-    assert len(json.dumps(rows, ensure_ascii=False).encode()) < 240000
+    # Raised from 230000 for the operator's tools (#3904), then from 280000 for the
+    # tables' fills, history, imports, sprints and calendar reads (#3959 review): the
+    # platform's whole console reachable by its own agent. A tool stays under 6000 bytes.
+    # The fork's own tools ride on top; if this trips, measure before raising.
+    assert len(json.dumps(rows, ensure_ascii=False).encode()) < 300000
     assert max(len(json.dumps(row, ensure_ascii=False).encode()) for row in rows) < 6000
     names = {row["name"] for row in rows}
     assert {"get_authoring_schema", "read_platform_details", "get_dataset_case"} <= names

@@ -126,6 +126,7 @@ export function BusinessCentralSetupDialog({
 
   return (
     <ConnectedAccountDialog
+      // i18n-exempt: a product's own name, written the same in every language
       title={t("title", { provider: "Business Central" })}
       description={t("businessCentral")}
       onClose={onClose}

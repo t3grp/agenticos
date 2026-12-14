@@ -196,9 +196,9 @@ def validate(receipt: object) -> list[str]:
     recorded = top.get("recorded_at")
     try:
         parsed = datetime.fromisoformat(str(recorded).replace("Z", "+00:00"))
-        if parsed.tzinfo is None:
-            raise ValueError
     except ValueError:
+        parsed = None
+    if parsed is None or parsed.tzinfo is None:
         errors.append("receipt.recorded_at: must be an ISO 8601 timestamp with a timezone")
     for field in ("release", "codex_runtime_version"):
         if not isinstance(top.get(field), str) or not VERSION.fullmatch(str(top[field])):
@@ -244,7 +244,7 @@ def render_markdown(receipt: dict[str, object]) -> str:
     ]
     entries = receipt["accounts"]
     if not isinstance(entries, list):
-        raise ValueError("render only a validated receipt")
+        raise TypeError("render only a validated receipt")
     for index, entry in enumerate(entries, start=1):
         snapshot = entry["snapshot"]
         fields = ", ".join(f"`{field}`" for field in snapshot["fields_observed"])

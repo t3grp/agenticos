@@ -13,6 +13,7 @@ import {
   Hash,
   Link2,
   ListChecks,
+  ListOrdered,
   type LucideIcon,
   ScanSearch,
   Sigma,
@@ -51,6 +52,7 @@ const ICON: Record<ColumnTypeName, LucideIcon> = {
   lookup: ScanSearch,
   rollup: Sigma,
   formula: SquareFunction,
+  autonumber: ListOrdered,
 };
 
 /** What kind of values a column holds, at a glance: its type's icon beside its name. */

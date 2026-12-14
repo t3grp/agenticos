@@ -1369,6 +1369,7 @@ def test_workflow_migrations_preserve_main_notification_types(table: str) -> Non
             "channel_binding_decided",
             "content_reported",
             "workflow_input_requested",
+            "table_cells_review",
         ):
             assert f"'{event}'" in definition
     finally:
@@ -2561,7 +2562,7 @@ class TestRoomThreadMigration:
             "0365_merge_t3_v1930",
             "0358_room_thread_context",
         )
-        assert script.get_heads() == ["0441_network_targets"]
+        assert script.get_heads() == ["0464_tables_rls_new_tables"]
 
     def test_existing_quotes_survive_roundtrip_and_models_match_head(self) -> None:
         reset = _alembic("downgrade", "base")
@@ -5900,7 +5901,7 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         assert result.returncode == 0, result.stderr
         config = Config("alembic.ini")
         heads = ScriptDirectory.from_config(config).get_heads()
-        assert heads == ["0441_network_targets"]
+        assert heads == ["0464_tables_rls_new_tables"]
         with engine.connect() as db:
             assert (
                 db.execute(text("SELECT version_num FROM alembic_version")).scalars().all() == heads

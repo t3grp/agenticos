@@ -29,7 +29,12 @@ import { browserSpeechFailure } from "./browser-speech-failure";
 import { useChatStore } from "@/stores";
 import { useMainChat, useMinimalComposer } from "./main-chat-context";
 import "./composer-action.css";
-import { ComposerSheet, type AttachSource, type ComposerCall } from "./composer-sheet";
+import {
+  ComposerSheet,
+  type AttachSource,
+  type ComposerCall,
+  type ComposerProject,
+} from "./composer-sheet";
 
 /** Keep upload state here while the owning surface places its attachment tray. */
 function into(slot: HTMLElement | null | undefined, row: React.ReactNode): React.ReactNode {
@@ -194,6 +199,8 @@ interface ChatInputProps {
   controlsSlot?: ReactNode;
   /** Opens the project picker from the `+`; absent where a chat cannot change project. */
   onProject?: () => void;
+  /** The project the chat is in, or will start in, which the `+` names. */
+  project?: ComposerProject | null;
   /**
    * Icons drawn before the microphone: what the conversation is using, and the
    * model it runs on. Icons, because a line of readings and a model's name took
@@ -308,6 +315,7 @@ export function ChatInput({
   mic,
   controlsSlot,
   onProject,
+  project,
   actionsSlot,
   phoneRows,
   call,
@@ -646,6 +654,13 @@ export function ChatInput({
       editorRef.current?.focus({ preventScroll: true });
   }, [isProcessing, isUploading, preserveReadingFocus]);
 
+  const clearSentDraft = useCallback(() => {
+    // The dock keeps focus through a tap. Release it only once the draft is sent.
+    if (touchKeyboard()) editorRef.current?.blur();
+    setMessage("");
+    setAttachedFiles([]);
+  }, []);
+
   const runSlashCommand = useCallback(
     (cmd: SlashCommand) => {
       if (cmd.action.kind === "client") {
@@ -661,10 +676,9 @@ export function ChatInput({
         files?.map((f) => f.id),
         files,
       );
-      setMessage("");
-      setAttachedFiles([]);
+      clearSentDraft();
     },
-    [attachedFiles, onSend, slashContext],
+    [attachedFiles, clearSentDraft, onSend, slashContext],
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -681,11 +695,13 @@ export function ChatInput({
 
     stopBrowserDictationForDraft();
     const files = attachedFiles.length > 0 ? attachedFiles.map((a) => a.file) : undefined;
-    const content = trimmed || t("analyzeFiles");
+    // A long paste becomes a file, but it is what the person wrote: sent on its
+    // own it is the request, not a document to analyse.
+    const onlyPasted = attachedFiles.length > 0 && attachedFiles.every((a) => a.pasted);
+    const content = trimmed || t(onlyPasted ? "followPasted" : "analyzeFiles");
     const fileIds = files?.map((f) => f.id);
     const clearDraft = () => {
-      setMessage("");
-      setAttachedFiles([]);
+      clearSentDraft();
       setPicked([]);
       setMentionQuery(null);
     };
@@ -990,6 +1006,8 @@ export function ChatInput({
   // app, which hands over only what the person tapped.
   const onPhone = isMobileShell(useShell());
   const tShare = useTranslations("mobile.share");
+  const common = useTranslations("common");
+  const [failedPicker, setFailedPicker] = useState<AttachSource | null>(null);
   const takeFromPhone = useCallback(
     (chosen: SharedContent | null) => {
       if (chosen === null) return;
@@ -1011,9 +1029,13 @@ export function ChatInput({
       input.click();
       return;
     }
+    setFailedPicker(null);
     openAttachSheet(source)
       .then(takeFromPhone)
-      .catch((error: unknown) => reportShellFailure("could not open the attach sheet", error));
+      .catch((error: unknown) => {
+        reportShellFailure("could not open the attach sheet", error);
+        setFailedPicker(source);
+      });
   };
   // The words that came with them, once per hand-off and after whatever is
   // already typed - written during render, as state that follows a prop is.
@@ -1148,6 +1170,31 @@ export function ChatInput({
       <span role="status" aria-live="polite" className="sr-only">
         {announcement}
       </span>
+      {failedPicker && (
+        <div
+          role="alert"
+          className="text-destructive-ink flex flex-wrap items-center gap-2 px-2 text-sm"
+        >
+          <span className="min-w-32 flex-1">{tShare("pickerFailed")}</span>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-12"
+            disabled={disabled || isUploading || confirmingMentions}
+            onClick={() => attach(failedPicker)}
+          >
+            {common("retry")}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-12"
+            onClick={() => setFailedPicker(null)}
+          >
+            {common("close")}
+          </Button>
+        </div>
+      )}
       <FileDropOverlay
         active={isDragging}
         title={t("dropFilesAttach")}
@@ -1259,6 +1306,7 @@ export function ChatInput({
           // Offer dictation in the menu only while its button is absent.
           onVoice={primary === "mic" || showDictate ? undefined : toggleDictation}
           onProject={onProject}
+          project={project}
           call={call}
           phoneRows={phoneRows}
           disabled={disabled || isUploading || confirmingMentions}

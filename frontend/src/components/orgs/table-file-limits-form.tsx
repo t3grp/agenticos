@@ -79,6 +79,7 @@ export function TableFileLimitsForm({ org }: { org: Organization }) {
         </div>
         <div className="space-y-1">
           <Label htmlFor="table-file-types">{t("tableFileTypes")}</Label>
+          {/* i18n-exempt: file extension examples, the same in every language */}
           <Input
             id="table-file-types"
             value={types}

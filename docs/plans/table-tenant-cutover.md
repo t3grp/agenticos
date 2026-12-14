@@ -25,18 +25,25 @@ The context is established before the first table operation or savepoint and
 ends with commit or rollback. Missing context exposes no Tables rows. Request
 bodies and arbitrary organization headers do not supply this context directly.
 
-The complete policy inventory has 15 objects:
+The complete policy inventory has 22 objects:
 
 | Objects | Tenant check |
 | --- | --- |
 | `virtual_tables`, `virtual_table_records`, `virtual_table_record_history`, `virtual_table_receipts`, `virtual_table_outbox`, `virtual_table_media`, `table_views`, `virtual_table_relations`, `virtual_table_record_links`, `virtual_table_link_evidence` | The row's organization matches the trusted transaction context. |
 | `virtual_table_triggers`, `table_trigger_admissions` | The row's organization matches, and referenced Tables parents belong to that organization. A retained admission may have a null outbox reference. |
-| `virtual_table_schema_versions`, `virtual_table_trigger_revisions` | The parent table or trigger belongs to the current organization. |
+| `virtual_table_schema_versions`, `virtual_table_trigger_revisions`, `virtual_table_counters` | The parent table or trigger belongs to the current organization. |
+| `virtual_table_record_files`, `table_column_fills`, `table_fill_attempts`, `table_imports` | The row's organization matches the trusted transaction context. |
+| `record_comments`, `record_comment_answers` | The row's organization matches, and the referenced record (and comment, where named) belongs to that organization and table. |
 | `resource_grants` | The organization boundary applies to `table` and `table_record` grants. Other resource families retain their existing application authorization. |
 
 Every object receives the restrictive `t3os_tables_tenant_guard` and
 permissive `t3os_tables_tenant_access` policies, with both read and write checks.
 Activation enables and forces RLS on the entire inventory in one transaction.
+An upgrade that installs policies for newly added objects (`0464` for the
+1.122.0 tables) does not enable them: on a deployment where RLS is already
+active, the runtime refuses the partial family until the operator enables and
+forces RLS on the new objects manually; the activation command cannot repair
+a partial family because its preflight raises first.
 The explicit maintenance role membership is the only policy exception.
 
 This context guards against accidental missing predicates. It is not a

@@ -465,12 +465,13 @@ async def _create_draft(
             message=f"This connection allows attachments up to {settings.max_attachment_bytes} bytes"
         )
     if payload.dry_run:
-        return {
+        dry_run_result: dict[str, JsonValue] = {
             "dry_run": True,
             "external_key": payload.external_key,
-            "calls": _render_calls(client.credential, payload),
+            "calls": [*_render_calls(client.credential, payload)],
             "state": state.model_dump(mode="json"),
         }
+        return dry_run_result
     if not drafting_enabled:
         raise AuthorizationError(
             message="Drafting is off for this Business Central connection; enable write access on the connection to create unposted drafts"
@@ -563,7 +564,7 @@ async def _create_draft(
         raise _exception(state, "read-back mismatch: " + "; ".join(problems))
     state.stage = "verified"
     state.detail = None
-    return {
+    result: dict[str, JsonValue] = {
         "dry_run": False,
         "resumed": resumed,
         "external_key": payload.external_key,
@@ -571,8 +572,9 @@ async def _create_draft(
         "draft_number": state.draft_number,
         "status": "Draft",
         "state": state.model_dump(mode="json"),
-        "audit": client.audit,
+        "audit": [*client.audit],
     }
+    return result
 
 
 def _read_back_problems(read_back: dict, payload: _Create, line_ids: list[str]) -> list[str]:

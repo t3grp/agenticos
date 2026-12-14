@@ -177,7 +177,7 @@ async def export_app(
     publisher_name: str,
     summary: str = "",
     category: str = "general",
-    license: str = "proprietary",
+    license_name: str = "proprietary",
     attribution: str = "",
 ) -> PackageManifest:
     artifact = await db.scalar(
@@ -379,7 +379,7 @@ async def export_app(
                 "publisher": {"display_name": publisher_name, "org": str(ctx.organization_id)},
                 "summary": summary,
                 "category": category,
-                "license": license,
+                "license": license_name,
                 "attribution": attribution,
             },
             "app_key": app_key,

@@ -19,12 +19,12 @@ from app.schemas.console_presentation import ConsoleNotices, RoleConsoleChanges,
 from app.schemas.currency import MonetaryInputSchema
 from app.schemas.onboarding import MemberSetupPolicy
 from app.schemas.user import UserRead
-from app.services.malware_scan import MalwareScanSettings, MalwareScanSettingsRead
 from app.schemas.virtual_table import (
     PLATFORM_FILE_MAX_BYTES,
     PLATFORM_FILE_MAX_PER_CELL,
     narrow_record_file_extensions,
 )
+from app.services.malware_scan import MalwareScanSettings, MalwareScanSettingsRead
 
 MAX_AGENTS_PER_CHAT = 20
 """The most agents an organization may let take part in one console chat."""
@@ -128,8 +128,9 @@ class OrganizationUpdate(MonetaryInputSchema):
         default=None,
         description=(
             "Whether the platform looks at each person's week on its own initiative and "
-            "proposes what would save them time. Turning it on needs a "
-            "`proactive_model_profile_id`. Needs 'budgets:manage'."
+            "proposes what would save them time. Suggestions wait for a "
+            "`proactive_model_profile_id`; until one is chosen the morning briefing says "
+            "so to whoever may choose it. Needs 'budgets:manage'."
         ),
     )
     proactive_model_profile_id: UUID | None = Field(
@@ -356,12 +357,12 @@ class OrganizationRead(BaseSchema, TimestampSchema):
         default=Decimal("1"),
         description="What background work may spend per person per month; zero is off.",
     )
-    proactive_enabled: bool = False
+    proactive_enabled: bool = True
     proactive_model_profile_id: UUID | None = None
     proactive_days: list[int] = Field(default_factory=lambda: [1, 2, 3, 4, 5])
     proactive_hour: int = 5
     proactive_timing: ProactiveTiming = "fixed"
-    proactive_watches_enabled: bool = False
+    proactive_watches_enabled: bool = True
     proactive_watch_min_minutes: int = 60
     welcome_dm_enabled: bool = False
     welcome_dm_text: str | None = None
@@ -374,7 +375,7 @@ class OrganizationRead(BaseSchema, TimestampSchema):
         ),
     )
     routines_may_trust_agent: bool = Field(
-        default=False,
+        default=True,
         description=(
             "Whether a routine's creator may let it trust its agent. Who may then "
             "choose it is `approvals:decide`, and only for a schedule."

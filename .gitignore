@@ -153,3 +153,6 @@ ci/generated-sync/
 
 # Built from docs during the frontend image build, never vendored.
 frontend/public/help/
+
+# The README seed's local state (ids of the seeded Northwind organization).
+docs/assets/readme/seed/.northwind.json

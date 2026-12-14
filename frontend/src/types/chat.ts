@@ -1,7 +1,6 @@
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
 import type { McpAppData } from "@/lib/mcp-apps-api";
 import type { ChatPerson, RoomMessageMention, RoomThreadSummary } from "./conversation";
-import type { RoomMessageReactionSummary } from "./room-message-reaction";
 import type { Mentionable } from "./mention";
 import type { ApprovalMode } from "@/stores/chat-controls-store";
 import type { PartialReason } from "./runs";
@@ -146,8 +145,6 @@ export interface ChatMessage {
   mentions?: Mentionable[];
   /** Structured room recipients, distinct from resource mentions in ordinary chat. */
   roomMentions?: RoomMessageMention[];
-  /** Current room reaction totals, with the reader's selected state. */
-  reactions?: RoomMessageReactionSummary[];
   /** The source recorded when this turn ran. Absent on older transcripts. */
   fileSource?: TurnFileSource;
   /** Conversation ID for this message */
@@ -221,6 +218,8 @@ export interface ChatMessage {
   user_rating?: UserRating;
   /** Aggregate rating counts */
   rating_count?: { likes: number; dislikes: number } | null;
+  /** The emoji people put on this message, grouped, the reader's own marked. */
+  reactions?: ReactionGroup[];
   /** Reasoning trace from extended-thinking models. Rendered dimmed +
    *  collapsible above the final response. */
   thinking?: string;
@@ -249,6 +248,15 @@ export interface ToolCall {
   mcp_app?: McpAppData | null;
   /** How long the call took, once the stored transcript has recorded it. */
   durationMs?: number;
+  /**
+   * The approval that let a gated call run, as the stored transcript reads it; a
+   * live turn's calls have none until it is read back.
+   */
+  approval_id?: string | null;
+  /** How that approval was given: a click on the call, standing consent, or a plan. */
+  decided_via?: "click" | "standing" | "plan" | null;
+  /** The plan's own approval, for a call a plan let run. */
+  plan_approval_id?: string | null;
   status:
     | "pending"
     | "running"
@@ -1032,4 +1040,19 @@ export interface ConnectionRequest {
   catalog_key: string;
   name: string;
   gap: Exclude<PersonalServiceGapKind, "nobody_to_speak_as">;
+}
+
+/**
+ * One emoji on one message, as the reader sees it - `MessageReactionRead` on
+ * the server, the one shape room and chat reactions both arrive in.
+ */
+export interface ReactionGroup {
+  emoji: string;
+  count: number;
+  /** Whether the reader is one of those who put it there. */
+  mine: boolean;
+  /** The same fact under the room reactions' name; always equal to `mine`. */
+  reacted_by_me: boolean;
+  /** The first few people who reacted, by name, the reader included. */
+  people: string[];
 }

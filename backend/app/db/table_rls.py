@@ -43,6 +43,9 @@ _ORGANIZATION_TABLES = (
     "virtual_table_relations",
     "virtual_table_record_links",
     "virtual_table_link_evidence",
+    "table_column_fills",
+    "table_fill_attempts",
+    "table_imports",
 )
 TENANT_POLICIES = dict.fromkeys(_ORGANIZATION_TABLES, ORGANIZATION_POLICY)
 TENANT_POLICIES.update(
@@ -72,6 +75,32 @@ TENANT_POLICIES.update(
             "(SELECT 1 FROM public.virtual_table_outbox AS event "
             "WHERE event.id = table_trigger_admissions.outbox_event_id "
             "AND event.organization_id = table_trigger_admissions.organization_id))"
+        ),
+        # A comment or answer names its record (and its comment) by a plain
+        # foreign key, so the policy checks the parents are its own, as the
+        # trigger and admission policies check theirs.
+        "record_comments": (
+            "organization_id = NULLIF(current_setting('t3os.organization_id', true), '')::uuid "
+            "AND EXISTS (SELECT 1 FROM public.virtual_table_records AS parent "
+            "WHERE parent.id = record_comments.record_id "
+            "AND parent.organization_id = record_comments.organization_id "
+            "AND parent.table_id = record_comments.table_id)"
+        ),
+        "record_comment_answers": (
+            "organization_id = NULLIF(current_setting('t3os.organization_id', true), '')::uuid "
+            "AND EXISTS (SELECT 1 FROM public.virtual_table_records AS parent "
+            "WHERE parent.id = record_comment_answers.record_id "
+            "AND parent.organization_id = record_comment_answers.organization_id) "
+            "AND (comment_id IS NULL OR EXISTS "
+            "(SELECT 1 FROM public.record_comments AS comment "
+            "WHERE comment.id = record_comment_answers.comment_id "
+            "AND comment.organization_id = record_comment_answers.organization_id "
+            "AND comment.record_id = record_comment_answers.record_id))"
+        ),
+        "virtual_table_counters": (
+            "EXISTS (SELECT 1 FROM public.virtual_tables AS parent "
+            "WHERE parent.id = virtual_table_counters.table_id AND "
+            "parent.organization_id = NULLIF(current_setting('t3os.organization_id', true), '')::uuid)"
         ),
         # Other resource families keep their existing authorization paths.
         "resource_grants": (
@@ -492,14 +521,31 @@ async def require_table_parent_integrity(db: AsyncSession) -> None:
                 "AND grant_row.subject_user_id IS NOT NULL AND NOT EXISTS "
                 "(SELECT 1 FROM public.organization_members AS member "
                 "WHERE member.organization_id = grant_row.organization_id "
-                "AND member.user_id = grant_row.subject_user_id)) AS grants"
+                "AND member.user_id = grant_row.subject_user_id)) AS grants, "
+                "(SELECT count(*) FROM public.record_comments AS child "
+                "JOIN public.virtual_table_records AS parent ON parent.id = child.record_id "
+                "WHERE child.organization_id <> parent.organization_id "
+                "OR child.table_id <> parent.table_id "
+                "OR EXISTS (SELECT 1 FROM public.record_comments AS thread "
+                "WHERE thread.id = child.parent_id "
+                "AND (thread.organization_id <> child.organization_id "
+                "OR thread.table_id <> child.table_id "
+                "OR thread.record_id <> child.record_id))) AS comments, "
+                "(SELECT count(*) FROM public.record_comment_answers AS child "
+                "JOIN public.virtual_table_records AS parent ON parent.id = child.record_id "
+                "LEFT JOIN public.record_comments AS comment ON comment.id = child.comment_id "
+                "WHERE child.organization_id <> parent.organization_id "
+                "OR (child.comment_id IS NOT NULL "
+                "AND (comment.organization_id <> child.organization_id "
+                "OR comment.record_id <> child.record_id))) AS answers"
             )
         )
     ).one()
-    if row.triggers or row.admissions or row.grants:
+    if row.triggers or row.admissions or row.grants or row.comments or row.answers:
         raise TableRlsConfigurationError(
             f"Tables legacy parent mismatch: triggers={row.triggers}, "
-            f"admissions={row.admissions}, orphan_user_grants={row.grants}. "
+            f"admissions={row.admissions}, orphan_user_grants={row.grants}, "
+            f"comments={row.comments}, answers={row.answers}. "
             "Review these rows with the migration owner before retrying; no data was changed"
         )
 

@@ -37,6 +37,13 @@ import { AgentPicker, isChattable } from "./agent-picker";
 import { ChatApprovalSelector } from "./chat-approval-selector";
 import { useChatModelOverride, useSavedChatControls } from "@/hooks/use-saved-chat-controls";
 import { ChatControls } from "./chat-controls";
+import { useMainChat, useMinimalComposer } from "./main-chat-context";
+import {
+  useChatHomeOptions,
+  useConsolePresentation,
+} from "@/components/settings/console-experience-provider";
+import { DEFAULT_CHAT_HOME } from "@/lib/console-experience-api";
+import { ChatHomeInbox, ChatHomeInboxReserve, ChatHomeInboxSkeleton } from "./chat-home-inbox";
 import { PersonalModelConnection } from "./personal-model-connection";
 import { ChatModelHeader } from "./chat-model-header";
 import { ChatCompactionControl, ChatCompactionNotice } from "./chat-compaction-control";
@@ -62,12 +69,19 @@ import {
 } from "./chat-input";
 import { ComposerStatus } from "./composer-status";
 import { OutcomeCards } from "./outcome-cards";
+import { useChatProject } from "./chat-project";
 import { ProjectChip } from "./project-chip";
 import { contextWindowDenominator } from "./context-window";
-import { UsageMeter, UsageReadings, UsageRing, useUsageReadings } from "./usage-meter";
+import {
+  UsageMeter,
+  UsageReadings,
+  UsageRing,
+  UsageSummary,
+  useUsageReadings,
+} from "./usage-meter";
 import { ComposerModel } from "./chat-layout";
 import { OpenConversationActions, useOpenConversationDialogs } from "./open-conversation-actions";
-import { usePhoneChatBarSlot } from "./phone-chat-bar";
+import { usePhoneChatBarSlot, usePhoneChatBarTitle } from "./phone-chat-bar";
 import { usePhoneLayout } from "@/hooks/use-phone-layout";
 import { FilePreviewDialog } from "./file-preview-dialog";
 import type { Browse, BrowserProtection } from "@/lib/browse";
@@ -107,10 +121,6 @@ import { PlanStrip } from "./plan-strip";
 import { ToolApprovalDialog } from "./tool-approval-dialog";
 import { QuestionPrompt } from "@/components/ui";
 import { QuestionInteractionContext } from "./question-interaction";
-import { useMainChat, useMinimalComposer } from "./main-chat-context";
-import { useChatHomeOptions } from "@/components/settings/console-experience-provider";
-import { DEFAULT_CHAT_HOME } from "@/lib/console-experience-api";
-import { ChatHomeInbox } from "./chat-home-inbox";
 import { SecretRequestCard } from "./secret-request-card";
 import type {
   PendingApproval,
@@ -156,6 +166,7 @@ import { offlineAvailable } from "@/lib/offline/device-cache";
 import { useSlashCommands } from "@/hooks";
 import { ROUND_CHROME } from "@/components/ui/control-styles";
 import { useChatViewport } from "@/hooks/use-chat-viewport";
+import { useLinkedMessage } from "@/hooks/use-linked-message";
 import { useFocusAfterCall } from "@/hooks/use-focus-after-call";
 import { useAgentDictation } from "@/hooks/use-agent-dictation";
 import { usePermissions, useVoiceReadiness, useVoiceSession, type VoiceSession } from "@/hooks";
@@ -196,11 +207,11 @@ interface ChatContainerProps {
   sendDisabled?: boolean;
   /** Keep the welcome screen out of a saved conversation's initial load. */
   requestedConversationId?: string | null;
+  requestedMessageId?: string | null;
   /** A saved question opened from Inbox. */
   requestedQuestionRunId?: string | null;
   composerDraft?: ComposerDraft;
   requestedThreadRootId?: string | null;
-  requestedMessageId?: string | null;
   messageJumpRevision?: number;
   onOpenParent?: (target: { conversationId: string; messageId: string | null }) => void;
   onOpenMessage?: (target: ConversationMessageSearchTarget) => void;
@@ -216,6 +227,8 @@ interface ChatContainerProps {
   incomingFiles?: IncomingFiles | null;
   /** The Builder's test panel: what answers, and that every turn is a test (#2074). */
   testing?: ChatTesting;
+  /** The console page behind a chat drawn over it, sent as context with each turn (#3904). */
+  page?: string | null;
   /** Questions kept to ask again after each change, pinned from the conversation (#2075). */
   pins?: PinnedPrompts;
   /**
@@ -237,10 +250,10 @@ export interface PinnedPrompts {
 
 export function ChatContainer({
   requestedConversationId = null,
+  requestedMessageId = null,
   requestedQuestionRunId = null,
   composerDraft,
   requestedThreadRootId = null,
-  requestedMessageId = null,
   messageJumpRevision = 0,
   onOpenParent,
   onOpenMessage,
@@ -251,6 +264,7 @@ export function ChatContainer({
   agentFixed = false,
   incomingFiles = null,
   testing,
+  page = null,
   pins,
   holdSending = false,
   pageContext,
@@ -322,6 +336,18 @@ export function ChatContainer({
     markRead,
     forkConversation,
   } = useConversations();
+  const linkedMessageId =
+    requestedConversationId === currentConversationId ? requestedMessageId : null;
+  useLinkedMessage(
+    linkedMessageId,
+    currentMessages[0]?.id,
+    linkedMessageId &&
+      hasEarlierMessages &&
+      !isLoadingEarlier &&
+      !currentMessages.some((message) => message.id === linkedMessageId)
+      ? loadEarlierMessages
+      : undefined,
+  );
   const prevConversationIdRef = useRef<string | null | undefined>(undefined);
   const mainChat = useMainChat();
   const localBrowser = useWorkOnStore((state) => state.browserFor(currentConversationId));
@@ -433,7 +459,7 @@ export function ChatContainer({
     void markRead(currentConversationId);
   }, [currentConversationId, openIsUnread, markRead]);
 
-  const handleConversationCreated = useCallback(() => {
+  const handleConversationListable = useCallback(() => {
     fetchConversations();
   }, [fetchConversations]);
 
@@ -653,13 +679,16 @@ export function ChatContainer({
       threadRootId === null &&
       !testing,
     ),
-    onConversationCreated: handleConversationCreated,
+    onConversationCreated: handleConversationListable,
+    requestedQuestionRunId:
+      currentConversationId === requestedConversationId ? requestedQuestionRunId : null,
+    onConversationListable: handleConversationListable,
     onTurnSaved: handleTurnSaved,
     onTurnInterrupted: handleTurnInterrupted,
     testing,
     pageContext,
-    requestedQuestionRunId,
     workspaceTarget: executionTarget,
+    page,
   });
   const runQueuedAsTaskAndOpen = useCallback(
     (id: string) => {
@@ -719,7 +748,7 @@ export function ChatContainer({
     null;
   const workflowChat = useWorkflowChat({
     createConversation,
-    onConversationCreated: handleConversationCreated,
+    onConversationCreated: handleConversationListable,
   });
 
   // The reader pressing the notice's button has gone to look for the answer, so
@@ -1002,6 +1031,15 @@ export function ChatContainer({
   useEffect(() => {
     if (isProcessing) void refreshConversations();
   }, [isProcessing, refreshConversations]);
+
+  // The sidebar's Agents says the agent is working the moment a turn starts and
+  // free the moment it ends, rather than at the next poll.
+  const turnAtWork = useRef(isProcessing);
+  useEffect(() => {
+    if (turnAtWork.current === isProcessing) return;
+    turnAtWork.current = isProcessing;
+    void queryClient.invalidateQueries({ queryKey: ["agents", "presence"] });
+  }, [isProcessing, queryClient]);
 
   const { commands: slashCommands } = useSlashCommands();
 
@@ -2091,6 +2129,7 @@ function ChatUIContent({
   const [drafting, setDrafting] = useState(false);
   const nextSteps = drafting ? [] : nextStepsOf(messages, isProcessing);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const chatProject = useChatProject(conversationId, !agentFixed);
   // Offered by `@` only while the chat can still choose its project, as the `+` is.
   const projectMentions = useProjectMentions(!agentFixed && conversationId === null);
   // Teammates, whom a message can be for (#3746); a Builder test is nobody's to read.
@@ -2299,6 +2338,9 @@ function ChatUIContent({
   // On a phone the ⋯ sits in the bar over the transcript, and the workspace is a
   // row in it: the folder button stays mounted, hidden, as the one that opens it.
   const barSlot = usePhoneChatBarSlot();
+  usePhoneChatBarTitle(
+    conversationActions && !accessState ? conversationActions.title || t("newChat") : null,
+  );
   const menuInBar = mainChat && phoneLayout && barSlot !== null;
   const hasWorkspace = conversationId !== null && messages.length > 0;
   const openWorkspace = () =>
@@ -2315,6 +2357,7 @@ function ChatUIContent({
       agentModel={agentModel}
       attention={usageReadings.level !== "calm"}
       usageSlot={usageReadings.empty ? undefined : <UsageReadings readings={usageReadings} />}
+      usageSummary={<UsageSummary readings={usageReadings} />}
       conversation={
         conversationActions
           ? {
@@ -2475,6 +2518,9 @@ function ChatUIContent({
   const [filesSlot, setFilesSlot] = useState<HTMLSpanElement | null>(null);
   const configuredHome = useChatHomeOptions();
   const homeOptions = mainChat ? configuredHome : DEFAULT_CHAT_HOME;
+  // Until the person's home options load, the Inbox line is a skeleton rather
+  // than nothing: whichever way they turn out, the composer does not move.
+  const homePending = useConsolePresentation().pending;
   const showDailyBriefing = showWorkspaceHome && mainChat && !emptyState && !conversationId;
   const composeSuggestion = (text: string) => setIncoming({ id: Date.now(), files: [], text });
   const contentRail = cn(
@@ -2636,15 +2682,11 @@ function ChatUIContent({
                     emptyState((picked) => sendMessage(picked))
                   ) : (
                     <ChatEmptyState
-                      showSuggestions={!drafting && homeOptions.starters}
+                      showSuggestions={!drafting && (homePending || homeOptions.starters)}
+                      startersPending={homePending}
                       showGreeting={homeOptions.greeting}
                       showDiscoveryHints={homeOptions.feature_hints}
                       suggestionsSlot={!compact ? homeHintsSlot : undefined}
-                      notice={
-                        showDailyBriefing && homeOptions.inbox ? (
-                          <ChatHomeInbox onDiscuss={composeSuggestion} />
-                        ) : undefined
-                      }
                       onPick={
                         showDailyBriefing ? composeSuggestion : (picked) => sendMessage(picked)
                       }
@@ -2886,7 +2928,7 @@ function ChatUIContent({
                     covers only the moved-thread stubs the empty state skips. */}
                 {showDailyBriefing && homeOptions.inbox && currentMovedThreadStubs.length > 0 && (
                   <div data-chat-home-secondary>
-                    <ChatHomeInbox onDiscuss={composeSuggestion} />
+                    <ChatHomeInbox agentId={selectedAgentId} onDiscuss={composeSuggestion} />
                   </div>
                 )}
                 <InterruptedNotice
@@ -3029,6 +3071,18 @@ function ChatUIContent({
                           placement="above"
                           detached={minimalComposer}
                         />
+                        {/* What a new chat has waiting, on a strip the box rises over. */}
+                        {showDailyBriefing &&
+                          (homePending ? (
+                            <ChatHomeInboxSkeleton />
+                          ) : homeOptions.inbox ? (
+                            <ChatHomeInbox
+                              agentId={selectedAgentId}
+                              onDiscuss={composeSuggestion}
+                            />
+                          ) : (
+                            <ChatHomeInboxReserve />
+                          ))}
                         <div
                           data-tour="chat-composer"
                           data-keyboard-anchor
@@ -3043,15 +3097,6 @@ function ChatUIContent({
                             </div>
                           )}
                           <div ref={setAttachmentSlot} />
-                          {!agentFixed && (
-                            <div className="border-border bg-muted/40 hidden items-center rounded-t-2xl border-b px-3 py-1.5 has-[a]:flex">
-                              <ProjectChip
-                                conversationId={conversationId}
-                                pickerOpen={projectPickerOpen}
-                                onPickerOpenChange={setProjectPickerOpen}
-                              />
-                            </div>
-                          )}
                           <div
                             className={cn(
                               "chat-composer-body px-2.5 pt-1 pb-0.5",
@@ -3189,6 +3234,12 @@ function ChatUIContent({
                                   agentFixed || conversationId
                                     ? undefined
                                     : () => setProjectPickerOpen(true)
+                                }
+                                project={
+                                  chatProject && {
+                                    name: chatProject.name,
+                                    open: () => router.push(ROUTES.PROJECT_DETAIL(chatProject.id)),
+                                  }
                                 }
                                 // A phone's row keeps +, the agent, the microphone and
                                 // send; these move into its `+` sheet as rows.

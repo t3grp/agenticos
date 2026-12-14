@@ -18,6 +18,7 @@ Create Date: 2026-12-12
 from collections.abc import Sequence
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = "0433_record_page_body"

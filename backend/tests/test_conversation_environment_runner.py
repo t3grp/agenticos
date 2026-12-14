@@ -30,12 +30,13 @@ pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
 @pytest.fixture
 def case(runner_with_mocks, monkeypatch):
-    monkeypatch.setattr(
-        "app.services.agent_runner.conversation_share_repo.has_edit_share",
-        AsyncMock(return_value=False),
-    )
-    # Upstream 1.96/1.97/1.98 narrows the audience for explicit rooms in
-    # `_assemble`; these are private chats, so the check answers False.
+    for shares in ("has_edit_share", "has_reader_share"):
+        monkeypatch.setattr(
+            f"app.services.agent_runner.conversation_share_repo.{shares}",
+            AsyncMock(return_value=False),
+        )
+    # The fork narrows the audience for explicit rooms in `_assemble`; these
+    # are private chats, so the check answers False.
     monkeypatch.setattr(
         "app.services.agent_runner.conversation_repo.is_explicit_room",
         AsyncMock(return_value=False),

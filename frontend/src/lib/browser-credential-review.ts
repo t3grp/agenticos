@@ -2,6 +2,7 @@ import type {
   BrowserCredentialAudience,
   BrowserSubmissionAttempt,
 } from "./browser-credentials-api";
+import { clientUuid } from "@/lib/ids";
 import {
   BROWSER_PROFILE_FIELDS,
   type BrowserCredentialEligible,
@@ -171,7 +172,7 @@ export function retainBrowserSubmissionAttempt(
   }
   if (before.attempt) return before.attempt;
   const attempt: BrowserSubmissionAttempt = {
-    request_id: crypto.randomUUID(),
+    request_id: clientUuid(),
     document_id: plan.document_id,
     authorization_generation: plan.authorization_generation,
   };

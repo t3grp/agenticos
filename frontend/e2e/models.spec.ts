@@ -4,7 +4,6 @@ import type { Page } from "@playwright/test";
 import {
   AUTH_STATE,
   DRAFT_AGENT_NAME,
-  FAKE_KEY_LABEL,
   SEEDED_MODEL_ID,
   SEEDED_MODEL_LABEL,
   expectNoRenderedSecret,
@@ -114,36 +113,25 @@ test.describe("Models", () => {
     // is why this read as "Add model not found" in CI and passed on a laptop - the
     // button says "In use" while the fields still match the profile the
     // agent is on, and which provider that is depends on what ran before.
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET" && request.url().includes("/api/providers/model-profiles"))
+        writes.push(request.method());
+    });
     await pickProvider(page, "Anthropic");
     await pickProvider(page, "OpenAI");
-    // The model id is the missing requirement in this test. Supply the seeded
-    // provider key first: with multiple keys, the form correctly asks which one
-    // pays for the model instead of silently choosing an account.
-    // The control id is scoped to this form's generated field id; address it
-    // by its label so this contract survives harmless field-id changes.
-    const key = page.getByRole("combobox", { name: "Key", exact: true });
-    const automaticKey = page.getByText(FAKE_KEY_LABEL, { exact: true });
-    // The key lives under the collapsed "Connection settings" disclosure.
-    const access = page.getByRole("button", { name: /^Connection settings/ });
-    if (!(await key.isVisible()) && (await access.count()) > 0) await access.first().click();
-    await expect(key.or(automaticKey).first()).toBeVisible();
-    if (await key.isVisible()) {
-      await key.click();
-      await page.getByRole("option", { name: new RegExp(FAKE_KEY_LABEL) }).click();
-      // The chosen key reads back from the control itself, whatever its name becomes
-      // once it holds a value.
-      await expect(page.locator('[id$="-add-model-key"]:visible')).toContainText(FAKE_KEY_LABEL);
-    } else {
-      // A sole matching key is selected automatically and named in the form.
-      await expect(automaticKey).toBeVisible();
-    }
-    // Refused. A profile with a provider and no model id is one that fails at the
-    // moment a run needs it rather than here.
-    const submit = page.getByRole("button", { name: "Add model" });
-    await expect(submit).toBeDisabled();
+    // Nothing is saved: a profile with a provider and no model id is one that
+    // fails at the moment a run needs it rather than here. The Builder's picker
+    // saves a model as it is picked, so there is no Add model to press either.
+    await expect(page.getByRole("button", { name: "Add model" })).toHaveCount(0);
+    expect(writes).toEqual([]);
 
+    const saved = page.waitForRequest(
+      (request) =>
+        request.method() !== "GET" && request.url().includes("/api/providers/model-profiles"),
+    );
     await pickModel(page, "gpt-4.1-mini");
-    await expect(submit).toBeEnabled();
+    await saved;
   });
 
   test("a self-hosted model needs its endpoint, and then needs no key", async ({ page }) => {

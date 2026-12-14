@@ -48,12 +48,14 @@ class TestParseProject:
     def test_round_trips_through_project_text(self) -> None:
         assert artifact_react.parse_project(artifact_react.project_text(FILES)) == FILES
 
-    @pytest.mark.parametrize(
-        "text", ["not json", "[]", "{}", '{"files": {}}', '{"src/App.tsx": 3}']
-    )
+    @pytest.mark.parametrize("text", ["not json", "[]", "{}", '{"files": {}}'])
     def test_a_bad_submission_says_how(self, text: str) -> None:
-        with pytest.raises(ValueError, match="React project|source text"):
+        with pytest.raises(ValueError, match=r"React project|source text"):
             artifact_react.parse_project(text)
+
+    def test_a_file_without_source_text_is_a_type_error(self) -> None:
+        with pytest.raises(TypeError, match="source text"):
+            artifact_react.parse_project('{"src/App.tsx": 3}')
 
 
 class TestManifestTitle:

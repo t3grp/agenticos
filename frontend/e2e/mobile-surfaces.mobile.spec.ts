@@ -12,6 +12,7 @@ import {
   SEEDED_KB_NAME,
   SEEDED_PROJECT_NAME,
   SEEDED_SKILL_NAME,
+  openPermissionMatrix,
 } from "./helpers";
 import { contentFits, expectTouchTarget } from "./touch-hit";
 
@@ -356,9 +357,7 @@ for (const platform of ["ios", "android"] as const) {
           path: test.info().outputPath(`organization-actions-${width}.png`),
         });
         await roles.tap();
-        await expect(
-          page.getByRole("region", { name: "Permission matrix", exact: true }),
-        ).toBeVisible();
+        await openPermissionMatrix(page);
         await expectContained(page);
       }
     });

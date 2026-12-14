@@ -255,39 +255,34 @@ export default function WorkflowsPage() {
         title={t("title")}
         description={t("description")}
         secondaryActions={
-          <>
-            <Button variant="outline" asChild>
-              <Link href={ROUTES.WORKFLOW_ALL_RUNS}>
-                <Activity className="h-4 w-4" />
-                {t("allRuns")}
+          canCreate && (
+            <Button variant="outline" asChild data-tour="workflows-describe">
+              <Link href={describeHref}>
+                <Sparkles className="h-4 w-4" />
+                {t("describeWorkflow")}
               </Link>
             </Button>
-            {canCreate && (
-              <Button variant="outline" asChild data-tour="workflows-describe">
-                <Link href={describeHref}>
-                  <Sparkles className="h-4 w-4" />
-                  {t("describeWorkflow")}
-                </Link>
-              </Button>
-            )}
-            {canCreate && (
-              <Button variant="outline" onClick={() => setImportOpen(true)}>
-                <Upload className="h-4 w-4" />
-                {t("importWorkflow")}
-              </Button>
-            )}
-            {canCreate && (
-              <Button
-                variant="outline"
-                onClick={() => setTemplatesOpen(true)}
-                disabled={create.isPending}
-              >
-                <Library className="size-4" />
-                {t("templateLibrary")}
-              </Button>
-            )}
-          </>
+          )
         }
+        // The rest wait behind the page menu, and the empty list offers a
+        // template beside a blank workflow itself. Describe stays visible:
+        // it is the fork's entry into authoring and a tour target.
+        menu={[
+          canCreate && {
+            kind: "item",
+            label: t("templateLibrary"),
+            icon: Library,
+            onSelect: () => setTemplatesOpen(true),
+            disabled: create.isPending,
+          },
+          canCreate && {
+            kind: "item",
+            label: t("importWorkflow"),
+            icon: Upload,
+            onSelect: () => setImportOpen(true),
+          },
+          { kind: "link", label: t("allRuns"), icon: Activity, href: ROUTES.WORKFLOW_ALL_RUNS },
+        ]}
         actions={
           canCreate && (
             <Button
@@ -335,6 +330,35 @@ export default function WorkflowsPage() {
                 : canCreate
                   ? t("createFirst")
                   : t("nobodyHasShared")
+            }
+            alternative={
+              canCreate
+                ? {
+                    label: (
+                      <>
+                        <Library className="size-4" aria-hidden />
+                        {t("startFromTemplate")}
+                      </>
+                    ),
+                    onClick: () => setTemplatesOpen(true),
+                  }
+                : undefined
+            }
+            cta={
+              canCreate
+                ? {
+                    label: (
+                      <>
+                        <Plus className="size-4" aria-hidden />
+                        {t("newWorkflow")}
+                      </>
+                    ),
+                    onClick: () => {
+                      setInitial(undefined);
+                      setCreateOpen(true);
+                    },
+                  }
+                : undefined
             }
           />
         ) : (

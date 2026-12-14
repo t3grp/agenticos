@@ -61,7 +61,6 @@ export function useRunWorkflowApprovals(workflowRunId: string, options?: { enabl
 }
 
 export function useDecideWorkflowApproval() {
-  const t = useTranslations("pages.runs");
   const tErrors = useTranslations("errors");
   const queryClient = useQueryClient();
   return useMutation({
@@ -78,10 +77,7 @@ export function useDecideWorkflowApproval() {
       choice?: string;
       note?: string;
     }) => decideWorkflowApproval(id, approved, final, choice, note),
-    onSuccess: async (approval) => {
-      await queryClient.invalidateQueries({ queryKey: qk.workflows.all() });
-      toast.success(approval.status === "approved" ? t("decisionApproved") : t("decisionRejected"));
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.workflows.all() }),
     onError: (failure) => toast.error(getErrorMessage(failure, tErrors)),
   });
 }
@@ -96,10 +92,18 @@ export function useWorkflowApprovalHistory(
   range: { from: string; to: string },
   options?: { enabled?: boolean },
 ) {
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetched, isFetching, error, refetch } = useQuery({
     queryKey: qk.workflows.approvalHistory(range.from, range.to),
     queryFn: () => listDecidedWorkflowApprovals(range),
     enabled: options?.enabled ?? true,
   });
-  return { approvals: data?.items ?? [], total: data?.total ?? 0, isLoading, error };
+  return {
+    approvals: data?.items ?? [],
+    total: data?.total ?? 0,
+    isLoading,
+    isFetched,
+    isFetching,
+    error,
+    refetch,
+  };
 }

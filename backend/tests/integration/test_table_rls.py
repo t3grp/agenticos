@@ -69,6 +69,13 @@ async def test_no_context_is_closed_and_the_complete_family_is_tenant_scoped(rls
             "virtual_table_link_evidence": 1,
             "virtual_table_schema_versions": 2,
             "virtual_table_trigger_revisions": 1,
+            "virtual_table_record_files": 1,
+            "record_comments": 1,
+            "record_comment_answers": 1,
+            "table_column_fills": 1,
+            "table_fill_attempts": 1,
+            "table_imports": 1,
+            "virtual_table_counters": 1,
             "resource_grants": 4,
         }
         assert set(expected_counts) == set(table_rls.TABLE_OBJECTS)
@@ -84,6 +91,8 @@ async def test_no_context_is_closed_and_the_complete_family_is_tenant_scoped(rls
                 }
             elif name == "virtual_table_trigger_revisions":
                 assert set(await db.scalars(select(table.c.trigger_id))) == {first.trigger_id}
+            elif name == "virtual_table_counters":
+                assert set(await db.scalars(select(table.c.table_id))) == {first.source.id}
             elif name == "resource_grants":
                 assert set(
                     await db.scalars(

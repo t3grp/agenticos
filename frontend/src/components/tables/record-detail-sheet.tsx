@@ -1,8 +1,9 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { AlertTriangle, Trash2 } from "lucide-react";
+import { AlertTriangle, Maximize2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   Button,
@@ -35,6 +36,7 @@ import { ColumnTypeIcon } from "./column-type-icon";
 import { canDeleteRecord, canWriteCell, canWriteRecord } from "@/lib/table-record-access";
 import { RecordAccessDialog } from "./record-access-dialog";
 import { RecordBodySection } from "./record-body-section";
+import { ROUTES } from "@/lib/constants";
 
 /**
  * The one editing surface every view type shares: a full-row form, one
@@ -96,7 +98,6 @@ export function RecordDetailSheet({
   useEffect(() => {
     openRef.current = open;
   }, [open]);
-
   /**
    * Close the sheet, committing a focused field first. Text and number fields
    * commit on blur, so blurring the focused one queues its write through the
@@ -271,6 +272,13 @@ export function RecordDetailSheet({
       <SheetContent side="right" className="w-full sm:w-[44rem]">
         <SheetHeader>
           <SheetTitle className="truncate">{heading || t("title")}</SheetTitle>
+          {record && (
+            <Button variant="ghost" size="sm" className="ml-auto shrink-0" asChild>
+              <Link href={ROUTES.TABLE_RECORD(tableId, record.id)} onClick={close}>
+                <Maximize2 className="size-3.5" /> {t("openAsPage")}
+              </Link>
+            </Button>
+          )}
           <SheetClose onClick={close} />
         </SheetHeader>
         {record && (

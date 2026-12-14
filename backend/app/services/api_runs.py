@@ -57,7 +57,7 @@ from app.services.attachments import load_attached_files
 from app.services.background_jobs import enqueue
 from app.services.conversation import ConversationService
 from app.services.conversation_turns import claim
-from app.worker.jobs import RUN_AGENT, RunAgent
+from app.worker.jobs import RUN_AGENT, CommentReply, RunAgent
 
 _STATUS: dict[JobStatus, RunRequestStatus] = {
     "queued": "queued",
@@ -109,15 +109,20 @@ class ApiRunService:
         request: AgentRunRequest,
         *,
         idempotency_key: str | None,
+        reply: CommentReply | None = None,
         app: AppRunOrigin | None = None,
         fingerprint: str | None = None,
+        quotes_others: bool = False,
     ) -> RunRequestRead:
         """Check what can be checked now, queue the run, and answer the request to poll.
 
-        `app` is set by an App's agent action (#3898): the run parks on its questions
-        rather than asking nobody, and is recorded as the App's and its task's.
-        `fingerprint` replaces the request's own, for a caller whose request carries
-        per-attempt copies (`replayed`).
+        With `reply` the run was asked from that record comment thread, where its
+        asker may post its answer. `app` is set by an App's agent action (#3898):
+        the run parks on its questions rather than asking nobody, and is recorded
+        as the App's and its task's. `fingerprint` replaces the request's own, for
+        a caller whose request carries per-attempt copies (`replayed`).
+        `quotes_others` says the prompt quotes what other people wrote, as a record
+        drafted into does; a comment `reply` always does.
 
         Raises:
             AlreadyExistsError: `idempotency_key` was used for a different request.
@@ -167,10 +172,12 @@ class ApiRunService:
                     project_execution_target=request.project_execution_target,
                     file_ids=[file.id for file in attached],
                     digest=fingerprint,
+                    reply=reply,
                     artifact_id=None if app is None else app.artifact_id,
                     app_task_id=None if app is None else app.task_id,
                     app_submission_id=None if app is None else app.submission_id,
                     parks_questions=app is not None,
+                    quotes_others=quotes_others,
                 )
                 if request.steer:
                     target = await background_job_repo.api_steering_target(self.db, job=payload)
@@ -240,6 +247,9 @@ class ApiRunService:
                 project_execution_target=job.project_execution_target,
                 attachments=attachments,
                 reports_failure=True,
+                # Asked from a record comment: the prompt quotes the thread, which
+                # people with less access than the asker may have written.
+                quotes_others=job.quotes_others or job.reply is not None,
                 parks_questions=job.parks_questions,
                 steering=(
                     SteeringInbox(poll=partial(self._steering, job, ctx), transcript={})
@@ -307,7 +317,7 @@ class ApiRunService:
                 current, job.agent_id, environment_id=job.environment_id
             )
             await ConversationService(self.db).check_api_conversation(current, job.conversation_id)
-        except AuthenticationError, AuthorizationError, BadRequestError, NotFoundError:
+        except (AuthenticationError, AuthorizationError, BadRequestError, NotFoundError):
             return False
         # A republish or promotion may have replaced tools or tightened guardrails.
         run = await agent_run_repo.get_run(self.db, run_id, organization_id=job.organization_id)

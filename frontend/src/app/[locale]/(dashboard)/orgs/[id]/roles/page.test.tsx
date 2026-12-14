@@ -35,8 +35,22 @@ async function renderRoles() {
   });
 }
 
+/** The matrix is folded under the role summary; open it the way a person would. */
+async function showPermissions() {
+  await userEvent.click(screen.getByRole("button", { name: /Show permissions/ }));
+}
+
+it("describes each role in a sentence before any permission id", async () => {
+  await renderRoles();
+  expect(screen.getByText("Everything, including deleting the organization.")).toBeVisible();
+  expect(screen.queryByRole("rowheader", { name: /agents:view/ })).not.toBeInTheDocument();
+  await showPermissions();
+  expect(screen.getByRole("rowheader", { name: /agents:view/ })).toBeVisible();
+});
+
 it("makes the wide permission matrix reachable by keyboard and names its headers", async () => {
   await renderRoles();
+  await showPermissions();
   const matrix = await screen.findByRole("region", { name: "Permission matrix" });
   await userEvent.tab();
   expect(screen.getByRole("button", { name: "More information" })).toHaveFocus();
@@ -52,6 +66,7 @@ it("makes the wide permission matrix reachable by keyboard and names its headers
 
 it("starts with the assigned role and compares all roles with the same search", async () => {
   await renderRoles();
+  await showPermissions();
   const roleFilter = screen.getByRole("combobox", { name: "Filter by role" });
   expect(roleFilter).toHaveTextContent("owner");
   expect(screen.getAllByRole("columnheader")).toHaveLength(2);
@@ -72,6 +87,7 @@ it("starts with the assigned role and compares all roles with the same search", 
 
 it("filters the permission matrix and restores it after clearing an unmatched search", async () => {
   await renderRoles();
+  await showPermissions();
   const search = await screen.findByRole("textbox", { name: "Search permissions…" });
   await userEvent.type(search, "not-a-permission");
   expect(screen.queryByRole("rowheader", { name: /agents:view/ })).not.toBeInTheDocument();

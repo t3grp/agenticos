@@ -17,13 +17,17 @@ from tests.integration.virtual_table_support import make_org, make_user
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
 
-def _migration():
-    path = Path(__file__).parents[2] / "alembic" / "versions" / "0328_tables_tenant_rls.py"
-    spec = importlib.util.spec_from_file_location("tables_rls_historical_migration", path)
+def _load_migration(filename: str):
+    path = Path(__file__).parents[2] / "alembic" / "versions" / filename
+    spec = importlib.util.spec_from_file_location(f"tables_rls_{filename}", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _migration():
+    return _load_migration("0328_tables_tenant_rls.py")
 
 
 def _apply(connection, module, operation):
@@ -51,7 +55,19 @@ async def test_historical_sql_installs_exact_policies_without_enabling_them(engi
     async with async_sessionmaker(engine)() as db:
         assert not (await table_rls.table_rls_state(db)).active
         await table_rls.require_table_policy_inventory(db)
-        assert module._POLICIES == table_rls.TENANT_POLICIES
+        # The frozen migrations together are the runtime inventory: 0328's
+        # family, the record files 0438 added with the same organization
+        # policy, and the upstream tables 0464 brought in.
+        added = _load_migration("0464_tables_rls_new_tables.py")
+        frozen = {**module._POLICIES, **added._POLICIES}
+        assert frozen == {
+            name: policy
+            for name, policy in table_rls.TENANT_POLICIES.items()
+            if name != "virtual_table_record_files"
+        }
+        assert table_rls.TENANT_POLICIES["virtual_table_record_files"] == (
+            "organization_id = NULLIF(current_setting('t3os.organization_id', true), '')::uuid"
+        )
 
 
 async def test_sync_migration_fingerprints_are_accepted_by_the_async_runtime(engine):

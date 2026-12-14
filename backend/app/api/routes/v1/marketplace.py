@@ -1,7 +1,6 @@
 """Curated app marketplace: browse, consent plan, install, package export."""
 
 from typing import Any
-
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
@@ -25,8 +24,8 @@ from app.schemas.marketplace import (
     UpdateReceipt,
     UpdateRequest,
 )
-from app.services.marketplace.install import plan_install
 from app.services.marketplace.export import export_app
+from app.services.marketplace.install import plan_install
 from app.services.marketplace.listings import (
     all_listings,
     listing_manifest,
@@ -118,7 +117,7 @@ async def preview_app_export(
         publisher_name=payload.publisher_name,
         summary=payload.summary,
         category=payload.category,
-        license=payload.license,
+        license_name=payload.license,
         attribution=payload.attribution,
     )
     return export_preview(manifest)
@@ -144,7 +143,7 @@ async def download_app_export(
         publisher_name=payload.publisher_name,
         summary=payload.summary,
         category=payload.category,
-        license=payload.license,
+        license_name=payload.license,
         attribution=payload.attribution,
     )
     preview = export_preview(manifest)
@@ -203,7 +202,7 @@ async def publish_app(
         publisher_name=payload.publisher_name,
         summary=payload.summary,
         category=payload.category,
-        license=payload.license,
+        license_name=payload.license,
         attribution=payload.attribution,
     )
     row = await publish_listing(svc.db, ctx, manifest, attested=payload.attested)

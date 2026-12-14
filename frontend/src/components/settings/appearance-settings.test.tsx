@@ -14,8 +14,10 @@ const env = vi.hoisted(() => ({
   save: vi.fn(),
   reset: vi.fn(),
   refetch: vi.fn(),
+  reduced: false,
 }));
 vi.mock("@/hooks/use-user-appearance", () => ({ useUserAppearance: () => env }));
+vi.mock("@/hooks/use-reduced-motion", () => ({ useReducedMotion: () => env.reduced }));
 
 function group(name: string) {
   return screen.getByRole("radiogroup", { name });
@@ -26,6 +28,7 @@ beforeEach(() => {
   env.preferences = { ...DEFAULT_APPEARANCE };
   env.error = null;
   env.pending = false;
+  env.reduced = false;
   env.save.mockReset().mockResolvedValue({});
   env.reset.mockReset().mockResolvedValue({});
   useThemeStore.setState({ theme: "system", look: "standard" });
@@ -44,6 +47,75 @@ describe("AppearanceSettings", () => {
     expect(env.save).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(env.save).toHaveBeenCalledWith({ theme: "dark", accent: "blue" });
+  });
+
+  it("keeps the voice glow style the person picks, and says what it is", async () => {
+    render(<AppearanceSettings />);
+    await userEvent.click(screen.getByText("Interface details"));
+    expect(screen.queryByText("How the chat box reacts to your voice while dictating")).toBeNull();
+    await userEvent.click(
+      within(group("Voice glow").parentElement!).getByRole("button", { name: "More information" }),
+    );
+    expect(screen.getByText("How the chat box reacts to your voice while dictating")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(within(group("Voice glow")).getByRole("radio", { name: "Vivid" }));
+
+    expect(within(group("Voice glow")).getByRole("radio", { name: "Vivid" })).toBeChecked();
+    expect(env.save).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(env.save).toHaveBeenCalledWith({ voice_glow: "vivid" });
+  });
+
+  it("keeps motion with the interface details and sets it there", async () => {
+    render(<AppearanceSettings />);
+    await userEvent.click(screen.getByText("Interface details"));
+    expect(within(group("Motion")).getByRole("radio", { name: "System" })).toBeChecked();
+
+    await userEvent.click(within(group("Motion")).getByRole("radio", { name: "Reduce" }));
+
+    expect(env.save).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(env.save).toHaveBeenCalledWith({ motion: "reduce" });
+  });
+
+  it("chooses how workflow steps are drawn, and says what each does", async () => {
+    render(<AppearanceSettings />);
+    await userEvent.click(screen.getByText("Interface details"));
+    expect(within(group("Workflow steps")).getByRole("radio", { name: "In colour" })).toBeChecked();
+    expect(screen.queryByText(/Simple keeps the tiles neutral/)).toBeNull();
+    await userEvent.click(
+      within(group("Workflow steps").parentElement!).getByRole("button", {
+        name: "More information",
+      }),
+    );
+    expect(screen.getByText(/Simple keeps the tiles neutral/)).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(within(group("Workflow steps")).getByRole("radio", { name: "Simple" }));
+
+    expect(within(group("Workflow steps")).getByRole("radio", { name: "Simple" })).toBeChecked();
+    expect(env.save).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(env.save).toHaveBeenCalledWith({ workflow_nodes: "simple" });
+  });
+
+  it("offers no glow under reduced motion, says why, and keeps the stored style", async () => {
+    env.reduced = true;
+    env.preferences = { ...DEFAULT_APPEARANCE, voice_glow: "vivid" };
+    render(<AppearanceSettings />);
+    await userEvent.click(screen.getByText("Interface details"));
+
+    const glow = group("Voice glow");
+    expect(within(glow).getByRole("radio", { name: "Off" })).toBeChecked();
+    for (const radio of within(glow).getAllByRole("radio")) expect(radio).toBeDisabled();
+    expect(screen.getByText("Off while reduced motion is on")).toBeInTheDocument();
+    expect(within(group("Voice glow")).getByRole("radio", { name: "Vivid" })).toBeChecked();
+    expect(env.save).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(env.save).toHaveBeenCalledWith({ voice_glow: "vivid" });
+    // Motion itself stays reachable - it is how reduced motion is turned off.
+    expect(within(group("Motion")).getByRole("radio", { name: "Full" })).toBeEnabled();
   });
 
   it("discards a preview without writing account preferences", async () => {
@@ -119,6 +191,7 @@ describe("AppearanceSettings", () => {
 
   it("saves motion, glow and workflow choices with the same account", async () => {
     render(<AppearanceSettings />);
+    await userEvent.click(screen.getByText("Interface details"));
     await userEvent.click(within(group("Motion")).getByRole("radio", { name: "Reduce" }));
     await userEvent.click(within(group("Voice glow")).getByRole("radio", { name: "Vivid" }));
     await userEvent.click(within(group("Workflow steps")).getByRole("radio", { name: "Simple" }));
@@ -128,5 +201,18 @@ describe("AppearanceSettings", () => {
       voice_glow: "vivid",
       workflow_nodes: "simple",
     });
+  });
+
+  it("keeps theme and style visible while motion and the other interface details stay collapsed", async () => {
+    render(<AppearanceSettings />);
+    expect(group("Theme")).toBeVisible();
+    expect(group("Style")).toBeVisible();
+    expect(group("Motion")).not.toBeVisible();
+    expect(group("Voice glow")).not.toBeVisible();
+    expect(group("Workflow steps")).not.toBeVisible();
+    await userEvent.click(screen.getByText("Interface details"));
+    expect(group("Motion")).toBeVisible();
+    expect(group("Voice glow")).toBeVisible();
+    expect(group("Workflow steps")).toBeVisible();
   });
 });

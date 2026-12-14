@@ -364,7 +364,7 @@ it.each([en])("translates the new composer and builder summaries without fallbac
   const messages = new Map(entries(catalog));
   for (const key of [
     "chat.hints.shortcuts",
-    "chat.homeInbox.openInbox",
+    "chat.homeInbox.position",
     "agents.buildSummary.variables",
     "agents.buildSummary.voice",
     "agents.buildSummary.starters",

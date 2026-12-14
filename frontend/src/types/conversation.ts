@@ -2,12 +2,12 @@ import {
   type CodingHarness,
   RatingValue,
   type ChatMessageFile,
+  type ReactionGroup,
   type ConversationCost,
   type UserRating,
 } from "./chat";
 import type { PartialReason } from "./runs";
 import type { RatingsByDay } from "./stats";
-import type { RoomMessageReactionSummary } from "./room-message-reaction";
 import type { RoomThreadMovedStub } from "./room-thread-context";
 
 /**
@@ -131,8 +131,8 @@ export interface ConversationMessage {
   thread_summary?: RoomThreadSummary | null;
   /** Room recipients resolved by the server, separate from resource mentions. */
   room_mentions?: RoomMessageMention[];
-  /** Aggregated room reactions returned by the conversation transcript. */
-  reactions?: RoomMessageReactionSummary[];
+  /** Aggregated reactions returned by the conversation transcript. */
+  reactions?: ReactionGroup[];
   id: string;
   conversation_id: string;
   /** Stable position in the persisted conversation, or null on older servers. */

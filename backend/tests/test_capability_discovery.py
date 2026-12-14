@@ -100,13 +100,13 @@ def test_an_empty_list_discovers_nothing(extra_packages: Path):
     load_builtins()
 
     assert set(REGISTRY) == before
-    assert DISCOVERED_CAPABILITY_IDS == discovered_before
+    assert discovered_before == DISCOVERED_CAPABILITY_IDS
 
 
 def test_a_package_that_does_not_import_is_refused_by_name(extra_packages: Path):
     settings.EXTRA_CAPABILITY_PACKAGES = ["acme_missing"]
 
-    with pytest.raises(RuntimeError, match="acme_missing.*does not import"):
+    with pytest.raises(RuntimeError, match=r"acme_missing.*does not import"):
         load_builtins()
 
     # Not marked loaded: fixing the name - or installing the package - and
@@ -123,7 +123,7 @@ def test_a_package_registering_nothing_is_refused(extra_packages: Path):
     importlib.invalidate_caches()
     settings.EXTRA_CAPABILITY_PACKAGES = ["acme_empty"]
 
-    with pytest.raises(RuntimeError, match="acme_empty.*without registering"):
+    with pytest.raises(RuntimeError, match=r"acme_empty.*without registering"):
         load_builtins()
 
 

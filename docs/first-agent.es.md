@@ -1,5 +1,5 @@
 ---
-source_sha: "9a37905fc1e3"
+source_sha: "1bd6bd19e27e"
 ---
 
 # Tu primer agent { #your-first-agent }
@@ -326,8 +326,8 @@ Cuatro cosas que la gente busca y no encuentra sola:
   una persona o un grupo y decide quién más lo encuentra. Consulta
   [Permisos](permissions.md).
 
-El **Architect**, en la esquina de cada página, responde a las mismas preguntas y
-enlaza con el control adecuado.
+**AgenticOS**, en **Chat**, responde a las mismas preguntas y enlaza con el
+control adecuado.
 
 ## Siguiente { #next }
 

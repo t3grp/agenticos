@@ -14,7 +14,6 @@ import json
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.spec import AgentSpec, CapabilityBindingSpec
@@ -33,10 +32,10 @@ from app.schemas.marketplace import (
     PackageManifest,
     SkillContent,
     TableContent,
-    UpdatePlan,
-    UpdateReceipt,
     UninstallReceipt,
     UninstallRequest,
+    UpdatePlan,
+    UpdateReceipt,
     UpdateRequest,
     UpdateResourceDiff,
     WorkflowContent,
@@ -73,9 +72,11 @@ def diff_manifests(
             continue
         details: list[str] = []
         destructive = False
-        if isinstance(old[key], TableContent) and isinstance(new[key], TableContent):
-            old_cols = {column.key: column for column in old[key].columns}  # type: ignore[union-attr]
-            new_cols = {column.key: column for column in new[key].columns}  # type: ignore[union-attr]
+        old_resource = old[key]
+        new_resource = new[key]
+        if isinstance(old_resource, TableContent) and isinstance(new_resource, TableContent):
+            old_cols = {column.key: column for column in old_resource.columns}
+            new_cols = {column.key: column for column in new_resource.columns}
             for column_key in sorted(set(new_cols) - set(old_cols)):
                 details.append(f"column added: {new_cols[column_key].label}")
             for column_key in sorted(set(old_cols) - set(new_cols)):
@@ -393,10 +394,12 @@ class MarketplaceUpdates:
             notes.append(f"{resource.key} updated as draft; publish to make it live")
         elif isinstance(resource, WorkflowContent):
             workflow = await self.db.get(Workflow, resource_id)
+            if workflow is None:
+                raise BadRequestError(message="Installed workflow not found")
             graph = self.service._graph(resource, ids, columns, request.model_profile_ids, notes)
             await WorkflowRegistryService(self.db).update_draft(
                 ctx, resource_id,
-                WorkflowDraftUpdate(graph=graph, expected_revision=workflow.draft_revision),  # type: ignore[union-attr]
+                WorkflowDraftUpdate(graph=graph, expected_revision=workflow.draft_revision),
             )
             notes.append(f"{resource.key} updated as draft; triggers unchanged")
         elif isinstance(resource, AppContent):
@@ -418,6 +421,8 @@ class MarketplaceUpdates:
         self, ctx: AuthContext, installed: PackageManifest, resource: TableContent,
         table_id: UUID, ids: dict[str, UUID],
     ) -> None:
+        from app.services.marketplace.install import package_column_input
+
         service = VirtualTableService(self.db)
         table = await service.describe_table(ctx, table_id)
         by_label = {column.label: column for column in table.columns}
@@ -425,15 +430,10 @@ class MarketplaceUpdates:
         for column in resource.columns:
             existing = by_label.get(column.label)
             inputs.append(
-                ColumnInput(
-                    id=existing.id if existing else None,
-                    label=column.label,
-                    type=column.type,  # type: ignore[arg-type]
-                    nullable=column.nullable,
-                    default=column.default,
-                    options=[OptionInput(label=option) for option in column.options],
+                package_column_input(
+                    column,
                     link_table_id=ids.get(column.link_table_key or ""),
-                    formula=column.formula,
+                    column_id=existing.id if existing else None,
                 )
             )
         # Installer-added columns are kept; package-removed columns are
