@@ -239,6 +239,27 @@ NON_API_MARKERS = (
 )
 
 
+def normalize_compose(compose: str) -> str:
+    """Undo transport escaping if the API returned compose escaped.
+
+    Coolify normally returns plain YAML (image lines matched in
+    Deploy #17/#18 prove newlines are real), but tolerate a
+    JSON-escaped (literal \\n) or quoted representation so discovery
+    never silently sees one giant line.
+    """
+    text = compose.strip()
+    if text.startswith('"') and text.endswith('"'):
+        try:
+            decoded = json.loads(text)
+            if isinstance(decoded, str):
+                text = decoded
+        except ValueError:
+            pass
+    if "\\n" in text and text.count("\n") < 3:
+        text = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+    return text
+
+
 def parse_compose_services(compose: str) -> dict[str, str]:
     """Map compose service name -> its block text (no YAML dependency).
 
@@ -248,7 +269,7 @@ def parse_compose_services(compose: str) -> dict[str, str]:
     and flow-style service values. Falls back to treating top-level
     keys as services when there is no services: wrapper.
     """
-    lines = compose.expandtabs(8).splitlines()
+    lines = normalize_compose(compose).expandtabs(8).splitlines()
     # Locate the services: key at any indent; remember its indent so
     # only keys at the first child indent count as service names.
     services_at = None
@@ -299,8 +320,13 @@ def _service_image(block: str) -> str:
 
 def discover_api_container(compose: str) -> str:
     """API service name: backend image, not a sidecar, serving HTTP."""
+    services = parse_compose_services(compose)
+    log(
+        f"compose discovery: {len(compose)} chars, "
+        f"{compose.count(chr(10))} newlines, services={sorted(services)}"
+    )
     scored: list[tuple[int, str]] = []
-    for name, block in parse_compose_services(compose).items():
+    for name, block in services.items():
         image = _service_image(block)
         if "agenticos-backend" not in image and not image.endswith("-backend") \
                 and "-backend:" not in image and "-backend}" not in image:
@@ -312,7 +338,20 @@ def discover_api_container(compose: str) -> str:
             line.split(":", 1)[1] for line in block.splitlines()
             if re.match(r"^\s*(command|entrypoint):", line)
         ).lower()
-        if any(marker in lowered or marker in command for marker in NON_API_MARKERS):
+        # Name markers exclude sidecars. Command markers must be
+        # specific: the API command itself is
+        # "uvicorn ... --workers 2 --timeout-worker-healthcheck 60",
+        # so a bare "worker" substring excluded the API service and
+        # discovery found nothing (Deploy #17/#18, staging compose
+        # itself is bog-standard).
+        if any(marker in lowered for marker in NON_API_MARKERS):
+            continue
+        if re.search(
+            r"db\s+upgrade|alembic\s+upgrade|app\.worker|"
+            r"celery\b[^|;&]*\bworker\b|whatsapp|keeper|subscription|"
+            r"sandbox|rehearse|backup|browser|visual",
+            command,
+        ):
             continue
         score = 0
         if lowered in ("agenticos-api", "api", "app", "backend"):
