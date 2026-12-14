@@ -492,7 +492,8 @@ class MarketplaceService:
                 parts = []
                 for part in source.get("parts", []):
                     if isinstance(part, dict) and part.get("kind") == "node_output":
-                        part = {**part, "node_id": str(node_ids[str(part.pop("node"))])}
+                        part = dict(part)
+                        part["node_id"] = str(node_ids[str(part.pop("node"))])
                     parts.append(part)
                 source["parts"] = parts
             source = self._resolve(source, ids, columns, models, notes)
