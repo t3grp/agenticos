@@ -148,10 +148,9 @@ test.describe("personal Gmail and Outlook connections (synthetic)", () => {
     for (const row of await rowsAt(page.request, CONNECTIONS)) {
       if (typeof row.label === "string" && row.label.startsWith("E2E synthetic")) {
         const removed = await page.request.delete(`${CONNECTIONS}/${String(row.id)}`);
-        expect(
-          removed.ok(),
-          `removing a leftover synthetic row answered ${removed.status()}`,
-        ).toBe(true);
+        expect(removed.ok(), `removing a leftover synthetic row answered ${removed.status()}`).toBe(
+          true,
+        );
       }
     }
 

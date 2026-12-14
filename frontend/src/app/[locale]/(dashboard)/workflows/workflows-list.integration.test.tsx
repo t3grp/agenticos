@@ -184,7 +184,8 @@ describe("the workflows list", () => {
     render(<WorkflowsPage />, { wrapper });
     await screen.findByRole("link", { name: "Open Live" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Import" }));
 
     expect(await screen.findByRole("dialog", { name: "Import workflow" })).toBeVisible();
   });

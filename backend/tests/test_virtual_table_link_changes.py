@@ -73,6 +73,7 @@ def linked(monkeypatch):
         updated_by=None,
         created_source=None,
         updated_source=None,
+        cell_meta=None,
     )
     targets = {
         key: SimpleNamespace(

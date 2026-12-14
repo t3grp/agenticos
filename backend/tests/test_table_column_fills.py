@@ -896,7 +896,7 @@ async def test_a_fill_that_may_no_longer_run_stops_with_why(monkeypatch, setup, 
     else:
         # The limit is taken after the record proves askable, just before the model.
         module.virtual_table_repo.get_record.return_value = SimpleNamespace(
-            values={}, cell_meta=None
+            id=uuid.uuid4(), values={}, cell_meta=None
         )
         module.fill_repo.reserve_cell.return_value = False
 

@@ -31,6 +31,7 @@ import { InlineRename } from "@/components/ui/inline-rename";
 import { getErrorMessage, schemaDependents } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
 import { SharingPanel } from "@/components/sharing/sharing-panel";
+import { TableRowAccess } from "@/components/tables/table-row-access";
 import { HasMorePager } from "@/components/tables/has-more-pager";
 import { NewRecordDialog } from "@/components/tables/new-record-dialog";
 import { ImportCsvDialog } from "@/components/tables/import-csv-dialog";
@@ -1643,6 +1644,8 @@ export function TableDetail({
             <DialogDescription>{t("shareDescription")}</DialogDescription>
           </DialogHeader>
           <SharingPanel resourceType="table" resourceId={id} canManage={canEdit} />
+          {/* Fork: row-level access rules live with sharing, as on the old page. */}
+          <TableRowAccess key={JSON.stringify(table.row_policy)} table={table} />
         </DialogContent>
       </Dialog>
     </div>

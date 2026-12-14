@@ -110,10 +110,10 @@ describe("AppearanceSettings", () => {
     expect(within(glow).getByRole("radio", { name: "Off" })).toBeChecked();
     for (const radio of within(glow).getAllByRole("radio")) expect(radio).toBeDisabled();
     expect(screen.getByText("Off while reduced motion is on")).toBeInTheDocument();
-    expect(within(group("Voice glow")).getByRole("radio", { name: "Vivid" })).toBeChecked();
+    // Nothing was changed, so there is nothing to apply: the stored vivid
+    // style is left exactly as it was rather than saved back as off.
+    expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
     expect(env.save).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
-    expect(env.save).toHaveBeenCalledWith({ voice_glow: "vivid" });
     // Motion itself stays reachable - it is how reduced motion is turned off.
     expect(within(group("Motion")).getByRole("radio", { name: "Full" })).toBeEnabled();
   });

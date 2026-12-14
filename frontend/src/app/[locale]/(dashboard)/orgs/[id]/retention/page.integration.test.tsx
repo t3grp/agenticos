@@ -11,6 +11,7 @@ vi.mock("@/lib/api-client", () => ({ apiClient: { get: vi.fn(), put: vi.fn() } }
 vi.mock("@/hooks", async () => ({
   useRetention: (await import("@/hooks/use-retention")).useRetention,
   usePermissions: () => ({ can: () => true, isLoaded: true, error: null }),
+  useOrganizations: () => ({ orgs: [], setTableFileLimits: vi.fn() }),
 }));
 
 it("shows and retries a failed policy read instead of leaving the page loading", async () => {
@@ -34,6 +35,6 @@ it("shows and retries a failed policy read instead of leaving the page loading",
   });
   const retry = await screen.findByRole("button", { name: "Retry" });
   await userEvent.click(retry);
-  expect(await screen.findAllByRole("combobox")).toHaveLength(7);
+  expect(await screen.findAllByRole("combobox")).toHaveLength(8);
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });

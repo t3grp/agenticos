@@ -426,7 +426,8 @@ async def test_only_authorized_operators_may_talk_to_it(db: AsyncSession) -> Non
     organization, owner = await _organization(db)
     await _model(db, organization)
     registry = AgentRegistryService(db)
-    installed = await AssistantService(db).state(
+    # Off by default: `state` never installs, so switch it on explicitly.
+    installed = await AssistantService(db).install(
         AuthContext(user_id=owner.id, organization_id=organization.id, role=OrgRoleName.OWNER)
     )
     assert installed.agent_id is not None
@@ -462,7 +463,8 @@ async def test_a_grant_does_not_open_the_architect_to_a_client(db: AsyncSession)
     organization, owner = await _organization(db)
     await _model(db, organization)
     registry = AgentRegistryService(db)
-    installed = await AssistantService(db).state(
+    # Off by default: `state` never installs, so switch it on explicitly.
+    installed = await AssistantService(db).install(
         AuthContext(user_id=owner.id, organization_id=organization.id, role=OrgRoleName.OWNER)
     )
     assert installed.agent_id is not None
@@ -562,8 +564,12 @@ async def test_an_administrator_sets_its_greeting_and_can_switch_it_off(db: Asyn
         await AgentRegistryService(db).get_runnable_spec(admin, off.agent_id)
 
 
-async def test_a_switched_off_assistant_is_no_longer_served_over_a2a(db: AsyncSession) -> None:
-    """Its card stayed public after it was switched off, with every task refused."""
+async def test_the_architect_is_never_served_over_a2a(db: AsyncSession) -> None:
+    """Internal (#359): neither its card nor a task reaches an outside caller.
+
+    That holds while it is switched on, not only after an administrator
+    switches it off - the operator gate is the only way in.
+    """
     organization, owner = await _organization(db)
     await _model(db, organization)
     admin = AuthContext(user_id=owner.id, organization_id=organization.id, role="owner")
@@ -573,7 +579,7 @@ async def test_a_switched_off_assistant_is_no_longer_served_over_a2a(db: AsyncSe
     agent = (await db.execute(select(Agent).where(Agent.id == installed.agent_id))).scalar_one()
     agent.a2a_enabled = True
     await db.flush()
-    assert await agent_repo.get_served_over_a2a(db, agent.id) is not None
+    assert await agent_repo.get_served_over_a2a(db, agent.id) is None
 
     await service.update(admin, AssistantUpdate(enabled=False))
 

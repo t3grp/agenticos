@@ -273,12 +273,20 @@ export const LEGACY_EMAIL_EVENTS: ReadonlySet<string> = new Set([
 export const IN_APP_ONLY_EVENTS: ReadonlySet<string> = new Set(["memory_deadline_change"]);
 
 /**
+ * Room events never arrive by e-mail: a mention or a thread reply is read in
+ * the room or not at all, so the matrix offers no switch for it.
+ */
+export const NO_EMAIL_EVENTS: ReadonlySet<string> = new Set(["room_mention", "room_thread_reply"]);
+
+/**
  * Whether the matrix draws a switch for this pair: every event offers every channel
  * but legacy e-mail, and an inbox-only event offers the inbox alone.
  */
 export function offersChannel(eventType: string, channel: NotificationChannel): boolean {
   if (IN_APP_ONLY_EVENTS.has(eventType)) return channel === "in_app";
-  return channel !== "email" || !LEGACY_EMAIL_EVENTS.has(eventType);
+  return (
+    channel !== "email" || (!LEGACY_EMAIL_EVENTS.has(eventType) && !NO_EMAIL_EVENTS.has(eventType))
+  );
 }
 
 /** The `channel` select value the copy keys on: the three fixed columns by name, any chat platform as `other`. */

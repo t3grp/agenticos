@@ -335,7 +335,9 @@ class _OrgDb:
             return None
         from types import SimpleNamespace
 
-        return SimpleNamespace(graph_mailbox_enabled=self.enabled)
+        return SimpleNamespace(
+            graph_mailbox_enabled=self.enabled, malware_scan=None, tailscale_enabled=False
+        )
 
 
 async def test_enablement_is_the_organizations_own_parameter():

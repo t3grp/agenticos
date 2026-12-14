@@ -48,6 +48,7 @@ const POLICY: RoleNavigationPolicy = {
     "inbox",
     "agentMessages",
     "allApps",
+    "marketplace",
     "agents",
     "workflows",
     "routines",
@@ -202,13 +203,14 @@ describe("role navigation editor", () => {
     await renderEditor();
     await userEvent.click(screen.getByRole("checkbox", { name: "Show Skills" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Show All pages" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show Marketplace" }));
     expect(preview().queryByText("Pages")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save sidebar" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Save sidebar" }));
     await waitFor(() =>
       expect(apiClient.patch).toHaveBeenCalledWith(
         "/roles/navigation/member",
-        { hidden_items: ["allApps"] },
+        { hidden_items: ["allApps", "marketplace"] },
         { headers: { "X-Organization-Id": "org-a" } },
       ),
     );

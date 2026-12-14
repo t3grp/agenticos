@@ -36,7 +36,9 @@ _EVENTS_BEFORE = (
 # the test reads the schema from the models, which already carry them.
 # The same holds for the reporting and workflow-input events (0427, 0428):
 # `content_reported` and `workflow_input_requested` joined after this revision,
-# and a lone cycle of it must restore them too.
+# and a lone cycle of it must restore them too. Likewise the table-review and
+# memory-deadline events (0436, 0441): without them a lone cycle narrows the
+# checks below what the models and later producers write.
 _EVENTS_AFTER = (
     "'budget_exceeded', 'approval_requested', 'approval_expired', 'run_completed', "
     "'run_failed', 'ingestion_completed', 'ingestion_failed', 'usage_report', "
@@ -50,7 +52,8 @@ _EVENTS_AFTER = (
     "'eval_suite_reevaluated', 'eval_run_finished', 'case_generation_finished', "
     "'workflow_log_alert', 'room_mention', 'room_thread_reply', 'invitation_received', 'mentioned', "
     "'channel_binding_requested', 'channel_binding_decided', "
-    "'content_reported', 'workflow_input_requested'"
+    "'content_reported', 'workflow_input_requested', 'table_cells_review', "
+    "'memory_deadline_change'"
 )
 # The names the naming convention gave these two checks. The convention puts
 # the table in front of the model's own `ck_...` name and SQLAlchemy hashes a
@@ -204,10 +207,12 @@ def downgrade() -> None:
             "EXISTS (SELECT 1 FROM messages WHERE room_mentions <> '[]'::jsonb) OR "
             "EXISTS (SELECT 1 FROM notifications WHERE "
             "event_type IN ('room_mention', 'room_thread_reply', 'content_reported', "
-            "'workflow_input_requested')) OR "
+            "'workflow_input_requested', 'table_cells_review', "
+            "'memory_deadline_change')) OR "
             "EXISTS (SELECT 1 FROM notification_preferences WHERE "
             "event_type IN ('room_mention', 'room_thread_reply', 'content_reported', "
-            "'workflow_input_requested'))"
+            "'workflow_input_requested', 'table_cells_review', "
+            "'memory_deadline_change'))"
         )
     )
     if used:

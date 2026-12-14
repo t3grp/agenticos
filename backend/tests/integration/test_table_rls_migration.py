@@ -35,6 +35,21 @@ def _apply(connection, module, operation):
     getattr(module, operation)()
 
 
+def _apply_rest_of_family(connection):
+    """Install the policies 0328 does not own, as the full chain would.
+
+    The schema here is built from the models, so no policy exists until a
+    migration installs it: the record files' pair comes from 0438 (whose
+    upgrade also creates that table, which the models already built, so
+    only its policy installer runs) and the upstream tables' from 0464.
+    Without both, the runtime inventory rightly refuses the partial family.
+    """
+    record_files = _load_migration("0438_record_files.py")
+    record_files.op = Operations(MigrationContext.configure(connection))
+    record_files._install_policies(connection)
+    _apply(connection, _load_migration("0464_tables_rls_new_tables.py"), "upgrade")
+
+
 async def _installed_column(connection):
     return await connection.scalar(
         text(
@@ -51,6 +66,7 @@ async def test_historical_sql_installs_exact_policies_without_enabling_them(engi
         await connection.run_sync(_apply, module, "downgrade")
         assert not await _installed_column(connection)
         await connection.run_sync(_apply, module, "upgrade")
+        await connection.run_sync(_apply_rest_of_family)
         assert await _installed_column(connection) == 1
     async with async_sessionmaker(engine)() as db:
         assert not (await table_rls.table_rls_state(db)).active
@@ -79,6 +95,7 @@ async def test_sync_migration_fingerprints_are_accepted_by_the_async_runtime(eng
             with synchronous.begin() as connection:
                 _apply(connection, module, "downgrade")
                 _apply(connection, module, "upgrade")
+                _apply_rest_of_family(connection)
         finally:
             synchronous.dispose()
 

@@ -40,6 +40,25 @@ OpenClient = Callable[[], AbstractAsyncContextManager[AsyncClient]]
 REGISTRY_PATH = "app.services.agent_registry"
 
 
+@pytest.fixture(autouse=True)
+def _no_agent_is_the_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No agent here is the organization's Architect.
+
+    Fork divergence (#359): `resolve_access` refuses non-operators the
+    Architect, reading the `organization_assistants` row to tell - a query
+    upstream's mocked database never had to answer. Stubbed to "none
+    installed", so the upstream access rules below are what is tested.
+    """
+    monkeypatch.setattr(
+        "app.services.access.organization_assistant_repo.get",
+        AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(
+        "app.services.agent_registry.organization_assistant_repo.for_agent",
+        AsyncMock(return_value=None),
+    )
+
+
 def _agent(*, categories: list[str] | None = None, tags: list[str] | None = None) -> Agent:
     return Agent(
         id=uuid.uuid4(),

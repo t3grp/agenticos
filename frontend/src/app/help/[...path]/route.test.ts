@@ -16,7 +16,10 @@ it("serves only the fixed help error document with a real, uncached 404", async 
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   expect(await response.text()).toBe("<html>Help not found</html>");
-  expect(readFile).toHaveBeenCalledExactlyOnceWith(join(process.cwd(), "public/help/404.html"), "utf8");
+  expect(readFile).toHaveBeenCalledExactlyOnceWith(
+    join(process.cwd(), "public/help/404.html"),
+    "utf8",
+  );
 });
 
 it("does not hide a missing release artifact behind a successful response", async () => {

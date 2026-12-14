@@ -883,11 +883,15 @@ class TestOrganizationService:
         assert org.routines_may_trust_agent is False
         audit.assert_not_awaited()
 
-    def test_a_new_organization_lets_routines_trust_their_agent(self):
+    def test_a_new_organization_does_not_let_routines_trust_their_agent(self):
+        # Fork posture (1.122.0 sync): upstream defaults this on for new
+        # organizations; the fork keeps trust an operator's decision, so the
+        # neutralised 0452 leaves both defaults false. Sherman's decision on
+        # adopting the upstream default is still pending.
         assert OrganizationUpdate().routines_may_trust_agent is None
         assert "routines_may_trust_agent" not in OrganizationUpdate().model_fields_set
-        assert Organization.__table__.c.routines_may_trust_agent.server_default.arg == "true"
-        assert Organization.__table__.c.routines_may_trust_agent.default.arg is True
+        assert Organization.__table__.c.routines_may_trust_agent.server_default.arg == "false"
+        assert Organization.__table__.c.routines_may_trust_agent.default.arg is False
 
     @pytest.mark.anyio
     async def test_saving_the_switch_it_already_has_passes_under_impersonation(
@@ -1112,10 +1116,14 @@ class TestOrganizationService:
 
         assert proactivity.await_args.kwargs["model_profile_id"] is None
 
-    def test_a_new_organization_starts_with_proactivity_and_watches_on(self):
+    def test_a_new_organization_starts_with_proactivity_and_watches_off(self):
+        # Fork posture (1.122.0 sync): upstream defaults these on; the fork
+        # keeps proactivity a decision an organization makes, so the
+        # neutralised 0453 leaves both defaults false. Sherman's decision on
+        # adopting the upstream default is still pending.
         for column in ("proactive_enabled", "proactive_watches_enabled"):
-            assert Organization.__table__.c[column].server_default.arg.text == "true"
-            assert Organization.__table__.c[column].default.arg is True
+            assert Organization.__table__.c[column].server_default.arg.text == "false"
+            assert Organization.__table__.c[column].default.arg is False
 
     @pytest.mark.anyio
     async def test_a_model_from_another_organization_is_refused(self, service, mock_db):
@@ -2186,6 +2194,11 @@ def test_every_setting_the_row_holds_reaches_the_response():
     row.chat_cost_visibility = "spend_privileged"
     row.console_role_defaults = {}
     row.console_notices = {"desktop_install_prompt": False, "product_notices": False}
+    # Stored whole, so the response must carry it whole: a NULL row reads as
+    # the normalized off-with-defaults object, which is not the row's value.
+    row.malware_scan = MalwareScanSettings(
+        enabled=True, host="clamd.internal", port=3311
+    ).model_dump()
     read = _org_read(row, member_count=1, role="owner", is_default=False)
     columns = set(Organization.__table__.columns.keys())
     shared = [name for name in OrganizationRead.model_fields if name in columns]

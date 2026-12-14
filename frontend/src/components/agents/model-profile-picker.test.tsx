@@ -97,12 +97,15 @@ async function openModels() {
 }
 
 describe("ModelProfilePicker", () => {
-  it("identifies a personal model and explains who may run it", () => {
+  it("identifies a personal model and explains who may run it", async () => {
     mount({ value: "p1", profiles: [profile({ usage_scope: "personal" })] });
     const current = screen.getByRole("group", { name: "Current model" });
     expect(within(current).getByText("Personal")).toBeInTheDocument();
     expect(within(current).getByText(/Only your signed-in agent runs/)).toBeVisible();
-    expect(within(screen.getByRole("radio")).getByText("Personal")).toBeInTheDocument();
+    await openModels();
+    expect(
+      within(screen.getByRole("option", { name: /Personal/ })).getByText("Personal"),
+    ).toBeInTheDocument();
   });
   it("does not offer to add a model where it is only a choice", () => {
     // The regression this pins: the chat popover answers "which model should

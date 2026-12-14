@@ -7,19 +7,19 @@ const all = () => true;
 
 describe("hiddenDestinations", () => {
   it("keeps what is hidden under the sidebar's own headings, in its order", () => {
-    const groups = hiddenDestinations(["vault", "agents", "tables", "workflows"], all);
+    const groups = hiddenDestinations(["connectors", "agents", "tables", "workflows"], all);
     expect(groups.map((group) => group.labelKey)).toEqual(["build", "knowledge", "connections"]);
     expect(groups[0]!.items.map((item) => item.labelKey)).toEqual(["agents", "workflows"]);
   });
 
   it("leaves out a group with nothing hidden, and an entry the person may not open", () => {
-    const vault = NAV_GROUPS.flatMap((group) => group.items).find(
-      (item) => item.labelKey === "vault",
+    const tables = NAV_GROUPS.flatMap((group) => group.items).find(
+      (item) => item.labelKey === "tables",
     )!;
-    expect(vault.permission).toBeDefined();
+    expect(tables.permission).toBeDefined();
     const groups = hiddenDestinations(
-      ["vault", "agents"],
-      (permission) => permission !== vault.permission,
+      ["tables", "agents"],
+      (permission) => permission !== tables.permission,
     );
     expect(groups.map((group) => group.labelKey)).toEqual(["build"]);
   });

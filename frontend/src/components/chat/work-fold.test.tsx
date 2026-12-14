@@ -25,7 +25,7 @@ describe("stalled run", () => {
     );
     act(() => vi.advanceTimersByTime(1000));
     expect(
-      screen.getByRole("button", { name: "Stalled — no heartbeat for 2m…" }),
+      screen.getByRole("button", { name: /Stalled — no heartbeat for 2m…/ }),
     ).toBeInTheDocument();
   });
 
@@ -41,7 +41,7 @@ describe("stalled run", () => {
       </WorkFold>,
     );
     act(() => vi.advanceTimersByTime(1000));
-    expect(screen.getByRole("button", { name: /Working for 10s…/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Working… 10s/ })).toBeInTheDocument();
   });
 
   it("does not call a finished turn stalled for an old heartbeat", () => {
@@ -59,7 +59,7 @@ describe("stalled run", () => {
         {null}
       </WorkFold>,
     );
-    expect(screen.getByRole("button", { name: /Working for 10s…/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Working… 10s/ })).toBeInTheDocument();
   });
 });
 

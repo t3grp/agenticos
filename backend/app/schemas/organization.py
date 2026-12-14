@@ -357,12 +357,12 @@ class OrganizationRead(BaseSchema, TimestampSchema):
         default=Decimal("1"),
         description="What background work may spend per person per month; zero is off.",
     )
-    proactive_enabled: bool = True
+    proactive_enabled: bool = False
     proactive_model_profile_id: UUID | None = None
     proactive_days: list[int] = Field(default_factory=lambda: [1, 2, 3, 4, 5])
     proactive_hour: int = 5
     proactive_timing: ProactiveTiming = "fixed"
-    proactive_watches_enabled: bool = True
+    proactive_watches_enabled: bool = False
     proactive_watch_min_minutes: int = 60
     welcome_dm_enabled: bool = False
     welcome_dm_text: str | None = None
@@ -375,7 +375,7 @@ class OrganizationRead(BaseSchema, TimestampSchema):
         ),
     )
     routines_may_trust_agent: bool = Field(
-        default=True,
+        default=False,
         description=(
             "Whether a routine's creator may let it trust its agent. Who may then "
             "choose it is `approvals:decide`, and only for a schedule."

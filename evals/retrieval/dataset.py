@@ -58,6 +58,8 @@ UNPUBLISHED: tuple[str, ...] = (
     "ROADMAP.md",
     "about/design.md",
     "assets/screens/README.md",
+    "assets/screens/demos/trail-supply-store/store.html",
+    "assets/screens/demos/trail-supply-store/kit.html",
 )
 """What `mkdocs.yml`'s `exclude_docs` keeps off the site, and so out of the corpus.
 

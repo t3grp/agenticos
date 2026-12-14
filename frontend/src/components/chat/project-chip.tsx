@@ -33,21 +33,25 @@ export function ProjectChip({
   pickerOpen,
   onPickerOpenChange,
   readOnly = false,
+  enabled = true,
 }: {
   conversationId: string | null;
   pickerOpen: boolean;
   onPickerOpenChange: (open: boolean) => void;
+  /** False where the chat cannot be in a project: a Builder test, an agent's own page. */
+  enabled?: boolean;
   /** The thread is somebody else's, or its access is not known yet: the project can't be moved. */
   readOnly?: boolean;
 }) {
   const t = useTranslations("projects");
   const queryClient = useQueryClient();
-  const pending = useConversationStore((state) => state.pendingProjectId);
+  const storedPending = useConversationStore((state) => state.pendingProjectId);
+  const pending = enabled ? storedPending : null;
   const setPending = useConversationStore((state) => state.setPendingProjectId);
   const selectAgent = useAgentSelectionStore((state) => state.select);
 
-  const { data: started } = useProjectOfConversation(conversationId);
-  const projectId = conversationId === null ? pending : (started ?? null);
+  const { data: started } = useProjectOfConversation(enabled ? conversationId : null);
+  const projectId = !enabled ? null : conversationId === null ? pending : (started ?? null);
 
   const move = useMutation({
     mutationFn: (nextProjectId: string | null) =>

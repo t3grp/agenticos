@@ -336,18 +336,6 @@ export function ChatContainer({
     markRead,
     forkConversation,
   } = useConversations();
-  const linkedMessageId =
-    requestedConversationId === currentConversationId ? requestedMessageId : null;
-  useLinkedMessage(
-    linkedMessageId,
-    currentMessages[0]?.id,
-    linkedMessageId &&
-      hasEarlierMessages &&
-      !isLoadingEarlier &&
-      !currentMessages.some((message) => message.id === linkedMessageId)
-      ? loadEarlierMessages
-      : undefined,
-  );
   const prevConversationIdRef = useRef<string | null | undefined>(undefined);
   const mainChat = useMainChat();
   const localBrowser = useWorkOnStore((state) => state.browserFor(currentConversationId));
@@ -375,6 +363,21 @@ export function ChatContainer({
   const needsAccess = currentConversationId !== null && (notListed || listed?.user_id !== meId);
   const access = useConversationAccess(currentConversationId, needsAccess);
   const accessKnown = newlyCreated || access.known;
+  const linkedMessageId =
+    requestedConversationId === currentConversationId ? requestedMessageId : null;
+  // Older history is only paged in once access is known: a refused access
+  // read must not still fetch the pages behind a cached transcript.
+  useLinkedMessage(
+    linkedMessageId,
+    currentMessages[0]?.id,
+    linkedMessageId &&
+      accessKnown &&
+      hasEarlierMessages &&
+      !isLoadingEarlier &&
+      !currentMessages.some((message) => message.id === linkedMessageId)
+      ? loadEarlierMessages
+      : undefined,
+  );
   const openConversation = access.conversation ?? listed;
   const forkableConversation = access.conversation ?? openConversation;
   const ownsOpenConversation =

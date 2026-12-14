@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readHelpRedirects } from "./help-redirects";
 
-vi.mock("node:fs/promises", () => ({ readFile: vi.fn() }));
+vi.mock("node:fs/promises", () => {
+  const readFile = vi.fn();
+  return { readFile, default: { readFile } };
+});
 
 afterEach(() => vi.resetAllMocks());
 

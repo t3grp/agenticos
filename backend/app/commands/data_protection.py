@@ -65,6 +65,7 @@ from app.db.models.sandbox_operation import SandboxOperation
 from app.db.models.service_connection import ServiceConnection
 from app.db.models.sync_source import SyncSource
 from app.db.models.user import User
+from app.db.models.virtual_table import VirtualTableRecordFile
 from app.db.models.visual import Visual
 from app.db.models.workflow_file import WorkflowFile
 from app.db.session import get_db_context
@@ -91,6 +92,7 @@ MEDIA_PATH_COLUMNS: tuple[InstrumentedAttribute[str | None] | InstrumentedAttrib
     AppTaskFile.storage_path,
     Visual.thumbnail_path,
     GeneratedMedia.storage_path,
+    VirtualTableRecordFile.storage_path,
 )
 
 # Directories under `MEDIA_DIR` that hold files no row points at, by design: the
@@ -174,6 +176,10 @@ OUTBOUND_CAPABILITIES: dict[str, str] = {
     "visuals": (
         "picture addresses the model names, on hosts the agent's web readers may reach; "
         "the whole drawing to the browser at VISUAL_RENDER_CDP_URL, where it is set"
+    ),
+    "network_targets": (
+        "the shared HTTP, HTTPS or MCP services on the organization's private "
+        "network that the binding names, reached over its Tailscale connection"
     ),
     "web_fetch": "whatever address the model asks for",
     "web_research": "DuckDuckGo by default, or the search provider the binding names",

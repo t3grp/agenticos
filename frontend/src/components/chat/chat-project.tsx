@@ -37,7 +37,7 @@ export function useChatProject(
   const setPending = useConversationStore((state) => state.setPendingProjectId);
 
   const { data: started } = useProjectOfConversation(enabled ? conversationId : null);
-  const projectId = conversationId === null ? pending : (started ?? null);
+  const projectId = !enabled ? null : conversationId === null ? pending : (started ?? null);
 
   const shell = useShell();
   const local = useProjectFolder(projectId);

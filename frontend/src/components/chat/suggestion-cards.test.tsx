@@ -177,7 +177,7 @@ describe("SuggestionCards", () => {
     state.suggestions = [suggestion("agent", { request: "Answer refund emails" })];
     render(<SuggestionCards agentId="a-1" />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Build it with AgenticOS" }));
+    await userEvent.click(screen.getByRole("button", { name: "Build it with T3OS" }));
 
     expect(useAgenticOSAskStore.getState().request?.text).toContain("Answer refund emails");
   });

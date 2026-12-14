@@ -376,6 +376,12 @@ class TestListing:
         last = _message(org, thread, sender, body="the latest word")
         with (
             patch(f"{PATH}.visible_resource_ids", new=AsyncMock(return_value=None)),
+            # See-all still excludes the Architect for a non-operator (fork
+            # #359), so the runnable ids are read back rather than unbounded.
+            patch(
+                f"{PATH}.agent_repo.list_visible_ids",
+                new=AsyncMock(return_value={sender.id, recipient.id}),
+            ),
             patch(
                 f"{PATH}.agent_message_repo.list_threads",
                 new=AsyncMock(return_value=([thread], 1)),

@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SIDEBAR_NAV_LINK } from "@/components/ui/control-styles";
 import { usePermissions } from "@/hooks/use-permissions";
-import { NAV_GROUPS, type NavItem } from "@/lib/nav-sections";
+import { NAV_GROUPS, navItemVisible, type NavItem } from "@/lib/nav-sections";
 import { cn } from "@/lib/utils";
 import type { Permission } from "@/types/permissions";
 
@@ -42,9 +42,7 @@ export function hiddenDestinations(
   return NAV_GROUPS.filter((group) => !group.adminOnly && !group.switcherOnly)
     .map((group) => ({
       labelKey: group.labelKey,
-      items: group.items.filter(
-        (item) => names.has(item.labelKey) && (!item.permission || can(item.permission)),
-      ),
+      items: group.items.filter((item) => names.has(item.labelKey) && navItemVisible(item, can)),
     }))
     .filter((group) => group.items.length > 0);
 }

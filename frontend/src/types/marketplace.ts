@@ -1,7 +1,13 @@
 export interface MarketplaceRequirements {
   connections: { key: string; catalog_key: string; tools: string[]; scope: string }[];
   secrets: { key: string; kind: string; label: string }[];
-  models: { key: string; label: string; provider?: string | null; model?: string | null; vision: boolean }[];
+  models: {
+    key: string;
+    label: string;
+    provider?: string | null;
+    model?: string | null;
+    vision: boolean;
+  }[];
   permissions: string[];
 }
 

@@ -336,7 +336,7 @@ export default function MarketplacePage() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <p className="text-sm text-muted-foreground">{entry.summary}</p>
+                  <p className="text-muted-foreground text-sm">{entry.summary}</p>
                   <p className="text-sm">
                     {entry.publisher} · {entry.version} · {entry.category}
                   </p>
@@ -450,7 +450,7 @@ export default function MarketplacePage() {
                                     {resource.edited ? ` · ${t("edited")}` : ""}
                                   </span>
                                   {resource.details.map((detail) => (
-                                    <span key={detail} className="block text-muted-foreground">
+                                    <span key={detail} className="text-muted-foreground block">
                                       {detail}
                                     </span>
                                   ))}
@@ -476,15 +476,11 @@ export default function MarketplacePage() {
                               {change}
                             </p>
                           ))}
-                          {updatePlan.data.resources.some(
-                            (resource) => resource.destructive,
-                          ) ? (
+                          {updatePlan.data.resources.some((resource) => resource.destructive) ? (
                             <label className="flex items-center gap-2 text-sm">
                               <Checkbox
                                 checked={confirmDestructive}
-                                onCheckedChange={(value) =>
-                                  setConfirmDestructive(value === true)
-                                }
+                                onCheckedChange={(value) => setConfirmDestructive(value === true)}
                               />
                               {t("confirmDestructive")}
                             </label>

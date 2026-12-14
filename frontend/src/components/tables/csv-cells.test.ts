@@ -159,6 +159,8 @@ describe("readCsvFile", () => {
     expect(await readCsvFile(new File(["A,B\nShort\nWide,1,2\n"], "f.csv"))).toEqual({
       headers: ["A", "B"],
       rows: [["Short"], ["Wide", "1", "2"]],
+      delimiter: ",",
+      whole: true,
     });
   });
   it("reads only the first rows of a large file, dropping the one cut short", async () => {

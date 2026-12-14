@@ -1087,15 +1087,21 @@ class TestTheProactivityLimit:
 
 
 class TestTheProactivitySettings:
-    async def test_they_start_on_with_no_model_on_weekdays_at_five_with_no_greeting(
+    async def test_they_start_off_with_no_model_on_weekdays_at_five_with_no_greeting(
         self, db
     ) -> None:
-        """On without a model (#3959): the briefing runs, suggestions wait for a model."""
+        """Off until the organization turns them on (fork posture, 1.122.0 sync).
+
+        Upstream starts a new organization with briefing and watches on
+        (#3959); the fork neutralised 0453, so both start off and the
+        schedule defaults beside them are what turning them on would use.
+        Sherman's decision on the upstream default is still pending.
+        """
         owner = await _person(db)
         org = await _organization(db, owner)
         await db.refresh(org)
 
-        assert (org.proactive_enabled, org.proactive_watches_enabled) == (True, True)
+        assert (org.proactive_enabled, org.proactive_watches_enabled) == (False, False)
         assert org.proactive_model_profile_id is None
         assert (org.proactive_days, org.proactive_hour, org.proactive_timing) == (
             [1, 2, 3, 4, 5],

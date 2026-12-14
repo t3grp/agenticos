@@ -57,6 +57,7 @@ from app.db.models.mcp_connection import McpConnection
 from app.db.models.memory import AgentMemoryFile
 from app.db.models.memory_claim import MemoryInboxRule, MemorySourceAuthority
 from app.db.models.nav_pins import NavPins
+from app.db.models.network_target import NetworkTarget
 from app.db.models.notification_route import NotificationRoute
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.organization_assistant import OrganizationAssistant
@@ -75,7 +76,7 @@ from app.db.models.system_agent_profile import SystemAgentProfile
 from app.db.models.table_view import TableView
 from app.db.models.user import User
 from app.db.models.user_slash_command import UserSlashCommand
-from app.db.models.virtual_table import VirtualTable
+from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
 from app.db.models.virtual_table_trigger import VirtualTableTrigger
 from app.db.models.watch import Watch
 from app.db.models.workflow import Workflow
@@ -97,6 +98,7 @@ from app.schemas.artifact import (
 from app.schemas.assistant import AssistantUpdate
 from app.schemas.channel_bot import ChannelBotUpdate
 from app.schemas.coding_account import CodingAccountUpdate
+from app.schemas.connected_account import ConnectedBusinessCentralUpdate
 from app.schemas.console_dashboard import OrganizationDashboardUpdate
 from app.schemas.console_experience import ConsoleExperienceUpdate
 from app.schemas.console_presentation import RoleConsoleUpdate
@@ -124,6 +126,7 @@ from app.schemas.memory import (
 )
 from app.schemas.model_profile import ModelProfileUpdate
 from app.schemas.nav_pins import NavPinsUpdate
+from app.schemas.network_target import NetworkTargetUpdate
 from app.schemas.notification import (
     NotificationPreferenceBatchUpdate,
     NotificationPreferenceUpdate,
@@ -155,6 +158,7 @@ from app.schemas.task import TaskUpdate
 from app.schemas.user import AdminAddressConfirmationUpdate, UserUpdate
 from app.schemas.user_slash_command import UserSlashCommandUpdate
 from app.schemas.virtual_table import (
+    RecordBodyUpdate,
     RecordCommentUpdate,
     RecordUpdate,
     RowPolicyUpdate,
@@ -206,6 +210,12 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     AssistantUpdate: OrganizationAssistant,
     ArtifactUpdate: Artifact,
     ChannelBotUpdate: ChannelBot,
+    # Writes the account's McpConnection row (label, is_enabled); write and
+    # settings land in its config document, checked by the service.
+    ConnectedBusinessCentralUpdate: McpConnection,
+    NetworkTargetUpdate: NetworkTarget,
+    # Both fields required: replaces body_markdown at an expected revision.
+    RecordBodyUpdate: VirtualTableRecord,
     # One required boolean, written through `room_participant_repo.set_auto_reply`.
     RoomParticipantAutoReplyUpdate: RoomParticipant,
     ContextFileUpdate: ContextFile,

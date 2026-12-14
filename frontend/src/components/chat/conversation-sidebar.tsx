@@ -1674,8 +1674,7 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
               <ChevronLeft />
             </IconButton>
           </div>
-          <div className="shrink-0 px-3 pt-2">{listModeToggle}</div>
-          <div className="shrink-0 px-3 py-2">{filters()}</div>
+          <div className="shrink-0 px-3 pt-2 pb-2">{listModeToggle}</div>
           {sharedNotice}
           <ConversationList {...listProps} />
         </aside>
@@ -1761,8 +1760,7 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
             </div>
           </SheetHeader>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <div className="shrink-0 px-3 pt-2">{listModeToggle}</div>
-            <div className="shrink-0 px-3 py-2">{filters()}</div>
+            <div className="shrink-0 px-3 pt-2 pb-2">{listModeToggle}</div>
             {sharedNotice}
             <ConversationSheetContext.Provider value={true}>
               <ConversationList {...listProps} onNavigate={close} />

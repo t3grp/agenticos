@@ -78,7 +78,7 @@ export function FileCell({
               <button
                 type="button"
                 aria-label={t("removeFile", { filename: file?.filename ?? fileId })}
-                className="text-muted-foreground rounded-sm p-0.5 hover:text-destructive focus-visible:outline-2"
+                className="text-muted-foreground hover:text-destructive rounded-sm p-0.5 focus-visible:outline-2"
                 onClick={() => {
                   const next = value.filter((item) => item !== fileId);
                   onChange(next.length ? next : null);

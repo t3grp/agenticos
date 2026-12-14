@@ -82,6 +82,10 @@ def _agent(*, agent_id: uuid.UUID | None = None, name: str = "Nightly") -> Magic
         avatar_color=3,
         system_key=None,
         kind="agent",
+        # Fork-only agent pause (#219): a fire checks `paused_at is not None`,
+        # and a bare MagicMock attribute is not None - without this every
+        # fire in these tests reads as a paused agent and is skipped.
+        paused_at=None,
     )
 
 

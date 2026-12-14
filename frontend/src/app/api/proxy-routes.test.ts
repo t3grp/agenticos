@@ -65,6 +65,8 @@ import * as browserProcedureTeachings from "./browser-procedures/teachings/[[...
 import * as browserTeachingPolicy from "./browser-teaching-policy/route";
 import * as channelLink from "./me/channel-link/[[...path]]/route";
 import * as notifications from "./notifications/[[...path]]/route";
+import * as networkConnections from "./network-connections/[[...path]]/route";
+import * as networkTargets from "./network-targets/[[...path]]/route";
 import * as permissions from "./me/permissions/route";
 import * as dashboardLayout from "./me/dashboard-layout/route";
 import * as navPins from "./me/nav-pins/route";
@@ -201,6 +203,8 @@ const MOUNTED: [string, Record<string, unknown>][] = [
   ["me/mcp-connections/oauth/start", mcpOauthStart],
   ["me/slash-commands", slashCommands],
   ["notifications", notifications],
+  ["network-connections", networkConnections],
+  ["network-targets", networkTargets],
   ["projects", projects],
   ["portability", portability],
   ["orgs", orgs],

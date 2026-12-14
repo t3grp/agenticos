@@ -42,6 +42,10 @@ def _agent(ctx: AuthContext, **overrides):
     agent.paused_by_user_id = None
     agent.pause_reason = None
     agent.current_version_id = uuid.uuid4()
+    # A plain agent, not one a workflow step configures (upstream 1.121+):
+    # a MagicMock workflow_id would route `get` through the workflow gate.
+    agent.workflow_id = None
+    agent.shipped_template = None
     for key, value in overrides.items():
         setattr(agent, key, value)
     return agent

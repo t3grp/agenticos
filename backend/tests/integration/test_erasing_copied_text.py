@@ -1733,8 +1733,11 @@ async def test_erasure_and_owner_acceptance_follow_one_row_lock_order(
                         break
                     await asyncio.sleep(0)
             accepting = asyncio.create_task(accept_then_commit())
+            # A true lock cycle aborts itself at the 100ms deadlock_timeout
+            # above; this bound only has to outlast a loaded CI worker
+            # walking decide's read-back queries, which 5s did not.
             results = await asyncio.wait_for(
-                asyncio.gather(purge, accepting, return_exceptions=True), timeout=5
+                asyncio.gather(purge, accepting, return_exceptions=True), timeout=30
             )
             failures = [result for result in results if isinstance(result, BaseException)]
             assert failures == [], f"Acceptance and erasure must serialize: {failures}"

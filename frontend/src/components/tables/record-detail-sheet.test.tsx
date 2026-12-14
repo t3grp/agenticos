@@ -52,6 +52,14 @@ vi.mock("./directives/agent-draft", async () => {
   };
 });
 
+// Fork: the record body loads on its own endpoint and renders its own editor;
+// stubbed here so its fetch and textbox do not pollute the field tests below.
+vi.mock("./record-body-section", () => ({
+  RecordBodySection: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-testid="record-body" data-can-edit={String(canEdit)} />
+  ),
+}));
+
 const columns: ColumnDef[] = [
   {
     id: "c1",
@@ -155,15 +163,7 @@ const twoFieldRecord: RecordRead = { ...record, values: { c1: "Ada", c3: "ada@ex
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(apiClient.get)
-    .mockReset()
-    .mockImplementation((url: string) =>
-      Promise.resolve(
-        url.endsWith("/body")
-          ? { record_id: record.id, body_markdown: "", body_revision: 0, access: "read" }
-          : record,
-      ),
-    );
+  vi.mocked(apiClient.get).mockReset().mockResolvedValue(record);
   useTableViewStore.getState().reset();
 });
 

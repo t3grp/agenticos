@@ -327,6 +327,9 @@ export function ModelProfilePicker({
                     {requireOrganizationKey && !hasKey(profile) && (
                       <Badge variant="destructive">{t("noKey")}</Badge>
                     )}
+                    {profile.usage_scope === "personal" && (
+                      <Badge variant="secondary">{tPersonal("personal")}</Badge>
+                    )}
                   </span>
                 </SelectItem>
               ))}
@@ -467,6 +470,7 @@ function SavedModelFields({
   refresh: ReactNode;
 }) {
   const t = useTranslations("agents");
+  const tPersonal = useTranslations("personalModels");
   const { purposes } = useSecretPurposes();
   const fieldId = useId();
   const providers = [...new Set(offered.map((profile) => profile.provider))];
@@ -525,6 +529,9 @@ function SavedModelFields({
                     <span className="text-muted-foreground truncate text-xs">{profile.label}</span>
                   )}
                   {noKey(profile) && <Badge variant="destructive">{t("noKey")}</Badge>}
+                  {profile.usage_scope === "personal" && (
+                    <Badge variant="secondary">{tPersonal("personal")}</Badge>
+                  )}
                 </span>
               </SelectItem>
             ))}

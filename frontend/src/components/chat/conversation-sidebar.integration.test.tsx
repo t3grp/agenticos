@@ -1488,22 +1488,23 @@ it("keeps the small-screen chat sheet available after collapsing the desktop sid
   expect(useChatSidebarStore.getState().isOpen).toBe(false);
 });
 describe("the list's default fold", () => {
-  it("opens on the list until the reader folds it, and remembers each choice", async () => {
+  it("starts folded until the reader opens it, and remembers each choice", async () => {
     useChatListPreferencesStore.setState({ expandedByUser: {} });
     const view = mount();
-    const collapse = await screen.findByRole("button", { name: "Collapse conversations sidebar" });
-    expect(screen.queryByRole("button", { name: "Expand conversations sidebar" })).toBeNull();
+    const expand = await screen.findByRole("button", { name: "Expand conversations sidebar" });
+    expect(screen.queryByRole("button", { name: "Collapse conversations sidebar" })).toBeNull();
 
-    await userEvent.click(collapse);
+    await userEvent.click(expand);
     expect(
-      await screen.findByRole("button", { name: "Expand conversations sidebar" }),
+      await screen.findByRole("button", { name: "Collapse conversations sidebar" }),
     ).toBeVisible();
+    expect(useChatListPreferencesStore.getState().expandedByUser[""]).toBe(true);
     view.unmount();
     mount();
-    await screen.findByRole("button", { name: "Expand conversations sidebar" });
+    await screen.findByRole("button", { name: "Collapse conversations sidebar" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Expand conversations sidebar" }));
-    expect(useChatListPreferencesStore.getState().expandedByUser[""]).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Collapse conversations sidebar" }));
+    expect(useChatListPreferencesStore.getState().expandedByUser[""]).toBe(false);
   });
 });
 describe("preserving the conversation list while switching workspace panels", () => {

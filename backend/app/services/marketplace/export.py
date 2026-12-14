@@ -352,12 +352,19 @@ async def export_app(
         )
     )
     app_key = f"app/{artifact.name}"
+    if served.media_type not in ("text/html", "text/markdown"):
+        # The ck_artifact_version_media_type CHECK makes this
+        # unreachable; refuse rather than export an untyped body.
+        raise BadRequestError(
+            message="App version has an unsupported media type",
+            details={"app": artifact.title, "media_type": served.media_type},
+        )
     resources.append(
         AppContent(
             key=app_key,
             name=artifact.name,
             title=artifact.title,
-            media_type=served.media_type,  # type: ignore[arg-type]
+            media_type=served.media_type,
             body=_scrub(body, replacements),
             agent_key=agent_key,
             bindings=bindings,

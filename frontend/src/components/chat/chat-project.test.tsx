@@ -71,6 +71,7 @@ function Harness({
       )}
       <ProjectChip
         conversationId={conversationId}
+        enabled={enabled}
         pickerOpen={pickerOpen}
         onPickerOpenChange={vi.fn()}
         readOnly={readOnly}

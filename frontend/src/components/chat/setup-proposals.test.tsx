@@ -127,7 +127,7 @@ describe("SetupProposals", () => {
 
     expect(screen.getAllByRole("group")).toHaveLength(3);
     expect(screen.getByRole("button", { name: "Set it up" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Build it with AgenticOS" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Build it with T3OS" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect it" })).toBeInTheDocument();
   });
 

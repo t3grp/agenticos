@@ -229,6 +229,7 @@ describe("pageKey", () => {
       "record-access",
     ]);
     expect(stepsForPage(ROUTES.TABLES, () => true).map((step) => step.id)).toEqual([
+      "tables-start-with",
       "tables-catalog",
       "tables-new",
     ]);
