@@ -1,5 +1,6 @@
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useTableViewStore } from "@/stores";
@@ -178,6 +179,89 @@ describe("useRecordEditing", () => {
     expect(useTableViewStore.getState().conflicts).toEqual({});
     expect(mutation.fetchRecord).toHaveBeenCalledWith("r1");
     expect(onRecordUpdated).toHaveBeenCalledWith(fresh);
+  });
+
+  function conflicted(onGone = vi.fn()) {
+    const onRecordUpdated = vi.fn();
+    const { result } = renderHook(() =>
+      useRecordEditing({ tableId: "t1", record, open: true, onRecordUpdated, onGone }),
+    );
+    act(() =>
+      useTableViewStore.getState().setConflict({
+        recordId: "r1",
+        pendingValues: { c1: "Mine" },
+        fieldId: "c1",
+        draftedByRunId: "run-7",
+      }),
+    );
+    return { result, onRecordUpdated, onGone };
+  }
+
+  it("reloading a conflict re-applies the pending value against the fresh record", async () => {
+    const fresh = { ...record, values: { c1: "Theirs" }, revision: 2 };
+    const updated = { ...fresh, values: { c1: "Mine" }, revision: 3 };
+    mutation.fetchRecord.mockResolvedValue(fresh);
+    mutation.readForComparison.mockResolvedValue(fresh);
+    mutation.commit.mockResolvedValue(updated);
+    const { result, onRecordUpdated } = conflicted();
+    await waitFor(() => expect(result.current.comparison).toEqual(fresh));
+
+    await act(async () => {
+      await result.current.reloadAndReapply(record, "c1", "Mine", "run-7");
+    });
+
+    expect(mutation.fetchRecord).toHaveBeenCalledWith("r1");
+    expect(mutation.commit).toHaveBeenCalledWith(
+      fresh,
+      { c1: "Mine" },
+      { inline: true, draftedByRunId: "run-7" },
+    );
+    await waitFor(() => expect(useTableViewStore.getState().conflicts).toEqual({}));
+    expect(onRecordUpdated).toHaveBeenNthCalledWith(1, fresh);
+    expect(onRecordUpdated).toHaveBeenNthCalledWith(2, updated);
+  });
+
+  it("a reload that finds the record gone toasts, clears the conflict and closes", async () => {
+    mutation.fetchRecord.mockRejectedValue(new Error("Record not found"));
+    mutation.readForComparison.mockResolvedValue(record);
+    mutation.isRecordGone.mockReturnValue(true);
+    const { result, onRecordUpdated, onGone } = conflicted();
+    await waitFor(() => expect(result.current.comparison).toEqual(record));
+
+    await act(async () => {
+      await result.current.reloadAndReapply(record, "c1", "Mine", "run-7");
+    });
+
+    expect(toast.error).toHaveBeenCalledWith("Record not found");
+    expect(useTableViewStore.getState().conflicts).toEqual({});
+    expect(onGone).toHaveBeenCalledTimes(1);
+    expect(mutation.commit).not.toHaveBeenCalled();
+    expect(onRecordUpdated).not.toHaveBeenCalled();
+  });
+
+  it("a reload that fails otherwise toasts and keeps the pending edit", async () => {
+    mutation.fetchRecord.mockRejectedValue(new Error("Network down"));
+    mutation.readForComparison.mockResolvedValue(record);
+    const { result, onGone } = conflicted();
+    await waitFor(() => expect(result.current.comparison).toEqual(record));
+
+    await act(async () => {
+      await result.current.reloadAndReapply(record, "c1", "Mine", "run-7");
+    });
+
+    expect(toast.error).toHaveBeenCalledWith("Network down");
+    expect(useTableViewStore.getState().conflicts).toEqual({
+      r1: {
+        c1: {
+          recordId: "r1",
+          pendingValues: { c1: "Mine" },
+          fieldId: "c1",
+          draftedByRunId: "run-7",
+        },
+      },
+    });
+    expect(onGone).not.toHaveBeenCalled();
+    expect(mutation.commit).not.toHaveBeenCalled();
   });
 
   it("a field the server refused by name is shown under it, not as a conflict", async () => {
