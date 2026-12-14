@@ -4,11 +4,15 @@
 Used by .github/workflows/deploy.yml for staging, then production.
 Order per environment: assert service identity, database backup to
 Azure Blob with SHA-256 download-back verification, save current
-compose for rollback, switch backend/frontend image tags, restart,
-verify containers/Alembic/health/login/logs. Any failure before the
-switch leaves the environment untouched; verification failure after
-the switch restores the saved compose and restarts. The database
-backup is never restored automatically.
+compose, switch backend/frontend image tags, restart, verify
+containers/Alembic/health/login/logs. Any failure before the switch
+leaves the environment untouched. Verification failure after the
+switch does NOT roll back: the new image may already have applied DB
+migrations the previous image cannot locate, so restoring the old
+compose alone crash-loops migrate (staging t3.9, 2026-12-14). The new
+version is left running and the verified backup path is reported for
+a manual decision (roll forward, or restore backup + old compose
+together). The database backup is never restored automatically.
 
 Secrets arrive only via environment variables and are never printed.
 The Azure upload uses a short-lived, write-only, single-blob user
@@ -480,7 +484,7 @@ def main() -> int:
         handle.write(original_compose)
     os.chmod(rollback_path, 0o600)
     compose_sha = hashlib.sha256(original_compose.encode()).hexdigest()
-    log(f"current compose saved for rollback (sha256={compose_sha})")
+    log(f"previous compose saved (sha256={compose_sha})")
     new_compose, old_images = rewrite_compose(original_compose, args.tag)
     log(f"previous images: {old_images}")
     # Backup tasks exec into the API container; if a prior rollback left
@@ -497,23 +501,23 @@ def main() -> int:
             "healthy", 600, "health endpoint after restart",
         ):
             raise fail("service still unhealthy after restart; refusing to deploy")
-    backup_database(coolify, args.env, stamp)
+    backup_blob, backup_sha = backup_database(coolify, args.env, stamp)
     log("switching images and restarting")
     switch(coolify, new_compose)
     problems = verify(coolify, args.env, args.tag, stamp)
     if problems:
-        log(f"verification failed: {problems}; rolling back to previous compose")
-        switch(coolify, original_compose)
-        if not poll_url(
-            f"https://{os.environ['DEPLOY_API_HOST']}/api/v1/health",
-            "healthy",
-            600,
-            "health endpoint after rollback",
-        ):
-            log("WARNING: health endpoint still not healthy after rollback; intervene manually")
+        # Never auto-rollback after the switch: migrations from the new
+        # image may already be applied, and the previous image cannot
+        # locate those revisions (migrate crash-loop, service 503).
+        # Leave the new version running; a human decides roll-forward
+        # vs restoring the verified backup together with old compose.
+        container = os.environ.get("AZURE_STORAGE_CONTAINER", "")
         raise fail(
-            f"{args.env} verification failed for {args.tag}; rolled back to "
-            "previous tag. Database backup was not restored."
+            f"{args.env} verification failed for {args.tag}: {problems}. "
+            f"NOT rolled back (DB may already be migrated); new version "
+            f"left running for manual decision. Previous images: "
+            f"{old_images}. Verified pre-deploy backup: "
+            f"{container}/{backup_blob} sha256={backup_sha}."
         )
     log(f"{args.env} deployed to {args.tag} and verified")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -523,7 +527,7 @@ def main() -> int:
                 f"### {args.env} deployed to `{args.tag}`\n"
                 f"- service: {actual_name}\n"
                 f"- previous images: {old_images}\n"
-                f"- rollback compose sha256: `{compose_sha}`\n"
+                f"- previous compose sha256: `{compose_sha}`\n"
             )
     return 0
 
