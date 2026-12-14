@@ -5,6 +5,7 @@ import type {
   NetworkConnectionScope,
   NetworkEnrollment,
   NetworkPeerList,
+  NetworkTargetList,
 } from "@/types/network-connections";
 
 const ROOT = "/network-connections";
@@ -64,4 +65,12 @@ export async function pauseNetworkConnection(id: string): Promise<NetworkConnect
 
 export async function revokeNetworkConnection(id: string): Promise<NetworkConnection> {
   return apiClient.post<NetworkConnection>(`${ROOT}/${encodeURIComponent(id)}/revoke`);
+}
+
+/** Targets shared with the caller, for the workflow step picker (#485). */
+export async function listSharedNetworkTargets(signal?: AbortSignal): Promise<NetworkTargetList> {
+  return apiClient.get<NetworkTargetList>("/network-targets", {
+    params: { skip: "0", limit: "100" },
+    signal,
+  });
 }

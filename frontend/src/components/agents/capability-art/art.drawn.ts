@@ -32,6 +32,7 @@ export const DRAWN_HUE: Readonly<Record<string, number>> = {
   background_tasks: 222,
   agent_messages: 250,
   workflows: 270,
+  network_targets: 190,
   projects: 205,
   text_to_speech: 28,
   computer_use: 200,
@@ -576,6 +577,17 @@ const COMPLETION_CHECK =
   '<path class="igrid2" d="M112 66H148M100 88H141"/>' +
   "</svg>";
 
+/** A pinned service on the private network: a node on the base, reached by one path. */
+const NETWORK_TARGETS =
+  '<svg viewBox="0 0 240 135" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' +
+  '<polygon class="ishb" points="120,46.5 195.7,90.2 120,133.8 44.3,90.2"/>' +
+  '<polygon class="ict" points="120,35 195,78 120,121 45,78"/>' +
+  '<path class="igrid" d="M70 82L118 58L170 82M118 58V96"/>' +
+  '<g class="breathe"><circle class="inl" cx="70" cy="82" r="9"/></g>' +
+  '<g class="bob"><rect class="inr" x="152" y="66" width="36" height="28" rx="4"/><path class="igrid2" d="M160 76H180M160 84H174"/></g>' +
+  '<circle class="ac" cx="118" cy="58" r="6"/>' +
+  "</svg>";
+
 export const DRAWN_ART: Readonly<Record<string, string>> = {
   external_acp: EXTERNAL_ACP,
   channel_actions: CHANNEL_ACTIONS,
@@ -584,6 +596,7 @@ export const DRAWN_ART: Readonly<Record<string, string>> = {
   background_tasks: BACKGROUND_TASKS,
   agent_messages: AGENT_MESSAGES,
   workflows: WORKFLOWS,
+  network_targets: NETWORK_TARGETS,
   projects: PROJECTS,
   monitor: MONITOR,
   babysit_pr: BABYSIT_PR,

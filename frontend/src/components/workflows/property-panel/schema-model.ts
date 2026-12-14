@@ -270,7 +270,8 @@ export type ResourceKind =
   | "sandbox_connection"
   | "workflow"
   | "model_profile"
-  | "mcp_connection";
+  | "mcp_connection"
+  | "network_target";
 
 const RESOURCE_KINDS: readonly ResourceKind[] = [
   "agent",
@@ -284,6 +285,7 @@ const RESOURCE_KINDS: readonly ResourceKind[] = [
   "workflow",
   "model_profile",
   "mcp_connection",
+  "network_target",
 ];
 
 /** The resource a leaf pins through a picker, or null for an ordinary literal leaf. */

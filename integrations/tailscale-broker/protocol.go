@@ -40,6 +40,7 @@ const (
 	modeStatus mode = "status"
 	modeLogout mode = "logout"
 	modeSMB    mode = "smb"
+	modeHTTP   mode = "http"
 )
 
 type startFrame struct {
@@ -50,6 +51,7 @@ type startFrame struct {
 	Mode         mode              `json:"mode"`
 	State        map[string]string `json:"state"`
 	SMB          *smbTarget        `json:"smb,omitempty"`
+	HTTP         *httpTarget       `json:"http,omitempty"`
 }
 
 type controlFrame struct {
@@ -57,9 +59,12 @@ type controlFrame struct {
 	Sequence *uint64 `json:"sequence,omitempty"`
 	OK       *bool   `json:"ok,omitempty"`
 	Error    string  `json:"error,omitempty"`
-	ID       *uint64 `json:"id,omitempty"`
-	Path     *string `json:"path,omitempty"`
-	MaxBytes *int64  `json:"max_bytes,omitempty"`
+	ID       *uint64           `json:"id,omitempty"`
+	Path     *string           `json:"path,omitempty"`
+	MaxBytes *int64            `json:"max_bytes,omitempty"`
+	Method   *string           `json:"method,omitempty"`
+	Headers  map[string]string `json:"headers,omitempty"`
+	BodyB64  *string           `json:"body_b64,omitempty"`
 }
 
 type stateEvent struct {
@@ -200,8 +205,9 @@ func readStart(reader *bufio.Reader) (startFrame, map[string][]byte, string) {
 	if frame.Version != protocolVersion || frame.Type != "start" ||
 		!connectionIDRE.MatchString(frame.ConnectionID) ||
 		!hostnameRE.MatchString(frame.Hostname) ||
-		(frame.Mode != modeEnroll && frame.Mode != modeStatus && frame.Mode != modeLogout && frame.Mode != modeSMB) ||
-		(frame.Mode == modeSMB) != (frame.SMB != nil) || (frame.SMB != nil && !frame.SMB.valid()) {
+		(frame.Mode != modeEnroll && frame.Mode != modeStatus && frame.Mode != modeLogout && frame.Mode != modeSMB && frame.Mode != modeHTTP) ||
+		(frame.Mode == modeSMB) != (frame.SMB != nil) || (frame.SMB != nil && !frame.SMB.valid()) ||
+		(frame.Mode == modeHTTP) != (frame.HTTP != nil) || (frame.HTTP != nil && !frame.HTTP.valid()) {
 		return startFrame{}, nil, "invalid_start"
 	}
 	state, err := decodeState(frame.State)
@@ -234,6 +240,7 @@ func decodeState(encoded map[string]string) (map[string][]byte, error) {
 // smbRequestFrom accepts list and read, each naming only a share-relative path.
 func smbRequestFrom(frame controlFrame) (smbRequest, bool) {
 	if frame.Sequence != nil || frame.OK != nil || frame.Error != "" ||
+		frame.Method != nil || frame.Headers != nil || frame.BodyB64 != nil ||
 		frame.ID == nil || *frame.ID == 0 || frame.Path == nil {
 		return smbRequest{}, false
 	}
@@ -249,7 +256,8 @@ func smbRequestFrom(frame controlFrame) (smbRequest, bool) {
 }
 
 func validateControlFrame(frame controlFrame) (kind string, seq uint64, code string) {
-	if frame.ID != nil || frame.Path != nil || frame.MaxBytes != nil {
+	if frame.ID != nil || frame.Path != nil || frame.MaxBytes != nil ||
+		frame.Method != nil || frame.Headers != nil || frame.BodyB64 != nil {
 		return "", 0, "invalid_control"
 	}
 	switch frame.Type {
@@ -332,6 +340,10 @@ type controlSession struct {
 	config            brokerConfig
 	// requests is nil outside SMB mode, so list and read are refused there.
 	requests chan smbRequest
+	// httpRequests is nil outside HTTP mode; httpTarget is the pinned target
+	// each http_request frame is validated against before it is queued.
+	httpRequests chan httpRequest
+	httpTarget   *httpTarget
 }
 
 func newControlSession(reader *bufio.Reader, config brokerConfig) *controlSession {
@@ -349,6 +361,11 @@ func newControlSession(reader *bufio.Reader, config brokerConfig) *controlSessio
 
 func (c *controlSession) acceptRequests() {
 	c.requests = make(chan smbRequest, 1)
+}
+
+func (c *controlSession) acceptHTTPRequests(target httpTarget) {
+	c.httpTarget = &target
+	c.httpRequests = make(chan httpRequest, 1)
 }
 
 func (c *controlSession) start() {
@@ -387,6 +404,24 @@ func (c *controlSession) readLoop() {
 		if decodeStrictJSON(line, &frame) != nil {
 			c.fail("invalid_control")
 			return
+		}
+		if frame.Type == "http_request" {
+			if c.httpRequests == nil || c.httpTarget == nil {
+				c.fail("invalid_control")
+				return
+			}
+			request, ok := httpRequestFrom(frame, *c.httpTarget)
+			if !ok {
+				c.fail("invalid_control")
+				return
+			}
+			select {
+			case c.httpRequests <- request:
+				continue
+			default:
+				c.fail("invalid_control")
+				return
+			}
 		}
 		if frame.Type == "list" || frame.Type == "read" {
 			request, ok := smbRequestFrom(frame)

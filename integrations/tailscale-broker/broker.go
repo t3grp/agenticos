@@ -19,17 +19,19 @@ import (
 var errInteractiveLogin = errors.New("interactive login failed")
 
 type brokerConfig struct {
-	statusInterval    time.Duration
-	statusDuration    time.Duration
-	enrollDuration    time.Duration
-	logoutDuration    time.Duration
-	statusCallTimeout time.Duration
-	ackTimeout        time.Duration
-	heartbeatTimeout  time.Duration
-	smbConnectTimeout time.Duration
-	smbRequestTimeout time.Duration
-	mount             shareMounter
-	terminate         func()
+	statusInterval     time.Duration
+	statusDuration     time.Duration
+	enrollDuration     time.Duration
+	logoutDuration     time.Duration
+	statusCallTimeout  time.Duration
+	ackTimeout         time.Duration
+	heartbeatTimeout   time.Duration
+	smbConnectTimeout  time.Duration
+	smbRequestTimeout  time.Duration
+	httpRequestTimeout time.Duration
+	httpDial           httpDialer
+	mount              shareMounter
+	terminate          func()
 }
 
 // maxHeartbeatAge is shorter than the parent's 15-second lease so a lost
@@ -38,16 +40,17 @@ const maxHeartbeatAge = 8 * time.Second
 
 func defaultBrokerConfig() brokerConfig {
 	return brokerConfig{
-		statusInterval:    2 * time.Second,
-		statusDuration:    20 * time.Second,
-		enrollDuration:    10 * time.Minute,
-		logoutDuration:    10 * time.Second,
-		statusCallTimeout: 5 * time.Second,
-		ackTimeout:        5 * time.Second,
-		heartbeatTimeout:  maxHeartbeatAge,
-		smbConnectTimeout: 30 * time.Second,
-		smbRequestTimeout: 5 * time.Minute,
-		mount:             mountShare,
+		statusInterval:     2 * time.Second,
+		statusDuration:     20 * time.Second,
+		enrollDuration:     10 * time.Minute,
+		logoutDuration:     10 * time.Second,
+		statusCallTimeout:  5 * time.Second,
+		ackTimeout:         5 * time.Second,
+		heartbeatTimeout:   maxHeartbeatAge,
+		smbConnectTimeout:  30 * time.Second,
+		smbRequestTimeout:  5 * time.Minute,
+		httpRequestTimeout: 60 * time.Second,
+		mount:              mountShare,
 	}
 }
 
@@ -64,6 +67,9 @@ func runBroker(input io.Reader, output io.Writer, tempRoot string, factory nodeF
 	if request.Mode == modeSMB {
 		control.acceptRequests()
 	}
+	if request.Mode == modeHTTP {
+		control.acceptHTTPRequests(*request.HTTP)
+	}
 	control.start()
 	defer control.closeInput(input)
 
@@ -75,7 +81,7 @@ func runBroker(input io.Reader, output io.Writer, tempRoot string, factory nodeF
 		return err
 	}
 
-	if request.Mode == modeSMB && store.empty() {
+	if (request.Mode == modeSMB || request.Mode == modeHTTP) && store.empty() {
 		writer.emitError("peer_unavailable")
 		return errors.New("no node identity")
 	}
@@ -164,6 +170,16 @@ func runBroker(input io.Reader, output io.Writer, tempRoot string, factory nodeF
 			return err
 		}
 		return shutdown("logged_out")
+	}
+
+	if request.Mode == modeHTTP {
+		reason, code := serveHTTP(*request.HTTP, node, control, writer, config)
+		if code != "" {
+			writer.emitError(code)
+			_ = shutdown("")
+			return protocolFailure(code)
+		}
+		return shutdown(reason)
 	}
 
 	if request.Mode == modeSMB {

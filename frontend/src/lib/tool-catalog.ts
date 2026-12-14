@@ -1285,6 +1285,8 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
   transfer_phone_call: { kind: "write", render: "generic", captionKey: "phoneTransferring" },
   end_phone_call: { kind: "write", render: "generic", captionKey: "phoneEnding" },
   run_workflow: { kind: "write", render: "generic", captionKey: "workflowRunning" },
+  // network_targets - a POST may change the far side, so it is a write.
+  network_request: { kind: "write", render: "generic", captionKey: "networkRequesting" },
   get_workflow_run: { kind: "read", render: "generic", captionKey: "workflowRunReading" },
 
   // Projects return scoped metadata/text, not sandbox command output.

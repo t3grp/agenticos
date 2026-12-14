@@ -1,5 +1,5 @@
 ---
-source_sha: "a9807aacb798"
+source_sha: "8cbebac383cd"
 ---
 
 # Katalog capability { #the-capability-catalog }
@@ -134,6 +134,7 @@ zatrzymania po przejściu przez granicę sandboxa.
 | `memory_files` | Pamięć | wiedza | `list_memory`, `read_memory`, `write_memory`, `edit_memory`, `delete_memory`, `remember`, `recall`, `correct_memory`, `share_memory` | — | — | bez zmian |
 | `conversation_search` | Poprzednie rozmowy | wiedza | `search_conversations`, `read_conversation` | `conversations:read` | — | bez zmian |
 | `workflows` | Workflowy | automatyzacja | `list_workflows`, `run_workflow`, `get_workflow_run` | `workflows:run` | — | bez zmian |
+| `network_targets` | Cele sieciowe | network | `network_request` | `networks:use` | — | bez zmian |
 | `web_research` | Wyszukiwanie w internecie | badania | `web_search` | `web:read` | dla usług płatnych | bez zmian |
 | `web_fetch` | Czytanie stron | badania | `web_fetch` | `web:fetch` | — | bez zmian |
 | `browser_use` | Przeglądarka | badania | `browse_web`, `browser_open`, `browser_new_tab`, `browser_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_read`, `browser_click`, `browser_type`, `browser_select`, `browser_scroll`, `browser_back` | `web:browse` | przez dodatek `browser` | przekazana |
@@ -242,6 +243,7 @@ wstrzymuje i zapisuje:
 | `ask_user` | `ask_user_question` |
 | `background_tasks` | `start_background_task`, `list_background_tasks`, `stop_background_task` |
 | `babysit_pr` | `babysit_pr_stop` |
+| `network_targets` | `network_request` |
 | `browser_use` | `browse_web`, `browser_open`, `browser_new_tab`, `browser_tabs`, `browser_switch_tab`, `browser_close_tab`, `browser_read`, `browser_click`, `browser_type`, `browser_select`, `browser_scroll`, `browser_back`, `browser_procedures`, `browser_credential_options`, `browser_fill_credential` |
 | `burst` | `run_burst` |
 | `channel_actions` | `react_to_chat_message`, `send_chat_message` |

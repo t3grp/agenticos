@@ -543,3 +543,49 @@ Review must verify the document's source links, ownership model, permission
 boundaries, explicit implementation hold and documentation-only file diff.
 Application tests, live device enrollment, network probes, provider credential
 creation and deployment validation are intentionally not part of this PR.
+
+
+## 17. Slice 4 as built: HTTP probe/request (#485)
+
+Status: implemented on `feat/485-network-target-probe`; **live dial
+unverified** - no test in this slice touches a real tailnet, and the Go
+broker tests are unit tests over a fake node and a local listener.
+
+- The broker gains an `http` mode beside `enroll`/`status`/`logout`/`smb`.
+  The start frame pins `{peer_id, scheme, port, path_prefix}` for the
+  process life. A request frame names only `{id, method GET|POST, path,
+  headers, body_b64, max_bytes}`: the path must stay under the prefix (no
+  absolute URL, protocol-relative path, backslash or dot segment, raw or
+  percent-encoded), caller headers pass through except hop-by-hop, `Host`
+  and `Content-Length` (`Authorization` is allowed - the target's own
+  service may need it), the body is capped at 256 KiB and the answer at
+  1 MiB, truncated with the flag saying so. Redirects are returned, never
+  followed; `Set-Cookie` does not cross back.
+- The dial destination comes only from the live netmap: the pinned peer's
+  Tailscale address (`tsaddr` check, expired peers skipped), rechecked
+  before every request (`stillPinned`, address and DNS name). HTTPS
+  verifies with the system roots and `ServerName` = the peer's DNS name
+  from that same netmap entry; no DNS name or a failed handshake is a
+  fixed `tls_failed`, never an insecure fallback. An MCP target is
+  streamable HTTP - HTTPS on port 443, HTTP elsewhere - and takes POST
+  JSON-RPC through the same client.
+- Backend: `NetworkTargetClient` holds the connection lease like
+  `SmbShare` and re-admits the principal through `authorize_target_use`
+  before opening, on every renewal and before every request; a pinned
+  shape that changed mid-session refuses. `probe_target` /
+  `request_target` audit `network_target.probe` / `.request` with actor,
+  organization, connection, target, operation and result - never path,
+  headers or body - in their own transaction, so refusals are recorded
+  too. Refusals are one generic sentence.
+- Surfaces: `POST /network-targets/{id}/probe` and `/request`; the
+  `network.request` workflow node (config pins `target_id` through an
+  `x-resource: network_target` picker, `available_for_organization` is
+  the organization Tailscale switch, publish checks the author, a run
+  re-admits its principal, a POST with no answer is uncertain); and the
+  `network_targets` agent capability (`network_request`, bound target ids
+  in config, builds to nothing without bound targets or the organization
+  switch, side-effecting and `always_requires_approval`).
+- Still open after this slice: SSH/SFTP/SMB/TCP target execution, a
+  console surface for managing targets, and live-tailnet acceptance
+  (enrollment, dial, TLS against a real peer certificate, revocation
+  mid-session) on a deployment with the broker built.

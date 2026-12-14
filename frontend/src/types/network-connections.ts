@@ -60,3 +60,31 @@ export interface NetworkConnectionScopeKey {
   userId: string;
   orgId: string;
 }
+
+export type NetworkServiceType = "http" | "https" | "mcp" | "ssh" | "sftp" | "smb" | "tcp";
+
+/** One shared service on a device of an organization connection (#485). */
+export interface NetworkTarget {
+  id: string;
+  organization_id: string;
+  connection_id: string;
+  owner_user_id: string | null;
+  visibility: "private" | "org";
+  peer_id: string;
+  hostname: string;
+  dns_name: string | null;
+  service_type: NetworkServiceType;
+  port: number;
+  path_prefix: string | null;
+  allowed_actions: string[];
+  label: string;
+  can_use: boolean;
+  can_manage: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NetworkTargetList {
+  items: NetworkTarget[];
+  total: number;
+}

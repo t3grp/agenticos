@@ -151,6 +151,18 @@ vi.mock("@/components/workflows/pickers", () => ({
       <span>{value ?? "workflow-none"}</span>
     </div>
   ),
+  NetworkTargetPicker: ({
+    value,
+    onChange,
+  }: {
+    value: string | null;
+    onChange: (v: unknown) => void;
+  }) => (
+    <div>
+      <button type="button" aria-label="set-target" onClick={() => onChange("target-1")} />
+      <span>{value ?? "target-none"}</span>
+    </div>
+  ),
   SandboxConnectionPicker: ({
     value,
     onChange,

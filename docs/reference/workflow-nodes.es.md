@@ -1,5 +1,5 @@
 ---
-source_sha: "b1ed20a9c4d9"
+source_sha: "fea72c0b2d2b"
 ---
 
 # Nodos de workflow { #workflow-nodes }
@@ -949,6 +949,30 @@ credencial.
 ::: app.workflows.nodes.http_request._handler.HttpPagination
 
 ::: app.workflows.nodes.http_request._handler.HttpRequestOutput
+
+## network.request { #network-request }
+
+Llama a un destino de red compartido: un servicio HTTP, HTTPS o MCP en un
+dispositivo de la conexión Tailscale de la organización, nombrado y
+compartido por un administrador. El paso fija el destino; el destino en sí
+- dispositivo, esquema, puerto y prefijo de ruta - es del destino, nunca
+del grafo. La ruta vinculada `path` debe quedarse dentro del prefijo, las
+redirecciones se devuelven en lugar de seguirse y la respuesta se trunca en
+`max_response_bytes`, como dice `truncated`. Un destino MCP acepta `POST`,
+así que un cuerpo JSON-RPC pasa por el mismo cliente fijado.
+
+El paso aparece solo en organizaciones que activaron Tailscale. Publicar
+comprueba que el autor puede usar el destino; una ejecución readmite a su
+propio principal, así que un destino retirado tras publicar rechaza con
+`NETWORK_REQUEST_REFUSED`. Uno inalcanzable hace fallar un `GET` como
+reintentable `NETWORK_TARGET_UNAVAILABLE` y deja un `POST` incierto, porque
+pudo haber actuado. Un estado que no es 2xx es una respuesta, no un error.
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestConfig
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestInput
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestOutput
 
 ## mcp.call { #mcp-call }
 

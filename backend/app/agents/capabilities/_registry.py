@@ -926,6 +926,7 @@ def _load_builtin_modules() -> None:
         knowledge,
         media,
         memory_files,
+        network_targets,
         microsoft_files,
         mirage,
         monitor,

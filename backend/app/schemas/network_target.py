@@ -134,3 +134,45 @@ class NetworkTargetRead(TimestampSchema, BaseSchema):
 class NetworkTargetList(BaseSchema):
     items: list[NetworkTargetRead]
     total: int
+
+
+class NetworkTargetProbeRead(BaseSchema):
+    """Whether the pinned service answered; any HTTP status is reachable."""
+
+    reachable: bool
+    status: int | None = None
+    truncated: bool = False
+
+
+class NetworkTargetRequestCreate(BaseSchema):
+    """One bounded request inside the target's pinned path prefix.
+
+    The body is text (`body`) or base64 (`body_b64`), never both. Headers
+    pass through except hop-by-hop, `Host` and `Content-Length`, which the
+    broker owns; the service refuses those rather than rewriting them.
+    """
+
+    method: Literal["GET", "POST"] = "GET"
+    path: str = Field(min_length=1, max_length=4096)
+    headers: dict[str, str] = Field(default_factory=dict, max_length=32)
+    body: str | None = Field(default=None, max_length=256 * 1024)
+    body_b64: str | None = Field(default=None, max_length=350 * 1024)
+    max_bytes: int = Field(default=1024 * 1024, ge=1, le=1024 * 1024)
+
+    @model_validator(mode="after")
+    def _one_body(self) -> NetworkTargetRequestCreate:
+        if self.body is not None and self.body_b64 is not None:
+            raise ValueError("Send body or body_b64, not both")
+        if self.method == "GET" and (self.body or self.body_b64):
+            raise ValueError("A GET request has no body")
+        return self
+
+
+class NetworkTargetRequestRead(BaseSchema):
+    """What the pinned service answered, bounded and possibly truncated."""
+
+    status: int
+    headers: dict[str, list[str]]
+    body: str
+    body_b64: str
+    truncated: bool = False
