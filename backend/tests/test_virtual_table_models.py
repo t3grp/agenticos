@@ -7,6 +7,7 @@ from app.db.models.virtual_table import (
     VirtualTableOutbox,
     VirtualTableReceipt,
     VirtualTableRecord,
+    VirtualTableRecordFile,
     VirtualTableRecordHistory,
     VirtualTableSchemaVersion,
 )
@@ -25,6 +26,13 @@ def test_a_repr_identifies_the_row_but_never_prints_its_values():
         ),
         repr(VirtualTableReceipt(operation="record.create", operation_key="k", outcome={"a": "b"})),
         repr(VirtualTableOutbox(event_type="table.record.created", record_id=uuid.uuid4())),
+        repr(
+            VirtualTableRecordFile(
+                id=uuid.uuid4(),
+                record_id=uuid.uuid4(),
+                storage_path="table-attachments/s3cret/invoice.pdf",
+            )
+        ),
     ]
     assert all(reprs)
     assert not any("s3cret" in text for text in reprs)

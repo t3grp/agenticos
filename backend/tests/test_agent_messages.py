@@ -1033,3 +1033,20 @@ async def test_attachment_refusals_do_not_leak_unlinked_or_unreadable_files(
         w.files.get_by_id.assert_not_awaited()
     if refusal in {"wrong-thread", "foreign-thread", "no-permission"}:
         w.messages.get_attachment.assert_not_awaited()
+
+
+async def test_an_operator_who_reaches_every_agent_lists_recipients_unfiltered() -> None:
+    """`None` (no id filter), not the visible set, is what reaches the repository
+    for a caller whose role reaches all agents, Architect included."""
+    org, user = uuid.uuid4(), uuid.uuid4()
+    ctx = AuthContext(user_id=user, organization_id=org, role=OrgRoleName.OWNER)
+    with (
+        patch(f"{PATH}.visible_resource_ids", new=AsyncMock(return_value=None)),
+        patch(f"{PATH}.agent_repo.list_by_ids", new=AsyncMock(return_value=([], 0))) as listed,
+        patch(f"{PATH}.agent_repo.list_visible_ids", new=AsyncMock()) as visible,
+    ):
+        result = await _service().list_recipients(ctx)
+
+    assert result.items == [] and result.total == 0
+    assert listed.await_args.kwargs["agent_ids"] is None
+    visible.assert_not_awaited()

@@ -11,6 +11,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -29,6 +30,7 @@ from app.schemas.virtual_table import (
     ImportRead,
     PageSearch,
     RecordBatchResult,
+    RecordBodyRead,
     RecordCommentAnswerList,
     RecordCommentList,
     RecordCommentRead,
@@ -1557,3 +1559,122 @@ async def test_a_part_longer_than_a_part_may_be_is_refused_while_it_is_read(
     assert response.status_code == 400
     # Never past the deployment's largest part, whatever the import asked for.
     assert response.json()["error"]["details"] == {"max_bytes": 4}
+
+
+async def test_a_record_body_is_read_and_replaced_at_its_own_revision(client, service):
+    body = RecordBodyRead(
+        record_id=_RECORD, body_markdown="# Notes", body_revision=3, access="write"
+    )
+    service.get_record_body = AsyncMock(return_value=body)
+    service.update_record_body = AsyncMock(return_value=body)
+    async with client() as http:
+        read = await http.get(_records(f"/{_RECORD}/body"))
+        written = await http.put(
+            _records(f"/{_RECORD}/body"),
+            json={"body_markdown": "# Notes", "expected_revision": 2},
+        )
+
+    assert read.status_code == 200 and read.json()["body_revision"] == 3
+    assert written.status_code == 200 and written.json()["access"] == "write"
+    assert service.get_record_body.await_args.args[1:] == (_TABLE, _RECORD)
+    args = service.update_record_body.await_args.args
+    assert args[1:3] == (_TABLE, _RECORD)
+    assert (args[3].body_markdown, args[3].expected_revision) == ("# Notes", 2)
+
+
+def _record_file_row(column_id: uuid.UUID) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        organization_id=_ORG,
+        table_id=_TABLE,
+        record_id=_RECORD,
+        column_id=column_id,
+        filename="invoice.pdf",
+        mime_type="application/pdf",
+        size=12,
+        sha256="a" * 64,
+        storage_path="table-attachments/org/table/record/invoice.pdf",
+        expires_at=None,
+        created_by=uuid.uuid4(),
+        created_at=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+
+
+async def test_a_record_file_is_uploaded_as_metadata_and_discarded(client, service):
+    column_id = uuid.uuid4()
+    row = _record_file_row(column_id)
+    service.upload_record_file = AsyncMock(return_value=row)
+    service.discard_record_file = AsyncMock(return_value=None)
+    async with client() as http:
+        uploaded = await http.post(
+            _records(f"/{_RECORD}/files/{column_id}"),
+            files={"file": ("invoice.pdf", b"%PDF-1.7 hello", "application/pdf")},
+        )
+        discarded = await http.delete(_records(f"/{_RECORD}/files/{column_id}/{row.id}"))
+
+    assert uploaded.status_code == 201
+    body = uploaded.json()
+    assert body["id"] == str(row.id) and body["filename"] == "invoice.pdf"
+    assert body["url"].endswith(f"/{row.id}/invoice.pdf?organization_id={_ORG}")
+    assert "storage_path" not in body
+    first = service.upload_record_file.await_args
+    assert first.args[1:] == (_TABLE, _RECORD, column_id)
+    assert first.kwargs["filename"] == "invoice.pdf"
+    assert discarded.status_code == 204
+    assert service.discard_record_file.await_args.args[1:] == (
+        _TABLE,
+        _RECORD,
+        column_id,
+        row.id,
+    )
+
+
+async def test_a_record_file_is_served_uncached_under_its_stored_name(client, service, monkeypatch):
+    from starlette.responses import Response
+
+    column_id = uuid.uuid4()
+    row = _record_file_row(column_id)
+    service.read_record_file = AsyncMock(return_value=row)
+    streamed = AsyncMock(
+        return_value=Response(content=b"%PDF-1.7 hello", media_type="application/pdf")
+    )
+    monkeypatch.setattr("app.api.routes.v1.virtual_tables.streamed_file_response", streamed)
+    async with client() as http:
+        response = await http.get(
+            _records(f"/{_RECORD}/files/{column_id}/{row.id}/renamed.pdf"),
+            params={"download": "true"},
+            headers={"Range": "bytes=0-3"},
+        )
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-sha256"] == row.sha256
+    assert service.read_record_file.await_args.args[1:] == (
+        _TABLE,
+        _RECORD,
+        column_id,
+        row.id,
+    )
+    assert streamed.await_args.args == (row.storage_path,)
+    assert streamed.await_args.kwargs == {
+        "size": row.size,
+        "path": "invoice.pdf",
+        "download": True,
+        "byte_range": "bytes=0-3",
+    }
+
+
+async def test_a_record_file_whose_bytes_are_gone_is_not_found(client, service, monkeypatch):
+    column_id = uuid.uuid4()
+    row = _record_file_row(column_id)
+    service.read_record_file = AsyncMock(return_value=row)
+    monkeypatch.setattr(
+        "app.api.routes.v1.virtual_tables.streamed_file_response",
+        AsyncMock(side_effect=FileNotFoundError(row.storage_path)),
+    )
+    async with client() as http:
+        response = await http.get(_records(f"/{_RECORD}/files/{column_id}/{row.id}/invoice.pdf"))
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+    assert row.storage_path not in response.text

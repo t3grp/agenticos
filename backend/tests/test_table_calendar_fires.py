@@ -1,14 +1,17 @@
-"""When a routine shows on a calendar's *Agent runs* layer (#3900)."""
+"""Calendar layers (#3900): when a routine fires, and what a layer hides."""
 
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from app.core.permissions import AuthContext, Perm
+from app.schemas.table_view import CalendarViewLayer
+from app.services.virtual_tables import calendar as calendar_module
 from app.services.virtual_tables.calendar import CalendarOperations, _fires, _Range
+from app.services.virtual_tables.exceptions import InvalidRowPolicyError
 
 pytestmark = pytest.mark.anyio
 
@@ -126,3 +129,86 @@ def test_what_is_on_screen_replaces_the_saved_filters_and_search() -> None:
     assert working(saved, "[]", "beta").filters == []
     with pytest.raises(InvalidQueryError, match="Not a list of record filters"):
         working(saved, '{"column_id": 1}', None)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("gone", [True, False], ids=["table-gone", "policy-unenforceable"])
+async def test_a_view_layer_that_cannot_be_read_stays_hidden(monkeypatch, gone) -> None:
+    """A layer the viewer may not read says so without naming what it holds."""
+    org, view_id, table_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    ctx = AuthContext(user_id=uuid.uuid4(), organization_id=org, role="member")
+    bound = SimpleNamespace(
+        config=SimpleNamespace(calendar=SimpleNamespace()),
+        view=SimpleNamespace(kind="calendar"),
+        table_id=table_id,
+        columns=[],
+    )
+    operations = CalendarOperations.__new__(CalendarOperations)
+    operations.db = MagicMock()
+    operations.find_view = AsyncMock(return_value=bound)
+    table = None if gone else SimpleNamespace(id=table_id, name="Orders", archived_at=None)
+    monkeypatch.setattr(
+        calendar_module.virtual_table_repo, "get_table", AsyncMock(return_value=table)
+    )
+    monkeypatch.setattr(
+        calendar_module,
+        "view_expression",
+        AsyncMock(side_effect=InvalidRowPolicyError()),
+    )
+
+    layer = await operations._layer(
+        ctx, CalendarViewLayer(view_id=view_id), WINDOW, own_view=uuid.uuid4()
+    )
+
+    assert (layer.key, layer.kind, layer.label, layer.available, layer.items) == (
+        f"view:{view_id}",
+        "view",
+        "",
+        False,
+        [],
+    )
+
+
+@pytest.mark.security
+async def test_a_task_board_whose_policy_cannot_be_enforced_shows_no_tasks(monkeypatch) -> None:
+    org = uuid.uuid4()
+    ctx = AuthContext(user_id=uuid.uuid4(), organization_id=org, role="member")
+    board = SimpleNamespace(
+        id=uuid.uuid4(),
+        table_id=uuid.uuid4(),
+        scope_kind="organization",
+        scope_id=org,
+        column_ids={},
+        status_ids={},
+    )
+    table = SimpleNamespace(id=board.table_id, archived_at=None)
+    operations = CalendarOperations.__new__(CalendarOperations)
+    operations.db = MagicMock()
+    operations._columns = AsyncMock(return_value=[])
+    monkeypatch.setattr(calendar_module.task_repo, "boards", AsyncMock(return_value=[board]))
+    monkeypatch.setattr(
+        calendar_module.virtual_table_repo,
+        "get_tables_by_ids",
+        AsyncMock(return_value=[table]),
+    )
+    monkeypatch.setattr(
+        calendar_module.group_repo, "member_group_ids", AsyncMock(return_value=set())
+    )
+    monkeypatch.setattr("app.services.task_access.board_allows", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        calendar_module,
+        "view_expression",
+        AsyncMock(side_effect=InvalidRowPolicyError()),
+    )
+    list_records = AsyncMock()
+    monkeypatch.setattr(calendar_module.virtual_table_repo, "list_records", list_records)
+
+    layer = await operations._tasks_layer(ctx, WINDOW)
+
+    assert (layer.kind, layer.available, layer.capped, layer.items) == (
+        "my_tasks",
+        True,
+        False,
+        [],
+    )
+    list_records.assert_not_awaited()

@@ -279,3 +279,25 @@ def test_a_board_with_no_assignee_column_shares_no_work_out() -> None:
     board.sprint.assignee_field = None
 
     assert module.SprintOperations._assignees(board, [_record(TODO, 3)], set()) == []
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("row", [None, "hidden"], ids=["missing", "hidden"])
+async def test_a_sprint_the_caller_cannot_see_is_no_sprint(monkeypatch, row):
+    board = _board()
+    org = uuid.uuid4()
+    ctx = SimpleNamespace(organization_id=org)
+    record = None if row is None else SimpleNamespace(id=uuid.uuid4(), values={})
+    get_record = AsyncMock(return_value=record)
+    monkeypatch.setattr(module.virtual_table_repo, "get_record", get_record)
+    monkeypatch.setattr(module, "may_view_row", AsyncMock(return_value=False))
+    service = module.SprintOperations(MagicMock())
+    sprint_id = uuid.uuid4()
+
+    assert await service._sprint(ctx, board, sprint_id) is None
+    get_record.assert_awaited_once_with(
+        service.db,
+        sprint_id,
+        table_id=board.sprints_table.id,
+        organization_id=org,
+    )

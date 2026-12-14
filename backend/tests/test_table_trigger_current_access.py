@@ -244,3 +244,37 @@ async def test_invalid_policy_fails_closed_for_missing_or_present_row(
     setup.consumer.runs.admit_pinned.assert_not_awaited()
     assert setup.admitted.await_args.kwargs["status"] == AdmissionStatus.FILTERED.value
     assert setup.admitted.await_args.kwargs["reason"] == AdmissionReason.ROW_POLICY.value
+
+
+@pytest.mark.security
+async def test_a_historical_snapshot_the_publisher_cannot_see_is_filtered(monkeypatch):
+    """The row is theirs now; the event's snapshot was somebody else's."""
+    setup = _setup(monkeypatch, current_values={}, values={}, before={})
+    key = str(setup.column.id)
+    setup.current_read.return_value = SimpleNamespace(values={key: str(setup.user_id)})
+    setup.snapshot.values[key] = str(setup.other_id)
+    setup.snapshot.before[key] = str(setup.other_id)
+
+    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) is None
+
+    setup.consumer.runs.admit_pinned.assert_not_awaited()
+    assert setup.admitted.await_args.kwargs["status"] == AdmissionStatus.FILTERED.value
+    assert setup.admitted.await_args.kwargs["reason"] == AdmissionReason.ROW_POLICY.value
+
+
+async def test_a_before_snapshot_equal_to_the_current_row_keeps_its_visibility(monkeypatch):
+    setup = _setup(monkeypatch, current_values={}, values={}, before={})
+    key = str(setup.column.id)
+    current = {key: str(setup.user_id), "note": "old"}
+    setup.current_read.return_value = SimpleNamespace(values=dict(current))
+    setup.snapshot.before.update(current)
+    setup.snapshot.values.update({key: str(setup.user_id), "note": "new"})
+
+    assert await setup.consumer._decide(setup.trigger, setup.event, setup.snapshot, None) == (
+        setup.run_id,
+        setup.entry_id,
+    )
+
+    payload = setup.consumer.runs.admit_pinned.await_args.kwargs["run_input"]
+    assert payload["before"] == current
+    assert payload["values"]["note"] == "new"

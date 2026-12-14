@@ -2099,3 +2099,73 @@ class TestThePagesOwner:
             assert await artifacts._owner(MagicMock(), artifact, person) is None
 
         lookup.assert_not_awaited()
+
+
+class TestReactEnvelopeRefusal:
+    async def test_bytes_that_are_not_a_built_envelope_never_reach_storage(self) -> None:
+        """The tool builds before it publishes; anything else under the React
+        media type is refused at the service, not stored."""
+        from app.core.exceptions import BadRequestError
+
+        with pytest.raises(BadRequestError):
+            await artifacts.publish_with(
+                MagicMock(),
+                organization_id=uuid.uuid4(),
+                agent_id=uuid.uuid4(),
+                owner_user_id=None,
+                run_id=None,
+                name="sales-app",
+                title="Sales app",
+                media_type=ArtifactMediaType.REACT,
+                data=b"<p>not an envelope</p>",
+            )
+
+
+class TestCurrentFormat:
+    """The cheap existence check behind the React-default steer."""
+
+    async def _format(self, artifact: Any, *, may: bool = True, version: Any = None) -> Any:
+        session = MagicMock()
+        opened = MagicMock()
+        opened.__aenter__ = AsyncMock(return_value=session)
+        opened.__aexit__ = AsyncMock(return_value=None)
+        with (
+            patch(f"{PATH}.get_db_context", return_value=opened),
+            patch(f"{PATH}._environment_of_run", new=AsyncMock(return_value=None)),
+            patch(
+                f"{PATH}.artifact_repo.get_by_identity",
+                new=AsyncMock(return_value=artifact),
+            ),
+            patch(f"{PATH}._may", new=AsyncMock(return_value=may)),
+            patch(
+                f"{PATH}._served_to",
+                new=AsyncMock(return_value=MagicMock(version=version)),
+            ),
+        ):
+            return await artifacts.current_format(
+                organization_id=uuid.uuid4(),
+                agent_id=uuid.uuid4(),
+                reader_user_id=uuid.uuid4(),
+                run_id=None,
+                name="weekly-report",
+            )
+
+    async def test_no_such_page_has_no_format(self) -> None:
+        assert await self._format(None) is None
+
+    async def test_an_archived_page_has_no_format(self) -> None:
+        artifact = MagicMock(archived_at=datetime.now(UTC))
+        assert await self._format(artifact) is None
+
+    async def test_a_page_this_person_may_not_open_has_no_format(self) -> None:
+        artifact = MagicMock(archived_at=None)
+        assert await self._format(artifact, may=False) is None
+
+    async def test_a_page_with_no_version_served_yet_has_no_format(self) -> None:
+        artifact = MagicMock(archived_at=None)
+        assert await self._format(artifact, version=None) is None
+
+    async def test_the_served_version_s_format_is_answered(self) -> None:
+        artifact = MagicMock(archived_at=None)
+        version = MagicMock(media_type=ArtifactMediaType.HTML.value)
+        assert await self._format(artifact, version=version) is ArtifactMediaType.HTML

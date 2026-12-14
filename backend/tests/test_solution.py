@@ -219,3 +219,53 @@ async def test_receipt_history_requires_current_builder_authority(
     with pytest.raises(AuthorizationError, match="agents:edit"):
         await SolutionService(mock_db_session).read_installation(ctx, "same-key")
     mock_db_session.execute.assert_not_called()
+
+
+async def test_a_receipt_update_replaces_hash_and_resources_and_flushes() -> None:
+    """The receipt is the replay record: an update rewrites it in place."""
+    from unittest.mock import MagicMock
+
+    from app.db.models.solution_installation import SolutionInstallation
+    from app.repositories import solution_installation as receipts
+
+    row = SolutionInstallation(
+        organization_id=uuid4(),
+        user_id=uuid4(),
+        installation_key="same-key",
+        manifest_hash="0" * 64,
+        resources={"agent": {"support": str(uuid4())}},
+    )
+    db = MagicMock()
+    db.flush = AsyncMock()
+    db.refresh = AsyncMock()
+    resources = {"context": {"policy": str(uuid4())}}
+
+    updated = await receipts.update(db, row, manifest_hash="1" * 64, resources=resources)
+
+    assert updated is row
+    assert (row.manifest_hash, row.resources) == ("1" * 64, resources)
+    db.flush.assert_awaited_once()
+    db.refresh.assert_awaited_once_with(row)
+
+
+async def test_a_receipt_delete_removes_the_row_and_flushes() -> None:
+    from unittest.mock import MagicMock
+
+    from app.db.models.solution_installation import SolutionInstallation
+    from app.repositories import solution_installation as receipts
+
+    row = SolutionInstallation(
+        organization_id=uuid4(),
+        user_id=uuid4(),
+        installation_key="same-key",
+        manifest_hash="0" * 64,
+        resources={},
+    )
+    db = MagicMock()
+    db.delete = AsyncMock()
+    db.flush = AsyncMock()
+
+    await receipts.delete(db, row)
+
+    db.delete.assert_awaited_once_with(row)
+    db.flush.assert_awaited_once()

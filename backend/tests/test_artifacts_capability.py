@@ -1560,3 +1560,122 @@ class TestMergedDraws:
         assert merged.width == 1280
         assert merged.errors == ["boom", "small"]
         assert merged.timed_out is False
+
+
+class TestReactSteeringEdges:
+    """The refusals and last-attempt paths around the React default."""
+
+    async def test_a_project_with_an_html_format_is_steered(self) -> None:
+        with pytest.raises(ModelRetry, match="leave `format` out or pass `react`"):
+            await _tool()(
+                _ctx(_deps()),
+                name="sales-app",
+                project={"src/App.tsx": "export default () => null;"},
+                format="html",
+            )
+
+    async def test_content_that_is_not_a_react_project_is_steered(self) -> None:
+        with (
+            patch(PUBLISH, new=AsyncMock()) as publish,
+            pytest.raises(ModelRetry, match="A React project is JSON"),
+        ):
+            await _tool()(_ctx(_deps()), name="sales-app", content="not json", format="react")
+        publish.assert_not_awaited()
+
+    async def test_an_edit_that_breaks_the_react_project_is_steered(self) -> None:
+        source = _source(
+            json.dumps({"files": {"src/App.tsx": "export default () => null;"}}),
+            media_type=ArtifactMediaType.REACT,
+        )
+        with (
+            patch(READ_SOURCE, new=AsyncMock(return_value=source)),
+            patch(PUBLISH, new=AsyncMock()) as publish,
+            pytest.raises(ModelRetry, match="must map a path to its source text"),
+        ):
+            await _tool()(
+                _ctx(_deps()),
+                name="sales-app",
+                edits=[
+                    ArtifactEdit(old='"src/App.tsx": "export', new='"src/App.tsx": 7, "x": "export')
+                ],
+            )
+        publish.assert_not_awaited()
+
+    async def test_a_title_given_with_a_project_wins_over_the_manifest(self) -> None:
+        files = {
+            "artifact.json": '{"title": "Sales app", "template": "react-shadcn@1"}',
+            "src/App.tsx": "export default function App() { return <main>Hi</main>; }",
+        }
+        envelope = json.dumps(
+            {
+                "format": "react-app/1",
+                "template": "react-shadcn@1",
+                "files": files,
+                "built_html": "<!doctype html><html><body>Hi</body></html>",
+                "build": {
+                    "cache_key": "abc",
+                    "builder_version": "1",
+                    "js_bytes": 1,
+                    "css_bytes": 1,
+                },
+            },
+            sort_keys=True,
+        ).encode()
+        with (
+            patch(
+                "app.agents.capabilities.artifacts._toolset.artifact_react.build_envelope",
+                new=AsyncMock(return_value=envelope),
+            ),
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            await _tool()(_ctx(_deps()), name="sales-app", project=files, title="My title")
+        assert publish.await_args.kwargs["title"] == "My title"
+
+    async def test_on_the_last_attempt_new_html_publishes_with_the_react_advice(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A steer on the last attempt would publish nothing; the page goes out
+        and the advice rides along as its warning."""
+        monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", True)
+        with (
+            patch("app.services.artifact.current_format", new=AsyncMock(return_value=None)),
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            result = await _tool()(
+                _ctx(_deps(), retry=1), name="new-page", content=_page("<p>hi</p>")
+            )
+        publish.assert_awaited_once()
+        parsed = parse_published_artifact(result)
+        assert parsed is not None and parsed.warning is not None
+        assert "React apps by default" in parsed.warning
+
+    async def test_a_react_preview_draws_every_view_and_labels_each_picture(self) -> None:
+        preview = _preview(media_type=ArtifactMediaType.REACT, bindings=None, binding_names=[])
+        draws = [
+            _drawn(image=b"desktop-light", width=1280, shown_height=900),
+            _drawn(image=b"desktop-dark", width=1280, shown_height=900),
+            _drawn(image=b"phone-light", width=390, shown_height=None, timed_out=True),
+            _drawn(image=b"phone-dark", width=390, shown_height=700),
+        ]
+        render = AsyncMock(side_effect=draws)
+        with (
+            patch(PREVIEW_SOURCE, new=AsyncMock(return_value=preview)),
+            patch(RENDER, new=render),
+        ):
+            result = await _previewer()(_ctx(_deps()), name="weekly-report")
+
+        assert isinstance(result, ToolReturn)
+        assert "Views drawn: desktop light 1280x900, desktop dark 1280x900" in result.return_value
+        assert "phone light 390x? (timed out), phone dark 390x700." in result.return_value
+        labels = [item for item in result.content if isinstance(item, str)]
+        assert labels[1:] == ["desktop light:", "desktop dark:", "phone light:", "phone dark:"]
+        pictures = [item for item in result.content if isinstance(item, BinaryContent)]
+        assert [picture.data for picture in pictures] == [
+            b"desktop-light",
+            b"desktop-dark",
+            b"phone-light",
+            b"phone-dark",
+        ]
+        assert [
+            (call.args[0].width, call.args[0].appearance) for call in render.await_args_list
+        ] == [(1280, "light"), (1280, "dark"), (390, "light"), (390, "dark")]

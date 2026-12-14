@@ -960,6 +960,19 @@ async def test_a_gone_record_or_a_person_s_cell_is_skipped(monkeypatch):
     assert (fill.pending, fill.skipped) == ([], 2)
 
 
+@pytest.mark.security
+async def test_a_row_the_runner_may_not_see_is_never_asked_about(monkeypatch):
+    """However it was queued: the prompt is built from the row as the runner."""
+    record = _record({str(COMPANY): "Acme"})
+    fill = _fill(pending=_queued(record.id))
+    filler = _filler(monkeypatch, fill, record=record)
+    monkeypatch.setattr(module, "may_view_row", AsyncMock(return_value=False))
+
+    assert await filler.next_cell(PAYLOAD) is module._Turn.SKIPPED
+    assert (fill.pending, fill.skipped) == ([], 1)
+    module.fill_repo.reserve_cell.assert_not_awaited()
+
+
 async def test_an_empty_queue_finishes_and_tells_the_member_what_to_review(monkeypatch):
     told = AsyncMock()
     monkeypatch.setattr("app.services.notifications.NotificationService.table_cells_review", told)

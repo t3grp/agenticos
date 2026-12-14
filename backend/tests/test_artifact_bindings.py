@@ -321,3 +321,17 @@ class TestThePageSource:
         binding.reach.named_by[binding.table_id] = stored
 
         assert await self._read(binding, sources) == Unavailable("source_changed", "People")
+
+
+def test_a_file_field_reads_ids_only_and_an_empty_cell_reads_no_files():
+    """Filenames stay behind the record's own authority; only ids cross (#472)."""
+    files = ColumnDef(id=uuid.uuid4(), label="Attachments", type="file")
+    first, second = uuid.uuid4(), uuid.uuid4()
+    shape = shape_for([files], {"attachments": files.id})
+
+    assert shape(_record({str(files.id): [str(first), second]}))["attachments"] == [
+        {"id": str(first)},
+        {"id": str(second)},
+    ]
+    assert shape(_record({str(files.id): None}))["attachments"] == []
+    assert shape(_record({}))["attachments"] == []

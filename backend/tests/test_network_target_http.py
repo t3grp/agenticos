@@ -284,3 +284,470 @@ def test_scheme_for():
     assert scheme_for("http", 443) == "http"
     assert scheme_for("mcp", 443) == "https"
     assert scheme_for("mcp", 8080) == "http"
+
+
+def _client(env, action="request"):
+    return http_target.NetworkTargetClient(ctx=env.ctx, target_id=env.target.id, action=action)
+
+
+async def _opened(env, answer=None):
+    node = env.start(answer or _answer())
+    client = _client(env)
+    await client.open()
+    return client, node
+
+
+async def _wait_failure(client):
+    for _ in range(200):
+        if client._failure is not None:
+            return client._failure
+        await asyncio.sleep(0.01)
+    raise AssertionError("the client never failed")
+
+
+def _frames(start_frames, request_frames=()):
+    def answer(frame):
+        if frame["type"] == "start":
+            return list(start_frames)
+        if frame["type"] == "http_request":
+            return [
+                {**reply, "id": frame["id"]} if reply.get("id") == "request" else reply
+                for reply in request_frames
+            ]
+        return []
+
+    return answer
+
+
+async def test_probe_refusal_is_audited_without_a_connection(env, monkeypatch):
+    monkeypatch.setattr(
+        http_target,
+        "authorize_target_use",
+        AsyncMock(side_effect=AuthorizationError(message="This network target is not available")),
+    )
+    env.start(_answer())
+    with pytest.raises(AuthorizationError, match="not available"):
+        await probe_target(env.ctx, env.target.id)
+    (audit,) = env.audits
+    assert audit["action"] == "network_target.probe"
+    assert audit["details"] == {"operation": "probe", "result": "refused", "method": "GET"}
+
+
+async def test_audit_omits_absent_connection_method_and_status(env):
+    await http_target._audit(
+        env.ctx,
+        target_id=env.target.id,
+        connection_id=None,
+        operation="probe",
+        result="refused",
+    )
+    (audit,) = env.audits
+    assert audit["details"] == {"operation": "probe", "result": "refused"}
+    assert audit["target_id"] == str(env.target.id)
+
+
+async def test_open_refuses_when_disabled_or_broker_missing(env, monkeypatch):
+    env.start(_answer())
+    monkeypatch.setattr(settings, "TAILSCALE_ENABLED", False)
+    with pytest.raises(NetworkTargetUnavailable):
+        await request_target(env.ctx, env.target.id, method="GET", path="/api")
+    assert env.audits[0]["details"]["result"] == "refused"
+
+    monkeypatch.setattr(settings, "TAILSCALE_ENABLED", True)
+    monkeypatch.setattr(http_target.NetworkTargetClient, "available", lambda self: False)
+    client = _client(env)
+    assert client.connection_id is None
+    with pytest.raises(NetworkTargetUnavailable):
+        await client.open()
+    await client.close()
+
+
+async def test_open_spawn_failure_and_unexpected_error_close_the_session(env, monkeypatch):
+    from app.services.network_connections.broker import BrokerFailure
+
+    monkeypatch.setattr(
+        http_target.NetworkTargetClient,
+        "spawn",
+        AsyncMock(side_effect=BrokerFailure("runtime_unavailable")),
+    )
+    with pytest.raises(NetworkTargetUnavailable):
+        await _client(env).open()
+
+    monkeypatch.setattr(
+        http_target.NetworkTargetClient,
+        "spawn",
+        AsyncMock(side_effect=RuntimeError("spawn exploded")),
+    )
+    with pytest.raises(RuntimeError, match="spawn exploded"):
+        await _client(env).open()
+
+
+async def test_open_times_out_waiting_for_the_child_to_be_ready(env, monkeypatch):
+    monkeypatch.setattr(http_target, "CONNECT_SECONDS", 0.05)
+    env.start(_frames([]))
+    with pytest.raises(NetworkTargetUnavailable):
+        await _client(env).open()
+
+
+async def test_a_pinned_shape_change_mid_session_is_refused(env, monkeypatch):
+    changed = SimpleNamespace(**{**vars(env.target), "port": 9443})
+    monkeypatch.setattr(
+        http_target,
+        "authorize_target_use",
+        AsyncMock(
+            side_effect=[
+                AuthorizedNetworkTarget(target=env.target, connection=env.row),
+                AuthorizedNetworkTarget(target=changed, connection=env.row),
+            ]
+        ),
+    )
+    env.start(_answer())
+    with pytest.raises(AuthorizationError, match="not available"):
+        await _client(env).open()
+
+
+@pytest.mark.parametrize(
+    "arrange",
+    ["missing_row", "no_state", "already_running", "lease_refused"],
+)
+async def test_claim_refusals_never_spawn_the_child(env, monkeypatch, arrange):
+    spawn = AsyncMock()
+    monkeypatch.setattr(http_target.NetworkTargetClient, "spawn", spawn)
+    if arrange == "missing_row":
+        monkeypatch.setattr(network_connection_repo, "get_by_id", AsyncMock(return_value=None))
+    elif arrange == "no_state":
+        env.row.state_payload = None
+    elif arrange == "already_running":
+        env.row.runtime_state = "running"
+    else:
+        monkeypatch.setattr(network_connection_repo, "claim_lease", AsyncMock(return_value=None))
+    with pytest.raises(NetworkTargetUnavailable):
+        await _client(env).open()
+    spawn.assert_not_awaited()
+
+
+async def test_request_before_open_and_beyond_the_limits_is_refused(env):
+    client = _client(env)
+    with pytest.raises(NetworkTargetUnavailable):
+        await client.request(method="GET", path="/api")
+    await client.close()
+
+    client, node = await _opened(env)
+    try:
+        assert client.connection_id == env.row.id
+        for kwargs in (
+            {"body": b"x" * (http_target.MAX_REQUEST_BODY_BYTES + 1)},
+            {"max_bytes": 0},
+            {"max_bytes": http_target.MAX_RESPONSE_BYTES + 1},
+            {"headers": {f"X-H-{index}": "v" for index in range(33)}},
+        ):
+            with pytest.raises(BadRequestError):
+                await client.request(method="POST", path="/api", **kwargs)
+        assert not any(frame["type"] == "http_request" for frame in node.sent)
+    finally:
+        await client.close()
+    # Closing twice, and closing a session that never opened, are both quiet.
+    await client.close()
+
+
+async def test_renewal_refuses_when_disabled_or_the_lease_is_lost(env, monkeypatch):
+    client, _node = await _opened(env)
+    try:
+        monkeypatch.setattr(settings, "TAILSCALE_ENABLED", False)
+        with pytest.raises(NetworkTargetUnavailable):
+            await client.request(method="GET", path="/api")
+        monkeypatch.setattr(settings, "TAILSCALE_ENABLED", True)
+
+        monkeypatch.setattr(network_connection_repo, "renew_lease", AsyncMock(return_value=False))
+        with pytest.raises(NetworkTargetUnavailable):
+            await client.request(method="GET", path="/api")
+
+        renew = AsyncMock(return_value=True)
+        monkeypatch.setattr(network_connection_repo, "renew_lease", renew)
+        client._generation = None
+        with pytest.raises(NetworkTargetUnavailable):
+            await client.request(method="GET", path="/api")
+        renew.assert_not_awaited()
+    finally:
+        await client.close()
+
+
+async def test_a_broken_child_pipe_fails_the_request_and_sticks(env):
+    client, node = await _opened(env)
+    try:
+
+        def broken(_data):
+            raise BrokenPipeError
+
+        node.write = broken
+        with pytest.raises(NetworkTargetUnavailable):
+            await client.request(method="GET", path="/api")
+        assert client._failure is not None
+        # The failure is cached: a second request refuses without sending.
+        with pytest.raises(NetworkTargetUnavailable):
+            await client.request(method="GET", path="/api")
+    finally:
+        await client.close()
+
+
+async def test_a_request_the_child_never_answers_times_out(env, monkeypatch):
+    monkeypatch.setattr(http_target, "REQUEST_SECONDS", 0.05)
+    client, _node = await _opened(env, _frames([{"type": "http_ready"}], []))
+    try:
+        with pytest.raises(NetworkTargetUnavailable):
+            await client.request(method="GET", path="/api")
+        assert client._failure is not None
+    finally:
+        await client.close()
+
+
+@pytest.mark.parametrize(
+    "request_frames,kills_session",
+    [
+        # Done with no status line ever arriving.
+        ([{"type": "done", "id": "request", "truncated": False}], False),
+        # A second status line for one request.
+        (
+            [
+                {"type": "http_response", "id": "request", "status": 200, "headers": {}},
+                {"type": "http_response", "id": "request", "status": 200, "headers": {}},
+            ],
+            True,
+        ),
+        # An answer naming a request nobody made.
+        ([{"type": "done", "id": 999, "truncated": False}], True),
+        # Body bytes that are not base64.
+        (
+            [
+                {"type": "http_response", "id": "request", "status": 200, "headers": {}},
+                {"type": "data", "id": "request", "data": "not base64!"},
+            ],
+            True,
+        ),
+        # Body bytes before any status line.
+        ([{"type": "data", "id": "request", "data": base64.b64encode(b"x").decode()}], True),
+    ],
+)
+async def test_malformed_answers_fail_closed(env, request_frames, kills_session):
+    client, _node = await _opened(env, _frames([{"type": "http_ready"}], request_frames))
+    try:
+        with pytest.raises(NetworkTargetUnavailable):
+            await client.request(method="GET", path="/api")
+        if kills_session:
+            await _wait_failure(client)
+    finally:
+        await client.close()
+
+
+async def test_an_answer_larger_than_the_cap_fails_closed(env):
+    client, _node = await _opened(env, _answer(body=b"hello"))
+    try:
+        with pytest.raises(NetworkTargetUnavailable):
+            await client.request(method="GET", path="/api", max_bytes=2)
+    finally:
+        await client.close()
+
+
+@pytest.mark.parametrize(
+    "start_frames",
+    [
+        [{"type": "status", "backend_state": "Running", "key_expired": True}],
+        [{"type": "status", "backend_state": "NeedsLogin"}],
+        [{"type": "status", "backend_state": "NeedsMachineAuth"}],
+        [{"type": "error", "code": "runtime_failed"}],
+        [{"type": "complete", "reason": "logged_out"}],
+        [{"type": "bogus"}],
+    ],
+)
+async def test_a_child_that_never_becomes_ready_refuses_the_open(env, start_frames):
+    env.start(_frames(start_frames))
+    with pytest.raises(NetworkTargetUnavailable):
+        await _client(env).open()
+
+
+async def test_a_second_ready_frame_kills_the_session(env):
+    client, node = await _opened(env, _frames([{"type": "http_ready"}, {"type": "http_ready"}]))
+    try:
+        await _wait_failure(client)
+        with pytest.raises(NetworkTargetUnavailable):
+            await client.request(method="GET", path="/api")
+        assert not any(frame["type"] == "http_request" for frame in node.sent)
+    finally:
+        await client.close()
+
+
+async def test_the_child_disconnecting_kills_the_session(env):
+    client, node = await _opened(env)
+    try:
+        node.stdout.feed_eof()
+        await _wait_failure(client)
+        with pytest.raises(NetworkTargetUnavailable):
+            await client.request(method="GET", path="/api")
+    finally:
+        await client.close()
+
+
+def _fake_process(lines):
+    return SimpleNamespace(stdout=SimpleNamespace(readline=AsyncMock(side_effect=lines)))
+
+
+async def test_receive_tolerates_a_quiet_child_then_refuses_bad_frames(env):
+    from app.services.network_connections.broker import BrokerFailure
+
+    client, _node = await _opened(env)
+    try:
+        # A readline timeout is just a quiet child; the next line decides.
+        with pytest.raises(BrokerFailure):
+            await client._receive_http(_fake_process([TimeoutError(), b""]))
+        # An oversized frame is a disconnect, never a truncated parse.
+        with pytest.raises(BrokerFailure):
+            await client._receive_http(_fake_process([b"x" * (http_target.MAX_FRAME_BYTES + 1)]))
+        # A frame that does not validate is refused, contents unkept.
+        with pytest.raises(BrokerFailure):
+            await client._receive_http(_fake_process([b"not json\n"]))
+        # No stdout at all is a runtime that cannot answer.
+        with pytest.raises(BrokerFailure):
+            await client._receive_http(SimpleNamespace(stdout=None))
+        # A ready frame with nobody waiting is out of sequence.
+        ready = client._ready
+        client._ready = None
+        try:
+            with pytest.raises(BrokerFailure):
+                await client._receive_http(_fake_process([b'{"type":"http_ready"}\n']))
+        finally:
+            client._ready = ready
+    finally:
+        await client.close()
+
+
+async def test_receive_refuses_a_status_for_another_node(env):
+    client, _node = await _opened(env)
+    try:
+        client._node_id = "node-1"
+        status = (
+            json.dumps({"type": "status", "backend_state": "Running", "node_id": "node-2"}).encode()
+            + b"\n"
+        )
+        with pytest.raises(NetworkTargetUnavailable):
+            await client._receive_http(_fake_process([status]))
+        # The pinned node reporting in is fine; the disconnect after it is not.
+        from app.services.network_connections.broker import BrokerFailure
+
+        status = (
+            json.dumps({"type": "status", "backend_state": "Running", "node_id": "node-1"}).encode()
+            + b"\n"
+        )
+        with pytest.raises(BrokerFailure):
+            await client._receive_http(_fake_process([status, b""]))
+    finally:
+        await client.close()
+
+
+async def test_state_frames_persist_before_they_are_acked(env):
+    from app.services.network_connections.broker import BrokerFailure
+
+    client, node = await _opened(env)
+    try:
+        state = (
+            json.dumps({"type": "state", "sequence": 1, "state": {"_machinekey": "bmV3"}}).encode()
+            + b"\n"
+        )
+        with pytest.raises(BrokerFailure):
+            await client._receive_http(_fake_process([state, b""]))
+        assert client._sequence == 1
+        assert {"type": "ack", "sequence": 1} in node.sent
+        update = network_connection_repo.update
+        changes = update.await_args.kwargs["changes"]
+        assert changes["state_sequence"] == env.row.state_sequence + 1
+        assert "bmV3" not in changes["state_payload"]
+
+        # A replayed or skipped sequence is refused and never acked.
+        node.sent.clear()
+        replay = (
+            json.dumps({"type": "state", "sequence": 1, "state": {"_machinekey": "bmV3"}}).encode()
+            + b"\n"
+        )
+        with pytest.raises(BrokerFailure):
+            await client._receive_http(_fake_process([replay]))
+        assert not any(frame["type"] == "ack" for frame in node.sent)
+    finally:
+        await client.close()
+
+
+async def test_persist_refuses_when_the_lease_or_row_is_gone(env, monkeypatch):
+    from app.services.network_connections.broker import BrokerFailure
+    from app.services.network_connections.protocol import StateFrame
+
+    client, _node = await _opened(env)
+    frame = StateFrame(type="state", sequence=1, state={"_machinekey": "bmV3"})
+    try:
+        monkeypatch.setattr(network_connection_repo, "get_by_id", AsyncMock(return_value=None))
+        with pytest.raises(BrokerFailure):
+            await client._persist(frame)
+
+        monkeypatch.setattr(network_connection_repo, "get_by_id", AsyncMock(return_value=env.row))
+        generation = client._generation
+        client._generation = None
+        with pytest.raises(BrokerFailure):
+            await client._persist(frame)
+        client._generation = generation
+
+        monkeypatch.setattr(network_connection_repo, "update", AsyncMock(return_value=None))
+        with pytest.raises(BrokerFailure):
+            await client._persist(frame)
+    finally:
+        await client.close()
+
+
+async def test_send_without_a_child_is_a_broker_failure(env):
+    from app.services.network_connections.broker import BrokerFailure
+
+    client = _client(env)
+    with pytest.raises(BrokerFailure):
+        await client._send({"type": "heartbeat"})
+    client._process = SimpleNamespace(stdin=None)
+    with pytest.raises(BrokerFailure):
+        await client._send({"type": "heartbeat"})
+    client._process = None
+    await client.close()
+
+
+async def test_fail_leaves_settled_futures_alone(env):
+    client = _client(env)
+    loop = asyncio.get_running_loop()
+    ready = loop.create_future()
+    ready.set_result(None)
+    pending_done = loop.create_future()
+    pending_done.set_result(False)
+    client._ready = ready
+    client._pending = http_target._Pending(id=1, done=pending_done, max_bytes=10)
+    failure = NetworkTargetUnavailable()
+    client._fail(failure)
+    assert client._failure is failure
+    assert ready.result() is None and pending_done.result() is False
+    client._pending = None
+    await client.close()
+
+
+def test_path_and_header_edges():
+    assert path_problem("/api", "/api/") is None
+    assert path_problem("/anything", "/") is None
+    for raw in (
+        "/" + "a" * http_target.MAX_PATH_BYTES,
+        "/api/items#fragment",
+        "/api/it\x01ems",
+        "/api/it\x7fems",
+        "/api/%5csecret",
+        "/api/./items",
+    ):
+        assert path_problem(raw, "/api") is not None, raw
+    assert headers_problem({"X-Test": "a\tb"}) is None
+    assert headers_problem({f"X-H-{index}": "v" for index in range(33)}) == "Too many headers"
+    for headers in (
+        {"X-Test": "v" * (http_target.MAX_HEADER_VALUE_BYTES + 1)},
+        {"X-Test": "a\x7fb"},
+        {"": "v"},
+        {"Proxy-Authorization": "Basic x"},
+        {"Upgrade": "websocket"},
+    ):
+        assert headers_problem(headers) is not None, headers

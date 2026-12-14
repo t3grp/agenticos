@@ -815,3 +815,48 @@ async def test_table_files_sweep_reads_the_organization_period_by_age(
     call = repo["delete_expired_record_files"].await_args
     assert call.kwargs["created_before"] == NOW - timedelta(days=30)
     assert results[0].removed["table_files"] == 1
+
+
+async def test_table_files_sweep_stops_at_the_batch_cap_and_counts_every_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A backlog larger than the cap is worked off over later sweeps, and the
+    batches that did land are still counted and queued for object cleanup."""
+    from app.services.retention import SweepResult
+
+    service = _service()
+    organization_id = uuid.uuid4()
+    result = SweepResult(organization_id=organization_id)
+    delete = AsyncMock(return_value=["table-attachments/x"] * BATCH)
+    monkeypatch.setattr("app.repositories.virtual_table_repo.delete_expired_record_files", delete)
+    queue = AsyncMock()
+    monkeypatch.setattr("app.worker.tasks.teardown_tasks.queue_external_state_cleanup", queue)
+
+    await service._sweep_expired_record_files(organization_id, NOW, result, 2, None)
+
+    assert delete.await_count == 2
+    assert delete.await_args.kwargs["created_before"] is None
+    assert queue.await_count == 2
+    assert result.removed == {"table_files": 2 * BATCH}
+    assert result.failed == []
+
+
+async def test_a_failing_table_files_sweep_is_named_not_raised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One class failing must not stop the organization's other classes."""
+    from app.services.retention import SweepResult
+
+    service = _service()
+    organization_id = uuid.uuid4()
+    result = SweepResult(organization_id=organization_id)
+    monkeypatch.setattr(
+        "app.repositories.virtual_table_repo.delete_expired_record_files",
+        AsyncMock(side_effect=RuntimeError("database went away")),
+    )
+    monkeypatch.setattr("app.worker.tasks.teardown_tasks.queue_external_state_cleanup", AsyncMock())
+
+    await service._sweep_expired_record_files(organization_id, NOW, result, 2, 30)
+
+    assert result.failed == ["table_files"]
+    assert result.removed == {}

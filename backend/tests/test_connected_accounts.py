@@ -2476,3 +2476,174 @@ async def test_local_source_without_credential_identity_is_refused():
     assert not await McpConnectionService(AsyncMock())._account_source_current(
         row, _payload(account_source_secret_id=None), SOURCE_ORG
     )
+
+
+def _business_central_credential():
+    from app.core.business_central_credential import BusinessCentralCredential
+
+    return BusinessCentralCredential(
+        tenant_id=uuid4(),
+        environment="Sandbox",
+        company_id=uuid4(),
+        client_id=uuid4(),
+        client_secret="<redacted>",
+    )
+
+
+async def _connected_business_central(ctx, repo, monkeypatch, *, write=True):
+    from app.services.integrations import business_central
+
+    identify = AsyncMock()
+    monkeypatch.setattr(business_central, "identify", identify)
+
+    async def create(*args, **kwargs):
+        values = dict(kwargs)
+        values.pop("sealed_token", None)
+        return McpConnection(id=uuid4(), scope="org", is_enabled=True, **values)
+
+    repo.create_org_scoped.side_effect = create
+
+    async def update(db, *, db_connection, update_data):
+        for key, value in update_data.items():
+            setattr(db_connection, key, value)
+        return db_connection
+
+    repo.update.side_effect = update
+    credential = _business_central_credential()
+    service = McpConnectionService(MagicMock())
+    account = await service.connect_business_central_account(
+        ctx, credential=credential, label="", write=write
+    )
+    return service, account, credential, identify
+
+
+async def test_business_central_accounts_seal_the_secret_and_pin_the_company(
+    ctx, repo, monkeypatch
+):
+    from app.core.business_central_credential import BusinessCentralSettings
+
+    service, account, credential, identify = await _connected_business_central(
+        ctx, repo, monkeypatch
+    )
+
+    identify.assert_awaited_once_with(credential, settings=BusinessCentralSettings())
+    assert account.scope == "org" and account.organization_id == ctx.organization_id
+    assert account.label == "Sandbox"
+    assert account.granted_scopes == ["business_central:read", "business_central:write"]
+    assert account.account_email == f"Sandbox/{credential.company_id}"
+    assert "bc-private-secret" not in account.oauth_payload
+    assert service_module.record_audit.await_count == 1
+
+    read_back, settings = service.integration_business_central_credential(
+        account, organization_id=ctx.organization_id
+    )
+    assert read_back == credential
+    assert settings == BusinessCentralSettings()
+    parameters = service.business_central_parameters(account)
+    assert parameters is not None
+    assert parameters["tenant_id"] == credential.tenant_id
+    assert parameters["environment"] == "Sandbox"
+    assert parameters["company_id"] == credential.company_id
+    assert parameters["client_id"] == credential.client_id
+    assert parameters["write"] is True and parameters["is_enabled"] is True
+    assert "bc-private-secret" not in str(parameters)
+
+
+async def test_business_central_connection_requires_live_membership(ctx, monkeypatch):
+    from app.repositories import member_repo
+    from app.services.integrations import business_central
+
+    monkeypatch.setattr(member_repo, "get_active", AsyncMock(return_value=None))
+    identify = AsyncMock()
+    monkeypatch.setattr(business_central, "identify", identify)
+    with pytest.raises(AuthorizationError, match="current organization membership"):
+        await McpConnectionService(MagicMock()).connect_business_central_account(
+            ctx,
+            credential=_business_central_credential(),
+            label="Books",
+            write=False,
+        )
+    identify.assert_not_awaited()
+
+
+async def test_business_central_credential_is_only_for_its_own_organization(ctx, repo, monkeypatch):
+    service, account, _credential, _identify = await _connected_business_central(
+        ctx, repo, monkeypatch, write=False
+    )
+    assert account.granted_scopes == ["business_central:read"]
+
+    with pytest.raises(AuthorizationError):
+        service.integration_business_central_credential(account, organization_id=uuid4())
+    account.is_enabled = False
+    with pytest.raises(AuthorizationError):
+        service.integration_business_central_credential(
+            account, organization_id=ctx.organization_id
+        )
+    account.is_enabled = True
+    account.oauth_payload = None
+    with pytest.raises(AuthorizationError, match="connected again"):
+        service.integration_business_central_credential(
+            account, organization_id=ctx.organization_id
+        )
+    assert service.business_central_parameters(account) is None
+    account.catalog_key = "odoo"
+    assert service.business_central_parameters(account) is None
+
+
+async def test_business_central_account_edits_write_settings_and_enablement(ctx, repo, monkeypatch):
+    from app.core.business_central_credential import BusinessCentralSettings
+
+    service, account, credential, _identify = await _connected_business_central(
+        ctx, repo, monkeypatch, write=False
+    )
+    repo.get_account = AsyncMock(return_value=account)
+    settings = BusinessCentralSettings(max_lines=25, read_retries=2)
+
+    updated = await service.update_business_central_account(
+        ctx,
+        account.id,
+        write=True,
+        is_enabled=False,
+        label="Books (sandbox)",
+        settings=settings,
+    )
+
+    assert updated is account
+    assert account.is_enabled is False and account.label == "Books (sandbox)"
+    assert account.granted_scopes == ["business_central:read", "business_central:write"]
+    assert "bc-private-secret" not in account.oauth_payload
+    account.is_enabled = True
+    read_back, read_settings = service.integration_business_central_credential(
+        account, organization_id=ctx.organization_id
+    )
+    assert read_back == credential
+    assert read_settings == settings
+    parameters = service.business_central_parameters(account)
+    assert parameters is not None and parameters["settings"] == settings
+
+    # Leaving every field alone keeps the sealed write opt-in as it stands.
+    await service.update_business_central_account(
+        ctx, account.id, write=None, is_enabled=None, label=None, settings=None
+    )
+    assert account.granted_scopes == ["business_central:read", "business_central:write"]
+
+
+async def test_business_central_update_refuses_other_accounts_and_lost_payloads(
+    ctx, repo, monkeypatch
+):
+    service, account, _credential, _identify = await _connected_business_central(
+        ctx, repo, monkeypatch
+    )
+    repo.get_account = AsyncMock(return_value=account)
+
+    account.catalog_key = "odoo"
+    with pytest.raises(AuthorizationError, match="not a Business Central account"):
+        await service.update_business_central_account(
+            ctx, account.id, write=False, is_enabled=None, label=None, settings=None
+        )
+    account.catalog_key = "business_central"
+    account.oauth_payload = None
+    with pytest.raises(AuthorizationError, match="connected again"):
+        await service.update_business_central_account(
+            ctx, account.id, write=False, is_enabled=None, label=None, settings=None
+        )

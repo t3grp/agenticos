@@ -282,3 +282,121 @@ class TestRunInProgress:
 
         assert await self._call(guard, AgentDeps(), handler) == "sent"
         check.assert_not_awaited()
+
+
+class TestPausedReasonRead:
+    """The guard's fresh read: the reason in the operator's words, or nothing."""
+
+    def _session(self, monkeypatch, row) -> None:
+        result = MagicMock()
+        result.one_or_none.return_value = row
+        db = MagicMock()
+        db.execute = AsyncMock(return_value=result)
+        opened = MagicMock()
+        opened.__aenter__ = AsyncMock(return_value=db)
+        opened.__aexit__ = AsyncMock(return_value=None)
+        monkeypatch.setattr("app.db.session.worker_session_maker", lambda: opened)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("row", "expected"),
+        [
+            (
+                SimpleNamespace(
+                    name="Support",
+                    paused_at=datetime.now(UTC),
+                    pause_reason="Answering wrongly",
+                ),
+                "Agent 'Support' is paused: Answering wrongly",
+            ),
+            (
+                SimpleNamespace(name="Support", paused_at=datetime.now(UTC), pause_reason=None),
+                "Agent 'Support' is paused",
+            ),
+            (SimpleNamespace(name="Support", paused_at=None, pause_reason=None), None),
+            (None, None),
+        ],
+    )
+    async def test_the_reason_is_read_fresh_or_not_at_all(self, monkeypatch, row, expected):
+        from app.agents.capabilities._agent_pause import paused_reason
+
+        self._session(monkeypatch, row)
+
+        assert await paused_reason(uuid.uuid4(), uuid.uuid4()) == expected
+
+
+class TestTriggerPausedDuringTheRun:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("trigger_survives", [True, False])
+    async def test_a_pause_landing_after_the_precheck_skips_without_disabling(
+        self, trigger_survives
+    ):
+        """Paused between the pre-check and `execute`: the fire is recorded as
+        skipped and the trigger stays active, exactly as the pre-check verdict."""
+        ctx = _ctx()
+        agent = _agent(ctx)
+        trigger = MagicMock()
+        trigger.id = uuid.uuid4()
+        trigger.is_active = True
+        trigger.ends_at = None
+        trigger.source_id = None
+        trigger.local_target = None
+        trigger.agent_id = agent.id
+        trigger.name = "Morning report"
+        trigger.prompt = "Report"
+        trigger.conversation_mode = "shared"
+        trigger.chat_mode = "shared"
+        trigger.result_mode = "chat"
+        trigger.last_run_id = None
+        trigger.one_shot = False
+        trigger.environment_id = None
+        trigger.pinned_version_id = None
+        trigger.event_prompt_template = False
+
+        service = AgentTriggerService.__new__(AgentTriggerService)
+        service.db = MagicMock()
+        service.db.rollback = AsyncMock()
+        service.agents = MagicMock()
+        service.agents.get = AsyncMock(return_value=agent)
+        service.sources = MagicMock()
+        service.sources.require_current = AsyncMock()
+        service._stop_for_monthly_budget = AsyncMock(return_value=False)
+        service._creator_context = AsyncMock(return_value=ctx)
+        service._record_attempt = AsyncMock()
+        service._disable = AsyncMock()
+        service._run_log = AsyncMock(return_value=uuid.uuid4())
+
+        runner = MagicMock()
+        runner.execute = AsyncMock(
+            side_effect=AgentPausedError(message="Agent 'Support' is paused")
+        )
+        activation_id = uuid.uuid4()
+        with (
+            patch(
+                "app.services.agent_trigger.follow_signed_in_session",
+                new=AsyncMock(),
+            ),
+            patch(
+                "app.services.agent_trigger.device_wait_repo.get",
+                new=AsyncMock(return_value=None),
+            ),
+            patch(
+                "app.services.agent_trigger.agent_trigger_repo.get_by_id",
+                new=AsyncMock(return_value=trigger if trigger_survives else None),
+            ),
+            patch(
+                "app.services.agent_runner.AgentRunnerService",
+                return_value=runner,
+            ),
+        ):
+            await service._fire_loaded(trigger, activation_id=activation_id)
+
+        service.db.rollback.assert_awaited_once()
+        if trigger_survives:
+            service._record_attempt.assert_awaited_once_with(
+                trigger, activation_id, stage="preparation", reason="agent_paused"
+            )
+        else:
+            # Deleted while the run was preparing: nothing left to record on.
+            service._record_attempt.assert_not_awaited()
+        service._disable.assert_not_awaited()
