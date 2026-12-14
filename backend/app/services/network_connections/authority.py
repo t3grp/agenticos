@@ -1,15 +1,28 @@
-"""Re-establish the initiating person and session before each node heartbeat."""
+"""Re-establish authority before each node heartbeat and each target use."""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.permissions import Perm
+from app.core.exceptions import AuthorizationError
+from app.core.permissions import AuthContext, Perm
 from app.db.models.network_connection import NetworkConnection
-from app.repositories import organization_repo, session_repo
-from app.services.access import NETWORK_CONNECTION, member_context, resolve_access
+from app.db.models.network_target import NetworkTarget
+from app.repositories import (
+    network_connection_repo,
+    network_target_repo,
+    organization_repo,
+    session_repo,
+)
+from app.services.access import (
+    NETWORK_CONNECTION,
+    NETWORK_TARGET,
+    member_context,
+    resolve_access,
+)
 from app.services.network_connections.broker import BrokerFailure
 from app.worker.jobs import RunNetworkConnection
 
@@ -68,3 +81,76 @@ async def authorize_node(
         )
     ):
         raise BrokerFailure("authority_revoked")
+
+
+def connection_problem(row: NetworkConnection | None, peer_id: str) -> str | None:
+    """Why this connection cannot reach `peer_id` now, or `None` if it can.
+
+    Liveness only - desired state, sign-in, and the peer still being in the
+    last observed snapshot. Who may ask is a separate question, answered by
+    grants; this one is the same for a scheduled sync and a shared target.
+    """
+    if row is None or row.scope != "org":
+        return "The organization network connection for this source does not exist."
+    if row.desired_state == "revoked":
+        return "The network connection was revoked."
+    if row.desired_state != "active":
+        return "The network connection is paused."
+    if row.auth_state != "authenticated" or row.state_payload is None:
+        return "The network connection is not signed in."
+    if not any(peer.get("id") == peer_id for peer in row.peers):
+        return "The selected device is not on this network connection."
+    return None
+
+
+@dataclass(frozen=True)
+class AuthorizedNetworkTarget:
+    """A target and its parent, freshly read and admitted for one action."""
+
+    target: NetworkTarget
+    connection: NetworkConnection
+
+
+async def authorize_target_use(
+    db: AsyncSession, ctx: AuthContext, target_id: UUID, action: str
+) -> AuthorizedNetworkTarget:
+    """Admit one action on one shared target, or refuse generically (#485).
+
+    The execution slices call this immediately before opening anything, so
+    every input is re-read fresh: the target, its parent connection, the
+    organization parameter inside the deployment ceiling, `networks:use` on
+    both rows (a grant on one without the other admits nothing), the action
+    being one the target allows, and the parent still being live with the
+    peer in its snapshot. Every refusal is the same sentence, so probing
+    cannot tell a missing target from one shared with somebody else, a
+    paused connection from a revoked grant.
+    """
+    target = await network_target_repo.get_by_id(
+        db, organization_id=ctx.organization_id, target_id=target_id, fresh=True
+    )
+    connection = (
+        await network_connection_repo.get_by_id(
+            db,
+            organization_id=ctx.organization_id,
+            connection_id=target.connection_id,
+            fresh=True,
+        )
+        if target is not None
+        else None
+    )
+    if (
+        target is None
+        or connection is None
+        or connection.scope != "org"
+        or action not in target.allowed_actions
+        or not await tailscale_enabled_for_org(db, ctx.organization_id)
+        or not await resolve_access(
+            db, ctx, connection, Perm.NETWORKS_USE, resource_type=NETWORK_CONNECTION
+        )
+        or not await resolve_access(
+            db, ctx, target, Perm.NETWORKS_USE, resource_type=NETWORK_TARGET
+        )
+        or connection_problem(connection, target.peer_id) is not None
+    ):
+        raise AuthorizationError(message="This network target is not available")
+    return AuthorizedNetworkTarget(target=target, connection=connection)

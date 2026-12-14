@@ -115,6 +115,7 @@ _CONSOLE_PATHS = {
     "dataset": "/datasets/{id}",
     "mcp_connection": "/mcp-servers",
     "network_connection": "/connectors/devices",
+    "network_target": "/connectors/devices",
     "project": "/projects/{id}",
     "table": "/tables/{id}",
     "workflow": "/workflows/{id}",
@@ -126,7 +127,12 @@ _GROUP_SHARE_LIFETIME = timedelta(days=90)
 
 def _shown_name(resource: OwnedResource) -> str:
     """What a notification calls a resource: an app by its title, the rest by name."""
-    return str(getattr(resource, "title", None) or getattr(resource, "name", None) or resource.id)
+    return str(
+        getattr(resource, "title", None)
+        or getattr(resource, "name", None)
+        or getattr(resource, "label", None)
+        or resource.id
+    )
 
 
 def _refuse_past_expiry(expires_at: datetime | None) -> None:

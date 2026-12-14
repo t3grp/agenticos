@@ -147,6 +147,7 @@ _SERVICE_DEPS = (
     deps.get_sharing_service,
     deps.get_mcp_connection_service,
     deps.get_network_connection_service,
+    deps.get_network_target_service,
     deps.get_secret_service,
     deps.get_openai_codex_service,
     # Authorizing a Dropbox app is a secret written another way: renewing one in
@@ -283,6 +284,19 @@ CALLS: tuple[Call, ...] = (
         Perm.NETWORKS_MANAGE,
         body={"name": "My devices", "scope": "user"},
     ),
+    Call("GET", "/network-connections/{connection_id}/targets", Perm.NETWORKS_VIEW),
+    Call(
+        "POST",
+        "/network-connections/{connection_id}/targets",
+        Perm.NETWORKS_MANAGE,
+        body={
+            "peer_id": "peer-1",
+            "service_type": "https",
+            "port": 443,
+            "label": "Intranet",
+        },
+    ),
+    Call("GET", "/network-targets", Perm.NETWORKS_USE),
     Call(
         "POST",
         "/solutions/plan",
@@ -1222,6 +1236,7 @@ _PLATFORM_PREFIXES = (
     # the distinction this file is here to keep honest.
     "/mcp-connections",
     "/network-connections",
+    "/network-targets",
     "/secrets",
     # Knowledge bases moved into the platform layer when their access rules
     # did: the service resolves scope and grants per row, so this sweep is
@@ -1335,6 +1350,7 @@ def _required_permissions(route: RouteContext) -> frozenset[Perm]:
 # acting on a single resource.
 RESOURCE_AWARE_SERVICES = (
     deps.get_network_connection_service,
+    deps.get_network_target_service,
     # Room routing rechecks the signed-in member's room, project-edit policy
     # authority and requester-only decisions before touching canonical Tasks.
     deps.get_room_routing_service,
@@ -1560,6 +1576,11 @@ class _SomeoneElsesResource:
     visibility: str = Visibility.PRIVATE.value
     # What an MCP server's loader checks first: an organization's, not a member's own.
     scope: str = "org"
+    # What a network target's loader follows to its parent connection.
+    connection_id: UUID = field(default_factory=uuid4)
+    # The session serves this row for every model, including the organization
+    # assistant row the Architect gate reads; it is some other agent.
+    agent_id: UUID = field(default_factory=uuid4)
 
 
 class _NoRows:
@@ -1642,11 +1663,14 @@ class TestSharingRoutesRefuseWithoutAGrant:
     @pytest.mark.parametrize(
         ("method", "path", "body"),
         # An MCP server is seen and managed by one permission, so nobody can view
-        # one they may not edit.
+        # one they may not edit. A member's network scope is their own rows, so
+        # an org-visible connection or target is not viewable to them either -
+        # it reads as missing, which the test above already pins.
         [
             call
             for call in _sharing_calls()
-            if call[0] != "GET" and not call[1].startswith("/mcp-connections/")
+            if call[0] != "GET"
+            and not call[1].startswith(("/mcp-connections/", "/network-"))
         ],
         ids=lambda value: value if isinstance(value, str) else "",
     )

@@ -29,6 +29,8 @@ from app.db.models.context import ContextFile
 from app.db.models.dataset import Dataset
 from app.db.models.knowledge_base import KnowledgeBase
 from app.db.models.mcp_connection import McpConnection
+from app.db.models.network_connection import NetworkConnection
+from app.db.models.network_target import NetworkTarget
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.project import Project
 from app.db.models.skill import Skill
@@ -42,6 +44,8 @@ from app.services.access import (
     CONTEXT,
     DATASET,
     MCP_CONNECTION,
+    NETWORK_CONNECTION,
+    NETWORK_TARGET,
     PROJECT,
     SECRET,
     SKILL,
@@ -152,3 +156,31 @@ async def load_event_source(db: AsyncSession, source_id: UUID, ctx: AuthContext)
         return await EventSourceService(db).get(ctx, source_id)
     except NotFoundError:
         return await EventSourceService(db).get(ctx, source_id, perm=Perm.EVENT_SOURCES_EDIT)
+
+
+async def load_network_connection(
+    db: AsyncSession, connection_id: UUID, ctx: AuthContext
+) -> NetworkConnection:
+    """An organization's connection; a member's own is nobody else's to share."""
+    connection = await db.get(NetworkConnection, connection_id)
+    missing = NotFoundError(
+        message="Network connection not found", details={"connection_id": str(connection_id)}
+    )
+    if connection is not None and connection.scope != "org":
+        raise missing
+    return await _visible(db, ctx, connection, NETWORK_CONNECTION, missing)
+
+
+async def load_network_target(db: AsyncSession, target_id: UUID, ctx: AuthContext) -> NetworkTarget:
+    """A target on an organization connection; one under a personal
+    connection - which creation refuses, so only a stray row could be -
+    is reported exactly as missing."""
+    target = await db.get(NetworkTarget, target_id)
+    missing = NotFoundError(
+        message="Network target not found", details={"target_id": str(target_id)}
+    )
+    if target is not None:
+        parent = await db.get(NetworkConnection, target.connection_id)
+        if parent is None or parent.scope != "org":
+            raise missing
+    return await _visible(db, ctx, target, NETWORK_TARGET, missing)

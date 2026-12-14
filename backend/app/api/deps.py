@@ -3225,7 +3225,7 @@ def get_personal_model_key_service(db: DBSession) -> PersonalModelKeyService:
 PersonalModelKeySvc = Annotated[PersonalModelKeyService, Depends(get_personal_model_key_service)]
 
 
-from app.services.network_connections import NetworkConnectionService
+from app.services.network_connections import NetworkConnectionService, NetworkTargetService
 
 
 def get_network_connection_service(db: DBSession) -> NetworkConnectionService:
@@ -3233,6 +3233,13 @@ def get_network_connection_service(db: DBSession) -> NetworkConnectionService:
 
 
 NetworkConnectionSvc = Annotated[NetworkConnectionService, Depends(get_network_connection_service)]
+
+
+def get_network_target_service(db: DBSession) -> NetworkTargetService:
+    return NetworkTargetService(db)
+
+
+NetworkTargetSvc = Annotated[NetworkTargetService, Depends(get_network_target_service)]
 from app.clients.github_copilot import CopilotAccountClient
 from app.services.copilot_sign_in import CopilotSignInService
 

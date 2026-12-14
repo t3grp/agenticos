@@ -1032,6 +1032,10 @@ include = [
     "app/schemas/network_connection.py",
     "app/repositories/network_connection.py",
     "app/api/routes/v1/network_connections.py",
+    "app/db/models/network_target.py",
+    "app/schemas/network_target.py",
+    "app/repositories/network_target.py",
+    "app/api/routes/v1/network_targets.py",
     "app/worker/tasks/network_tasks.py",
     "app/services/mirage_mounts.py",
     # Which providers can draw an image, derived from the SDK. What it decides is
@@ -2316,6 +2320,10 @@ include = [
     "app/schemas/network_connection.py",
     "app/repositories/network_connection.py",
     "app/api/routes/v1/network_connections.py",
+    "app/db/models/network_target.py",
+    "app/schemas/network_target.py",
+    "app/repositories/network_target.py",
+    "app/api/routes/v1/network_targets.py",
     "app/worker/tasks/network_tasks.py",
     "app/services/mirage_mounts.py",
     # Which providers can draw an image, derived from the SDK. What it decides is
