@@ -30,6 +30,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from datetime import datetime, timezone
 
 TAG_RE = re.compile(r"^v[0-9][A-Za-z0-9._-]*-t3\.[0-9]+$")
@@ -142,23 +143,35 @@ class Coolify:
             raise fail("Coolify did not return a scheduled-task uuid")
         try:
             deadline = time.monotonic() + timeout + 180
+            seen: list[str] = []
             while time.monotonic() < deadline:
                 executions = self.call(
                     "GET", f"/services/{self.uuid}/scheduled-tasks/{task_uuid}/executions"
                 )
                 if isinstance(executions, list) and executions:
-                    latest = executions[0]
-                    status = str(latest.get("status", "")).lower()
-                    if status == "success":
-                        return str(latest.get("message") or "")
-                    if status in {"failed", "failure", "error"}:
-                        detail = redact(str(latest.get("message") or ""))[-2000:]
+                    # The cron refires every minute, so several executions
+                    # can exist and list order is not guaranteed; a single
+                    # running row must not mask a finished one.
+                    rows = [e for e in executions if isinstance(e, dict)]
+                    seen = [str(e.get("status", "?")).lower() for e in rows]
+                    for row in rows:
+                        if str(row.get("status", "")).lower() == "success":
+                            return str(row.get("message") or "")
+                    if rows and all(
+                        str(e.get("status", "")).lower()
+                        in {"failed", "failure", "error"}
+                        for e in rows
+                    ):
+                        detail = redact(str(rows[0].get("message") or ""))[-2000:]
                         raise fail(
                             f"scheduled task {name} failed in {container}"
                             + (f": {detail}" if detail else "")
                         )
                 time.sleep(15)
-            raise fail(f"scheduled task {name} did not finish in time")
+            raise fail(
+                f"scheduled task {name} did not finish in time "
+                f"(execution statuses: {seen or 'none reported'})"
+            )
         finally:
             try:
                 self.call("DELETE", f"/services/{self.uuid}/scheduled-tasks/{task_uuid}")
@@ -340,6 +353,25 @@ def poll_url(url: str, needle: str, timeout: int, label: str) -> bool:
     return False
 
 
+def expected_alembic_head() -> str:
+    """Single migration head from backend/alembic/versions in checkout."""
+    versions = Path(__file__).resolve().parent.parent / "backend/alembic/versions"
+    revisions: set[str] = set()
+    parents: set[str] = set()
+    for path in versions.glob("*.py"):
+        text = path.read_text(errors="replace")
+        rev = re.search(r'^revision[^=]*=\s*["\']([^"\']+)', text, re.M)
+        if rev:
+            revisions.add(rev.group(1))
+        down = re.search(r"^down_revision[^=]*=\s*(.+)$", text, re.M)
+        if down:
+            parents.update(re.findall(r'["\']([^"\']+)["\']', down.group(1)))
+    heads = revisions - parents
+    if len(heads) != 1:
+        raise fail(f"expected one Alembic head in checkout, found {sorted(heads)}")
+    return heads.pop()
+
+
 def verify(coolify: Coolify, env_name: str, tag: str, stamp: str) -> list[str]:
     problems: list[str] = []
     service = coolify.service()
@@ -357,16 +389,27 @@ def verify(coolify: Coolify, env_name: str, tag: str, stamp: str) -> list[str]:
     if not poll_url(f"https://{app_host}/login", "login", 300, "login page"):
         problems.append("login page did not load")
     try:
+        # One short query, not two `alembic` invocations: each loads
+        # env.py (all models + a DB transaction) and can outlive the
+        # one-minute cron interval, piling up overlapping executions.
+        # Expected head comes from the migration files in this checkout.
+        expected = expected_alembic_head()
         output = coolify.run_task(
             f"deploy-{env_name}-{stamp}-alembic",
             "agenticos-api",
-            "python -m alembic heads && python -m alembic current",
+            "timeout 120 python -c \"from sqlalchemy import create_engine,text;"
+            "from app.core.config import settings;"
+            "e=create_engine(settings.DATABASE_URL_SYNC);"
+            "print(e.connect().execute(text("
+            "'select version_num from alembic_version')).scalar())\"",
             timeout=300,
         )
         revisions = re.findall(r"\b[0-9a-f]{4,}_[a-z0-9_]+\b|\b[0-9a-f]{12}\b", output)
-        log(f"alembic output revisions: {revisions or 'unparsed'}")
-        if len(revisions) < 2 or revisions[0] != revisions[-1]:
-            problems.append("Alembic current does not match head (or output unreadable)")
+        log(f"alembic current={revisions or 'unparsed'} expected head={expected}")
+        if not revisions or revisions[-1] != expected:
+            problems.append(
+                f"Alembic current {revisions or 'unreadable'} != head {expected}"
+            )
     except SystemExit as error:
         problems.append(str(error))
     check_logs(coolify, service)
