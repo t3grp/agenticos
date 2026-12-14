@@ -2102,6 +2102,84 @@ class TestThePagesOwner:
 
 
 class TestReactEnvelopeRefusal:
+    async def test_a_built_envelope_publishes_as_a_react_version(self) -> None:
+        """A valid envelope passes the React check and publishes like any page:
+        its bytes reach storage and the new version carries the React type."""
+        import json
+
+        from app.services import artifact_react
+
+        files = {
+            "artifact.json": '{"title": "Sales app", "template": "react-shadcn@1"}',
+            "src/App.tsx": "export default function App() { return <main>Hi</main>; }",
+            "src/index.css": '@import "tailwindcss";',
+        }
+        data = json.dumps(
+            {
+                "format": artifact_react.ENVELOPE_FORMAT,
+                "template": "react-shadcn@1",
+                "files": files,
+                "built_html": '<!doctype html><html><body><div id="root">Hi</div></body></html>',
+                "build": {
+                    "cache_key": "abc",
+                    "builder_version": "1",
+                    "js_bytes": 3,
+                    "css_bytes": 2,
+                },
+            },
+            sort_keys=True,
+        ).encode()
+        assert artifact_react.envelope_problem(data) is None
+
+        ctx = _ctx()
+        artifact = _artifact(ctx)
+        artifact.name = "sales-app"
+        artifact.title = "Sales app"
+        version = _version(artifact, media_type=ArtifactMediaType.REACT.value)
+        version.sha256 = hashlib.sha256(data).hexdigest()
+        version.size_bytes = len(data)
+        storage = MagicMock(save_at=AsyncMock())
+        with (
+            patch(f"{PATH}._locked_artifact", new=AsyncMock(return_value=(artifact, True))),
+            patch(f"{PATH}.artifact_repo.latest_version", new=AsyncMock(return_value=None)),
+            patch(f"{PATH}.get_file_storage", return_value=storage),
+            patch(f"{PATH}.artifact_repo.update", new=AsyncMock(return_value=artifact)),
+            patch(
+                f"{PATH}.artifact_repo.create_version", new=AsyncMock(return_value=version)
+            ) as create_version,
+            patch(f"{PATH}.on_new_version", new=AsyncMock()),
+            patch(f"{PATH}._prune", new=AsyncMock()),
+            patch(f"{PATH}._notify_followers", new=AsyncMock()),
+            patch(f"{PATH}.record_audit", new=AsyncMock()),
+        ):
+            published = await artifacts.publish_with(
+                MagicMock(),
+                organization_id=ctx.organization_id,
+                agent_id=artifact.agent_id,
+                owner_user_id=ctx.user_id,
+                run_id=None,
+                name="sales-app",
+                title="Sales app",
+                media_type=ArtifactMediaType.REACT,
+                data=data,
+            )
+
+        assert published.artifact_id == artifact.id
+        assert published.version_id == version.id
+        assert published.version_number == 1
+        assert published.created is True
+        assert published.unchanged is False
+        storage.save_at.assert_awaited_once()
+        saved_path, saved_data = storage.save_at.await_args.args
+        assert saved_data == data
+        assert saved_path.endswith(f"{version.sha256}.json")
+        create_version.assert_awaited_once()
+        assert create_version.await_args.kwargs["number"] == 1
+        assert create_version.await_args.kwargs["media_type"] == ArtifactMediaType.REACT.value
+        assert create_version.await_args.kwargs["sha256"] == version.sha256
+        assert create_version.await_args.kwargs["size_bytes"] == len(data)
+        assert create_version.await_args.kwargs["storage_path"] == saved_path
+
     async def test_bytes_that_are_not_a_built_envelope_never_reach_storage(self) -> None:
         """The tool builds before it publishes; anything else under the React
         media type is refused at the service, not stored."""
