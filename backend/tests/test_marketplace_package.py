@@ -3,9 +3,10 @@
 import io
 import re
 import zipfile
+from uuid import uuid4
 
-from app.schemas.marketplace import PackageManifest
-from app.services.marketplace.install import plan_install
+from app.schemas.marketplace import PackageManifest, WorkflowContent
+from app.services.marketplace.install import MarketplaceService, plan_install
 from app.services.marketplace.package import (
     catalog_packages,
     export_preview,
@@ -14,6 +15,7 @@ from app.services.marketplace.package import (
     scrub_findings,
     secret_findings,
 )
+from app.workflows.graph.model import WorkflowGraph
 
 UUID_PATTERN = re.compile(
     rb"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
@@ -52,6 +54,21 @@ def test_curated_catalog_loads_and_exports_without_source_identity() -> None:
     blob = b"".join(archive.read(name) for name in archive.namelist())
     assert UUID_PATTERN.search(blob) is None
     assert b"{{model:extraction_model}}" in blob
+
+
+def test_curated_workflows_rewire_to_valid_graphs() -> None:
+    # Regression: template parts kept the package-local `node` key beside the
+    # rewired `node_id`, so install failed graph validation.
+    manifest = catalog_packages()[0]
+    ids = {resource.key: uuid4() for resource in manifest.resources}
+    service = MarketplaceService(None)  # type: ignore[arg-type]
+    workflows = [r for r in manifest.resources if isinstance(r, WorkflowContent)]
+    assert workflows
+    for resource in workflows:
+        graph = service._graph(
+            resource, ids, {}, {"extraction_model": uuid4()}, []
+        )
+        WorkflowGraph.model_validate(graph)
 
 
 def test_adversarial_scrub_refuses_marked_client_strings() -> None:
