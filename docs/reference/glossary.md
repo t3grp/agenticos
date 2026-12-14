@@ -198,3 +198,4 @@ in [Capabilities](capabilities.md).
 | Web search | `web_research` |
 | Tables | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflows | `workflows` |
+| Network targets | `network_targets` |

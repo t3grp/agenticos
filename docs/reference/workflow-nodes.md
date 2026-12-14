@@ -902,6 +902,30 @@ there is no next page, when a page has no items, or at `max_pages`, when
 
 ::: app.workflows.nodes.http_request._handler.HttpRequestOutput
 
+## network.request { #network-request }
+
+Calls a shared network target: an HTTP, HTTPS or MCP service on a device of
+the organization's Tailscale connection, named and shared by an
+administrator. The step pins the target; the destination - device, scheme,
+port and path prefix - is the target's, never the graph's. The bound `path`
+must stay inside the prefix, redirects are returned rather than followed,
+and the answer is truncated at `max_response_bytes` with `truncated` saying
+so. An MCP target takes `POST`, so a JSON-RPC body passes through the same
+pinned client.
+
+The step appears only in organizations that turned Tailscale on. Publishing
+checks the author may use the target; a run re-admits its own principal, so
+a target unshared after publishing refuses with `NETWORK_REQUEST_REFUSED`.
+One that cannot be reached fails a `GET` as retryable
+`NETWORK_TARGET_UNAVAILABLE` and leaves a `POST` uncertain, because it may
+have acted. A non-2xx status is an answer, not a failure.
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestConfig
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestInput
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestOutput
+
 ## mcp.call { #mcp-call }
 
 **Call an MCP tool** calls one tool on one of the organization's

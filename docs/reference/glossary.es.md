@@ -1,5 +1,5 @@
 ---
-source_sha: "cf5d8760c592"
+source_sha: "27b02edaa5ec"
 ---
 
 # Glosario { #glossary }
@@ -203,3 +203,4 @@ se describe en [Capabilities](capabilities.md).
 | Web search | `web_research` |
 | Tables | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflows | `workflows` |
+| Destinos de red | `network_targets` |

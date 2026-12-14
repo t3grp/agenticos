@@ -155,8 +155,15 @@ func (target smbTarget) valid() bool {
 // peerAddress is the only source of a dial destination: a Tailscale address that
 // the live netmap gives the selected peer.
 func peerAddress(status *ipnstate.Status, peerID string) (netip.Addr, bool) {
+	address, _, ok := peerEndpoint(status, peerID)
+	return address, ok
+}
+
+// peerEndpoint is peerAddress with the peer's DNS name from the same live
+// netmap entry - the name HTTPS verifies against, never a caller-supplied one.
+func peerEndpoint(status *ipnstate.Status, peerID string) (netip.Addr, string, bool) {
 	if !authenticatedStatus(status) {
-		return netip.Addr{}, false
+		return netip.Addr{}, "", false
 	}
 	for _, peer := range status.Peer {
 		if peer == nil || string(peer.ID) != peerID || peer.Expired {
@@ -171,9 +178,9 @@ func peerAddress(status *ipnstate.Status, peerID string) (netip.Addr, bool) {
 				chosen = address
 			}
 		}
-		return chosen, chosen.IsValid()
+		return chosen, peer.DNSName, chosen.IsValid()
 	}
-	return netip.Addr{}, false
+	return netip.Addr{}, "", false
 }
 
 type smbSession struct {

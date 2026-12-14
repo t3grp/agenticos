@@ -70,6 +70,7 @@ _DOCUMENTATION_STUB: dict[str, Any] = {
         (ResolvedMount("/scratch/", "ram", "write", False, {}, "Scratch space"),)
     ),
     "kb_collection_names": ["documentation-probe"],
+    "network_targets_enabled": True,
     # A `link`-mode file, because that is the arrangement that offers tools at
     # all: `context` contributes nothing without files, so without this the
     # Builder falls back to the catalog's one-liner for `list_context` and
@@ -143,6 +144,9 @@ _DOCUMENTATION_CONFIGS: dict[str, dict[str, Any]] = {
     # Granted no table, it builds only to create one; that is the widest list.
     # Granted no workflow, it builds nothing; one id the prober never starts.
     "workflows": {"workflow_ids": [str(UUID(int=0))]},
+    # Granted no target, or an organization with Tailscale off, it builds
+    # nothing; one id the prober never calls, and the switch on.
+    "network_targets": {"target_ids": [str(UUID(int=0))]},
     # Reviewers require a valid published configuration even when only their
     # tool descriptions are read. No models are resolved or called by the probe.
     "council": {

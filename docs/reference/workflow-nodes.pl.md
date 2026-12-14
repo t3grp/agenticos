@@ -1,5 +1,5 @@
 ---
-source_sha: "b1ed20a9c4d9"
+source_sha: "fea72c0b2d2b"
 ---
 
 # Węzły workflow { #workflow-nodes }
@@ -925,6 +925,30 @@ originie nie dostaje danych uwierzytelniających.
 ::: app.workflows.nodes.http_request._handler.HttpPagination
 
 ::: app.workflows.nodes.http_request._handler.HttpRequestOutput
+
+## network.request { #network-request }
+
+Wywołuje udostępniony cel sieciowy: usługę HTTP, HTTPS lub MCP na urządzeniu
+połączenia Tailscale organizacji, nazwaną i udostępnioną przez
+administratora. Krok przypina cel; miejsce docelowe - urządzenie, schemat,
+port i prefiks ścieżki - należy do celu, nigdy do grafu. Powiązana ścieżka
+`path` musi pozostać w prefiksie, przekierowania są zwracane, a nie
+podążane, a odpowiedź jest przycinana do `max_response_bytes`, co oznacza
+`truncated`. Cel MCP przyjmuje `POST`, więc treść JSON-RPC przechodzi przez
+ten sam przypięty klient.
+
+Krok pojawia się tylko w organizacjach, które włączyły Tailscale.
+Publikowanie sprawdza, czy autor może użyć celu; uruchomienie ponownie
+dopuszcza własnego podmiotu, więc cel cofnięty po publikacji odmawia z
+`NETWORK_REQUEST_REFUSED`. Niedostępny cel kończy `GET` jako ponawialny
+`NETWORK_TARGET_UNAVAILABLE`, a `POST` pozostawia niepewny, bo mógł zadziałać.
+Status inny niż 2xx jest odpowiedzią, a nie błędem.
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestConfig
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestInput
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestOutput
 
 ## mcp.call { #mcp-call }
 

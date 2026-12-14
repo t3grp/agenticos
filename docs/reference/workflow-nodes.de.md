@@ -1,5 +1,5 @@
 ---
-source_sha: "b1ed20a9c4d9"
+source_sha: "fea72c0b2d2b"
 ---
 
 # Workflow-Knoten { #workflow-nodes }
@@ -972,6 +972,32 @@ nächste Seite auf einem anderen Origin bekommt keine Zugangsdaten.
 ::: app.workflows.nodes.http_request._handler.HttpPagination
 
 ::: app.workflows.nodes.http_request._handler.HttpRequestOutput
+
+## network.request { #network-request }
+
+Ruft ein freigegebenes Netzwerkziel auf: einen HTTP-, HTTPS- oder
+MCP-Dienst auf einem Gerät der Tailscale-Verbindung der Organisation, von
+einem Administrator benannt und freigegeben. Der Schritt fixiert das Ziel;
+das Ziel selbst - Gerät, Schema, Port und Pfadpräfix - gehört dem Ziel,
+nie dem Graphen. Der gebundene `path` muss im Präfix bleiben,
+Weiterleitungen werden zurückgegeben statt verfolgt, und die Antwort wird
+bei `max_response_bytes` abgeschnitten, was `truncated` sagt. Ein MCP-Ziel
+nimmt `POST`, sodass ein JSON-RPC-Body durch denselben fixierten Client
+läuft.
+
+Der Schritt erscheint nur in Organisationen, die Tailscale eingeschaltet
+haben. Das Veröffentlichen prüft, ob der Autor das Ziel nutzen darf; ein
+Lauf lässt seinen eigenen Prinzipal erneut zu, sodass ein nach dem
+Veröffentlichen entzogenes Ziel mit `NETWORK_REQUEST_REFUSED` ablehnt. Ein
+unerreichbares Ziel lässt ein `GET` als wiederholbares
+`NETWORK_TARGET_UNAVAILABLE` scheitern und ein `POST` ungewiss, weil es
+gewirkt haben könnte. Ein Nicht-2xx-Status ist eine Antwort, kein Fehler.
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestConfig
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestInput
+
+::: app.workflows.nodes.network_request._handler.NetworkRequestOutput
 
 ## mcp.call { #mcp-call }
 

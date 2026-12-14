@@ -1,5 +1,5 @@
 ---
-source_sha: "cf5d8760c592"
+source_sha: "27b02edaa5ec"
 ---
 
 # Słownik { #glossary }
@@ -201,5 +201,6 @@ w [Capabilities](capabilities.md).
 | Wyszukiwanie w internecie | `web_research` |
 | Tabele | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflowy | `workflows` |
+| Cele sieciowe | `network_targets` |
 
 Angielska nazwa pozycji **Podłączone komunikatory** w konsoli to **Connected chat apps**.

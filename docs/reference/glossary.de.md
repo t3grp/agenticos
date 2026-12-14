@@ -1,5 +1,5 @@
 ---
-source_sha: "cf5d8760c592"
+source_sha: "27b02edaa5ec"
 ---
 
 # Glossar { #glossary }
@@ -202,5 +202,6 @@ Jede ist unter [Capabilities](capabilities.md) beschrieben.
 | Websuche | `web_research` |
 | Tabellen | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflows | `workflows` |
+| Netzwerkziele | `network_targets` |
 
 Die englische Konsolenbezeichnung für **Verbundene Chat-Apps** lautet **Connected chat apps**.

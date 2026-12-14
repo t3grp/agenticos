@@ -256,6 +256,7 @@ DEFAULT_GRANTED_SCOPES = frozenset(
         "tables:read",
         "tables:write",
         "workflows:run",
+        "networks:use",
         "computer:use",
     }
 )

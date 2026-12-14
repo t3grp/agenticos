@@ -115,22 +115,50 @@ class SmbEntriesFrame(BrokerFrame):
     entries: list[SmbEntry] = Field(max_length=200)
 
 
-class SmbDataFrame(BrokerFrame):
+class DataFrame(BrokerFrame):
+    """One base64 chunk of a bounded answer; SMB reads and HTTP bodies share it."""
+
     type: Literal["data"]
     id: int = Field(ge=1)
     data: str = Field(max_length=MAX_FRAME_BYTES)
 
 
-class SmbDoneFrame(BrokerFrame):
+class DoneFrame(BrokerFrame):
     type: Literal["done"]
     id: int = Field(ge=1)
     truncated: bool
 
 
-class SmbFailedFrame(BrokerFrame):
+class FailedFrame(BrokerFrame):
     type: Literal["failed"]
     id: int = Field(ge=1)
-    code: Literal["refused", "not_found", "too_large", "io_failed"]
+    code: Literal[
+        "refused",
+        "not_found",
+        "too_large",
+        "io_failed",
+        "unreachable",
+        "tls_failed",
+        "timeout",
+    ]
+
+
+SmbDataFrame = DataFrame
+SmbDoneFrame = DoneFrame
+SmbFailedFrame = FailedFrame
+
+
+class HttpReadyFrame(BrokerFrame):
+    type: Literal["http_ready"]
+
+
+class HttpResponseFrame(BrokerFrame):
+    """The status line and bounded headers of one pinned HTTP answer (#485)."""
+
+    type: Literal["http_response"]
+    id: int = Field(ge=1)
+    status: int = Field(ge=100, le=599)
+    headers: dict[str, list[str]] = Field(default_factory=dict, max_length=64)
 
 
 SMB_FRAME_ADAPTER = TypeAdapter(
@@ -141,9 +169,9 @@ SMB_FRAME_ADAPTER = TypeAdapter(
         | ErrorFrame
         | SmbReadyFrame
         | SmbEntriesFrame
-        | SmbDataFrame
-        | SmbDoneFrame
-        | SmbFailedFrame,
+        | DataFrame
+        | DoneFrame
+        | FailedFrame,
         Field(discriminator="type"),
     ]
 )
@@ -162,3 +190,19 @@ class NodeState(BaseModel):
 
     def wire_state(self) -> dict[str, str]:
         return {key: value.get_secret_value() for key, value in self.state.items()}
+
+
+HTTP_FRAME_ADAPTER = TypeAdapter(
+    Annotated[
+        StateFrame
+        | StatusFrame
+        | CompleteFrame
+        | ErrorFrame
+        | HttpReadyFrame
+        | HttpResponseFrame
+        | DataFrame
+        | DoneFrame
+        | FailedFrame,
+        Field(discriminator="type"),
+    ]
+)

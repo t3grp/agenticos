@@ -163,6 +163,9 @@ class TestToolDeclarations:
     # assertions here are about names, not about search results.
     RESOURCES = {
         "kb_collection_names": ["kb_1"],
+        # The organization Tailscale switch, resolved by the runner; without
+        # it `network_targets` builds nothing.
+        "network_targets_enabled": True,
         # The credential the runner mints for the person a run acts for; without
         # one `platform` builds nothing, and its tools would escape the check.
         "platform_credential": SecretStr("aos_0123abcdsecret"),
@@ -308,6 +311,8 @@ class TestToolDeclarations:
         "system_reminders": {"goal_reanchor": {}},
         # Builds `None` naming no workflow: one named is what makes it offer its tools.
         "workflows": {"workflow_ids": ["00000000-0000-0000-0000-000000000002"]},
+        # Builds `None` naming no target: one named is what makes it offer its tool.
+        "network_targets": {"target_ids": ["00000000-0000-0000-0000-000000000002"]},
         # Members are required, with no default: one member is what makes the
         # config valid, and the widest shape - three - is what the builder must
         # still resolve without a model for any of them.
@@ -610,6 +615,7 @@ class TestReadOnlyDeclarations:
     WRITES = frozenset(
         {
             ("babysit_pr", "babysit_pr_stop"),
+            ("network_targets", "network_request"),
             ("gmail", "gmail_create_draft"),
             ("gmail", "gmail_send_message"),
             ("gmail", "gmail_modify_labels"),

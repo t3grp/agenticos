@@ -37,8 +37,20 @@ Two things are versioned separately from this file and worth knowing about:
   private by default, personal connections cannot hold or share them, and
   using one rechecks the organization switch, `networks:use` on both the
   target and its connection, the allowed action, and the device still being
-  on the connection. This slice is the model, API and admission check;
-  opening a target from an agent or app follows.
+  on the connection.
+- **Calling a shared network target.** An HTTP, HTTPS or MCP target can now
+  be probed (`POST /network-targets/{id}/probe`, any HTTP status counts as
+  reachable) and called (`POST /network-targets/{id}/request`, bounded
+  GET/POST inside the target's pinned path prefix; an MCP target takes POST
+  JSON-RPC through the same client), from the `network.request` workflow
+  step, and from an agent bound to the target through the new
+  `network_targets` capability - side-effecting, and every agent call waits
+  for a person's approval. The broker child is pinned to the registered
+  peer, scheme, port and prefix for its life, dials only the address the
+  live netmap gives that peer, verifies HTTPS against the peer's DNS name
+  with the system roots, follows no redirect, and every attempt is audited
+  without its path, headers or body. The step and capability appear only
+  in organizations that turned Tailscale on.
 - **Malware scan workflow node.** `file.malware_scan` scans a run file with
   the organization's own self-hosted ClamAV daemon and routes only an
   explicit clean verdict onward; infected or unscannable files go to a

@@ -197,6 +197,7 @@ from app.agents.capabilities.mirage import (
     MIRAGE_MOUNTS_RESOURCE,
     MirageConfig,
 )
+from app.agents.capabilities.network_targets import NETWORK_TARGETS_ENABLED_RESOURCE
 from app.agents.capabilities.planning import (
     PLANNING_STORE_RESOURCE,
     dump_plan,
@@ -500,6 +501,7 @@ from app.services.message_history import (
 from app.services.mirage_mounts import MirageMountService
 from app.services.model_outputs import model_outputs, not_chat_refusal
 from app.services.model_profile import ModelProfileService, reaches_a_sign_in
+from app.services.network_connections.authority import tailscale_enabled_for_org
 from app.services.notifications import NotificationService
 from app.services.organization import OrganizationService
 from app.services.organization_secret import OrganizationSecretService
@@ -5609,6 +5611,11 @@ class AgentRunnerService:
             RUN_SKILL_BODIES_RESOURCE: dict(skill_bodies or {}),
             CONTEXT_BODIES_RESOURCE: dict(context_bodies or {}),
             SPECIALIST_SKILLS_RESOURCE: [],
+            # Whether this organization turned Tailscale on, for the
+            # network_targets builder, which cannot ask the database (#485).
+            NETWORK_TARGETS_ENABLED_RESOURCE: await tailscale_enabled_for_org(
+                self.db, ctx.organization_id
+            ),
         }
         if routine is not None:
             resources["routine_authority"] = routine

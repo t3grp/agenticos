@@ -41,6 +41,7 @@ import {
   ChannelBotPicker,
   WorkflowPicker,
   SandboxConnectionPicker,
+  NetworkTargetPicker,
   CollectionPicker,
   SecretPicker,
   TableColumnPicker,
@@ -471,6 +472,17 @@ function ResourcePin({
   if (kind === "sandbox_connection") {
     return (
       <SandboxConnectionPicker
+        label={label}
+        value={strOrNull(value)}
+        onChange={(next) => onChange(next ?? undefined)}
+        disabled={disabled}
+        error={error}
+      />
+    );
+  }
+  if (kind === "network_target") {
+    return (
+      <NetworkTargetPicker
         label={label}
         value={strOrNull(value)}
         onChange={(next) => onChange(next ?? undefined)}

@@ -2320,6 +2320,7 @@
       "workedInText": "Worked on it in text",
       "workflowsListing": "Checking which workflows it can start",
       "workflowRunning": "Running a workflow",
+      "networkRequesting": "Calling a network target",
       "workflowRunReading": "Checking on a workflow run",
       "generateSpeech": "Speech",
       "generatingSpeech": "Recording speech",
@@ -14418,6 +14419,10 @@
       "schemaInvalid": "Enter a JSON object. This edit was not saved."
     },
     "pickerHostLabel": "Sandbox host",
+    "pickerNetworkTargetLabel": "Network target",
+    "pickerNetworkTargetPlaceholder": "Choose a shared target",
+    "pickerNetworkTargetsEmpty": "No HTTP, HTTPS or MCP target is shared with you. An administrator shares one from the organization's network connection.",
+    "pickerNetworkTargetOrphaned": "The target this step names is no longer shared with you.",
     "pickerHostDefault": "The organization's default host",
     "pickerHostIsDefault": "default",
     "pickerHostOff": "off",
@@ -16725,6 +16730,14 @@
       "needs": "At least one published workflow granted to the agent.",
       "never": "Never starts a workflow it was not granted, and never changes a workflow."
     },
+    "network_targets": {
+      "name": "Network targets",
+      "does": "Lets the agent call shared HTTP, HTTPS or MCP services on the organization's private network, pinned to the targets it is granted.",
+      "example1": "Check the intranet status page and tell me what it says",
+      "example2": "Ask the internal inventory service what is in stock",
+      "needs": "Tailscale turned on for the organization and at least one shared network target granted to the agent.",
+      "never": "Never reaches a device, port or path an administrator did not pin on a granted target, and never calls one without a person's approval."
+    },
     "text_to_speech": {
       "name": "Text to speech",
       "does": "Reads a text aloud as an audio clip.",
@@ -17111,6 +17124,12 @@
     "chipGroupsMore": "{names} +{count}"
   },
   "capabilityConfig": {
+    "network_targets": {
+      "target_ids": {
+        "title": "Network targets it may call",
+        "description": "Shared HTTP, HTTPS or MCP services on the organization's private network. The agent can call only these, and only while the person it runs for may use them."
+      }
+    },
     "visuals": {
       "preview_screenshot": {
         "title": "Show the model a visual's picture",
