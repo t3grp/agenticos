@@ -194,6 +194,7 @@ class Settings(BaseSettings):
                 "Claude subscription runtime must be an HTTP(S) origin without credentials or a path"
             )
         return value.rstrip("/")
+
     # Set by the desktop app on the stack it runs: that stack updates from its menu.
     UPDATE_MANAGED_BY: Literal["desktop"] | None = None
 

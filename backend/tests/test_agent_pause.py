@@ -28,9 +28,7 @@ REGISTRY_PATH = "app.services.agent_registry"
 
 
 def _ctx() -> AuthContext:
-    return AuthContext(
-        user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role=OrgRoleName.OWNER
-    )
+    return AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role=OrgRoleName.OWNER)
 
 
 def _agent(ctx: AuthContext, **overrides):
@@ -189,9 +187,7 @@ class TestNewRunsRefuse:
             patch(f"{REGISTRY_PATH}.agent_repo.get", new=AsyncMock(return_value=agent)),
             pytest.raises(AgentPausedError, match="is paused"),
         ):
-            await AgentRegistryService(MagicMock()).get_pinned_spec(
-                ctx, agent.id, uuid.uuid4()
-            )
+            await AgentRegistryService(MagicMock()).get_pinned_spec(ctx, agent.id, uuid.uuid4())
 
 
 class TestTriggerFire:

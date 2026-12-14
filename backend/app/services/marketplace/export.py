@@ -40,9 +40,7 @@ from app.services.access import AGENT, ARTIFACT, SKILL, TABLE, WORKFLOW, resolve
 from app.services.file_storage import get_file_storage
 from app.services.virtual_tables import VirtualTableService
 
-_UUID = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
-)
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 _IDENTITY_KEYS = frozenset(
     {
         "owner_user_id",
@@ -99,25 +97,24 @@ def _scrub(value: Any, replacements: dict[str, str]) -> Any:
     if isinstance(value, str):
         if value in replacements:
             return replacements[value]
-        return _UUID.sub(lambda match: replacements.get(match.group(0).lower(), match.group(0)), value)
+        return _UUID.sub(
+            lambda match: replacements.get(match.group(0).lower(), match.group(0)), value
+        )
     return value
 
 
-def _graph_template(
-    graph: dict[str, Any], replacements: dict[str, str]
-) -> dict[str, Any]:
+def _graph_template(graph: dict[str, Any], replacements: dict[str, str]) -> dict[str, Any]:
     node_keys = {
-        str(node["id"]): f"node-{index + 1}"
-        for index, node in enumerate(graph.get("nodes", []))
+        str(node["id"]): f"node-{index + 1}" for index, node in enumerate(graph.get("nodes", []))
     }
     nodes = []
     for node in graph.get("nodes", []):
         config = _scrub(node.get("config", {}), replacements)
         table = config.pop("table", None) if isinstance(config, dict) else None
         if isinstance(table, dict) and str(table.get("table_id")) in replacements:
-            config["table_key"] = replacements[str(table["table_id"])].removeprefix(
-                "{{table:"
-            ).removesuffix("}}")
+            config["table_key"] = (
+                replacements[str(table["table_id"])].removeprefix("{{table:").removesuffix("}}")
+            )
         nodes.append(
             {
                 "key": node_keys[str(node["id"])],
@@ -227,8 +224,7 @@ async def export_app(
 
     resources: list[Any] = []
     replacements: dict[str, str] = (
-        {str(spec.model_profile_id).lower(): "{{model:model}}"}
-        if spec.model_profile_id else {}
+        {str(spec.model_profile_id).lower(): "{{model:model}}"} if spec.model_profile_id else {}
     )
     table_keys: dict[UUID, str] = {}
     bindings: dict[str, AppBindingContent] = {}
@@ -324,9 +320,7 @@ async def export_app(
     skill_keys: list[str] = []
     for skill_id in spec.skill_ids:
         skill = await db.scalar(
-            select(Skill).where(
-                Skill.id == skill_id, Skill.organization_id == ctx.organization_id
-            )
+            select(Skill).where(Skill.id == skill_id, Skill.organization_id == ctx.organization_id)
         )
         if skill is None:
             continue

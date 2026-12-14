@@ -651,9 +651,7 @@ class TestReactDefault:
             await _tool()(_ctx(_deps()), name="new-page", content=_page("<p>hi</p>"))
         publish.assert_not_awaited()
 
-    async def test_explicit_html_fallback_publishes(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_explicit_html_fallback_publishes(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", True)
         with (
             patch(
@@ -662,15 +660,11 @@ class TestReactDefault:
             ) as current,
             patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
         ):
-            await _tool()(
-                _ctx(_deps()), name="new-page", content=_page("<p>hi</p>"), format="html"
-            )
+            await _tool()(_ctx(_deps()), name="new-page", content=_page("<p>hi</p>"), format="html")
         current.assert_not_awaited()
         publish.assert_awaited_once()
 
-    async def test_updating_existing_html_stays_html(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_updating_existing_html_stays_html(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", True)
         with (
             patch(
@@ -682,9 +676,7 @@ class TestReactDefault:
             await _tool()(_ctx(_deps()), name="weekly-report", content=_page("<p>hi</p>"))
         publish.assert_awaited_once()
 
-    async def test_flag_off_html_path_is_unchanged(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_flag_off_html_path_is_unchanged(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(_toolset.settings, "ARTIFACT_REACT_BUILDER_ENABLED", False)
         with (
             patch(
@@ -1556,9 +1548,7 @@ class TestPublishingReact:
 
     async def test_two_sources_steer(self) -> None:
         with pytest.raises(ModelRetry, match="exactly one"):
-            await _tool()(
-                _ctx(_deps()), name="sales-app", project=self._FILES, content="<p>x</p>"
-            )
+            await _tool()(_ctx(_deps()), name="sales-app", project=self._FILES, content="<p>x</p>")
 
 
 class TestMergedDraws:

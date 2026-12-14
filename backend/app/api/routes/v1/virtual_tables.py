@@ -383,6 +383,7 @@ async def set_row_policy(
     """
     return await service.set_row_policy(ctx, table_id, data)
 
+
 @router.post(
     "/{table_id}/schema/preview",
     response_model=SchemaPreview,

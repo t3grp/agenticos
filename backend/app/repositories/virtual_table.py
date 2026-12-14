@@ -2119,6 +2119,7 @@ async def delete_expired_record_files(
     await db.flush()
     return removed
 
+
 class TableChange(NamedTuple):
     """The latest change to a table after a moment: what changed, and who changed it."""
 

@@ -562,6 +562,7 @@ async def test_record_grant_routes_preserve_a_service_access_refusal(client, ser
     assert response.status_code == 404
     service.set_record_grant.assert_awaited_once()
 
+
 async def test_a_schema_preview_reads_the_same_body_and_its_time_zone(client, service):
     body = {"expected_version": 1, "columns": [], "time_zone": "Europe/Warsaw"}
     async with client() as http:

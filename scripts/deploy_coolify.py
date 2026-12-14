@@ -210,8 +210,7 @@ class Coolify:
                         if str(row.get("status", "")).lower() == "success":
                             return str(row.get("message") or "")
                     if rows and all(
-                        str(e.get("status", "")).lower()
-                        in {"failed", "failure", "error"}
+                        str(e.get("status", "")).lower() in {"failed", "failure", "error"}
                         for e in rows
                     ):
                         detail = redact(str(rows[0].get("message") or ""))[-2000:]
@@ -236,7 +235,9 @@ class Coolify:
                 if any(task["uuid"] == task_uuid for task in tasks):
                     raise fail(f"scheduled task {name} still exists after deletion")
             except SystemExit as error:
-                raise fail(f"scheduled task {name} cleanup failed ({error}); remove it manually") from None
+                raise fail(
+                    f"scheduled task {name} cleanup failed ({error}); remove it manually"
+                ) from None
 
 
 def rewrite_compose(compose: str, tag: str) -> tuple[str, list[str]]:
@@ -281,8 +282,17 @@ def rewrite_compose(compose: str, tag: str) -> tuple[str, list[str]]:
 # #16), so both names are discovered from the fetched compose.
 SERVICE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 NON_API_MARKERS = (
-    "migrate", "worker", "wa-", "whatsapp", "keeper", "subscription",
-    "sandbox", "rehearse", "backup", "browser", "visual",
+    "migrate",
+    "worker",
+    "wa-",
+    "whatsapp",
+    "keeper",
+    "subscription",
+    "sandbox",
+    "rehearse",
+    "backup",
+    "browser",
+    "visual",
 )
 
 
@@ -326,15 +336,13 @@ def parse_compose_services(compose: str) -> dict[str, str]:
         if match:
             services_at, services_indent = i, len(match.group(1))
             break
-    body = lines[services_at + 1:] if services_at is not None else lines
+    body = lines[services_at + 1 :] if services_at is not None else lines
     base_indent = services_indent if services_at is not None else -1
 
     services: dict[str, str] = {}
     service_indent: int | None = None
     current: str | None = None
-    key_re = re.compile(
-        r"^(\s*)[\"']?([A-Za-z0-9][A-Za-z0-9_.-]*)[\"']?\s*:(?:\s+(.*))?$"
-    )
+    key_re = re.compile(r"^(\s*)[\"']?([A-Za-z0-9][A-Za-z0-9_.-]*)[\"']?\s*:(?:\s+(.*))?$")
     for line in body:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
@@ -360,7 +368,8 @@ def parse_compose_services(compose: str) -> dict[str, str]:
 def _service_image(block: str) -> str:
     match = re.search(
         r"(?:^|[\s{,])image\s*:\s*[\"']?([^\"\'\s#,]+)",
-        block, re.MULTILINE,
+        block,
+        re.MULTILINE,
     )
     return match.group(1).rstrip("}") if match else ""
 
@@ -375,14 +384,19 @@ def discover_api_container(compose: str) -> str:
     scored: list[tuple[int, str]] = []
     for name, block in services.items():
         image = _service_image(block)
-        if "agenticos-backend" not in image and not image.endswith("-backend") \
-                and "-backend:" not in image and "-backend}" not in image:
+        if (
+            "agenticos-backend" not in image
+            and not image.endswith("-backend")
+            and "-backend:" not in image
+            and "-backend}" not in image
+        ):
             continue
         if "whatsapp-bridge" in image:
             continue
         lowered = name.lower()
         command = " ".join(
-            line.split(":", 1)[1] for line in block.splitlines()
+            line.split(":", 1)[1]
+            for line in block.splitlines()
             if re.match(r"^\s*(command|entrypoint):", line)
         ).lower()
         # Name markers exclude sidecars. Command markers must be
@@ -417,8 +431,7 @@ def discover_api_container(compose: str) -> str:
     scored.sort(reverse=True)
     if len(scored) > 1 and scored[0][0] == scored[1][0]:
         raise fail(
-            "ambiguous API service in compose "
-            f"({[name for _, name in scored]}); refusing to guess"
+            f"ambiguous API service in compose ({[name for _, name in scored]}); refusing to guess"
         )
     name = scored[0][1]
     if not SERVICE_NAME_RE.match(name):
@@ -443,12 +456,20 @@ def discover_db_host(compose: str) -> str:
 def azure_blob_download(account: str, container: str, blob: str, dest: str) -> None:
     subprocess.run(
         [
-            "az", "storage", "blob", "download",
-            "--account-name", account,
-            "--container-name", container,
-            "--name", blob,
-            "--file", dest,
-            "--auth-mode", "login",
+            "az",
+            "storage",
+            "blob",
+            "download",
+            "--account-name",
+            account,
+            "--container-name",
+            container,
+            "--name",
+            blob,
+            "--file",
+            dest,
+            "--auth-mode",
+            "login",
             "--only-show-errors",
         ],
         check=True,
@@ -458,8 +479,11 @@ def azure_blob_download(account: str, container: str, blob: str, dest: str) -> N
 
 
 def backup_database(
-    coolify: Coolify, env_name: str, stamp: str,
-    api_container: str, db_host: str,
+    coolify: Coolify,
+    env_name: str,
+    stamp: str,
+    api_container: str,
+    db_host: str,
 ) -> tuple[str, str]:
     account = os.environ.get("AZURE_STORAGE_ACCOUNT", "")
     container = os.environ.get("AZURE_STORAGE_CONTAINER", "")
@@ -489,7 +513,7 @@ def backup_database(
         coolify.run_task(
             f"{prefix}-pg{index // 180 + 1}",
             api_container,
-            f"printf %s '{encoded[index:index + 180]}' >> /tmp/pgsetup.b64",
+            f"printf %s '{encoded[index : index + 180]}' >> /tmp/pgsetup.b64",
             timeout=300,
         )
     coolify.run_task(
@@ -517,7 +541,9 @@ def backup_database(
         )
     expected_sha = match.group(0)
     log("uploading backup to Azure Blob")
-    coolify.run_task(f"{prefix}-url0", api_container, "umask 077; rm -f /tmp/u; touch /tmp/u", timeout=300)
+    coolify.run_task(
+        f"{prefix}-url0", api_container, "umask 077; rm -f /tmp/u; touch /tmp/u", timeout=300
+    )
     for index in range(0, len(sas_url), 180):
         part = sas_url[index : index + 180].replace("'", "'\\''")
         coolify.run_task(
@@ -530,17 +556,19 @@ def backup_database(
         coolify.run_task(
             f"{prefix}-upload",
             api_container,
-            "python3 -c \"import os,urllib.request as q;"
+            'python3 -c "import os,urllib.request as q;'
             "f=open('/tmp/d','rb');"
             "r=q.Request(open('/tmp/u').read(),data=f,method='PUT',"
             "headers={'x-ms-blob-type':'BlockBlob',"
             "'Content-Length':str(os.path.getsize('/tmp/d'))});"
-            "q.urlopen(r,timeout=900)\"",
+            'q.urlopen(r,timeout=900)"',
             timeout=1800,
         )
     finally:
         try:
-            coolify.run_task(f"{prefix}-cleanup", api_container, "rm -rf /tmp/d /tmp/u /tmp/pg", timeout=300)
+            coolify.run_task(
+                f"{prefix}-cleanup", api_container, "rm -rf /tmp/d /tmp/u /tmp/pg", timeout=300
+            )
         except SystemExit:
             log("WARNING: backup temp cleanup failed; remove /tmp/d, /tmp/u and /tmp/pg manually")
     log("downloading backup back to verify SHA-256")
@@ -604,7 +632,7 @@ def expected_alembic_head(versions: Path | None = None) -> str:
                 continue
             try:
                 literal = ast.literal_eval(value)
-            except (ValueError, SyntaxError):
+            except ValueError, SyntaxError:
                 raise fail(
                     f"non-literal {name} in {path.name}; cannot compute Alembic head"
                 ) from None
@@ -647,7 +675,7 @@ def verify(coolify: Coolify, env_name: str, tag: str, stamp: str) -> list[str]:
         output = coolify.run_task(
             f"deploy-{env_name}-{stamp}-alembic",
             api_container,
-            "timeout 120 python -c \"from sqlalchemy import create_engine,text;"
+            'timeout 120 python -c "from sqlalchemy import create_engine,text;'
             "from app.core.config import settings;"
             "e=create_engine(settings.DATABASE_URL_SYNC);"
             "print(e.connect().execute(text("
@@ -657,9 +685,7 @@ def verify(coolify: Coolify, env_name: str, tag: str, stamp: str) -> list[str]:
         revisions = re.findall(r"\b[0-9a-f]{4,}_[a-z0-9_]+\b|\b[0-9a-f]{12}\b", output)
         log(f"alembic current={revisions or 'unparsed'} expected head={expected}")
         if not revisions or revisions[-1] != expected:
-            problems.append(
-                f"Alembic current {revisions or 'unreadable'} != head {expected}"
-            )
+            problems.append(f"Alembic current {revisions or 'unreadable'} != head {expected}")
     except SystemExit as error:
         problems.append(str(error))
     check_logs(coolify, service)
@@ -738,21 +764,23 @@ def main() -> int:
     # health before backing up (never switch on an unverified backup).
     if not poll_url(
         f"https://{os.environ['DEPLOY_API_HOST']}/api/v1/health",
-        "healthy", 60, "health endpoint before backup",
+        "healthy",
+        60,
+        "health endpoint before backup",
     ):
         log("service unhealthy before backup; restarting current compose")
         coolify.call("POST", f"/services/{coolify.uuid}/restart")
         if not poll_url(
             f"https://{os.environ['DEPLOY_API_HOST']}/api/v1/health",
-            "healthy", 600, "health endpoint after restart",
+            "healthy",
+            600,
+            "health endpoint after restart",
         ):
             raise fail("service still unhealthy after restart; refusing to deploy")
     api_container = discover_api_container(original_compose)
     db_host = discover_db_host(original_compose)
     log(f"API container: {api_container} (db host fallback: {db_host})")
-    backup_blob, backup_sha = backup_database(
-        coolify, args.env, stamp, api_container, db_host
-    )
+    backup_blob, backup_sha = backup_database(coolify, args.env, stamp, api_container, db_host)
     log("switching images and restarting")
     switch(coolify, new_compose)
     problems = verify(coolify, args.env, args.tag, stamp)

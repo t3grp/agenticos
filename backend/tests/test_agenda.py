@@ -19,9 +19,9 @@ _CTX = AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role=OrgR
 
 @pytest.fixture(autouse=True)
 def _bound(monkeypatch):
-    monkeypatch.setattr(
-        "app.services.virtual_tables.calendar.bind_table_access", AsyncMock()
-    )
+    monkeypatch.setattr("app.services.virtual_tables.calendar.bind_table_access", AsyncMock())
+
+
 _START = datetime(2026, 12, 9, tzinfo=UTC)
 
 

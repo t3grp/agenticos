@@ -108,17 +108,13 @@ async def catalog_entries(
     for row in await all_listings(db):
         manifest = listing_manifest(row)
         current = latest.get(row.package_id)
-        if current is None or version_key(row.version) >= version_key(
-            current[0].package.version
-        ):
+        if current is None or version_key(row.version) >= version_key(current[0].package.version):
             latest[row.package_id] = (manifest, row.state, row.state_reason)
     return [latest[key] for key in sorted(latest)]
 
 
 async def catalog_manifests(db: AsyncSession) -> list[PackageManifest]:
-    return [
-        manifest for manifest, state, _ in await catalog_entries(db) if state == "listed"
-    ]
+    return [manifest for manifest, state, _ in await catalog_entries(db) if state == "listed"]
 
 
 _TRANSITIONS = {
@@ -197,9 +193,7 @@ async def resolve_manifest(
     return None
 
 
-async def listing_state(
-    db: AsyncSession, package_id: str, version: str
-) -> str:
+async def listing_state(db: AsyncSession, package_id: str, version: str) -> str:
     for row in await all_listings(db):
         if row.package_id == package_id and row.version == version:
             return row.state

@@ -2114,8 +2114,7 @@ class AgentRegistryService:
                             installed=slugify(template.name) in taken,
                         )
                         for template in industry.templates
-                        if not hide_architect
-                        or template.key != agent_templates.ARCHITECT_KEY
+                        if not hide_architect or template.key != agent_templates.ARCHITECT_KEY
                     ],
                 )
                 for industry in agent_templates.catalog()
@@ -5139,9 +5138,7 @@ class AgentRegistryService:
         )
         return updated
 
-    async def pause(
-        self, ctx: AuthContext, agent_id: UUID, *, reason: str | None = None
-    ) -> Agent:
+    async def pause(self, ctx: AuthContext, agent_id: UUID, *, reason: str | None = None) -> Agent:
         """Pause an agent: no new runs or triggers, and a running agent stops
         at its next tool call (#219).
 

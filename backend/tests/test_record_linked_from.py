@@ -113,9 +113,7 @@ async def test_records_of_readable_tables_link_here_by_their_live_columns():
 async def test_the_list_stops_at_its_limit_and_says_so(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(linked, "MAX_LINKED_FROM", 2)
     column = uuid.uuid4()
-    one, two = (
-        SimpleNamespace(id=uuid.uuid4(), name=name, row_policy=None) for name in ("A", "B")
-    )
+    one, two = (SimpleNamespace(id=uuid.uuid4(), name=name, row_policy=None) for name in ("A", "B"))
     rows = {one.id: [_row(column, "x"), _row(column, "y"), _row(column, "z")]}
 
     found = await _linked_from(

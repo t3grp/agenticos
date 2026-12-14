@@ -4555,7 +4555,7 @@ class AgentRunnerService:
         """
         try:
             return await materialise_skills(workspace.workspace, skills, bodies)
-        except (ExternalServiceError, asyncio.CancelledError):
+        except ExternalServiceError, asyncio.CancelledError:
             failure = await self.workspaces.close(workspace)
             if failure is not None:
                 logger.error(
@@ -7710,7 +7710,7 @@ class AgentRunnerService:
         """One profile of `_model_catalog`, resolved - or `None`, logged, if it does not."""
         try:
             return await self.models.resolve(ctx, profile_id=profile.id)
-        except (BadRequestError, NotFoundError, AuthorizationError):
+        except BadRequestError, NotFoundError, AuthorizationError:
             logger.warning(
                 "model_profile_not_usable_for_dynamic_specialists",
                 extra={"profile_id": str(profile.id), "label": profile.label},

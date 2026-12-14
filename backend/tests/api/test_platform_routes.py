@@ -1051,9 +1051,7 @@ class TestEachRouteDemandsItsOwnPermission:
             async with as_role(role) as client:
                 response = await _send(client, call)
 
-            assert response.status_code not in (403, 422), (
-                f"{call} refused a caller holding {role}"
-            )
+            assert response.status_code not in (403, 422), f"{call} refused a caller holding {role}"
 
     @pytest.mark.security
     @pytest.mark.parametrize("call", [call for call in CALLS if call.also], ids=str)
@@ -1723,8 +1721,7 @@ class TestSharingRoutesRefuseWithoutAGrant:
         [
             call
             for call in _sharing_calls()
-            if call[0] != "GET"
-            and not call[1].startswith(("/mcp-connections/", "/network-"))
+            if call[0] != "GET" and not call[1].startswith(("/mcp-connections/", "/network-"))
         ],
         ids=lambda value: value if isinstance(value, str) else "",
     )

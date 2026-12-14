@@ -901,9 +901,7 @@ class TestTheArchitectGate:
 
     def _architect(self, org_id, *, stamped: bool = True):
         agent = _resource(org_id, owner_user_id=uuid.uuid4(), visibility=Visibility.ORG)
-        agent.shipped_template = (
-            {"key": "general/platform-assistant"} if stamped else None
-        )
+        agent.shipped_template = {"key": "general/platform-assistant"} if stamped else None
         return agent
 
     @pytest.mark.parametrize(

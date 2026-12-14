@@ -33,9 +33,7 @@ def _manifest(content: str = "rules") -> PackageManifest:
 
 
 def _ctx(*, admin: bool) -> SimpleNamespace:
-    return SimpleNamespace(
-        is_app_admin=admin, organization_id=uuid4(), subject_id=uuid4()
-    )
+    return SimpleNamespace(is_app_admin=admin, organization_id=uuid4(), subject_id=uuid4())
 
 
 def test_version_key_orders_semver() -> None:

@@ -33,7 +33,10 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("password assignment", re.compile(r"(?i)\bpassword\s*[:=]\s*\S+")),
-    ("secret assignment", re.compile(r"(?i)\b(?:api[_-]?key|secret|token)\s*[:=]\s*['\"][^'\"]{8,}['\"]")),
+    (
+        "secret assignment",
+        re.compile(r"(?i)\b(?:api[_-]?key|secret|token)\s*[:=]\s*['\"][^'\"]{8,}['\"]"),
+    ),
 )
 _IDENTITY_KEYS = frozenset(
     {
@@ -84,10 +87,7 @@ def _load_package(path: Path) -> PackageManifest:
 def catalog_packages() -> tuple[PackageManifest, ...]:
     if not CATALOG_DIR.exists():
         return ()
-    packages = [
-        _load_package(path)
-        for path in sorted(CATALOG_DIR.glob("*/package.yaml"))
-    ]
+    packages = [_load_package(path) for path in sorted(CATALOG_DIR.glob("*/package.yaml"))]
     ids = [package.package.id for package in packages]
     if len(ids) != len(set(ids)):
         raise ValueError("Curated marketplace package ids must be distinct")

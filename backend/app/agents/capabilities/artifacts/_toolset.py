@@ -204,13 +204,16 @@ def page_contract(*, react_builder_enabled: bool) -> str:
     # Flag on, the HTML skeleton would be paid on every request for a
     # fallback path: the guide carries it, and the contract keeps only
     # the rules that must hold even when the guide is not loaded.
-    return _REACT_LEAD + f"""
+    return (
+        _REACT_LEAD
+        + f"""
 HTML fallback rules: build from kit classes only (`lib/agenticos-4.css`,
 `main.ao-page`, semantic sections, `table.ao-table` in
 `div.ao-table-wrap`), no `<style>` block or class of your own and no
 look-setting inline style, unless the person supplied a brand. Load the
 `{PAGES_GUIDE}` guide before your first artifact either way.
 """
+    )
 
 
 PAGE_CONTRACT = page_contract(react_builder_enabled=False)
@@ -657,7 +660,7 @@ def build_artifacts_toolset(
                     "New artifacts are React apps by default on this deployment. "
                     f"Rebuild this as a `project` file map from the `{PAGES_GUIDE}` "
                     "guide's React template and publish again under the same name. "
-                    "HTML is the explicit fallback: pass `format=\"html\"` only "
+                    'HTML is the explicit fallback: pass `format="html"` only '
                     "when the person asked for an HTML page."
                 )
                 if not ctx.last_attempt:

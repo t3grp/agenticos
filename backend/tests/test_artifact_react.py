@@ -24,7 +24,7 @@ FILES = {
     "src/App.tsx": "export default function App() { return <main>Hi</main>; }",
     "src/index.css": '@import "tailwindcss";',
 }
-BUILT = "<!doctype html><html><body><div id=\"root\">Hi</div></body></html>"
+BUILT = '<!doctype html><html><body><div id="root">Hi</div></body></html>'
 
 
 def _envelope() -> bytes:
@@ -64,8 +64,13 @@ class TestManifestTitle:
 
     @pytest.mark.parametrize(
         "files",
-        [{}, {"artifact.json": "nope"}, {"artifact.json": '{"title": "  "}'},
-         {"artifact.json": '{"title": 3}'}, {"artifact.json": "[]"}],
+        [
+            {},
+            {"artifact.json": "nope"},
+            {"artifact.json": '{"title": "  "}'},
+            {"artifact.json": '{"title": 3}'},
+            {"artifact.json": "[]"},
+        ],
     )
     def test_no_usable_title_is_none(self, files: dict[str, str]) -> None:
         assert artifact_react.manifest_title(files) is None
@@ -91,9 +96,7 @@ class TestFormatErrors:
 class TestBuildEnvelope:
     async def test_a_built_project_stores_source_and_document(self) -> None:
         result = BuildResult(ok=True, html=BUILT, cache_key="abc", js_bytes=3, css_bytes=2)
-        with patch.object(
-            artifact_react, "build_project", AsyncMock(return_value=result)
-        ) as build:
+        with patch.object(artifact_react, "build_project", AsyncMock(return_value=result)) as build:
             data = await artifact_react.build_envelope(FILES)
         build.assert_awaited_once_with(FILES)
         assert isinstance(data, bytes)

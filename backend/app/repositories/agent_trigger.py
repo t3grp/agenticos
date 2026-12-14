@@ -82,9 +82,7 @@ async def claim_webhook_delivery(
     return receipt_id is not None
 
 
-async def delete_webhook_receipts_before(
-    db: AsyncSession, *, cutoff: datetime, limit: int
-) -> int:
+async def delete_webhook_receipts_before(db: AsyncSession, *, cutoff: datetime, limit: int) -> int:
     """Forget receipts claimed before `cutoff`, at most `limit` per call. Answers how many.
 
     A receipt is the only thing stopping a replay of its signed delivery, so

@@ -52,9 +52,7 @@ from app.services.virtual_tables import VirtualTableService
 from app.services.workflow_registry import WorkflowRegistryService
 
 
-def diff_manifests(
-    installed: PackageManifest, target: PackageManifest
-) -> list[UpdateResourceDiff]:
+def diff_manifests(installed: PackageManifest, target: PackageManifest) -> list[UpdateResourceDiff]:
     diffs: list[UpdateResourceDiff] = []
     old = {resource.key: resource for resource in installed.resources}
     new = {resource.key: resource for resource in target.resources}
@@ -101,8 +99,11 @@ def diff_manifests(
             details = [f"changed: {field}" for field in changed]
         diffs.append(
             UpdateResourceDiff(
-                key=key, kind=new[key].kind, change="changed",
-                destructive=destructive, details=details,
+                key=key,
+                kind=new[key].kind,
+                change="changed",
+                destructive=destructive,
+                details=details,
             )
         )
     return diffs
@@ -134,9 +135,7 @@ def update_fingerprint(installed: PackageManifest, target: PackageManifest) -> s
     ).hexdigest()
 
 
-async def _edited(
-    db: AsyncSession, ctx: AuthContext, resource: Any, resource_id: UUID
-) -> bool:
+async def _edited(db: AsyncSession, ctx: AuthContext, resource: Any, resource_id: UUID) -> bool:
     """Whether the installer's copy differs from the installed definition.
 
     Compared on the fields an update would overwrite. Name suffixes from
@@ -144,7 +143,11 @@ async def _edited(
     """
     if isinstance(resource, SkillContent):
         row = await db.get(Skill, resource_id)
-        return row is None or row.content != resource.content or row.description != resource.description
+        return (
+            row is None
+            or row.content != resource.content
+            or row.description != resource.description
+        )
     if isinstance(resource, AgentContent):
         row = await db.get(Agent, resource_id)
         if row is None:
@@ -155,12 +158,8 @@ async def _edited(
         row = await db.get(Workflow, resource_id)
         if row is None:
             return True
-        current = [
-            node.get("definition_id") for node in (row.draft_graph or {}).get("nodes", [])
-        ]
-        installed_nodes = [
-            node.get("definition_id") for node in resource.graph.get("nodes", [])
-        ]
+        current = [node.get("definition_id") for node in (row.draft_graph or {}).get("nodes", [])]
+        installed_nodes = [node.get("definition_id") for node in resource.graph.get("nodes", [])]
         return current != installed_nodes
     if isinstance(resource, TableContent):
         try:
@@ -191,7 +190,9 @@ class MarketplaceUpdates:
         if ctx.subject_id is None:
             raise AuthorizationError(message="Sign in to update packages")
         row = await receipts.get(
-            self.db, organization_id=ctx.organization_id, user_id=ctx.subject_id,
+            self.db,
+            organization_id=ctx.organization_id,
+            user_id=ctx.subject_id,
             key=receipt_key(package_id),
         )
         if row is None:
@@ -215,7 +216,9 @@ class MarketplaceUpdates:
         for diff in diffs:
             if diff.change in ("changed", "removed") and diff.key in row.resources:
                 diff.edited = await _edited(
-                    self.db, ctx, installed.resource(diff.key),
+                    self.db,
+                    ctx,
+                    installed.resource(diff.key),
                     UUID(row.resources[diff.key]["id"]),
                 )
         return UpdatePlan(
@@ -244,7 +247,8 @@ class MarketplaceUpdates:
         plan = await self.plan(ctx, package_id)
         chosen = set(request.apply)
         destructive = [
-            diff.key for diff in plan.resources
+            diff.key
+            for diff in plan.resources
             if diff.destructive and (diff.key in chosen or not diff.edited)
         ]
         if destructive and not request.confirm_destructive:
@@ -262,7 +266,8 @@ class MarketplaceUpdates:
                 by_label = {column.label: column.id for column in table.columns}
                 columns[resource.key] = {
                     column.key: by_label[column.label]
-                    for column in resource.columns if column.label in by_label
+                    for column in resource.columns
+                    if column.label in by_label
                 }
         applied: list[str] = []
         kept: list[str] = []
@@ -285,15 +290,16 @@ class MarketplaceUpdates:
                 ids[diff.key] = new_id
                 stored[diff.key] = {"kind": resource.kind, "id": str(new_id)}
             else:
-                await self._overwrite(ctx, installed, target, resource, ids, columns, request, notes)
+                await self._overwrite(
+                    ctx, installed, target, resource, ids, columns, request, notes
+                )
             applied.append(diff.key)
         stored["__meta__"] = {
-            "kind": "meta", "id": stored.get("__meta__", {}).get("id", str(ids.get(target.app_key or "", ""))),
+            "kind": "meta",
+            "id": stored.get("__meta__", {}).get("id", str(ids.get(target.app_key or "", ""))),
             "version": target.package.version,
         }
-        await receipts.update(
-            self.db, row, manifest_hash=manifest_sha256(target), resources=stored
-        )
+        await receipts.update(self.db, row, manifest_hash=manifest_sha256(target), resources=stored)
         await record_audit(
             self.db,
             actor_user_id=ctx.subject_id,
@@ -318,8 +324,13 @@ class MarketplaceUpdates:
         )
 
     async def _create(
-        self, ctx: AuthContext, target: PackageManifest, resource: Any,
-        ids: dict[str, UUID], columns: dict[str, dict[str, UUID]], request: UpdateRequest,
+        self,
+        ctx: AuthContext,
+        target: PackageManifest,
+        resource: Any,
+        ids: dict[str, UUID],
+        columns: dict[str, dict[str, UUID]],
+        request: UpdateRequest,
     ) -> UUID:
         service = self.service
         notes: list[str] = []
@@ -332,8 +343,11 @@ class MarketplaceUpdates:
             return table.id
         if isinstance(resource, SkillContent):
             skill = await SkillService(self.db).create(
-                ctx, name=resource.name, description=resource.description,
-                content=resource.content, category=resource.category,
+                ctx,
+                name=resource.name,
+                description=resource.description,
+                content=resource.content,
+                category=resource.category,
             )
             return skill.id
         if isinstance(resource, WorkflowContent):
@@ -347,18 +361,26 @@ class MarketplaceUpdates:
         raise BadRequestError(message=f"Cannot add {resource.kind} in an update")
 
     async def _overwrite(
-        self, ctx: AuthContext, installed: PackageManifest, target: PackageManifest, resource: Any,
-        ids: dict[str, UUID], columns: dict[str, dict[str, UUID]],
-        request: UpdateRequest, notes: list[str],
+        self,
+        ctx: AuthContext,
+        installed: PackageManifest,
+        target: PackageManifest,
+        resource: Any,
+        ids: dict[str, UUID],
+        columns: dict[str, dict[str, UUID]],
+        request: UpdateRequest,
+        notes: list[str],
     ) -> None:
         resource_id = ids[resource.key]
         if isinstance(resource, TableContent):
             await self._update_table(ctx, installed, resource, resource_id, ids)
         elif isinstance(resource, SkillContent):
             await SkillService(self.db).update(
-                ctx, resource_id,
+                ctx,
+                resource_id,
                 SkillUpdate(
-                    description=resource.description, content=resource.content,  # type: ignore[arg-type]
+                    description=resource.description,
+                    content=resource.content,  # type: ignore[arg-type]
                     category=resource.category,
                 ),
             )
@@ -383,7 +405,9 @@ class MarketplaceUpdates:
                         TableGrant(
                             table_id=ids[key],
                             operations=(
-                                TableOperation.READ, TableOperation.CREATE, TableOperation.UPDATE
+                                TableOperation.READ,
+                                TableOperation.CREATE,
+                                TableOperation.UPDATE,
                             ),
                         )
                         for key in resource.table_keys
@@ -398,7 +422,8 @@ class MarketplaceUpdates:
                 raise BadRequestError(message="Installed workflow not found")
             graph = self.service._graph(resource, ids, columns, request.model_profile_ids, notes)
             await WorkflowRegistryService(self.db).update_draft(
-                ctx, resource_id,
+                ctx,
+                resource_id,
                 WorkflowDraftUpdate(graph=graph, expected_revision=workflow.draft_revision),
             )
             notes.append(f"{resource.key} updated as draft; triggers unchanged")
@@ -418,8 +443,12 @@ class MarketplaceUpdates:
             )
 
     async def _update_table(
-        self, ctx: AuthContext, installed: PackageManifest, resource: TableContent,
-        table_id: UUID, ids: dict[str, UUID],
+        self,
+        ctx: AuthContext,
+        installed: PackageManifest,
+        resource: TableContent,
+        table_id: UUID,
+        ids: dict[str, UUID],
     ) -> None:
         from app.services.marketplace.install import package_column_input
 
@@ -448,14 +477,19 @@ class MarketplaceUpdates:
             if column.label not in installed_labels and not column.archived:
                 inputs.append(
                     ColumnInput(
-                        id=column.id, label=column.label, type=column.type,
-                        nullable=column.nullable, default=column.default,
+                        id=column.id,
+                        label=column.label,
+                        type=column.type,
+                        nullable=column.nullable,
+                        default=column.default,
                         options=[OptionInput(label=option.label) for option in column.options],
-                        link_table_id=column.link_table_id, formula=column.formula,
+                        link_table_id=column.link_table_id,
+                        formula=column.formula,
                     )
                 )
         await service.update_schema(
-            ctx, table_id,
+            ctx,
+            table_id,
             SchemaUpdate(expected_version=table.schema_version, columns=inputs),
         )
 
@@ -484,7 +518,9 @@ async def uninstall(
     if ctx.subject_id is None:
         raise AuthorizationError(message="Sign in to uninstall packages")
     row = await receipts.get(
-        db, organization_id=ctx.organization_id, user_id=ctx.subject_id,
+        db,
+        organization_id=ctx.organization_id,
+        user_id=ctx.subject_id,
         key=receipt_key(package_id),
     )
     if row is None:
@@ -498,9 +534,7 @@ async def uninstall(
     notes: list[str] = []
     rows_kept = 0
     order = {"app": 0, "agent": 1, "workflow": 2, "skill": 3, "table": 4}
-    resources = sorted(
-        installed.resources, key=lambda resource: order.get(resource.kind, 5)
-    )
+    resources = sorted(installed.resources, key=lambda resource: order.get(resource.kind, 5))
     for resource in resources:
         entry = row.resources.get(resource.key)
         if entry is None:
@@ -540,8 +574,7 @@ async def uninstall(
         removed.append(resource.key)
     if kept:
         remaining = {
-            key: value for key, value in row.resources.items()
-            if key == "__meta__" or key in kept
+            key: value for key, value in row.resources.items() if key == "__meta__" or key in kept
         }
         await receipts.update(db, row, manifest_hash=row.manifest_hash, resources=remaining)
     else:
@@ -556,6 +589,10 @@ async def uninstall(
         details={"version": version, "removed": removed, "kept": kept},
     )
     return UninstallReceipt(
-        package_id=package_id, version=version, removed=removed, kept=kept,
-        rows_kept=rows_kept, notes=notes,
+        package_id=package_id,
+        version=version,
+        removed=removed,
+        kept=kept,
+        rows_kept=rows_kept,
+        notes=notes,
     )

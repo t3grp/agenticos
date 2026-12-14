@@ -262,16 +262,13 @@ class MarketplaceService:
                     state_reason=state_reason,
                     installed_version=installed_version,
                     update_available=bool(
-                        installed_version
-                        and installed_version != manifest.package.version
+                        installed_version and installed_version != manifest.package.version
                     ),
                 )
             )
         return entries
 
-    async def package_or_404(
-        self, package_id: str, version: str | None = None
-    ) -> PackageManifest:
+    async def package_or_404(self, package_id: str, version: str | None = None) -> PackageManifest:
         manifest = await resolve_manifest(self.db, package_id, version)
         if manifest is None:
             raise BadRequestError(message="Package not found", details={"package_id": package_id})
@@ -486,8 +483,7 @@ class MarketplaceService:
     ) -> Any:
         if isinstance(value, dict):
             return {
-                key: self._resolve(item, ids, columns, models, notes)
-                for key, item in value.items()
+                key: self._resolve(item, ids, columns, models, notes) for key, item in value.items()
             }
         if isinstance(value, list):
             return [self._resolve(item, ids, columns, models, notes) for item in value]
@@ -641,9 +637,7 @@ class MarketplaceService:
             capabilities.append(
                 CapabilityBindingSpec(
                     id="workflows",
-                    config={
-                        "workflow_ids": [str(ids[key]) for key in resource.workflow_keys]
-                    },
+                    config={"workflow_ids": [str(ids[key]) for key in resource.workflow_keys]},
                 )
             )
         spec = AgentSpec(
@@ -711,9 +705,7 @@ class MarketplaceService:
                     WorkflowPublish(expected_revision=workflow.draft_revision),
                 )
                 workflows[action.workflow_key] = published
-                actions.append(
-                    ActionRequest(workflow=str(workflow.id), label=action.label)
-                )
+                actions.append(ActionRequest(workflow=str(workflow.id), label=action.label))
             elif action.agent_key:
                 agent = agents[action.agent_key]
                 await AgentRegistryService(self.db).publish(ctx, agent.id)
@@ -740,8 +732,7 @@ class MarketplaceService:
                 limit=binding.limit,
             )
         table_grants = {
-            ids[binding.table_key]: frozenset({"read"})
-            for binding in resource.bindings.values()
+            ids[binding.table_key]: frozenset({"read"}) for binding in resource.bindings.values()
         }
         published = await publish_with(
             self.db,

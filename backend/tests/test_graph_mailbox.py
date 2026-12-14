@@ -361,9 +361,7 @@ async def test_catalog_availability_follows_the_organization():
         assert len(nodes) == 3
         assert all(item.available is expected for item in nodes)
     catalog = await WorkflowRegistryService(_OrgDb(True)).node_catalog()
-    assert all(
-        not item.available for item in catalog.items if item.id.startswith("graph_mailbox.")
-    )
+    assert all(not item.available for item in catalog.items if item.id.startswith("graph_mailbox."))
 
 
 async def test_publish_and_handlers_refuse_while_the_organization_is_off(monkeypatch):

@@ -67,7 +67,10 @@ async def test_relative_import_cannot_escape_src() -> None:
 
 
 async def test_css_network_imports_and_urls_are_rejected() -> None:
-    for css in ('@import "https://example.com/x.css";', "body { background: url(https://example.com/x.png); }"):
+    for css in (
+        '@import "https://example.com/x.css";',
+        "body { background: url(https://example.com/x.png); }",
+    ):
         files = dict(GOOD)
         files["src/index.css"] = css
         result = await build_project(files, enabled=True)
@@ -108,7 +111,9 @@ def test_cache_key_covers_source_and_is_stable() -> None:
     sys.platform != "linux" or platform.machine().lower() not in {"x86_64", "aarch64"},
     reason="the builder network filter supports Linux x86_64 and aarch64",
 )
-async def test_builder_children_and_descendants_cannot_create_network_sockets(tmp_path: Path) -> None:
+async def test_builder_children_and_descendants_cannot_create_network_sockets(
+    tmp_path: Path,
+) -> None:
     socket_check = (
         "import errno, socket, sys\n"
         "try:\n"
@@ -128,7 +133,10 @@ async def test_builder_children_and_descendants_cannot_create_network_sockets(tm
     )
 
     code, stderr = await artifact_builder._run(
-        [sys.executable, "-c", script], tmp_path, timeout=10, max_output=1024 * 1024,
+        [sys.executable, "-c", script],
+        tmp_path,
+        timeout=10,
+        max_output=1024 * 1024,
     )
 
     assert code == 0, stderr
@@ -151,13 +159,23 @@ def test_builder_launcher_does_not_exec_when_restriction_setup_fails(
     def unexpected_exec(*args: object, **kwargs: object) -> None:
         raise AssertionError("the tool must not exec without the filter")
 
-    monkeypatch.setattr(artifact_builder_launcher, "_apply_builder_limits_and_filter", fail_restriction_setup)
+    monkeypatch.setattr(
+        artifact_builder_launcher, "_apply_builder_limits_and_filter", fail_restriction_setup
+    )
     monkeypatch.setattr(artifact_builder_launcher.os, "execvpe", unexpected_exec)
 
-    code = artifact_builder_launcher.main([
-        "11", "1024", str(artifact_builder._LAUNCHER_SETUP_EXIT_CODE),
-        artifact_builder._LAUNCHER_RESTRICTIONS_ERROR, "--", sys.executable, "-c", "pass",
-    ])
+    code = artifact_builder_launcher.main(
+        [
+            "11",
+            "1024",
+            str(artifact_builder._LAUNCHER_SETUP_EXIT_CODE),
+            artifact_builder._LAUNCHER_RESTRICTIONS_ERROR,
+            "--",
+            sys.executable,
+            "-c",
+            "pass",
+        ]
+    )
 
     assert code == artifact_builder._LAUNCHER_SETUP_EXIT_CODE
     assert capfd.readouterr().err.strip() == artifact_builder._LAUNCHER_RESTRICTIONS_ERROR
@@ -189,7 +207,10 @@ async def test_builder_reports_restriction_setup_failure_as_misconfiguration(
     monkeypatch.setattr(artifact_builder.asyncio, "create_subprocess_exec", start_failed_launcher)
 
     code, stderr = await artifact_builder._run(
-        ["bun", "build"], tmp_path, timeout=10, max_output=1024 * 1024,
+        ["bun", "build"],
+        tmp_path,
+        timeout=10,
+        max_output=1024 * 1024,
     )
 
     assert code == artifact_builder._LAUNCHER_RESTRICTIONS_EXIT_CODE
@@ -208,7 +229,10 @@ async def test_builder_launcher_spawn_failure_is_not_reported_as_filter_failure(
     monkeypatch.setattr(artifact_builder.asyncio, "create_subprocess_exec", fail_to_spawn)
 
     code, stderr = await artifact_builder._run(
-        ["bun", "build"], tmp_path, timeout=10, max_output=1024 * 1024,
+        ["bun", "build"],
+        tmp_path,
+        timeout=10,
+        max_output=1024 * 1024,
     )
 
     assert code == artifact_builder._LAUNCHER_SPAWN_EXIT_CODE

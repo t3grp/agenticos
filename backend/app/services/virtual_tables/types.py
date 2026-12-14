@@ -286,6 +286,7 @@ def _file(value: object, column: ColumnDef, writing: bool) -> CellValue:
         raise CellProblem("The same file is listed twice")
     return files
 
+
 def _autonumber(value: object, column: ColumnDef, writing: bool) -> CellValue:
     """A filter may compare a record's number; nothing may write one, the table gives it."""
     if writing:

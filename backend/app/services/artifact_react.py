@@ -60,9 +60,7 @@ def parse_project(text: str) -> dict[str, str]:
         )
     for path, source in files.items():
         if not isinstance(path, str) or not isinstance(source, str):
-            raise TypeError(
-                f"Project file {path!r} must map a path to its source text."
-            )
+            raise TypeError(f"Project file {path!r} must map a path to its source text.")
     return dict(files)
 
 

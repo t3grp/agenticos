@@ -50,7 +50,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_constraint(
-        op.f("virtual_table_records_body_markdown_length_check"), "virtual_table_records", type_="check"
+        op.f("virtual_table_records_body_markdown_length_check"),
+        "virtual_table_records",
+        type_="check",
     )
     op.drop_constraint(
         op.f("virtual_table_records_body_revision_check"), "virtual_table_records", type_="check"

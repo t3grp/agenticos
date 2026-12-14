@@ -1142,7 +1142,7 @@ class TableOperations(Operations):
                 )
             try:
                 await AgentRegistryService(self.db).get_runnable_spec(ctx, fill.agent_id)
-            except (NotFoundError, AuthorizationError, BadRequestError):
+            except NotFoundError, AuthorizationError, BadRequestError:
                 raise InvalidSchemaError(
                     f"columns.{index}.fill.agent_id",
                     "Choose a published agent you may run",

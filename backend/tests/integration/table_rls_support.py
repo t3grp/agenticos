@@ -193,9 +193,7 @@ async def _tenant(db: AsyncSession, name: str) -> Tenant:
         )
     )
     db.add(
-        VirtualTableCounter(
-            table_id=source.id, column_id=UUID(cid(source, "Name")), last_value=1
-        )
+        VirtualTableCounter(table_id=source.id, column_id=UUID(cid(source, "Name")), last_value=1)
     )
     db.add(
         VirtualTableRecordFile(

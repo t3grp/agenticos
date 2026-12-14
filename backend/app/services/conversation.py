@@ -1016,7 +1016,7 @@ class ConversationService:
                 continue
             try:
                 returned = json.loads(call.result)
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 continue
             if isinstance(returned, dict) and returned.get("message") in (
                 f"Capability {capability_id!r} loaded. Its instructions, if any, follow.",

@@ -84,7 +84,14 @@ TOP_KEYS = {
     "accounts",
 }
 ACCOUNT_KEYS = {"pool_member", "snapshot"}
-SNAPSHOT_KEYS = {"status", "source", "reason_code", "fields_observed", "windows", "model_catalog_status"}
+SNAPSHOT_KEYS = {
+    "status",
+    "source",
+    "reason_code",
+    "fields_observed",
+    "windows",
+    "model_catalog_status",
+}
 WINDOW_KEYS = {"name", "unit", "used_present", "resets_at_present", "window_duration_present"}
 VERSION = re.compile(r"^v?\d+\.\d+\.\d+(?:-[a-z0-9.]+)?$")
 SECRET_LIKE = re.compile(
@@ -106,7 +113,9 @@ def _secret_like(value: object, path: str, errors: list[str]) -> None:
             _secret_like(item, f"{path}[{index}]", errors)
 
 
-def _keys(value: object, allowed: set[str], path: str, errors: list[str]) -> dict[str, object] | None:
+def _keys(
+    value: object, allowed: set[str], path: str, errors: list[str]
+) -> dict[str, object] | None:
     if not isinstance(value, dict):
         errors.append(f"{path}: must be an object")
         return None
@@ -170,7 +179,9 @@ def _snapshot(value: object, path: str, errors: list[str]) -> None:
         errors.append(f"{path}.windows: each window may appear once")
     if status == "available":
         if snapshot.get("source") != "native_runtime" or not windows:
-            errors.append(f"{path}: available requires a native_runtime source and a reported window")
+            errors.append(
+                f"{path}: available requires a native_runtime source and a reported window"
+            )
         required = {"status", "observed_at", "valid_until", "source", "windows"}
         if not required <= set(fields):
             errors.append(f"{path}.fields_observed: available requires {sorted(required)}")

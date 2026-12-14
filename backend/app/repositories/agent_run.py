@@ -435,6 +435,8 @@ async def active_personal_chat_run(
             AgentRun.initiated_by_publisher_fallback.is_(False),
         )
     )
+
+
 async def failures(
     db: AsyncSession, run_ids: Collection[UUID], *, organization_id: UUID
 ) -> dict[UUID, str]:

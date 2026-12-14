@@ -577,6 +577,7 @@ class RowPolicyUpdate(_Request):
             )
         return self
 
+
 TableTemplateId = Literal["note", "calendar", "roadmap", "crm", "meeting_notes", "sprint"]
 
 
@@ -1003,6 +1004,7 @@ class RecordLinkChange(_Request):
             raise ValueError("A linked record cannot be added and removed in the same change")
         return self
 
+
 MAX_IMPORT_COLUMNS = 500
 """The most columns a file imported in the background may have."""
 
@@ -1097,6 +1099,7 @@ class RecordUpdate(_Request):
         if self.values.keys() & {str(column_id) for column_id in self.link_changes}:
             raise ValueError("A column cannot appear in both values and link_changes")
         return self
+
     drafted_by_run_id: UUID | None = Field(
         default=None,
         description=(

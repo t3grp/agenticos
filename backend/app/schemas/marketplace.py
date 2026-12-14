@@ -195,16 +195,11 @@ class PackageManifest(BaseSchema):
                 references = [
                     resource.agent_key,
                     *(binding.table_key for binding in resource.bindings.values()),
-                    *(
-                        action.workflow_key or action.agent_key or ""
-                        for action in resource.actions
-                    ),
+                    *(action.workflow_key or action.agent_key or "" for action in resource.actions),
                 ]
             elif isinstance(resource, TableContent):
                 references = [
-                    column.link_table_key
-                    for column in resource.columns
-                    if column.link_table_key
+                    column.link_table_key for column in resource.columns if column.link_table_key
                 ]
             unknown = [reference for reference in references if reference not in known]
             if unknown:

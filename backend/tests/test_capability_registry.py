@@ -1506,12 +1506,8 @@ class TestConsoleCapabilityGuide:
         guide = self._guide("en")
 
         assert {
-            d.id: d.name
-            for d in all_capabilities()
-            if d.id not in DISCOVERED_CAPABILITY_IDS
-        } == {
-            cap_id: entry["name"] for cap_id, entry in guide.items()
-        }
+            d.id: d.name for d in all_capabilities() if d.id not in DISCOVERED_CAPABILITY_IDS
+        } == {cap_id: entry["name"] for cap_id, entry in guide.items()}
 
     def test_the_glossary_names_each_capability_as_the_console_does(self):
         """`docs/reference/glossary*.md` is the one list of names (#2075); a
