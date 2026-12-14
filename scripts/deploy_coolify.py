@@ -263,12 +263,13 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
     # Upload the setup script in chunks (255-char task limit), same
     # pattern as the SAS URL below, then run it.
     encoded = base64.b64encode(PG_DUMP_SETUP.encode()).decode()
-    coolify.run_task(f"{prefix}-pg0", "agenticos-api", "rm -f /tmp/pgsetup.b64")
+    coolify.run_task(f"{prefix}-pg0", "agenticos-api", "rm -f /tmp/pgsetup.b64", timeout=300)
     for index in range(0, len(encoded), 180):
         coolify.run_task(
             f"{prefix}-pg{index // 180 + 1}",
             "agenticos-api",
             f"printf %s '{encoded[index:index + 180]}' >> /tmp/pgsetup.b64",
+            timeout=300,
         )
     coolify.run_task(
         f"{prefix}-preflight",
@@ -295,13 +296,14 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
         )
     expected_sha = match.group(0)
     log("uploading backup to Azure Blob")
-    coolify.run_task(f"{prefix}-url0", "agenticos-api", "umask 077; rm -f /tmp/u; touch /tmp/u")
+    coolify.run_task(f"{prefix}-url0", "agenticos-api", "umask 077; rm -f /tmp/u; touch /tmp/u", timeout=300)
     for index in range(0, len(sas_url), 180):
         part = sas_url[index : index + 180].replace("'", "'\\''")
         coolify.run_task(
             f"{prefix}-url{index // 180 + 1}",
             "agenticos-api",
             f"printf %s '{part}' >> /tmp/u",
+            timeout=300,
         )
     try:
         coolify.run_task(
@@ -317,7 +319,7 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
         )
     finally:
         try:
-            coolify.run_task(f"{prefix}-cleanup", "agenticos-api", "rm -rf /tmp/d /tmp/u /tmp/pg")
+            coolify.run_task(f"{prefix}-cleanup", "agenticos-api", "rm -rf /tmp/d /tmp/u /tmp/pg", timeout=300)
         except SystemExit:
             log("WARNING: backup temp cleanup failed; remove /tmp/d, /tmp/u and /tmp/pg manually")
     log("downloading backup back to verify SHA-256")
@@ -481,6 +483,20 @@ def main() -> int:
     log(f"current compose saved for rollback (sha256={compose_sha})")
     new_compose, old_images = rewrite_compose(original_compose, args.tag)
     log(f"previous images: {old_images}")
+    # Backup tasks exec into the API container; if a prior rollback left
+    # the service down, restart the current compose first and require
+    # health before backing up (never switch on an unverified backup).
+    if not poll_url(
+        f"https://{os.environ['DEPLOY_API_HOST']}/api/v1/health",
+        "healthy", 60, "health endpoint before backup",
+    ):
+        log("service unhealthy before backup; restarting current compose")
+        coolify.call("POST", f"/services/{coolify.uuid}/restart")
+        if not poll_url(
+            f"https://{os.environ['DEPLOY_API_HOST']}/api/v1/health",
+            "healthy", 600, "health endpoint after restart",
+        ):
+            raise fail("service still unhealthy after restart; refusing to deploy")
     backup_database(coolify, args.env, stamp)
     log("switching images and restarting")
     switch(coolify, new_compose)
