@@ -42,6 +42,33 @@ IMAGE_RE = re.compile(
 )
 
 
+# Rootless pg_dump bootstrap for API images built before the Dockerfile
+# shipped postgresql-client: the container runs as non-root, so apt
+# cannot install into system paths. Redirect apt state/cache/sources
+# and a copy of the dpkg status under /tmp (the status copy also moves
+# the dpkg frontend lock and limits downloads to missing deps), fetch
+# postgresql-client-17 download-only, extract the .debs, and expose a
+# /tmp/pg/pg_dump wrapper with LD_LIBRARY_PATH. Newer images already
+# have pg_dump and skip all of this.
+PG_DUMP_SETUP = """set -e
+command -v pg_dump >/dev/null && exit 0
+B=/tmp/pg
+rm -rf $B
+mkdir -p $B/state/lists/partial $B/cache/archives/partial $B/root
+cp /var/lib/dpkg/status $B/state/status
+. /etc/os-release
+printf 'deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://deb.debian.org/debian %s main\\n' "$VERSION_CODENAME" > $B/sources.list
+A="apt-get -o Dir::State=$B/state -o Dir::State::status=$B/state/status -o Dir::Cache=$B/cache -o Dir::Etc::sourcelist=$B/sources.list -o Dir::Etc::sourceparts=- -o APT::Sandbox::User=root -o Acquire::Languages=none -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache="
+$A update -qq
+$A install -y -qq --download-only --no-install-recommends postgresql-client-17
+for d in $B/cache/archives/*.deb; do dpkg-deb -x "$d" $B/root; done
+T=$(uname -m)-linux-gnu
+printf '#!/bin/sh\\nexec env LD_LIBRARY_PATH=%s/root/usr/lib/%s:%s/root/lib/%s %s/root/usr/lib/postgresql/17/bin/pg_dump "$@"\\n' $B $T $B $T $B > $B/pg_dump
+chmod +x $B/pg_dump
+$B/pg_dump --version
+"""
+
+
 def log(message: str) -> None:
     print(f"[deploy] {message}", flush=True)
 
@@ -219,20 +246,29 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
     # production keeps the database on an internal network with no
     # internet route, so apt and the Blob upload cannot run there.
     # The API container is on both networks and ships Python.
-    log("ensuring pg_dump exists in API container (installing if missing)")
+    log("ensuring pg_dump exists in API container (rootless fetch if missing)")
+    # Upload the setup script in chunks (255-char task limit), same
+    # pattern as the SAS URL below, then run it.
+    encoded = base64.b64encode(PG_DUMP_SETUP.encode()).decode()
+    coolify.run_task(f"{prefix}-pg0", "agenticos-api", "rm -f /tmp/pgsetup.b64")
+    for index in range(0, len(encoded), 180):
+        coolify.run_task(
+            f"{prefix}-pg{index // 180 + 1}",
+            "agenticos-api",
+            f"printf %s '{encoded[index:index + 180]}' >> /tmp/pgsetup.b64",
+        )
     coolify.run_task(
         f"{prefix}-preflight",
         "agenticos-api",
-        "command -v pg_dump >/dev/null || (apt-get update -qq && "
-        "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "
-        "--no-install-recommends postgresql-client)",
+        "base64 -d /tmp/pgsetup.b64 > /tmp/pgsetup.sh && "
+        "sh /tmp/pgsetup.sh && rm -f /tmp/pgsetup.b64 /tmp/pgsetup.sh",
         timeout=600,
     )
     log("dumping database")
     output = coolify.run_task(
         f"{prefix}-dump",
         "agenticos-api",
-        'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -Fc '
+        'PGPASSWORD="$POSTGRES_PASSWORD" "$(command -v pg_dump || echo /tmp/pg/pg_dump)" -Fc '
         '-h "${POSTGRES_HOST:-agenticos-db}" -p "${POSTGRES_PORT:-5432}" '
         '-U "$POSTGRES_USER" -d "$POSTGRES_DB" '
         "-f /tmp/d && sha256sum /tmp/d",
@@ -268,9 +304,9 @@ def backup_database(coolify: Coolify, env_name: str, stamp: str) -> tuple[str, s
         )
     finally:
         try:
-            coolify.run_task(f"{prefix}-cleanup", "agenticos-api", "rm -f /tmp/d /tmp/u")
+            coolify.run_task(f"{prefix}-cleanup", "agenticos-api", "rm -rf /tmp/d /tmp/u /tmp/pg")
         except SystemExit:
-            log("WARNING: backup temp cleanup failed; remove /tmp/d and /tmp/u manually")
+            log("WARNING: backup temp cleanup failed; remove /tmp/d, /tmp/u and /tmp/pg manually")
     log("downloading backup back to verify SHA-256")
     dest = f"/tmp/{env_name}-predeploy-download.dump"
     try:
