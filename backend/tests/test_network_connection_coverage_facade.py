@@ -2,13 +2,20 @@
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
 
 import pytest
 
 from app.core.config import settings
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
-from app.services.network_connections import NetworkConnectionService, facade, lifecycle, runtime
+from app.services.network_connections import (
+    NetworkConnectionService,
+    authority,
+    facade,
+    lifecycle,
+    runtime,
+)
 from app.worker.tasks import network_tasks
 from tests.network_connection_fixtures import node_job
 from tests.test_network_connection_service import env as env
@@ -17,14 +24,36 @@ pytestmark = pytest.mark.anyio
 
 
 @pytest.mark.parametrize(
-    "enabled,binary,expected", [(False, True, False), (True, False, False), (True, True, True)]
+    "enabled,binary,org_on,expected",
+    [
+        (False, True, True, False),
+        (True, False, True, False),
+        (True, True, False, False),
+        (True, True, True, True),
+    ],
 )
-def test_availability_requires_both_the_feature_and_an_executable(
-    monkeypatch: pytest.MonkeyPatch, enabled: bool, binary: bool, expected: bool
+async def test_availability_requires_the_ceiling_an_executable_and_the_org(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, binary: bool, org_on: bool, expected: bool
 ) -> None:
     monkeypatch.setattr(settings, "TAILSCALE_ENABLED", enabled)
     monkeypatch.setattr(facade.TailscaleBroker, "available", lambda _self: binary)
-    assert NetworkConnectionService.available() is expected
+    monkeypatch.setattr(
+        authority.organization_repo,
+        "get_by_id",
+        AsyncMock(return_value=SimpleNamespace(tailscale_enabled=org_on)),
+    )
+    service = NetworkConnectionService(MagicMock())
+    assert await service.available(uuid4()) is expected
+
+
+async def test_availability_fails_closed_for_a_missing_organization(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "TAILSCALE_ENABLED", True)
+    monkeypatch.setattr(facade.TailscaleBroker, "available", lambda _self: True)
+    monkeypatch.setattr(authority.organization_repo, "get_by_id", AsyncMock(return_value=None))
+    service = NetworkConnectionService(MagicMock())
+    assert await service.available(uuid4()) is False
 
 
 async def test_pausing_a_revoked_connection_is_refused(env: SimpleNamespace) -> None:

@@ -499,6 +499,19 @@ async def set_graph_mailbox_enabled(
     return org
 
 
+async def set_tailscale_enabled(
+    db: AsyncSession, org: Organization, *, enabled: bool
+) -> Organization:
+    """Allow or forbid Tailscale network connections here (#485).
+
+    Its own function for the reason :func:`set_public_live_data` is.
+    """
+    org.tailscale_enabled = enabled
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
 async def set_text_to_speech(
     db: AsyncSession, org: Organization, *, defaults: dict[str, str | bool | None] | None
 ) -> Organization:

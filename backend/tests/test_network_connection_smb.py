@@ -13,7 +13,7 @@ from pydantic import SecretStr
 from app.core.config import settings
 from app.core.vault import seal, unseal
 from app.repositories import network_connection_repo
-from app.services.network_connections import smb
+from app.services.network_connections import authority, smb
 from app.services.network_connections.broker import BrokerFailure
 from app.services.network_connections.protocol import SmbDoneFrame, StateFrame
 from app.services.network_connections.secrets import connection_scope
@@ -101,6 +101,8 @@ def env(monkeypatch):
 
     monkeypatch.setattr(smb, "get_worker_db_context", transaction)
     monkeypatch.setattr(settings, "TAILSCALE_ENABLED", True)
+    org = SimpleNamespace(tailscale_enabled=True)
+    monkeypatch.setattr(authority.organization_repo, "get_by_id", AsyncMock(return_value=org))
     repo = SimpleNamespace(
         get_by_id=AsyncMock(return_value=row),
         claim_lease=AsyncMock(return_value=row),
@@ -130,7 +132,7 @@ def env(monkeypatch):
         )
         return share, node
 
-    return SimpleNamespace(row=row, repo=repo, stop=stop, start=start)
+    return SimpleNamespace(row=row, repo=repo, stop=stop, start=start, org=org)
 
 
 async def test_a_session_lists_reads_and_releases_its_lease(env):
@@ -197,6 +199,27 @@ async def test_a_disabled_deployment_is_refused(env, monkeypatch):
 
     with pytest.raises(smb.ShareUnavailableError, match="not enabled"):
         await share.open()
+
+
+async def test_an_org_that_is_off_is_refused_before_any_process(env):
+    env.org.tailscale_enabled = False
+    share, node = env.start(scripted())
+
+    with pytest.raises(smb.ShareUnavailableError, match="not enabled for this organization"):
+        await share.open()
+
+    assert node.sent == []
+    env.repo.claim_lease.assert_not_awaited()
+
+
+async def test_turning_the_org_off_is_rejected_on_renewal_even_with_an_open_lease(env):
+    share, _ = env.start(scripted())
+    await share.open()
+    env.org.tailscale_enabled = False
+
+    with pytest.raises(smb.ShareUnavailableError, match="not enabled for this organization"):
+        await share._renew()
+    await share.close()
 
 
 async def test_a_source_authorizer_runs_before_claim_and_each_renewal(env):

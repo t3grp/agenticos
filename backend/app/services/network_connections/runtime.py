@@ -13,7 +13,10 @@ from app.core.vault import seal, unseal
 from app.db.models.network_connection import NetworkConnection
 from app.db.session import get_worker_db_context
 from app.repositories import network_connection_repo
-from app.services.network_connections.authority import authorize_node
+from app.services.network_connections.authority import (
+    authorize_node,
+    tailscale_enabled_for_org,
+)
 from app.services.network_connections.broker import BrokerFailure, TailscaleBroker
 from app.services.network_connections.lifecycle import failure_code, settle_ended
 from app.services.network_connections.protocol import (
@@ -202,6 +205,11 @@ async def _claim_state(job: RunNetworkConnection, lease: NodeSession) -> NodeSta
         )
         if row is None or row.policy_generation != job.policy_generation:
             return None
+        # The organization parameter gates new enrollment and use; a logout
+        # job is cleanup and settles even after the parameter goes off. The
+        # deployment ceiling above still applies to every mode, as before.
+        if job.mode != "logout" and not await tailscale_enabled_for_org(db, job.organization_id):
+            raise BrokerFailure("runtime_unavailable")
         await authorize_node(db, job, row)
         claimed = await network_connection_repo.claim_lease(
             db,

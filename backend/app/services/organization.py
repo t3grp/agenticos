@@ -161,6 +161,7 @@ def _org_read(
         public_live_data=org.public_live_data,
         malware_scan=malware_scan,
         graph_mailbox_enabled=org.graph_mailbox_enabled,
+        tailscale_enabled=org.tailscale_enabled,
         text_to_speech=org.text_to_speech,
         speech_to_text_provider=org.speech_to_text_provider,
         speech_to_text_model=org.speech_to_text_model,
@@ -594,6 +595,11 @@ class OrganizationService:
         Graph mailbox here - is the same shape for the same reason: it widens
         what can read the organization's mail, so it is `org:settings`, signed
         in as themselves, audited `organization.graph_mailbox_changed`.
+        `tailscale_enabled` - whether members here may enroll and use
+        Tailscale network connections, inside the deployment's
+        `TAILSCALE_ENABLED` ceiling - is the same shape again: it widens what
+        this organization can reach on a tailnet, so it is `org:settings`,
+        signed in as themselves, audited `organization.tailscale_changed`.
 
         `malware_scan` - whether workflow steps may send this organization's
         files to its own clamd endpoint, and under what limits - is the same
@@ -629,6 +635,7 @@ class OrganizationService:
         wants_public_data = "public_live_data" in data.model_fields_set
         wants_malware_scan = "malware_scan" in data.model_fields_set
         wants_graph_mailbox = "graph_mailbox_enabled" in data.model_fields_set
+        wants_tailscale = "tailscale_enabled" in data.model_fields_set
         wants_metadata = bool(
             data.model_fields_set
             - {
@@ -640,6 +647,7 @@ class OrganizationService:
                 "public_live_data",
                 "malware_scan",
                 "graph_mailbox_enabled",
+                "tailscale_enabled",
             }
             - _PROACTIVE_FIELDS
         )
@@ -687,6 +695,22 @@ class OrganizationService:
             raise AuthorizationError(
                 message=(
                     "Changing whether workflows may poll a mailbox is not allowed while "
+                    "impersonating another account."
+                )
+            )
+        if wants_tailscale and not holds(Perm.ORG_SETTINGS):
+            raise AuthorizationError(
+                message="Changing whether members may use Tailscale requires 'org:settings'"
+            )
+        if (
+            wants_tailscale
+            and data.tailscale_enabled is not None
+            and data.tailscale_enabled != org.tailscale_enabled
+            and current_impersonator() is not None
+        ):
+            raise AuthorizationError(
+                message=(
+                    "Changing whether members may use Tailscale is not allowed while "
                     "impersonating another account."
                 )
             )
@@ -1006,6 +1030,24 @@ class OrganizationService:
                 target_type="organization",
                 target_id=str(org.id),
                 details={"from": before, "to": org.graph_mailbox_enabled},
+            )
+        if (
+            wants_tailscale
+            and data.tailscale_enabled is not None
+            and data.tailscale_enabled != org.tailscale_enabled
+        ):
+            before = org.tailscale_enabled
+            org = await organization_repo.set_tailscale_enabled(
+                self.db, org, enabled=data.tailscale_enabled
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.tailscale_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.tailscale_enabled},
             )
         if data.public_agenticos_attribution is not None:
             org = await organization_repo.set_public_agenticos_attribution(

@@ -264,10 +264,10 @@ describe("Devices & networks boundary", () => {
     );
   });
 
-  it("disables Connect when the deployment is unavailable and hides management for a viewer", async () => {
+  it("disables Connect when Tailscale is unavailable here and hides management for a viewer", async () => {
     available = false;
     const { unmount } = mount();
-    expect(await screen.findByText(/Tailscale runtime is not configured/)).toBeVisible();
+    expect(await screen.findByText(/Tailscale is not enabled for this organization/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Connect device" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Add Tailscale" })).toBeNull();
     expect(apiClient.post).not.toHaveBeenCalled();

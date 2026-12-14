@@ -21,6 +21,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Organization Tailscale switch.** Tailscale network connections are now
+  opt-in per organization as well as per deployment: an Owner or Admin turns
+  them on in organization settings (audited), inside the deployment's
+  `TAILSCALE_ENABLED` ceiling, and the effective gate is both. Off by
+  default for every organization, so existing deployments must opt each
+  organization in before members can add, connect or refresh a connection;
+  existing connections stay readable and can still be paused or revoked,
+  and logout cleanup still settles.
 - **Malware scan workflow node.** `file.malware_scan` scans a run file with
   the organization's own self-hosted ClamAV daemon and routes only an
   explicit clean verdict onward; infected or unscannable files go to a
