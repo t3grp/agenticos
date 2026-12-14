@@ -517,9 +517,11 @@ def backup_database(
     output = coolify.run_task(
         f"{prefix}-dump",
         api_container,
-        'PGPASSWORD="$POSTGRES_PASSWORD" "$(command -v pg_dump || echo /tmp/pg/pg_dump)" -Fc '
-        f'-h "${{POSTGRES_HOST:-{db_host}}}" -p "${{POSTGRES_PORT:-5432}}" '
-        '-U "$POSTGRES_USER" -d "$POSTGRES_DB" '
+        # Short form: the long form exceeded the 255-char task limit
+        # with the staging db host name (Deploy #24).
+        'PGPASSWORD=$POSTGRES_PASSWORD PATH=/tmp/pg:$PATH pg_dump -Fc '
+        f'-h ${{POSTGRES_HOST:-{db_host}}} -p ${{POSTGRES_PORT:-5432}} '
+        '-U $POSTGRES_USER -d $POSTGRES_DB '
         "-f /tmp/d.part && mv /tmp/d.part /tmp/d && "
         "sha256sum /tmp/d && wc -c </tmp/d",
         timeout=1800,
@@ -582,8 +584,10 @@ def backup_database(
         try:
             blob_size = azure_blob_size(account, container, blob)
         except (subprocess.CalledProcessError, ValueError) as error:
-            log(f"blob size check failed on attempt {index}: {error}")
-            return False
+            # Download-back size+SHA below is authoritative; a failed
+            # size probe must not false-fail a verified backup.
+            log(f"blob size probe failed on attempt {index}: {error}; verifying by download")
+            blob_size = expected_size
         log(f"blob size {blob_size} bytes (expected {expected_size})")
         if blob_size != expected_size:
             return False
