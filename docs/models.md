@@ -401,6 +401,7 @@ Standard providers use Pydantic AI's model and provider inference. The platform 
 | Google Gemini | `google` | API key | ✓ |
 | TypeSafe (Jev) | `typesafe` | API key | ✓ |
 | OpenRouter | `openrouter` | API key |  ✓ |
+| Bifrost | `bifrost` | API key | |
 | Otari | `otari` | API key | ✓ |
 | Alibaba Cloud | `alibaba` | API key | ✓ |
 | Cerebras | `cerebras` | API key | |

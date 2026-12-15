@@ -62,6 +62,7 @@ def _org_row(*, name: str) -> Organization:
         ai_assistance_enabled=True,
         public_live_data=False,
         graph_mailbox_enabled=False,
+        bifrost_model_enabled=True,
         tailscale_enabled=False,
         public_agenticos_attribution=True,
         proactive_enabled=False,
