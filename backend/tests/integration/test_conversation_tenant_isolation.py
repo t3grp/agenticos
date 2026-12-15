@@ -420,3 +420,29 @@ async def test_only_successful_loads_from_the_selected_thread_are_restored(
     assert len(loads) == 1
     assert loads[0].loaded == ["interview"]
     assert await conversation_repo.capability_loads_in_messages(db, set()) == []
+
+
+async def test_removed_owner_cannot_publish_or_read_old_public_share(db: AsyncSession) -> None:
+    from app.repositories import member as member_repo
+
+    organization = await _org(db, name="Offboarding")
+    owner = await _member(db)
+    await _membership(db, organization, owner)
+    conversation = await _conversation(db, organization, owner)
+    service = ConversationShareService(db)
+    share = await conversation_share_repo.create(
+        db, conversation_id=conversation.id, shared_by=owner.id, share_token="old-link"
+    )
+    assert (await service.get_by_token("old-link")).conversation.id == conversation.id
+    membership = await member_repo.get(db, organization_id=organization.id, user_id=owner.id)
+    assert membership is not None
+    await db.delete(membership)
+    await db.flush()
+
+    with pytest.raises(NotFoundError):
+        await service.share_conversation(conversation.id, owner.id, generate_link=True)
+    with pytest.raises(NotFoundError):
+        await service.list_shares(conversation.id, owner.id)
+    with pytest.raises(NotFoundError):
+        await service.get_by_token("old-link")
+    assert await conversation_share_repo.get_by_id(db, share.id) is not None

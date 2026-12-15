@@ -31,6 +31,7 @@ MODULE = "app.services.conversation_share"
 @pytest.fixture
 def service(monkeypatch: pytest.MonkeyPatch) -> ConversationShareService:
     monkeypatch.setattr(f"{MODULE}.rate_limit.enforce_conversation_share", AsyncMock())
+    monkeypatch.setattr(f"{MODULE}.member_repo.get_active", AsyncMock(return_value=MagicMock()))
     monkeypatch.setattr(
         "app.repositories.room_thread_context_access.external_context_edges",
         AsyncMock(return_value=[]),
@@ -76,6 +77,7 @@ async def test_an_email_resolves_to_the_user_it_names(service: ConversationShare
         user_repo.get_by_email = AsyncMock(return_value=_user(target))
         user_repo.get_by_id = AsyncMock(return_value=_user(owner))
         member_repo.get = AsyncMock(return_value=MagicMock())
+        member_repo.get_active = AsyncMock(return_value=MagicMock())
         share_repo.get_share = AsyncMock(return_value=None)
         share_repo.create = AsyncMock(return_value=MagicMock())
 
@@ -119,6 +121,7 @@ async def test_sharing_with_your_own_email_is_refused(service: ConversationShare
         conv_repo.get_conversation_by_id = AsyncMock(return_value=_conversation(owner))
         user_repo.get_by_email = AsyncMock(return_value=_user(owner))
         member_repo.get = AsyncMock(return_value=MagicMock())
+        member_repo.get_active = AsyncMock(return_value=MagicMock())
 
         with pytest.raises(AlreadyExistsError):
             await service.share_conversation(
@@ -154,6 +157,7 @@ async def test_an_email_outside_the_organization_is_refused_as_not_found(
         conv_repo.get_conversation_by_id = AsyncMock(return_value=_conversation(owner))
         user_repo.get_by_email = AsyncMock(return_value=_user(outsider))
         member_repo.get = AsyncMock(return_value=None)
+        member_repo.get_active = AsyncMock(return_value=MagicMock())
         share_repo.create = AsyncMock()
 
         with pytest.raises(NotFoundError, match="No user with that email"):
@@ -178,6 +182,7 @@ async def test_an_id_outside_the_organization_is_refused_as_not_found(
         conv_repo.get_conversation_by_id = AsyncMock(return_value=_conversation(owner))
         user_repo.get_by_id = AsyncMock(return_value=_user(outsider))
         member_repo.get = AsyncMock(return_value=None)
+        member_repo.get_active = AsyncMock(return_value=MagicMock())
         share_repo.create = AsyncMock()
 
         with pytest.raises(NotFoundError, match="User not found"):
@@ -442,6 +447,7 @@ async def test_the_person_a_conversation_is_shared_with_is_told(
         conv_repo.has_imported_thread_context = AsyncMock(return_value=False)
         user_repo.get_by_id = AsyncMock(side_effect=[_user(target), sharer])
         member_repo.get = AsyncMock(return_value=MagicMock())
+        member_repo.get_active = AsyncMock(return_value=MagicMock())
         share_repo.get_share = AsyncMock(return_value=None)
         share_repo.create = AsyncMock(return_value=MagicMock())
         told = AsyncMock()
@@ -760,6 +766,7 @@ async def test_a_limited_share_persists_nothing_and_sends_no_notification(
         conv_repo.get_conversation_by_id = AsyncMock(return_value=_conversation(owner))
         user_repo.get_by_id = AsyncMock(return_value=_user(target))
         member_repo.get = AsyncMock(return_value=MagicMock())
+        member_repo.get_active = AsyncMock(return_value=MagicMock())
         share_repo.get_share = AsyncMock(return_value=None)
         share_repo.create = AsyncMock()
         notification = AsyncMock()
@@ -826,3 +833,48 @@ async def test_public_chat_without_its_organization_is_not_served(
         pytest.raises(NotFoundError),
     ):
         await service.get_by_token("token")
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+@pytest.mark.parametrize("operation", ["create", "list", "change", "revoke", "public"])
+async def test_a_removed_member_cannot_manage_or_publish_shares(
+    service: ConversationShareService, operation: str
+) -> None:
+    owner, conversation_id, share_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    chat = _conversation(owner)
+    share = _share(conversation_id)
+    share.id = share_id
+    share.shared_by = owner
+    share.shared_with = uuid.uuid4()
+    with (
+        patch(f"{MODULE}.conversation_repo") as conversations,
+        patch(f"{MODULE}.conversation_share_repo") as shares,
+        patch(f"{MODULE}.member_repo.get_active", new=AsyncMock(return_value=None)) as active,
+        pytest.raises(NotFoundError),
+    ):
+        conversations.get_conversation_by_id = AsyncMock(return_value=chat)
+        shares.get_by_id = AsyncMock(return_value=share)
+        shares.get_by_token = AsyncMock(return_value=share)
+        shares.create = AsyncMock()
+        shares.get_shares_for_conversation = AsyncMock()
+        shares.set_permission = AsyncMock()
+        shares.delete = AsyncMock()
+        match operation:
+            case "create":
+                await service.share_conversation(conversation_id, owner, generate_link=True)
+            case "list":
+                await service.list_shares(conversation_id, owner)
+            case "change":
+                await service.change_permission(
+                    conversation_id, share_id, owner, permission="edit", organization_id=ORG
+                )
+            case "revoke":
+                await service.revoke_share(share_id, owner)
+            case "public":
+                await service.get_by_token("old-link")
+    active.assert_awaited_once_with(service.db, organization_id=ORG, user_id=owner)
+    shares.create.assert_not_awaited()
+    shares.get_shares_for_conversation.assert_not_awaited()
+    shares.set_permission.assert_not_awaited()
+    shares.delete.assert_not_awaited()
