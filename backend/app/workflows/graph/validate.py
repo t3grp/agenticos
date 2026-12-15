@@ -65,7 +65,7 @@ import types
 from collections import deque
 from collections.abc import Callable, Iterator
 from itertools import islice
-from typing import Any, Union, get_args, get_origin
+from typing import Annotated, Any, Union, get_args, get_origin
 from uuid import UUID
 
 from pydantic import BaseModel, JsonValue, TypeAdapter
@@ -1052,7 +1052,16 @@ def _model_shape(model: type[BaseModel]) -> frozenset[tuple[str, str]]:
     )
 
 
+def _unwrap_annotated(annotation: Any) -> Any:
+    """The type inside `Annotated[...]`: metadata (a `Field(strict=False)` on a
+    nested file reference, say) constrains values, not what a binding carries."""
+    while get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    return annotation
+
+
 def _type_name(annotation: Any) -> str:
+    annotation = _unwrap_annotated(annotation)
     return getattr(annotation, "__name__", str(annotation))
 
 
@@ -1073,6 +1082,7 @@ def _field_type(definition: NodeDefinition, field_name: str) -> Any:
 def _takes_keys(annotation: Any) -> bool:
     """Whether a field is an open object a binding may fill one key at a time:
     `dict[str, Any]`, optionally `| None`."""
+    annotation = _unwrap_annotated(annotation)
     if get_origin(annotation) in (Union, types.UnionType):
         members = [arg for arg in get_args(annotation) if arg is not type(None)]
         return len(members) == 1 and _takes_keys(members[0])
@@ -1111,6 +1121,7 @@ def _is_dynamic(annotation: Any) -> bool:
     dispatched - `_resolve_io` refuses a value that does not fit, which fails
     the run rather than handing a handler the wrong type.
     """
+    annotation = _unwrap_annotated(annotation)
     if annotation is Any or annotation is JsonValue:
         return True
     origin = get_origin(annotation)
@@ -1125,12 +1136,19 @@ def _is_dynamic(annotation: Any) -> bool:
 
 def _members(annotation: Any) -> list[Any]:
     """A union's members without `None`, or the annotation alone."""
+    annotation = _unwrap_annotated(annotation)
     if get_origin(annotation) in (Union, types.UnionType):
         return [arg for arg in get_args(annotation) if arg is not type(None)]
     return [annotation]
 
 
 def _types_compatible(source: Any, target: Any) -> bool:
+    source, target = _unwrap_annotated(source), _unwrap_annotated(target)
+    # A UUID crosses a binding as its JSON string spelling: a text input
+    # naming a record binds to a `UUID` field (dispatch parses and refuses a
+    # malformed one), and a `UUID` output fills a text field as that string.
+    if {source, target} == {str, UUID}:
+        return True
     # An opaque JSON value is checked against its concrete target at dispatch.
     if (
         source is target

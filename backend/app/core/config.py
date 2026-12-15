@@ -695,6 +695,33 @@ class Settings(BaseSettings):
 
     # Supplied by the operator's secret store. End users authorize their own apps;
     # the project key and auth-config selection never come from their browser.
+    # Deployment-managed Bifrost model (#509): one gateway key and model for
+    # every organization, provisioned as a managed profile per org. The key
+    # lives only in the deployment secret store; org users never see, edit or
+    # repoint it. Unset key or model disables provisioning entirely.
+    BIFROST_API_KEY: SecretStr | None = None
+    BIFROST_MODEL: str | None = None
+    BIFROST_BASE_URL: str = "https://bifrost.t3.group/v1"
+    """Fixed by the deployment, never by an organization: the managed profile
+    carries no base_url, so no org edit can send the deployment key elsewhere."""
+
+    @field_validator("BIFROST_BASE_URL")
+    @classmethod
+    def validate_bifrost_base_url(cls, value: str) -> str:
+        url = urlsplit(value)
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or any(ord(char) <= 32 or char == "\\" for char in value)
+        ):
+            raise ValueError("BIFROST_BASE_URL must be an https URL without credentials")
+        _ = url.port
+        return value.rstrip("/")
+
     COMPOSIO_API_KEY: SecretStr | None = None
     # Read-only metadata key for the official toolkit and tool directory. Keep
     # its permissions separate from the runtime key used to create sessions.

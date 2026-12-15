@@ -161,6 +161,7 @@ def _org_read(
         public_live_data=org.public_live_data,
         malware_scan=malware_scan,
         graph_mailbox_enabled=org.graph_mailbox_enabled,
+        bifrost_model_enabled=org.bifrost_model_enabled,
         tailscale_enabled=org.tailscale_enabled,
         text_to_speech=org.text_to_speech,
         speech_to_text_provider=org.speech_to_text_provider,
@@ -295,6 +296,9 @@ class OrganizationService:
         )
         await self._seed_bundled_skills(org.id, owner_id)
         await self._seed_system_agents(org.id, owner_id)
+        from app.services.bifrost_model import ensure_bifrost_profiles
+
+        await ensure_bifrost_profiles(self.db, org.id)
         return org
 
     async def _seed_system_agents(self, organization_id: UUID, owner_id: UUID) -> None:
@@ -561,6 +565,9 @@ class OrganizationService:
         )
         await self._seed_bundled_skills(org.id, user_id)
         await self._seed_system_agents(org.id, user_id)
+        from app.services.bifrost_model import ensure_bifrost_profiles
+
+        await ensure_bifrost_profiles(self.db, org.id)
         return org
 
     async def update(
@@ -636,6 +643,7 @@ class OrganizationService:
         wants_malware_scan = "malware_scan" in data.model_fields_set
         wants_graph_mailbox = "graph_mailbox_enabled" in data.model_fields_set
         wants_tailscale = "tailscale_enabled" in data.model_fields_set
+        wants_bifrost = "bifrost_model_enabled" in data.model_fields_set
         wants_metadata = bool(
             data.model_fields_set
             - {
@@ -648,6 +656,7 @@ class OrganizationService:
                 "malware_scan",
                 "graph_mailbox_enabled",
                 "tailscale_enabled",
+                "bifrost_model_enabled",
             }
             - _PROACTIVE_FIELDS
         )
@@ -697,6 +706,10 @@ class OrganizationService:
                     "Changing whether workflows may poll a mailbox is not allowed while "
                     "impersonating another account."
                 )
+            )
+        if wants_bifrost and not holds(Perm.ORG_SETTINGS):
+            raise AuthorizationError(
+                message="Changing whether the Bifrost model is available requires 'org:settings'"
             )
         if wants_tailscale and not holds(Perm.ORG_SETTINGS):
             raise AuthorizationError(
@@ -1048,6 +1061,24 @@ class OrganizationService:
                 target_type="organization",
                 target_id=str(org.id),
                 details={"from": before, "to": org.tailscale_enabled},
+            )
+        if (
+            wants_bifrost
+            and data.bifrost_model_enabled is not None
+            and data.bifrost_model_enabled != org.bifrost_model_enabled
+        ):
+            before = org.bifrost_model_enabled
+            org = await organization_repo.set_bifrost_model_enabled(
+                self.db, org, enabled=data.bifrost_model_enabled
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.bifrost_model_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.bifrost_model_enabled},
             )
         if data.public_agenticos_attribution is not None:
             org = await organization_repo.set_public_agenticos_attribution(

@@ -262,6 +262,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
 
     async with get_db_context() as currency_db:
         await CurrencyService(currency_db).inherited_quotes()
+    # Deployment-managed Bifrost model (#509): provision into every org.
+    # No-op unless BIFROST_API_KEY and BIFROST_MODEL are configured.
+    from app.services.bifrost_model import ensure_bifrost_profiles
+
+    async with get_db_context() as bifrost_db:
+        await ensure_bifrost_profiles(bifrost_db)
     # Capability modules register themselves on import; nothing the Builder can
     # offer exists until this has run.
     load_builtins()

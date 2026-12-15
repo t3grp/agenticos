@@ -81,6 +81,9 @@ services:
       - ENVIRONMENT=production
       # Set with the token by `scripts/deploy.sh` when backend/.env has one.
       - SUBSCRIPTION_GATEWAY_URL=${SUBSCRIPTION_GATEWAY_URL:-}
+      - BIFROST_API_KEY=${BIFROST_API_KEY:-}
+      - BIFROST_MODEL=${BIFROST_MODEL:-}
+      - BIFROST_BASE_URL=${BIFROST_BASE_URL:-https://bifrost.t3.group/v1}
       - POSTGRES_HOST=db
       - REDIS_HOST=redis
       # Empty unless the sandbox profile is up. Note what is absent from
@@ -279,6 +282,9 @@ services:
       - ENVIRONMENT=production
       # Set with the token by `scripts/deploy.sh` when backend/.env has one.
       - SUBSCRIPTION_GATEWAY_URL=${SUBSCRIPTION_GATEWAY_URL:-}
+      - BIFROST_API_KEY=${BIFROST_API_KEY:-}
+      - BIFROST_MODEL=${BIFROST_MODEL:-}
+      - BIFROST_BASE_URL=${BIFROST_BASE_URL:-https://bifrost.t3.group/v1}
       - POSTGRES_HOST=db
       - REDIS_HOST=redis
       # One ingest child by default here: with its limit below, that is the

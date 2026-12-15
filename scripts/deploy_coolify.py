@@ -196,11 +196,28 @@ class Coolify:
         try:
             deadline = time.monotonic() + timeout + 180
             seen: list[str] = []
+            disabled = False
             while time.monotonic() < deadline:
                 executions = self.call(
                     "GET", f"/services/{self.uuid}/scheduled-tasks/{task_uuid}/executions"
                 )
                 if isinstance(executions, list) and executions:
+                    if not disabled:
+                        # First execution exists: disable the cron so a
+                        # task running over a minute is not refired
+                        # concurrently (duplicate dump/upload executions
+                        # mutating /tmp/d caused the Deploy #23 backup
+                        # SHA mismatch). Best-effort: deletion in the
+                        # finally block remains the hard cleanup.
+                        disabled = True
+                        try:
+                            self.call(
+                                "PATCH",
+                                f"/services/{self.uuid}/scheduled-tasks/{task_uuid}",
+                                {"enabled": False},
+                            )
+                        except SystemExit:
+                            log(f"WARNING: could not disable scheduled task {name} after first execution")
                     # The cron refires every minute, so several executions
                     # can exist and list order is not guaranteed; a single
                     # running row must not mask a finished one.
@@ -453,6 +470,45 @@ def discover_db_host(compose: str) -> str:
     return "agenticos-db"
 
 
+def verify_append_size(output: str, expected: int, label: str) -> None:
+    """Chunk-append tasks report cumulative file size via wc -c."""
+    sizes = re.findall(r"\b\d+\b", output)
+    actual = int(sizes[-1]) if sizes else -1
+    if actual != expected:
+        raise fail(
+            f"{label} chunk append size mismatch: expected {expected} "
+            f"bytes, container reports {actual}; refusing to continue"
+        )
+
+
+def run_backup_attempts(attempt, max_attempts: int = 3) -> bool:
+    """Retry an upload+verify attempt; True only when verified."""
+    for index in range(1, max_attempts + 1):
+        if attempt(index):
+            return True
+        log(f"backup attempt {index}/{max_attempts} not verified")
+    return False
+
+
+def azure_blob_size(account: str, container: str, blob: str) -> int:
+    result = subprocess.run(
+        [
+            "az", "storage", "blob", "show",
+            "--account-name", account,
+            "--container-name", container,
+            "--name", blob,
+            "--auth-mode", "login",
+            "--query", "properties.contentLength",
+            "-o", "tsv",
+            "--only-show-errors",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return int(result.stdout.strip())
+
+
 def azure_blob_download(account: str, container: str, blob: str, dest: str) -> None:
     subprocess.run(
         [
@@ -510,27 +566,36 @@ def backup_database(
     encoded = base64.b64encode(PG_DUMP_SETUP.encode()).decode()
     coolify.run_task(f"{prefix}-pg0", api_container, "rm -f /tmp/pgsetup.b64", timeout=300)
     for index in range(0, len(encoded), 180):
-        coolify.run_task(
+        chunk = encoded[index:index + 180]
+        output = coolify.run_task(
             f"{prefix}-pg{index // 180 + 1}",
             api_container,
-            f"printf %s '{encoded[index : index + 180]}' >> /tmp/pgsetup.b64",
+            f"printf %s '{chunk}' >> /tmp/pgsetup.b64; wc -c </tmp/pgsetup.b64",
             timeout=300,
         )
-    coolify.run_task(
+        verify_append_size(output, index + len(chunk), "pg_dump setup")
+    output = coolify.run_task(
         f"{prefix}-preflight",
         api_container,
         "base64 -d /tmp/pgsetup.b64 > /tmp/pgsetup.sh && "
+        "sha256sum /tmp/pgsetup.sh && "
         "sh /tmp/pgsetup.sh && rm -f /tmp/pgsetup.b64 /tmp/pgsetup.sh",
         timeout=600,
     )
+    setup_sha = hashlib.sha256(PG_DUMP_SETUP.encode()).hexdigest()
+    if setup_sha not in output:
+        raise fail("pg_dump setup script SHA-256 mismatch after chunk upload; refusing")
     log("dumping database")
     output = coolify.run_task(
         f"{prefix}-dump",
         api_container,
-        'PGPASSWORD="$POSTGRES_PASSWORD" "$(command -v pg_dump || echo /tmp/pg/pg_dump)" -Fc '
-        f'-h "${{POSTGRES_HOST:-{db_host}}}" -p "${{POSTGRES_PORT:-5432}}" '
-        '-U "$POSTGRES_USER" -d "$POSTGRES_DB" '
-        "-f /tmp/d && sha256sum /tmp/d",
+        # Short form: the long form exceeded the 255-char task limit
+        # with the staging db host name (Deploy #24).
+        'PGPASSWORD=$POSTGRES_PASSWORD PATH=/tmp/pg:$PATH pg_dump -Fc '
+        f'-h ${{POSTGRES_HOST:-{db_host}}} -p ${{POSTGRES_PORT:-5432}} '
+        '-U $POSTGRES_USER -d $POSTGRES_DB '
+        "-f /tmp/d.part && mv /tmp/d.part /tmp/d && "
+        "sha256sum /tmp/d && wc -c </tmp/d",
         timeout=1800,
     )
     match = re.search(r"\b[0-9a-f]{64}\b", output)
@@ -540,21 +605,47 @@ def backup_database(
             "read:sensitive); refusing to switch without verified backup"
         )
     expected_sha = match.group(0)
+    sizes = re.findall(r"\b\d+\b", output[match.end():])
+    if not sizes:
+        raise fail("could not read dump size from task output; refusing to switch")
+    expected_size = int(sizes[-1])
+    log(f"dump complete: {expected_size} bytes sha256={expected_sha}")
     log("uploading backup to Azure Blob")
     coolify.run_task(
         f"{prefix}-url0", api_container, "umask 077; rm -f /tmp/u; touch /tmp/u", timeout=300
     )
     for index in range(0, len(sas_url), 180):
-        part = sas_url[index : index + 180].replace("'", "'\\''")
-        coolify.run_task(
+        part = sas_url[index : index + 180]
+        escaped = part.replace("'", "'\\''")
+        output = coolify.run_task(
             f"{prefix}-url{index // 180 + 1}",
             api_container,
-            f"printf %s '{part}' >> /tmp/u",
+            f"printf %s '{escaped}' >> /tmp/u; wc -c </tmp/u",
             timeout=300,
         )
-    try:
+        verify_append_size(output, index + len(part), "backup SAS URL")
+    output = coolify.run_task(
+        f"{prefix}-urlhash", api_container, "sha256sum /tmp/u", timeout=300
+    )
+    if hashlib.sha256(sas_url.encode()).hexdigest() not in output:
+        raise fail("backup SAS URL SHA-256 mismatch after chunk upload; refusing")
+    def attempt(index: int) -> bool:
+        # Re-hash the dump in-container before each upload: a mutated
+        # or truncated /tmp/d must never reach the blob.
+        output = coolify.run_task(
+            f"{prefix}-verify{index}",
+            api_container,
+            "python3 -c \"import hashlib;d=open('/tmp/d','rb');"
+            "h=hashlib.sha256();"
+            "[h.update(c) for c in iter(lambda:d.read(1<<20),b'')];"
+            "print(h.hexdigest())\"",
+            timeout=600,
+        )
+        if expected_sha not in output:
+            log(f"dump file hash changed before upload attempt {index}; not uploading")
+            return False
         coolify.run_task(
-            f"{prefix}-upload",
+            f"{prefix}-upload{index}",
             api_container,
             'python3 -c "import os,urllib.request as q;'
             "f=open('/tmp/d','rb');"
@@ -564,25 +655,44 @@ def backup_database(
             'q.urlopen(r,timeout=900)"',
             timeout=1800,
         )
-    finally:
         try:
-            coolify.run_task(
-                f"{prefix}-cleanup", api_container, "rm -rf /tmp/d /tmp/u /tmp/pg", timeout=300
-            )
-        except SystemExit:
-            log("WARNING: backup temp cleanup failed; remove /tmp/d, /tmp/u and /tmp/pg manually")
-    log("downloading backup back to verify SHA-256")
-    digest = hashlib.sha256()
-    with tempfile.TemporaryDirectory(prefix=f"{env_name}-predeploy-") as tmp_dir:
-        dest = Path(tmp_dir) / "download.dump"
+            blob_size = azure_blob_size(account, container, blob)
+        except (subprocess.CalledProcessError, ValueError) as error:
+            # Download-back size+SHA below is authoritative; a failed
+            # size probe must not false-fail a verified backup.
+            log(f"blob size probe failed on attempt {index}: {error}; verifying by download")
+            blob_size = expected_size
+        log(f"blob size {blob_size} bytes (expected {expected_size})")
+        if blob_size != expected_size:
+            return False
+        log("downloading backup back to verify SHA-256")
+        dest = f"/tmp/{env_name}-predeploy-download.dump"
         try:
-            azure_blob_download(account, container, blob, str(dest))
+            azure_blob_download(account, container, blob, dest)
         except subprocess.CalledProcessError as error:
-            raise fail(f"backup download-back failed: {error.stderr.strip()[:300]}") from None
-        with dest.open("rb") as handle:
+            log(f"backup download-back failed: {error.stderr.strip()[:300]}")
+            return False
+        digest = hashlib.sha256()
+        downloaded = 0
+        with open(dest, "rb") as handle:
             for chunk in iter(lambda: handle.read(1 << 20), b""):
                 digest.update(chunk)
-    if digest.hexdigest() != expected_sha:
+                downloaded += len(chunk)
+        os.unlink(dest)
+        log(
+            f"downloaded {downloaded} bytes sha256={digest.hexdigest()} "
+            f"(expected {expected_size} bytes sha256={expected_sha})"
+        )
+        return downloaded == expected_size and digest.hexdigest() == expected_sha
+
+    try:
+        verified = run_backup_attempts(attempt)
+    finally:
+        try:
+            coolify.run_task(f"{prefix}-cleanup", api_container, "rm -rf /tmp/d /tmp/d.part /tmp/u /tmp/pg", timeout=300)
+        except SystemExit:
+            log("WARNING: backup temp cleanup failed; remove /tmp/d, /tmp/u and /tmp/pg manually")
+    if not verified:
         raise fail("backup SHA-256 mismatch after download-back; refusing to switch")
     log(f"backup verified: {container}/{blob} sha256={expected_sha}")
     return blob, expected_sha
