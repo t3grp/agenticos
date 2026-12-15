@@ -726,6 +726,7 @@ def lacks_key(
     secret_id: UUID | None,
     base_url: str | None,
     runs_without_key: bool,
+    params: Mapping[str, Any] | None = None,
 ) -> bool:
     """Whether a profile has nothing to authenticate with and cannot run (#2478).
 
@@ -739,8 +740,23 @@ def lacks_key(
     keeps its endpoint when the key goes - which is why the intent is stored.
 
     One rule for every reader: the profile listing's `missing_key`, publish, and
-    the resolver that refuses the run.
+    the resolver that refuses the run. The deployment-managed Bifrost profile
+    (#509) carries no vault secret by design - its key is the deployment's -
+    so it counts as keyed exactly when that deployment key and model are
+    configured; an unmanaged `bifrost` profile still needs its own key.
     """
+    if (
+        provider == "bifrost"
+        and isinstance(params, Mapping)
+        and params.get("deployment_managed") == "bifrost"
+    ):
+        from app.core.config import settings
+
+        return not (
+            settings.BIFROST_API_KEY
+            and settings.BIFROST_API_KEY.get_secret_value()
+            and settings.BIFROST_MODEL
+        )
     if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
         # This provider authenticates in its isolated native runtime, not with a
         # vault key or a tenant-selected endpoint. The read view adds live state.

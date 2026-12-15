@@ -3217,6 +3217,7 @@ class AgentRegistryService:
             secret_id=profile.secret_id,
             base_url=profile.base_url,
             runs_without_key=profile.runs_without_key,
+            params=profile.params if isinstance(profile.params, dict) else None,
         ):
             # Its key was deleted from the vault, which leaves the profile in
             # place with nothing to authenticate with (#2478). Every run on it
@@ -3271,6 +3272,7 @@ class AgentRegistryService:
                 secret_id=fallback.secret_id,
                 base_url=fallback.base_url,
                 runs_without_key=fallback.runs_without_key,
+                params=fallback.params if isinstance(fallback.params, dict) else None,
             ):
                 # A run would skip it, so an outage the chain exists for would
                 # find nothing to fall back on - said here rather than then.
