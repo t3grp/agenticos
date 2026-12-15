@@ -1773,7 +1773,8 @@
       "greetingNight": "Up late, {name}? What are we working on?",
       "greetingMorning": "Good morning, {name}. What’s on your mind?",
       "greetingAfternoon": "Good afternoon, {name}. What can I help with?",
-      "greetingEvening": "Good evening, {name}. What are we working on?"
+      "greetingEvening": "Good evening, {name}. What are we working on?",
+      "trackTitle": "See what ran"
     },
     "failedArchiveConversation": "Failed to archive conversation",
     "failedCreateConversation": "Failed to create conversation",

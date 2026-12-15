@@ -1,6 +1,7 @@
 "use client";
 
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowUpRight, X, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -18,6 +19,8 @@ export interface WelcomeSuggestion {
   description?: string;
   /** Offered as a small × on the card - a pinned prompt taken off. */
   onRemove?: () => void;
+  /** A door to a page instead of a prompt - the card links rather than sends. */
+  href?: string;
 }
 
 interface ChatWelcomeProps {
@@ -107,6 +110,46 @@ export function ChatWelcome({
             ))
           : suggestions.map((suggestion) => (
               <div key={suggestion.key} className="relative h-full">
+                {suggestion.href ? (
+                  <Link
+                    href={suggestion.href}
+                    className={cn(
+                      "group hover:bg-muted focus-visible:ring-ring flex h-full w-full items-start gap-3 rounded-lg text-left transition-colors outline-none focus-visible:ring-2",
+                      docked
+                        ? "text-muted-foreground hover:text-foreground"
+                        : quiet
+                          ? "bg-transparent"
+                          : "bg-muted/60",
+                      quiet && compact ? "px-3 py-2" : compact ? "px-3 py-2.5" : "px-3 py-3",
+                    )}
+                  >
+                    <span
+                      className={
+                        quiet
+                          ? cn(
+                              "flex size-5 shrink-0 items-center justify-center",
+                              !docked && "text-muted-foreground",
+                            )
+                          : "bg-foreground/[0.045] text-foreground/80 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl @max-xl:hidden"
+                      }
+                    >
+                      <suggestion.icon className="size-4" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={cn(
+                          "line-clamp-2 block text-sm",
+                          !docked && "text-foreground font-medium",
+                        )}
+                      >
+                        {suggestion.title}
+                      </span>
+                    </span>
+                    {!docked && (
+                      <ArrowUpRight className="text-muted-foreground group-hover:text-foreground mt-0.5 h-4 w-4 shrink-0 opacity-0 transition-[opacity,color] group-hover:opacity-100 group-focus-visible:opacity-100" />
+                    )}
+                  </Link>
+                ) : (
                 <button
                   type="button"
                   // Preserve the dock's geometry until click if the editor is focused.
@@ -174,6 +217,7 @@ export function ChatWelcome({
                     <ArrowUpRight className="text-muted-foreground group-hover:text-foreground mt-0.5 h-4 w-4 shrink-0 opacity-0 transition-[opacity,color] group-hover:opacity-100 group-focus-visible:opacity-100" />
                   ) : null}
                 </button>
+                )}
                 {suggestion.onRemove && (
                   <button
                     type="button"

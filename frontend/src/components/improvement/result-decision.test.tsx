@@ -84,7 +84,7 @@ function show(
 }
 
 const primary = (name: string | RegExp) =>
-  expect(screen.getByRole("button", { name })).toHaveClass("bg-action");
+  expect(screen.getByRole("button", { name })).toHaveClass("bg-brand");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -103,7 +103,7 @@ it("leads with the better attempt and sends the person to accept it", async () =
   primary("Review and accept the changes");
   await userEvent.click(screen.getByRole("button", { name: "Review and accept the changes" }));
   expect(onAccept).toHaveBeenCalledOnce();
-  expect(screen.getByRole("button", { name: "Try again" })).not.toHaveClass("bg-action");
+  expect(screen.getByRole("button", { name: "Try again" })).not.toHaveClass("bg-brand");
 });
 
 it("names a chosen attempt that was not better, and holds Accept while the selection changed", () => {
@@ -126,7 +126,7 @@ it("says no attempt helped and which broke, and leads to the missing topics", ()
   ).toBeInTheDocument();
   const topics = screen.getByRole("link", { name: "Draft the ones you need" });
   expect(topics).toHaveAttribute("href", "#improvement-documents");
-  expect(topics).toHaveClass("bg-action");
+  expect(topics).toHaveClass("bg-brand");
   expect(screen.getByRole("button", { name: "End without changes" })).toHaveClass(
     "border",
     "border-input",
@@ -145,7 +145,7 @@ it("leads to the topics' error, not to ending, when they could not be read", () 
   expect(
     screen.getByText(/Not every topic this session found could be read\./),
   ).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Draft the ones you need" })).toHaveClass("bg-action");
+  expect(screen.getByRole("link", { name: "Draft the ones you need" })).toHaveClass("bg-brand");
   expect(screen.getByText("Topic list")).toBeInTheDocument();
 });
 
@@ -155,7 +155,7 @@ it("does not call a session done while some of its topics could not be read", ()
   expect(
     screen.getByText(/Not every topic this session found could be read\./),
   ).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Draft the ones you need" })).toHaveClass("bg-action");
+  expect(screen.getByRole("link", { name: "Draft the ones you need" })).toHaveClass("bg-brand");
   expect(screen.getByText("Topic list")).toBeInTheDocument();
 });
 
@@ -185,7 +185,7 @@ it("makes trying again the primary action while attempts are left", () => {
   expect(screen.getByText(/^The attempt did not make Refund desk better\./)).toBeInTheDocument();
   primary("Try again");
   expect(screen.getByRole("link", { name: "Draft the ones you need" })).not.toHaveClass(
-    "bg-action",
+    "bg-brand",
   );
 });
 
