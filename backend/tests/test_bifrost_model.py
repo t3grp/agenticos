@@ -80,6 +80,7 @@ def _ctx(org_id: uuid.UUID) -> AuthContext:
     return AuthContext(user_id=uuid.uuid4(), organization_id=org_id, role=OrgRoleName.OWNER)
 
 
+@pytest.mark.security
 def test_bifrost_refuses_a_non_api_key_secret() -> None:
     credential = ResolvedCredential(provider="bifrost", secret=NoSecret())
     with pytest.raises(BadRequestError):
