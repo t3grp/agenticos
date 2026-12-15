@@ -13,7 +13,7 @@
 # required status checks beside it. `docs/branching.md` records both, and the
 # other one this file needs:
 #
-#   gh api -X DELETE repos/vstorm-co/agenticos/code-scanning/default-setup
+#   gh api -X DELETE repos/t3grp/agenticos/code-scanning/default-setup
 #
 # Default setup and an advanced workflow cannot both analyse one repository -
 # GitHub refuses the advanced upload while default setup is configured - so this
@@ -30,9 +30,11 @@ name: CodeQL
 
 on:
   push:
-    branches: [main]
+    branches: [t3]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  merge_group:
+  workflow_dispatch:
   schedule:
     # Monday 04:17 UTC. Off the hour on purpose: the top of an hour is when every
     # cron-scheduled workflow on GitHub queues at once.
