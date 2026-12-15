@@ -17,11 +17,11 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.exceptions import ExportTooLargeError, ValidationError
+from app.core.exceptions import AuthorizationError, ExportTooLargeError, ValidationError
 from app.core.permissions import AuthContext, Scope
 from app.repositories import agent_run_repo
 from app.repositories.agent_run import ApprovalFilters, ApprovalRow, ChatAsker, RunFilters
-from app.services import run_export
+from app.services import approval_authority, run_export
 from app.services.run_export import MAX_EXPORT_ROWS, RunExportService
 
 pytestmark = pytest.mark.anyio
@@ -40,6 +40,12 @@ def _ctx(scope: Scope, *, user_id=None, org_id=None) -> MagicMock:
     ctx = MagicMock(spec=AuthContext)
     ctx.scope_for.return_value = scope
     ctx.subject_id = user_id or uuid4()
+    ctx.user_id = ctx.subject_id
+    ctx.api_key_id = None
+    ctx.key_scopes = None
+    ctx.subject_is_publisher_fallback = False
+    ctx.fired_as_creator = None
+    ctx.routine_id = None
     ctx.organization_id = org_id or uuid4()
     return ctx
 
@@ -427,6 +433,64 @@ class TestApprovalsExport:
 
         rows = _parsed(result.content)
         assert rows[1][rows[0].index("tool_args")] == '{"claim_id": "c-1"}'
+
+    @pytest.mark.security
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("api_key_id", uuid4()),
+            ("key_scopes", frozenset()),
+            ("subject_is_publisher_fallback", True),
+            ("fired_as_creator", "schedule"),
+            ("routine_id", uuid4()),
+            ("user_id", None),
+        ],
+    )
+    async def test_own_scope_nonhuman_export_is_refused(self, monkeypatch, field, value):
+        service = _service(monkeypatch)
+        listed = AsyncMock()
+        monkeypatch.setattr(agent_run_repo, "list_approvals", listed)
+        ctx = _ctx(Scope.OWN)
+        setattr(ctx, field, value)
+        with pytest.raises(AuthorizationError):
+            await service.export_approvals(
+                ctx,
+                filters=ApprovalFilters(created_from=_WINDOW[0], created_to=_WINDOW[1]),
+                oldest_first=True,
+            )
+        listed.assert_not_awaited()
+
+    @pytest.mark.security
+    async def test_own_scope_impersonated_export_is_refused(self, monkeypatch):
+        service = _service(monkeypatch)
+        listed = AsyncMock()
+        monkeypatch.setattr(agent_run_repo, "list_approvals", listed)
+        monkeypatch.setattr(approval_authority, "current_impersonator", lambda: uuid4())
+        with pytest.raises(AuthorizationError):
+            await service.export_approvals(
+                _ctx(Scope.OWN),
+                filters=ApprovalFilters(created_from=_WINDOW[0], created_to=_WINDOW[1]),
+                oldest_first=True,
+            )
+        listed.assert_not_awaited()
+
+    @pytest.mark.security
+    async def test_own_scope_export_uses_current_person_and_org(self, monkeypatch):
+        service = _service(monkeypatch)
+        listed = AsyncMock(return_value=([], 0))
+        monkeypatch.setattr(agent_run_repo, "list_approvals", listed)
+        ctx = _ctx(Scope.OWN)
+        await service.export_approvals(
+            ctx,
+            filters=ApprovalFilters(
+                created_from=_WINDOW[0], created_to=_WINDOW[1], triggered_by_user_id=uuid4()
+            ),
+            oldest_first=True,
+        )
+        kwargs = listed.await_args.kwargs
+        assert kwargs["organization_id"] == ctx.organization_id
+        assert kwargs["filters"].own_user_id == ctx.user_id
+        assert kwargs["filters"].triggered_by_user_id is None
 
     async def test_the_record_exports_with_its_resolved_emails(self, monkeypatch):
         service = _service(monkeypatch)

@@ -55,9 +55,11 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from app.core.audit import record_audit
+from app.core.exceptions import AuthorizationError
 from app.core.permissions import Perm, Scope
 from app.repositories import agent_run_repo
 from app.repositories.agent_run import ApprovalFilters, RunFilters
+from app.services.approval_authority import signed_in_person
 from app.services.approvals import ApprovalService
 from app.services.exporting import (
     MAX_EXPORT_ROWS,
@@ -228,14 +230,17 @@ class RunExportService:
 
         Gated on `approvals:decide` at the route, and narrowed the same way
         the list is: a caller holding the permission only at `OWN` exports
-        their own runs' rows, not the organization's. The two emails are kept
+        their own runs' rows, not the organization's, and must be signed in as
+        themselves. The two emails are kept
         because the queue already resolves them on screen. A chat stranger's
         call leaves them empty and fills the `asked_in_chat_*` columns
         instead: the publisher the run ran as did not ask.
         """
         require_range(filters.created_from, filters.created_to)
         if ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.OWN:
-            filters = replace(filters, triggered_by_user_id=ctx.user_id)
+            if not signed_in_person(ctx):
+                raise AuthorizationError(message="Approval export requires a signed-in person")
+            filters = replace(filters, triggered_by_user_id=None, own_user_id=ctx.user_id)
 
         items, total = await agent_run_repo.list_approvals(
             self.db,
@@ -435,6 +440,7 @@ def _applied_approval_filters(filters: ApprovalFilters) -> list[str]:
     named = {
         "statuses": bool(filters.statuses),
         "triggered_by_user_id": filters.triggered_by_user_id is not None,
+        "own_user_id": filters.own_user_id is not None,
         "agent_id": filters.agent_id is not None,
         "tool": filters.tool is not None,
     }
