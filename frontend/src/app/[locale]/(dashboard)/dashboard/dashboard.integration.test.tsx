@@ -548,7 +548,7 @@ describe("the app admin's dashboard", () => {
 
 describe("the view switcher", () => {
   it.each(["me", "org", "group", "deployment"])(
-    "keeps the greeting and scope controls in the %s view",
+    "keeps the heading and scope controls in the %s view",
     async (view) => {
       auth.isAppAdmin = true;
       groupList = { items: [{ id: "g1", name: "Finance", icon: null, member_count: 3 }], total: 1 };
@@ -557,7 +557,11 @@ describe("the view switcher", () => {
       await waitFor(() =>
         expect(document.querySelector('[role="status"][aria-busy="true"]')).toBeNull(),
       );
-      expect(screen.getByRole("heading", { name: /dashboard\.greeting/ })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", {
+          name: view === "me" ? /dashboard\.commandCenter\.title/ : /dashboard\.commandCenter\.title/,
+        }),
+      ).toBeInTheDocument();
       expect(screen.getByRole("group", { name: "dashboard.views.label" })).toBeInTheDocument();
       expect(document.querySelector(`[data-dashboard-view="${view}"]`)).not.toBeNull();
       expect(callsTo("/me/dashboard-layout/presets")).toHaveLength(view === "org" ? 1 : 0);
@@ -572,7 +576,7 @@ describe("the view switcher", () => {
       expect(document.querySelector('[role="status"][aria-busy="true"]')).toBeNull(),
     );
 
-    expect(screen.getByRole("heading", { name: /dashboard\.greeting/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /dashboard\.commandCenter\.title/ })).toBeInTheDocument();
     expect(screen.queryByText("dashboard.edit.customize")).not.toBeInTheDocument();
   });
 
@@ -609,7 +613,7 @@ describe("the view switcher", () => {
     );
 
     expect(screen.queryByRole("group", { name: "dashboard.views.label" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /dashboard\.greeting/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /dashboard\.commandCenter\.title/ })).toBeInTheDocument();
   });
 
   it("narrows every usage question to the chosen group", async () => {
@@ -764,10 +768,7 @@ describe("the member's dashboard", () => {
     expect(callsTo("/orgs/org1/members")).toHaveLength(0);
   });
 
-  it.each([
-    ["before", 0],
-    ["after", 40],
-  ])("puts Discover %s the summary when %i runs are on record", async (place, runs) => {
+  it.each([[0], [40]])("puts the Discover tip row after the panels when %i runs are on record", async (runs) => {
     auth.role = "member";
     auth.can = holds("agents:view", "agents:edit", "agents:run", "collections:view");
     vi.mocked(apiClient.get).mockImplementation((path: string, options?: unknown) =>
@@ -779,10 +780,10 @@ describe("the member's dashboard", () => {
     );
 
     render(<DashboardPage />, { wrapper });
-    const discover = await screen.findByText("dashboard.discover.title");
-    const summary = await screen.findByText("dashboard.widgets.my-summary.title");
-    const follows = discover.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING;
-    expect(Boolean(follows)).toBe(place === "before");
+    const discover = await screen.findByText(/dashboard\.discover\.tips\./);
+    const spend = await screen.findByText("dashboard.commandCenter.spend.title");
+    const follows = spend.compareDocumentPosition(discover) & Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(Boolean(follows)).toBe(true);
   });
 
   it("leaves Recent visuals out until something has been drawn", async () => {
@@ -1173,7 +1174,7 @@ describe("dashboard links while the page stays mounted", () => {
     await waitFor(() =>
       expect(document.querySelector('[role="status"][aria-busy="true"]')).toBeNull(),
     );
-    expect(screen.getByRole("heading", { name: /dashboard\.greeting/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /dashboard\.commandCenter\.title/ })).toBeInTheDocument();
 
     params.set("view", "org");
     params.set("period", "2026-09-01..2026-09-07");
@@ -1242,7 +1243,7 @@ describe("dashboard links while the page stays mounted", () => {
     params.delete("view");
     params.delete("group");
     page.rerender(<DashboardPage />);
-    expect(await screen.findByRole("heading", { name: /dashboard\.greeting/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /dashboard\.commandCenter\.title/ })).toBeInTheDocument();
   });
 });
 
