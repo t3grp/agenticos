@@ -41,7 +41,7 @@ needs a new package dependency is a template change, not an artifact change.
 
 - Answer first: headline, then the state that matters, then controls beside
   their consequences. `templates/react-app/src/App.tsx` is the shape.
-- Dashboard: conclusion, metrics, stacked bars, team comparison and trend, each with exact values (`patterns/dashboard.tsx`; copy `src/components/ui/dashboard-charts.tsx`). The included dataset is synthetic; replace it with authorized data. Use theme tokens and retain the tables.
+- Dashboard: adapt the shadcn dashboard-01 hierarchy with the available components. Lead with the finding and filters, then compact metrics and a full-width trend. Use Table for exact daily values, and pair the stacked bars with a status table containing proportional bars (`patterns/dashboard.tsx`; copy `src/components/ui/dashboard-charts.tsx`). The included dataset is synthetic; replace it with authorized data. Use theme tokens, Lucide icons and the bundled SVG plot. Keep the chart marks in unscaled coordinates and the team colors stable. No external chart or table imports.
   - Build the calendar from the requested period, including absent days. Use unique date keys, one row per day, and mutually exclusive counts in team order. Keep a missing cell null and a reported zero numeric. Never stack closing inventory with completions.
   - Preserve supplied statuses and filters. Keep team order and color stable across filters. Show the final requested close separately when only an all-team snapshot exists. Compare only complete, comparable periods.
   - Replace the example entirely, including the source. For bound data, start in the loading state with an empty report and update via the existing bridge. Never fall back to sample data on failure.

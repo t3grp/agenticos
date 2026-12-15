@@ -3,7 +3,9 @@ import { useState } from "react";
 import { ArcButton } from "./components/ui/arc/button";
 import { Input } from "./components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "./components/ui/card";
-import { DailyChart, TeamChart } from "./components/ui/dashboard-charts";
+import { Badge } from "./components/ui/badge";
+import { CalendarDays, CheckCircle2, Clock3, ListFilter, Search, Users } from "lucide-react";
+import { DailyChart, TeamChart, DailyValues } from "./components/ui/dashboard-charts";
 
 type Report = {
   source: string;
@@ -34,6 +36,7 @@ export default function Dashboard({ report = example, state = "ready" }: {
 }) {
   const [query, setQuery] = useState("");
   const [risk, setRisk] = useState(false);
+  const [table, setTable] = useState(false);
   if (state !== "ready") {
     const messages = { loading: "Loading team progress…", unavailable: "Team progress unavailable.", truncated: "Incomplete results. Totals unavailable." };
     return <p role="status" className="p-6">{messages[state]}</p>;
@@ -56,43 +59,76 @@ export default function Dashboard({ report = example, state = "ready" }: {
   const close = count(byDay.get(last)?.inProgress);
   const period = calendar.length === 1 ? last : `${calendar[0]}–${last}`;
   const metrics = [
-    ["Items completed", completed ?? "Unknown"],
-    [`In progress · ${last} close · all teams`, close ?? "Unknown"],
-    ["Teams with full reports", `${totals.filter(t => t.value !== null).length} / ${selected.length}`],
-    ["Days fully reported", `${reported} / ${days.length}`],
+    ["Completed", completed ?? "Unknown", "Items in period", CheckCircle2],
+    ["In progress", close ?? "Unknown", `${last} close · all teams`, Clock3],
+    ["Teams reporting", `${totals.filter(t => t.value !== null).length} / ${selected.length}`, "Full reports", Users],
+    ["Days reported", `${reported} / ${days.length}`, "All selected teams", CalendarDays],
   ] as const;
-
-  return <main className="mx-auto flex max-w-6xl flex-col gap-5 p-4 sm:p-6">
-    <header>
-      <p className="text-sm text-muted-foreground">{source} · {period}</p>
-      <h1 className="mt-1 text-2xl font-semibold tracking-tight">Team progress</h1>
-      <p role="status" className="mt-1 text-sm">{!selected.length ? "No matching teams." :
-        completed === null ? "Some daily counts are missing. The period total is unknown." :
-        `${completed} items completed across ${reported} reported ${reported === 1 ? "day" : "days"}.`}</p>
+  const chart = { days, points, teams: selected };
+  const panel = "min-w-0 rounded-xl shadow-xs";
+  const title = "text-base font-semibold tracking-tight";
+  return <main className="mx-auto flex max-w-7xl flex-col gap-4 p-4 sm:gap-5 sm:p-8">
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Badge variant="outline" className="bg-card"><CalendarDays className="size-3.5" aria-hidden />{period}</Badge>
+          {source}
+        </div>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Team progress</h1>
+        <p role="status" className="mt-1 text-sm text-muted-foreground">{!selected.length ? "No matching teams." :
+          completed === null ? "Daily counts are incomplete. The period total is unknown." :
+          `${completed} items completed across ${reported} reported ${reported === 1 ? "day" : "days"}.`}</p>
+      </div>
+      <div role="search" aria-label="Teams" className="flex w-full flex-wrap gap-2 sm:w-auto">
+        <div className="relative min-w-32 flex-1 sm:w-52">
+          <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
+          <Input type="search" className="rounded-lg pl-9 shadow-xs" aria-label="Filter teams" placeholder="Filter teams"
+            value={query} onChange={e => setQuery(e.target.value)} />
+        </div>
+        {teams.some(t => t.status === "At risk") &&
+          <ArcButton variant={risk ? "primary" : "secondary"} className="px-3 shadow-xs" aria-pressed={risk} onClick={() => setRisk(!risk)}>
+            <ListFilter aria-hidden />At risk only
+          </ArcButton>}
+        {(risk || query) && <ArcButton variant="ghost" onClick={() => { setQuery(""); setRisk(false); }}>Reset</ArcButton>}
+      </div>
     </header>
-    <div className="flex flex-wrap items-center gap-2">
-      <Input type="search" className="min-w-32 max-w-64 flex-1" aria-label="Filter teams" placeholder="Filter teams"
-        value={query} onChange={e => setQuery(e.target.value)} />
-      {teams.some(t => t.status === "At risk") &&
-        <ArcButton variant="secondary" aria-pressed={risk} onClick={() => setRisk(!risk)}>{risk ? "All statuses" : "At risk only"}</ArcButton>}
-      {(risk || query) && <ArcButton variant="ghost" onClick={() => { setQuery(""); setRisk(false); }}>Reset</ArcButton>}
-    </div>
     {selected.length > 0 && <>
       <section aria-label="Key metrics" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {metrics.map(([name, value]) => <Card key={name} className="flex flex-col justify-between">
-          <CardHeader><CardTitle className="font-medium text-muted-foreground">{name}</CardTitle></CardHeader>
-          <CardContent className="text-2xl font-semibold tabular-nums">{value}</CardContent>
-        </Card>)}
+        {metrics.map(([name, value, context, Icon]) =>
+          <Card key={name} className={`${panel} bg-linear-to-t from-primary/5 to-card dark:from-primary/0`}>
+            <CardHeader className="flex-row items-center justify-between p-3 pb-0 sm:px-5 sm:pt-4">
+              <CardTitle className="text-xs font-medium text-muted-foreground sm:text-sm">{name}</CardTitle>
+              <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            </CardHeader>
+            <CardContent className="p-3 pt-1 sm:px-5 sm:pb-4">
+              <p className="text-2xl font-semibold tracking-tight tabular-nums wrap-anywhere sm:text-3xl">{value}</p>
+              <p className="mt-1 text-xs text-muted-foreground wrap-anywhere">{context}</p>
+            </CardContent>
+          </Card>)}
       </section>
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2" aria-label="Progress details">
-        <Card className="min-w-0"><CardHeader><CardTitle>Completed by day and team</CardTitle></CardHeader>
-          <CardContent><DailyChart days={days} teams={selected} points={points} tableId="daily-values" stacked /></CardContent>
+      <Card className={panel}>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 sm:px-6 sm:pt-5">
+          <CardTitle className={title}>Daily completions</CardTitle>
+          <div role="group" aria-label="Daily view" className="flex rounded-lg bg-muted p-1">
+            {["Trend", "Table"].map((label, i) =>
+              <ArcButton key={label} size="sm" variant="ghost" aria-pressed={table === (i === 1)}
+                className="min-h-7 rounded-md text-xs aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
+                onClick={() => setTable(i === 1)}>{label}</ArcButton>)}
+          </div>
+        </CardHeader>
+        <CardContent className="sm:px-6 sm:pb-5">
+          {!table && <DailyChart {...chart} />}
+          <div className={table ? "" : "sr-only"}><DailyValues {...chart} /></div>
+        </CardContent>
+      </Card>
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2" aria-label="Team breakdown">
+        <Card className={panel}>
+          <CardHeader className="sm:px-6"><CardTitle className={title}>Daily mix by team</CardTitle></CardHeader>
+          <CardContent className="sm:px-6"><DailyChart {...chart} stacked /></CardContent>
         </Card>
-        <Card className="min-w-0"><CardHeader><CardTitle>Completed by team</CardTitle></CardHeader>
-          <CardContent><TeamChart teams={totals} /></CardContent>
-        </Card>
-        <Card className="min-w-0 lg:col-span-2"><CardHeader><CardTitle>Daily completions</CardTitle></CardHeader>
-          <CardContent><DailyChart days={days} teams={selected} points={points} tableId="trend-values" /></CardContent>
+        <Card className={panel}>
+          <CardHeader className="sm:px-6"><CardTitle className={title}>Team performance</CardTitle></CardHeader>
+          <CardContent className="sm:px-6"><TeamChart teams={totals} /></CardContent>
         </Card>
       </section>
     </>}
