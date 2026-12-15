@@ -330,9 +330,9 @@ describe("reading a call's arguments", () => {
   });
 });
 
-it("names the built-in AgenticOS MCP without a configured server connection", () => {
+it("names the built-in T3OS MCP without a configured server connection", () => {
   expect(mcpCall("agenticos_list_projects", [])).toEqual({
-    server: "AgenticOS",
+    server: "T3OS",
     action: "list_projects",
     prefix: "agenticos",
     domain: null,

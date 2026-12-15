@@ -62,7 +62,7 @@ export function asMessage(data: unknown): JsonRpcMessage | null {
 function initializeResult(context: HostContext) {
   return {
     protocolVersion: MCP_APPS_PROTOCOL,
-    hostInfo: { name: "AgenticOS", version: "1" },
+    hostInfo: { name: "T3OS", version: "1" },
     hostCapabilities: { serverTools: {}, serverResources: {}, openLinks: {} },
     hostContext: hostContext(context),
   };

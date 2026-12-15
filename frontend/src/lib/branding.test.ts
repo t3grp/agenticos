@@ -39,6 +39,7 @@ function response(overrides: Partial<BrandingResponse> = {}): BrandingResponse {
 
 describe("the built-in identity", () => {
   it("is what this build ships with, from the constants that already held it", () => {
+    expect(APP_NAME).toBe("T3OS");
     expect(BUILT_IN_BRANDING.appName).toBe(APP_NAME);
     expect(BUILT_IN_BRANDING.tagline).toBe(SITE.tagline);
     expect(BUILT_IN_BRANDING.description).toBe(SITE.description);

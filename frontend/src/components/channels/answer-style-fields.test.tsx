@@ -101,7 +101,7 @@ describe("which way a Slack bot connects", () => {
       "aria-checked",
       "true",
     );
-    await userEvent.click(screen.getByRole("radio", { name: /AgenticOS connects to Slack/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /T3OS connects to Slack/ }));
     expect(onChange).toHaveBeenCalledWith(false);
   });
 });

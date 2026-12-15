@@ -367,7 +367,7 @@ describe("the tool approval dialog", () => {
     expect(screen.getByText("A new agent draft")).toBeVisible();
     expect(screen.getByText("Helpdesk")).toBeVisible();
     // Arguments that are not a draft are asked about as any call is.
-    expect(screen.getByText("Allow Create agent draft in AgenticOS?")).toBeVisible();
+    expect(screen.getByText("Allow Create agent draft in T3OS?")).toBeVisible();
   });
 });
 
@@ -378,7 +378,7 @@ it("keeps platform approvals compact while showing the task title", () => {
       args: { task: { title: "Review supplier draft" } },
     }),
   ]);
-  expect(screen.getByText("Allow Create task in AgenticOS?")).toBeVisible();
+  expect(screen.getByText("Allow Create task in T3OS?")).toBeVisible();
   expect(screen.getByText("Review supplier draft")).toBeVisible();
   expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Reject" })).toBeVisible();
