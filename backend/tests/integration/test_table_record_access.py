@@ -23,6 +23,7 @@ from app.schemas.virtual_table import (
     RecordFilter,
     RecordQuery,
     RecordRead,
+    RecordRestore,
     RecordUpdate,
     RecordUpsert,
     RowPolicyUpdate,
@@ -603,3 +604,49 @@ async def test_link_filters_and_counts_follow_only_current_explicit_target_grant
             expires_at=datetime.now(UTC) - timedelta(seconds=1),
         )
         await check(False)
+
+
+async def test_revision_history_and_restore_follow_current_row_grants(db, rows):
+    service, table, reader = rows.service, rows.table, rows.reader
+    key = str(table.columns[0].id)
+    await service.update_record(
+        rows.owner,
+        table.id,
+        rows.first.id,
+        RecordUpdate(expected_revision=1, values={key: "Updated"}),
+    )
+    restore = RecordRestore(expected_revision=2)
+    with pytest.raises(NotFoundError):
+        await service.list_revisions(reader, table.id, rows.first.id)
+    with pytest.raises(NotFoundError):
+        await service.restore_revision(reader, table.id, rows.first.id, 1, restore)
+
+    await grant(rows, "read")
+    assert [
+        item.revision
+        for item in (await service.list_revisions(reader, table.id, rows.first.id)).items
+    ] == [2, 1]
+    with pytest.raises(NotFoundError):
+        await service.list_revisions(reader, table.id, rows.second.id)
+    with pytest.raises(NotFoundError):
+        await service.restore_revision(reader, table.id, rows.first.id, 1, restore)
+
+    await grant(rows, "write")
+    restored = await service.restore_revision(reader, table.id, rows.first.id, 1, restore)
+    assert restored.record.values[key] == "Visible"
+    assert restored.record.revision == 3
+    await service.revoke_record_grant(
+        rows.owner, table.id, rows.first.id, reader.user_id, kind="user"
+    )
+    with pytest.raises(NotFoundError):
+        await service.list_revisions(reader, table.id, rows.first.id)
+    with pytest.raises(NotFoundError):
+        await service.restore_revision(reader, table.id, rows.first.id, 1, restore)
+
+    outsider = await make_user(db)
+    other = await make_org(db, owner=outsider)
+    other_ctx = ctx_for(outsider, other)
+    with pytest.raises(NotFoundError):
+        await service.list_revisions(other_ctx, table.id, rows.first.id)
+    with pytest.raises(NotFoundError):
+        await service.restore_revision(other_ctx, table.id, rows.first.id, 1, restore)
