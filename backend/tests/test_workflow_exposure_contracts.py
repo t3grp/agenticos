@@ -161,3 +161,29 @@ async def test_archiving_pauses_only_the_registrations_that_are_running(monkeypa
     assert [call.kwargs["exposure"] for call in update.await_args_list] == [running]
     assert update.await_args.kwargs["update_data"] == {"is_active": False}
     assert [call.kwargs["action"] for call in audit.await_args_list] == ["workflow.exposure_paused"]
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("principal", ["anonymous", "api-key", "removed-member"])
+async def test_deferred_chat_result_refuses_non_member_principals(principal):
+    run = MagicMock(
+        execution_principal_user_id=None if principal == "anonymous" else uuid.uuid4(),
+        execution_api_key_id=uuid.uuid4() if principal == "api-key" else None,
+        organization_id=uuid.uuid4(),
+        reply_conversation_id=uuid.uuid4(),
+    )
+    db = MagicMock()
+    with (
+        patch.object(
+            delivery.member_repo, "get_active", new=AsyncMock(return_value=None)
+        ) as active,
+        patch.object(delivery.conversation_repo, "save_workflow_message", new=AsyncMock()) as write,
+    ):
+        assert not await delivery._may_deliver_chat_result(db, run)
+    if principal == "removed-member":
+        active.assert_awaited_once_with(
+            db, organization_id=run.organization_id, user_id=run.execution_principal_user_id
+        )
+    else:
+        active.assert_not_awaited()
+    write.assert_not_awaited()
