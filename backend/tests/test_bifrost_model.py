@@ -19,9 +19,7 @@ def test_bifrost_provider_has_no_org_editable_endpoint() -> None:
 
 
 def test_bifrost_builds_at_fixed_deployment_endpoint() -> None:
-    credential = ResolvedCredential(
-        provider="bifrost", secret=ApiKeySecret(api_key="test-key")
-    )
+    credential = ResolvedCredential(provider="bifrost", secret=ApiKeySecret(api_key="test-key"))
     model = build_model(credential, "some-model")
     assert str(model.client.base_url).startswith("https://bifrost.t3.group/v1")
 
@@ -69,9 +67,7 @@ def test_managed_bifrost_keyed_only_when_deployment_configured(monkeypatch) -> N
         "bifrost", secret_id=None, base_url=None, runs_without_key=False, params=managed
     )
     # Unmanaged bifrost profile still needs its own vault key.
-    assert lacks_key(
-        "bifrost", secret_id=None, base_url=None, runs_without_key=False, params={}
-    )
+    assert lacks_key("bifrost", secret_id=None, base_url=None, runs_without_key=False, params={})
     monkeypatch.setattr(settings, "BIFROST_API_KEY", None)
     assert lacks_key(
         "bifrost", secret_id=None, base_url=None, runs_without_key=False, params=managed
