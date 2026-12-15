@@ -61,7 +61,7 @@ def test_bifrost_base_url_must_be_https_without_credentials() -> None:
         Settings(BIFROST_BASE_URL="https://user:pass@bifrost.example.com/v1")
 
 
-# --- Managed-profile guards in ModelProfileService (#509) ---
+# Managed-profile guards in ModelProfileService (#509).
 
 
 def _managed_profile(org_id: uuid.UUID) -> ModelProfile:
