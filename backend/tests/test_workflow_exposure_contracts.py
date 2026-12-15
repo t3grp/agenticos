@@ -67,6 +67,7 @@ async def test_a_chat_run_with_a_text_answer_says_it_in_the_message():
     with (
         patch.object(delivery.conversation_repo, "save_workflow_message", new=AsyncMock()) as write,
         patch.object(delivery.workflow_repo, "get", new=AsyncMock(return_value=None)),
+        patch.object(delivery, "_may_deliver_chat_result", new=AsyncMock(return_value=True)),
     ):
         await delivery.deliver_result(MagicMock(), run=run)
     kwargs = write.await_args.kwargs

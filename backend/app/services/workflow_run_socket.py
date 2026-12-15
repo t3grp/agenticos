@@ -139,19 +139,14 @@ class WorkflowRunSocket:
             # The chat's door: the reply destination is the member's own
             # conversation, checked here and frozen on the run - never a field
             # a caller could point at someone else's thread.
-            if ctx.api_key_id is not None:
-                raise NotFoundError(message="Conversation not found")
-            conversation = await conversation_repo.get_conversation_by_id(db, frame.conversation_id)
-            if (
-                conversation is None
-                or conversation.organization_id != ctx.organization_id
-                or conversation.user_id != ctx.user_id
-                or frame.message is None
-            ):
+            if frame.message is None:
                 raise NotFoundError(
                     message="Conversation not found",
                     details={"conversation_id": str(frame.conversation_id)},
                 )
+            conversation = await delivery.authorize_chat_destination(
+                db, ctx=ctx, conversation_id=frame.conversation_id
+            )
             message = await conversation_repo.create_message(
                 db, conversation_id=conversation.id, role="user", content=frame.message
             )
