@@ -19,9 +19,7 @@ def test_bifrost_provider_has_no_org_editable_endpoint() -> None:
 
 
 def test_bifrost_builds_at_fixed_deployment_endpoint() -> None:
-    credential = ResolvedCredential(
-        provider="bifrost", secret=ApiKeySecret(api_key="test-key")
-    )
+    credential = ResolvedCredential(provider="bifrost", secret=ApiKeySecret(api_key="test-key"))
     model = build_model(credential, "some-model")
     assert str(model.client.base_url).startswith("https://bifrost.t3.group/v1")
 

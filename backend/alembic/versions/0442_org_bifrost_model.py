@@ -23,9 +23,7 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column(
         "organizations",
-        sa.Column(
-            "bifrost_model_enabled", sa.Boolean(), nullable=False, server_default="true"
-        ),
+        sa.Column("bifrost_model_enabled", sa.Boolean(), nullable=False, server_default="true"),
     )
 
 

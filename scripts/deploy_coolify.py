@@ -217,7 +217,9 @@ class Coolify:
                                 {"enabled": False},
                             )
                         except SystemExit:
-                            log(f"WARNING: could not disable scheduled task {name} after first execution")
+                            log(
+                                f"WARNING: could not disable scheduled task {name} after first execution"
+                            )
                     # The cron refires every minute, so several executions
                     # can exist and list order is not guaranteed; a single
                     # running row must not mask a finished one.
@@ -493,13 +495,22 @@ def run_backup_attempts(attempt, max_attempts: int = 3) -> bool:
 def azure_blob_size(account: str, container: str, blob: str) -> int:
     result = subprocess.run(
         [
-            "az", "storage", "blob", "show",
-            "--account-name", account,
-            "--container-name", container,
-            "--name", blob,
-            "--auth-mode", "login",
-            "--query", "properties.contentLength",
-            "-o", "tsv",
+            "az",
+            "storage",
+            "blob",
+            "show",
+            "--account-name",
+            account,
+            "--container-name",
+            container,
+            "--name",
+            blob,
+            "--auth-mode",
+            "login",
+            "--query",
+            "properties.contentLength",
+            "-o",
+            "tsv",
             "--only-show-errors",
         ],
         check=True,
@@ -566,7 +577,7 @@ def backup_database(
     encoded = base64.b64encode(PG_DUMP_SETUP.encode()).decode()
     coolify.run_task(f"{prefix}-pg0", api_container, "rm -f /tmp/pgsetup.b64", timeout=300)
     for index in range(0, len(encoded), 180):
-        chunk = encoded[index:index + 180]
+        chunk = encoded[index : index + 180]
         output = coolify.run_task(
             f"{prefix}-pg{index // 180 + 1}",
             api_container,
@@ -591,9 +602,9 @@ def backup_database(
         api_container,
         # Short form: the long form exceeded the 255-char task limit
         # with the staging db host name (Deploy #24).
-        'PGPASSWORD=$POSTGRES_PASSWORD PATH=/tmp/pg:$PATH pg_dump -Fc '
-        f'-h ${{POSTGRES_HOST:-{db_host}}} -p ${{POSTGRES_PORT:-5432}} '
-        '-U $POSTGRES_USER -d $POSTGRES_DB '
+        "PGPASSWORD=$POSTGRES_PASSWORD PATH=/tmp/pg:$PATH pg_dump -Fc "
+        f"-h ${{POSTGRES_HOST:-{db_host}}} -p ${{POSTGRES_PORT:-5432}} "
+        "-U $POSTGRES_USER -d $POSTGRES_DB "
         "-f /tmp/d.part && mv /tmp/d.part /tmp/d && "
         "sha256sum /tmp/d && wc -c </tmp/d",
         timeout=1800,
@@ -605,7 +616,7 @@ def backup_database(
             "read:sensitive); refusing to switch without verified backup"
         )
     expected_sha = match.group(0)
-    sizes = re.findall(r"\b\d+\b", output[match.end():])
+    sizes = re.findall(r"\b\d+\b", output[match.end() :])
     if not sizes:
         raise fail("could not read dump size from task output; refusing to switch")
     expected_size = int(sizes[-1])
@@ -624,11 +635,10 @@ def backup_database(
             timeout=300,
         )
         verify_append_size(output, index + len(part), "backup SAS URL")
-    output = coolify.run_task(
-        f"{prefix}-urlhash", api_container, "sha256sum /tmp/u", timeout=300
-    )
+    output = coolify.run_task(f"{prefix}-urlhash", api_container, "sha256sum /tmp/u", timeout=300)
     if hashlib.sha256(sas_url.encode()).hexdigest() not in output:
         raise fail("backup SAS URL SHA-256 mismatch after chunk upload; refusing")
+
     def attempt(index: int) -> bool:
         # Re-hash the dump in-container before each upload: a mutated
         # or truncated /tmp/d must never reach the blob.
@@ -638,7 +648,7 @@ def backup_database(
             "python3 -c \"import hashlib;d=open('/tmp/d','rb');"
             "h=hashlib.sha256();"
             "[h.update(c) for c in iter(lambda:d.read(1<<20),b'')];"
-            "print(h.hexdigest())\"",
+            'print(h.hexdigest())"',
             timeout=600,
         )
         if expected_sha not in output:
@@ -666,19 +676,19 @@ def backup_database(
         if blob_size != expected_size:
             return False
         log("downloading backup back to verify SHA-256")
-        dest = f"/tmp/{env_name}-predeploy-download.dump"
-        try:
-            azure_blob_download(account, container, blob, dest)
-        except subprocess.CalledProcessError as error:
-            log(f"backup download-back failed: {error.stderr.strip()[:300]}")
-            return False
         digest = hashlib.sha256()
         downloaded = 0
-        with open(dest, "rb") as handle:
-            for chunk in iter(lambda: handle.read(1 << 20), b""):
-                digest.update(chunk)
-                downloaded += len(chunk)
-        os.unlink(dest)
+        with tempfile.TemporaryDirectory(prefix=f"{env_name}-predeploy-") as tmp_dir:
+            dest = Path(tmp_dir) / "download.dump"
+            try:
+                azure_blob_download(account, container, blob, str(dest))
+            except subprocess.CalledProcessError as error:
+                log(f"backup download-back failed: {error.stderr.strip()[:300]}")
+                return False
+            with dest.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+                    downloaded += len(chunk)
         log(
             f"downloaded {downloaded} bytes sha256={digest.hexdigest()} "
             f"(expected {expected_size} bytes sha256={expected_sha})"
@@ -689,7 +699,12 @@ def backup_database(
         verified = run_backup_attempts(attempt)
     finally:
         try:
-            coolify.run_task(f"{prefix}-cleanup", api_container, "rm -rf /tmp/d /tmp/d.part /tmp/u /tmp/pg", timeout=300)
+            coolify.run_task(
+                f"{prefix}-cleanup",
+                api_container,
+                "rm -rf /tmp/d /tmp/d.part /tmp/u /tmp/pg",
+                timeout=300,
+            )
         except SystemExit:
             log("WARNING: backup temp cleanup failed; remove /tmp/d, /tmp/u and /tmp/pg manually")
     if not verified:
