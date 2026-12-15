@@ -41,6 +41,7 @@ needs a new package dependency is a template change, not an artifact change.
 
 - Answer first: headline, then the state that matters, then controls beside
   their consequences. `templates/react-app/src/App.tsx` is the shape.
+- Dashboard: conclusion, metrics, stacked bars, team comparison and trend, each with exact values (`patterns/dashboard.tsx`; copy `src/components/ui/dashboard-charts.tsx`). The included dataset is synthetic; replace it with authorized data. Use theme tokens and retain the tables.
 - Report: conclusion, evidence, caveats (`patterns/report.tsx`).
 - Decision: criteria beside ranked options, score calculation visible,
   re-ranking immediate and reversible (`patterns/decision.tsx`).

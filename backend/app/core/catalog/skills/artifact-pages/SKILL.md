@@ -30,7 +30,7 @@ For a requested PDF, publish the final app and use `export_artifact` when availa
 
 Read only the resource needed for this task:
 
-- `templates/react-app/`: the React template. `src/App.tsx` is the default shape (answer, filter, table); `patterns/report.tsx`, `patterns/decision.tsx` and `patterns/records.tsx` are copy-in starting points for those jobs.
+- `templates/react-app/`: the React template. `src/App.tsx` is the default shape (answer, filter, table); `patterns/dashboard.tsx`, `patterns/report.tsx`, `patterns/decision.tsx` and `patterns/records.tsx` are copy-in starting points for those jobs. For a plain request for a dashboard, use the dashboard pattern and copy `src/components/ui/dashboard-charts.tsx` into the project file map. Replace all example values and the finding with authorized data; never infer a missing trend, comparison or total. Include units, period and source. State loading, unavailable, truncated and empty data; do not join across missing observations or treat them as zero. Link each chart to its exact-value table. Use only compatible series and preserve existing permissions and bindings.
 - `references/react-components.md`: component catalogue, Arc UI registry entries, composition patterns, and the Effect UI behaviour patterns adopted without its framework.
 - `references/app-design-playbook.md`: layout selection and typography. Its kit-class directions apply to the deprecated HTML path.
 - `references/runtime-and-verification.md`: supported execution patterns and a publish/phone/keyboard checklist.
