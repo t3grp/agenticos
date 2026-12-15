@@ -18,8 +18,12 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import NotFoundError
+from app.core.permissions import AuthContext
+from app.db.models.conversation import Conversation
 from app.db.models.workflow_run import NodeRunStatus, WaitingReason, WorkflowRun, WorkflowRunStatus
 from app.repositories import conversation as conversation_repo
+from app.repositories import member_repo
 from app.repositories import workflow as workflow_repo
 from app.repositories import workflow_run as workflow_run_repo
 from app.schemas.conversation import MessagePart
@@ -29,6 +33,51 @@ from app.services.workflow_execution import dispatch_queue
 from app.worker import jobs
 
 logger = logging.getLogger(__name__)
+
+
+async def authorize_chat_destination(
+    db: AsyncSession, *, ctx: AuthContext, conversation_id: UUID
+) -> Conversation:
+    """Authorize a member-owned, currently writable workflow reply destination."""
+    from app.services.conversation import ConversationService
+
+    if ctx.api_key_id is not None or ctx.user_id is None:
+        raise NotFoundError(message="Conversation not found")
+    conversation = await ConversationService(db).get_conversation(
+        conversation_id,
+        organization_id=ctx.organization_id,
+        user_id=ctx.user_id,
+        for_write=True,
+        turn=True,
+        include_favourite=False,
+        ctx=ctx,
+    )
+    if (
+        conversation.organization_id != ctx.organization_id
+        or conversation.user_id != ctx.user_id
+        or conversation.is_archived
+    ):
+        raise NotFoundError(message="Conversation not found")
+    return conversation
+
+
+async def _may_deliver_chat_result(db: AsyncSession, run: WorkflowRun) -> bool:
+    user_id = run.execution_principal_user_id
+    if user_id is None or run.execution_api_key_id is not None:
+        return False
+    membership = await member_repo.get_active(
+        db, organization_id=run.organization_id, user_id=user_id
+    )
+    if membership is None:
+        return False
+    conversation_id = run.reply_conversation_id
+    assert conversation_id is not None
+    ctx = AuthContext(user_id=user_id, organization_id=run.organization_id, role=membership.role)
+    try:
+        await authorize_chat_destination(db, ctx=ctx, conversation_id=conversation_id)
+    except NotFoundError:
+        return False
+    return True
 
 
 async def deliver_started(
@@ -82,6 +131,9 @@ async def deliver_result(db: AsyncSession, *, run: WorkflowRun) -> None:
             dedupe_key=f"app-task-run:{run.id}",
         )
     if run.reply_conversation_id is None:
+        return
+    if not await _may_deliver_chat_result(db, run):
+        # The run still settles; a revoked destination must not receive its answer.
         return
     answer = (run.output or {}).get("text")
     text = answer if isinstance(answer, str) else ""

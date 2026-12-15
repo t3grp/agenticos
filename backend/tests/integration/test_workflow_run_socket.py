@@ -22,6 +22,7 @@ from app.core.exceptions import AuthenticationError
 from app.core.permissions import AuthContext, Perm
 from app.db.models.conversation import Conversation, Message
 from app.db.models.organization import Organization, OrganizationMember
+from app.db.models.project import Project
 from app.db.models.resource_grant import Visibility
 from app.db.models.user import User
 from app.db.models.workflow import Workflow, WorkflowStatus, WorkflowVersion
@@ -483,7 +484,9 @@ class TestTheChatsDoor:
             assert (await db.execute(select(WorkflowRun))).first() is None
 
     @pytest.mark.security
-    @pytest.mark.parametrize("whose", ["someone-else", "missing", "no-message"])
+    @pytest.mark.parametrize(
+        "whose", ["someone-else", "missing", "no-message", "archived", "project"]
+    )
     async def test_a_reply_destination_that_is_not_the_members_own_is_refused(self, factory, whose):
         owner, org, workflow = await _tenant(factory)
         async with factory() as db:
@@ -495,10 +498,30 @@ class TestTheChatsDoor:
             )
             db.add(other)
             await db.flush()
+            project_id = None
+            if whose == "project":
+                project = Project(
+                    organization_id=org.id,
+                    owner_user_id=other.id,
+                    name="Private project",
+                )
+                db.add(project)
+                await db.flush()
+                project_id = project.id
+                await db.execute(
+                    update(OrganizationMember)
+                    .where(
+                        OrganizationMember.organization_id == org.id,
+                        OrganizationMember.user_id == owner.id,
+                    )
+                    .values(role="member")
+                )
             conversation = Conversation(
                 id=uuid.uuid4(),
                 organization_id=org.id,
                 user_id=other.id if whose == "someone-else" else owner.id,
+                is_archived=whose == "archived",
+                project_id=project_id,
             )
             db.add(conversation)
             await db.commit()
@@ -517,6 +540,59 @@ class TestTheChatsDoor:
         async with factory() as db:
             assert (await db.execute(select(WorkflowRun))).scalars().all() == []
             assert (await db.execute(select(Message))).scalars().all() == []
+
+    @pytest.mark.security
+    @pytest.mark.parametrize("revocation", ["archive", "project"])
+    async def test_revoking_a_destination_stops_deferred_delivery(self, factory, revocation):
+        owner, org, workflow = await _tenant(factory)
+        await _starts_from_chat(factory, workflow)
+        async with factory() as db:
+            conversation = Conversation(id=uuid.uuid4(), organization_id=org.id, user_id=owner.id)
+            if revocation == "project":
+                project = Project(organization_id=org.id, name="Private project")
+                db.add(project)
+                await db.flush()
+                conversation.project_id = project.id
+            db.add(conversation)
+            await db.commit()
+        socket = _Socket()
+        session = _session(socket, org)
+        with _signed_in(owner):
+            await session.handle_frame(
+                {
+                    "type": "start",
+                    "workflow_id": str(workflow.id),
+                    "conversation_id": str(conversation.id),
+                    "message": "Hello",
+                }
+            )
+            await _until(socket, "run")
+            await session.stop()
+        run_id = uuid.UUID(socket.of("run")[0]["run"]["id"])
+        async with factory() as db:
+            if revocation == "archive":
+                await db.execute(
+                    update(Conversation)
+                    .where(Conversation.id == conversation.id)
+                    .values(is_archived=True)
+                )
+            else:
+                await db.execute(
+                    update(OrganizationMember)
+                    .where(
+                        OrganizationMember.organization_id == org.id,
+                        OrganizationMember.user_id == owner.id,
+                    )
+                    .values(role="member")
+                )
+            await db.commit()
+        await _cancel(factory, owner, org, run_id)
+        async with factory() as db:
+            run = await db.get(WorkflowRun, run_id)
+            pending = await db.get(Message, uuid.uuid5(run_id, "workflow-chat-message"))
+            assert run is not None and run.status == "cancelled"
+            assert pending is not None and pending.parts is not None
+            assert pending.parts[0]["status"] == "running"
 
 
 class TestAuthority:
