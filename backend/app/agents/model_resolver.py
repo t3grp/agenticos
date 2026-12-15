@@ -905,6 +905,18 @@ def _build_provider(
             base_url=credential.base_url or default,
             api_key=secret.api_key.get_secret_value(),
         )
+    if spec.id == "bifrost":
+        from app.core.config import settings
+
+        if credential.base_url is not None and credential.base_url != settings.BIFROST_BASE_URL:
+            raise BadRequestError(message="Bifrost uses the fixed deployment endpoint")
+        if not isinstance(secret, ApiKeySecret):
+            raise BadRequestError(message="Bifrost requires the deployment API key")
+        return OpenAICompatibleProvider(
+            "bifrost",
+            base_url=settings.BIFROST_BASE_URL,
+            api_key=secret.api_key.get_secret_value(),
+        )
     provider_class = infer_provider_class(spec.prefix)
     if isinstance(secret, NoSecret):
         return provider_class(**endpoint)
@@ -922,18 +934,6 @@ def _build_provider(
             api_key=secret.api_key.get_secret_value(),
             base_url=credential.base_url or STAV_BASE_URL,
             region=credential.region or STAV_DEFAULT_REGION,
-        )
-    if spec.id == "bifrost":
-        from app.core.config import settings
-
-        if credential.base_url is not None and credential.base_url != settings.BIFROST_BASE_URL:
-            raise BadRequestError(message="Bifrost uses the fixed deployment endpoint")
-        if not isinstance(secret, ApiKeySecret):
-            raise BadRequestError(message="Bifrost requires the deployment API key")
-        return OpenAICompatibleProvider(
-            "bifrost",
-            base_url=settings.BIFROST_BASE_URL,
-            api_key=secret.api_key.get_secret_value(),
         )
     if spec.id == "llmtr":
         return OpenAIProvider(api_key=secret.api_key.get_secret_value(), base_url=LLMTR_BASE_URL)
