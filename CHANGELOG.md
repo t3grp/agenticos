@@ -19,6 +19,8 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.122.0] - 2026-12-14
+
 ### Added
 
 - **Deployment-managed Bifrost model.** Set `BIFROST_API_KEY` and
@@ -102,6 +104,85 @@ Two things are versioned separately from this file and worth knowing about:
   installers uninstall unedited copies while edited resources and table
   rows are kept.
 
+- **React artifact apps, behind a flag.** An agent can publish a TSX
+  project (`publish_artifact` with a `project` file map) built server-side
+  with Bun and Tailwind against pinned template dependencies, stored as a
+  new version kind and served sandboxed under the same link, grants and
+  public-link rules as HTML artifacts. Build errors return to the model
+  and nothing publishes on failure; preview draws desktop and phone in
+  light and dark. Off by default (`ARTIFACT_REACT_BUILDER_ENABLED`, see
+  `docker-compose.artifact-builder.yml`); existing HTML and Markdown
+  artifacts render, share and export unchanged. The `artifact-pages` skill now
+  teaches React apps as the default path, with shadcn-pattern components
+  and vendored Arc UI free MIT components in the template; publish refuses
+  custom CSS in the React path unless a supplied brand is declared, and
+  the HTML templates are deprecated for new work. Where the builder is
+  enabled, new artifacts default to React in guidance and in the publish
+  tool itself: HTML needs the explicit `format: html` fallback, updating
+  an existing HTML artifact stays HTML, and with the flag off the HTML
+  path is unchanged. The flag remains off by default; enabling it is an
+  operator decision with a checklist in the configuration docs.
+
+- **Pause an agent without archiving it.** An operator who may edit an agent can
+  pause it from the agent's page, with a reason: new runs and triggers are
+  refused while it is paused, and a run already in progress stops at its next
+  tool call after a one-second state cache expires. Resuming restores the agent
+  exactly as it was - no republish, and
+  its triggers were never disabled. Pause and resume are recorded in the audit
+  log. The API is `POST /agents/{id}/pause` (with an optional `reason`) and
+  `POST /agents/{id}/resume`; agent reads carry `paused_at`,
+  `paused_by_user_id` and `pause_reason`.
+
+- **Operators can scope the deployment's own sandbox to named organizations.**
+  `SANDBOX_LOCAL_AUTOPROVISION_ORGS` takes a comma-separated list of organization
+  ids or slugs; empty keeps today's behaviour for every organization. An
+  organization not named gets no auto-created “This deployment's sandbox”
+  connection and no copy of the deployment sandbox token in its vault, and
+  registers a sandbox of its own instead. Existing connections are left alone.
+
+- **Every table record has a page.** Below its fields, each record in every
+  table carries a free-form Markdown body - text, images and video links -
+  with the same editor as a rich-text column, no schema change needed. It
+  follows the record's own access, keeps its own revision, and stays out of
+  list, search and export payloads.
+
+- **Signed webhook receipts expire.** Agent-trigger webhook receipts
+  (`agent_trigger_webhook_receipts`) are now deleted daily once older than
+  `TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS` (default 365), instead of being kept
+  for the trigger's whole life. The window is also the replay protection for
+  providers that sign without a timestamp, so shortening it lets a captured
+  delivery replayed after the window fire again. No migration: the sweep uses
+  the existing `created_at`.
+- **Cookie WebSockets need an exact `CORS_ORIGINS` entry**, now documented in
+  [configuration](docs/configuration.md#cors): a `"*"` entry or an unlisted
+  console origin refuses the cookie fallback (the `access_token.<JWT>`
+  subprotocol still works). This is the existing behaviour, pinned by a test;
+  no code change.
+
+- **A bounded acceptance receipt tool for coding account pools.** Operators
+  recording the real-provider check for Codex pool usage telemetry now get an
+  allowlisted receipt shape plus a validator and renderer
+  (`scripts/coding_pool_acceptance_receipt.py`) that refuses secret-like
+  values, unbounded request counts and snapshot values, so the receipt
+  attached to the tracking issue carries field names only. The live check
+  itself still needs the account owner's approval.
+
+- **Capabilities from your own package.** An operator can name extra capability
+  packages in `EXTRA_CAPABILITY_PACKAGES` (a JSON list of dotted import paths)
+  and the registry imports them beside the built-ins, through the same
+  `@register` decorator. A fork or downstream module ships its own capabilities
+  without editing the shared import list in `_registry.py`. A named package
+  that does not import, or registers nothing, is refused loudly. Discovered
+  tools render generically in the console until the fork adds its own catalog
+  rows. See [Add a capability](docs/howto/add-capability.md).
+
+- **React artifact builder, behind a flag.** A validated TSX artifact
+  project can be built server-side with Bun and Tailwind against pinned
+  template dependencies into one HTML document, with structured build
+  errors and a source-hash cache. Off by default
+  (`ARTIFACT_REACT_BUILDER_ENABLED`); serving React artifacts is a later
+  slice, and existing artifacts are unchanged.
+
 ### Changed
 
 - **The AI Architect is internal.** Only an authorized operator - the owner,
@@ -109,6 +190,11 @@ Two things are versioned separately from this file and worth knowing about:
   viewer no longer reach it through the widget, the agent listing, a share
   or a direct run, and it is not served over A2A. Other agents are
   unchanged.
+
+- Project files live acceptance runs on manual dispatch only; it no longer
+  runs automatically on pull requests.
+
+- The README has a new animated banner, updated screenshots and diagrams, and clearer examples in all five languages. It keeps the original layout and image sizes. The [introduction](https://vstorm-co.github.io/agenticos/presentation/) and [product tour](https://vstorm-co.github.io/agenticos/presentation/tour/) use the same illustrations and refreshed product examples. Existing slide links still open at the same steps.
 
 ### Fixed
 
@@ -159,133 +245,26 @@ Two things are versioned separately from this file and worth knowing about:
   count and a sample in the audit record) while the other files sync; removals are
   held for that run, and a truncated listing still fails outright.
 
-### Added
-
-- **React artifact apps, behind a flag.** An agent can publish a TSX
-  project (`publish_artifact` with a `project` file map) built server-side
-  with Bun and Tailwind against pinned template dependencies, stored as a
-  new version kind and served sandboxed under the same link, grants and
-  public-link rules as HTML artifacts. Build errors return to the model
-  and nothing publishes on failure; preview draws desktop and phone in
-  light and dark. Off by default (`ARTIFACT_REACT_BUILDER_ENABLED`, see
-  `docker-compose.artifact-builder.yml`); existing HTML and Markdown
-  artifacts render, share and export unchanged. The `artifact-pages` skill now
-  teaches React apps as the default path, with shadcn-pattern components
-  and vendored Arc UI free MIT components in the template; publish refuses
-  custom CSS in the React path unless a supplied brand is declared, and
-  the HTML templates are deprecated for new work. Where the builder is
-  enabled, new artifacts default to React in guidance and in the publish
-  tool itself: HTML needs the explicit `format: html` fallback, updating
-  an existing HTML artifact stays HTML, and with the flag off the HTML
-  path is unchanged. The flag remains off by default; enabling it is an
-  operator decision with a checklist in the configuration docs.
-
-- **Pause an agent without archiving it.** An operator who may edit an agent can
-  pause it from the agent's page, with a reason: new runs and triggers are
-  refused while it is paused, and a run already in progress stops at its next
-  tool call after a one-second state cache expires. Resuming restores the agent
-  exactly as it was - no republish, and
-  its triggers were never disabled. Pause and resume are recorded in the audit
-  log. The API is `POST /agents/{id}/pause` (with an optional `reason`) and
-  `POST /agents/{id}/resume`; agent reads carry `paused_at`,
-  `paused_by_user_id` and `pause_reason`.
-
-- **Operators can scope the deployment's own sandbox to named organizations.**
-  `SANDBOX_LOCAL_AUTOPROVISION_ORGS` takes a comma-separated list of organization
-  ids or slugs; empty keeps today's behaviour for every organization. An
-  organization not named gets no auto-created “This deployment's sandbox”
-  connection and no copy of the deployment sandbox token in its vault, and
-  registers a sandbox of its own instead. Existing connections are left alone.
-
-- **Every table record has a page.** Below its fields, each record in every
-  table carries a free-form Markdown body - text, images and video links -
-  with the same editor as a rich-text column, no schema change needed. It
-  follows the record's own access, keeps its own revision, and stays out of
-  list, search and export payloads.
-
-### Upgrading
-
-- Migration `0433_record_page_body` adds the body columns to table records.
-  Existing records need no backfill; they read as an empty page.
-
-### Fixed
-
 - **Conversation search now has a time limit.** A slow message search is
   cancelled after four seconds and answers with a clear, retryable timeout
   error instead of waiting without limit and holding its database connection.
-
-### Added
-
-- **Signed webhook receipts expire.** Agent-trigger webhook receipts
-  (`agent_trigger_webhook_receipts`) are now deleted daily once older than
-  `TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS` (default 365), instead of being kept
-  for the trigger's whole life. The window is also the replay protection for
-  providers that sign without a timestamp, so shortening it lets a captured
-  delivery replayed after the window fire again. No migration: the sweep uses
-  the existing `created_at`.
-- **Cookie WebSockets need an exact `CORS_ORIGINS` entry**, now documented in
-  [configuration](docs/configuration.md#cors): a `"*"` entry or an unlisted
-  console origin refuses the cookie fallback (the `access_token.<JWT>`
-  subprotocol still works). This is the existing behaviour, pinned by a test;
-  no code change.
-
-### Fixed
 
 - Tailscale broker directory listings page by encoded frame size and no
   longer HTML-escape names, so a full page of long names cannot exceed the
   frame cap and kill the session.
 
-### Fixed
-
 - PDF ingest counts a repeated picture's bytes once toward the image budget,
   however many pages place it, instead of once per placement.
-
-### Added
-
-- **A bounded acceptance receipt tool for coding account pools.** Operators
-  recording the real-provider check for Codex pool usage telemetry now get an
-  allowlisted receipt shape plus a validator and renderer
-  (`scripts/coding_pool_acceptance_receipt.py`) that refuses secret-like
-  values, unbounded request counts and snapshot values, so the receipt
-  attached to the tracking issue carries field names only. The live check
-  itself still needs the account owner's approval.
-
-### Added
-
-- **Capabilities from your own package.** An operator can name extra capability
-  packages in `EXTRA_CAPABILITY_PACKAGES` (a JSON list of dotted import paths)
-  and the registry imports them beside the built-ins, through the same
-  `@register` decorator. A fork or downstream module ships its own capabilities
-  without editing the shared import list in `_registry.py`. A named package
-  that does not import, or registers nothing, is refused loudly. Discovered
-  tools render generically in the console until the fork adds its own catalog
-  rows. See [Add a capability](docs/howto/add-capability.md).
-
-### Changed
-
-- Project files live acceptance runs on manual dispatch only; it no longer
-  runs automatically on pull requests.
-
-### Added
-
-- **React artifact builder, behind a flag.** A validated TSX artifact
-  project can be built server-side with Bun and Tailwind against pinned
-  template dependencies into one HTML document, with structured build
-  errors and a source-hash cache. Off by default
-  (`ARTIFACT_REACT_BUILDER_ENABLED`); serving React artifacts is a later
-  slice, and existing artifacts are unchanged.
-## [1.122.0] - 2026-12-14
-
-### Changed
-
-- The README has a new animated banner, updated screenshots and diagrams, and clearer examples in all five languages. It keeps the original layout and image sizes. The [introduction](https://vstorm-co.github.io/agenticos/presentation/) and [product tour](https://vstorm-co.github.io/agenticos/presentation/tour/) use the same illustrations and refreshed product examples. Existing slide links still open at the same steps.
-
-### Fixed
 
 - On phones, chat gives answers the full width between the margins. Inbox scrolls one item at a time and folds away as the keyboard opens. Sending a message dismisses the keyboard. On iPhone the header stays in place during both transitions. A swipe to open the menu can start farther from the left edge without triggering a reply.
 - The mobile outbox lists each chat with waiting, paused or refused messages. Open a chat online to send its waiting messages.
 - Approval activities open the matching request for review after unlock. The app retries failed lock-screen updates. Android opens the selected attachment picker directly, and a picker error leaves the draft available for another try.
 - Adjacent workflow and dataset controls have separate touch targets. On narrow screens, Tidy up is in the zoom menu. WebViews with a native Base64 decoder use it for attachments.
+
+### Upgrading
+
+- Migration `0433_record_page_body` adds the body columns to table records.
+  Existing records need no backfill; they read as an empty page.
 
 ## [1.121.0] - 2026-12-13
 
@@ -25174,7 +25153,7 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.120.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.122.0-t3.1...HEAD
 [1.122.0]: https://github.com/vstorm-co/agenticos/compare/v1.121.0...v1.122.0
 [1.121.0]: https://github.com/vstorm-co/agenticos/compare/v1.120.0...v1.121.0
 [1.120.0]: https://github.com/vstorm-co/agenticos/compare/v1.119.0...v1.120.0
