@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.core.exceptions import BadRequestError, NotFoundError
-from app.core.permissions import AuthContext
+from app.core.permissions import AuthContext, Perm
 from app.schemas.virtual_table import ColumnDef, RecordRestore
 from app.services.virtual_tables import VirtualTableService
 from app.services.virtual_tables.exceptions import RevisionConflictError
@@ -19,6 +19,8 @@ ME = uuid.uuid4()
 AT = datetime(2026, 12, 9, tzinfo=UTC)
 REPO = "app.services.virtual_tables.revisions.virtual_table_repo"
 NAMES = "app.services.virtual_tables.revisions.table_home_repo.owner_names"
+VIEW = "app.services.virtual_tables.revisions.may_view_row"
+WRITE = "app.services.virtual_tables.revisions.can_write_record"
 TITLE, NOTES, TOTAL, OLD = (str(uuid.uuid4()) for _ in range(4))
 SCOUT = {"kind": "agent", "id": str(uuid.uuid4()), "name": "Scout", "slug": "scout"}
 
@@ -57,6 +59,9 @@ def service(monkeypatch: pytest.MonkeyPatch) -> VirtualTableService:
             ]
         ),
     )
+    monkeypatch.setattr(VIEW, AsyncMock(return_value=True))
+    monkeypatch.setattr(WRITE, AsyncMock(return_value=True))
+    monkeypatch.setattr("app.services.virtual_tables.revisions.quotas.lock_storage", AsyncMock())
     monkeypatch.setattr(service, "update_record", AsyncMock(return_value="written"))
     return service
 
@@ -69,7 +74,7 @@ async def test_each_change_names_who_made_it_a_member_for_rows_from_before_sourc
         _row(1, "create", source={"kind": "nonsense"}, after={TITLE: "a"}),
     ]
     with (
-        patch(f"{REPO}.get_record", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4()))),
+        patch(f"{REPO}.get_record", AsyncMock(return_value=_record(1, {}))),
         patch(f"{REPO}.record_history", AsyncMock(return_value=rows)) as history,
         patch(NAMES, AsyncMock(return_value={member: "Ada"})),
     ):
@@ -87,7 +92,7 @@ async def test_each_change_names_who_made_it_a_member_for_rows_from_before_sourc
 async def test_a_change_from_an_unknown_source_and_no_member_names_nobody(service):
     rows = [_row(1, "create", source={"kind": "nonsense"}, after={TITLE: "a"})]
     with (
-        patch(f"{REPO}.get_record", AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4()))),
+        patch(f"{REPO}.get_record", AsyncMock(return_value=_record(1, {}))),
         patch(f"{REPO}.record_history", AsyncMock(return_value=rows)),
         patch(NAMES, AsyncMock(return_value={})),
     ):
@@ -170,7 +175,10 @@ async def test_restoring_undoes_every_later_change_of_the_cells_that_hold_data(s
     # A cell empty at revision 1 is cleared; computed and archived columns are left alone.
     assert update.values == {TITLE: "first", NOTES: None}
     # The schema is held from the first read to the write.
-    assert service._load_table.await_args.kwargs == {"share": True}
+    assert service._load_table.await_args.kwargs == {
+        "share": True,
+        "alternative_perm": Perm.TABLES_VIEW,
+    }
 
 
 async def test_restore_refuses_a_stale_read_a_current_revision_and_a_gap_in_history(service):
@@ -369,3 +377,34 @@ def test_a_type_change_s_old_values_read_through_the_column_as_it_was() -> None:
 
     assert _as_it_read(before, versions, AT) == {TITLE: "true", OLD: "7"}
     assert _as_it_read(before, versions[:1], AT) == {}
+
+
+@pytest.mark.security
+async def test_history_refuses_a_hidden_row_before_loading_history(service):
+    record = _record(3, {TITLE: "private"})
+    with (
+        patch(f"{REPO}.get_record", AsyncMock(return_value=record)),
+        patch(VIEW, AsyncMock(return_value=False)),
+        patch(f"{REPO}.record_history", AsyncMock()) as history,
+        pytest.raises(NotFoundError) as refused,
+    ):
+        await service.list_revisions(_ctx(), uuid.uuid4(), record.id)
+    assert refused.value.details == {"record_id": record.id}
+    history.assert_not_awaited()
+
+
+@pytest.mark.security
+async def test_restore_refuses_a_read_only_row_before_revision_validation(service):
+    record = _record(3, {TITLE: "private"})
+    with (
+        patch(f"{REPO}.get_record", AsyncMock(return_value=record)),
+        patch(WRITE, AsyncMock(return_value=False)),
+        patch(f"{REPO}.record_history", AsyncMock()) as history,
+        pytest.raises(NotFoundError) as refused,
+    ):
+        await service.restore_revision(
+            _ctx(), uuid.uuid4(), record.id, 1, RecordRestore(expected_revision=1)
+        )
+    assert refused.value.details == {"record_id": record.id}
+    history.assert_not_awaited()
+    service.update_record.assert_not_awaited()

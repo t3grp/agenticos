@@ -23,6 +23,7 @@ from app.db.models.virtual_table import (
 )
 from app.repositories import table_home as table_home_repo
 from app.repositories import virtual_table as virtual_table_repo
+from app.repositories import virtual_table_relation as relation_repo
 from app.schemas.virtual_table import (
     ColumnDef,
     RecordRestore,
@@ -31,8 +32,11 @@ from app.schemas.virtual_table import (
     RecordSource,
     RecordUpdate,
 )
+from app.services.virtual_tables import quotas
 from app.services.virtual_tables.conversions import as_text
+from app.services.virtual_tables.record_access import can_write_record
 from app.services.virtual_tables.records import RecordOperations, RecordWrite
+from app.services.virtual_tables.row_policy import may_view_row
 from app.services.virtual_tables.types import READ_ONLY_TYPES
 
 MAX_REVISION_PAGE = 100
@@ -107,7 +111,11 @@ class RevisionOperations(RecordOperations):
     ) -> RecordRevisionList:
         """The record's changes, newest first, each with who or what made it."""
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
-        await self._record(ctx, table, record_id)
+        record = await self._record(ctx, table, record_id)
+        if not await may_view_row(
+            self.db, ctx, table, await self._columns(table), record.values, record_id=record.id
+        ):
+            raise NotFoundError(message="Record not found", details={"record_id": record_id})
         rows = await virtual_table_repo.record_history(
             self.db,
             organization_id=ctx.organization_id,
@@ -217,8 +225,17 @@ class RevisionOperations(RecordOperations):
         # Shared from the first read: a type change committing between the check of
         # the column types below and the write would let an old option id into a
         # column that now takes it as text, its empty cell leaving the revision alone.
-        table = await self._load_table(ctx, table_id, Perm.TABLES_EDIT, share=True)
-        record = await self._record(ctx, table, record_id)
+        await quotas.lock_storage(self.db, ctx)
+        table = await self._load_table(
+            ctx, table_id, Perm.TABLES_EDIT, share=True, alternative_perm=Perm.TABLES_VIEW
+        )
+        record = await self._lock_record(ctx, table, record_id)
+        columns = await self._columns(table)
+        baseline = await relation_repo.write_values(
+            self.db, record=record, column_ids=[item.id for item in columns if item.type == "link"]
+        )
+        if not await can_write_record(self.db, ctx, table, record.id, columns, baseline):
+            raise NotFoundError(message="Record not found", details={"record_id": record_id})
         self._check_revision(record, data.expected_revision)
         if revision >= record.revision:
             raise BadRequestError(
@@ -237,7 +254,6 @@ class RevisionOperations(RecordOperations):
                 message="The record's history no longer reaches that revision",
                 details={"revision": revision},
             )
-        columns = await self._columns(table)
         restorable = {
             str(column.id): column
             for column in columns
