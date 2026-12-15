@@ -91,6 +91,9 @@ services:
       # .env only for a browser outside compose that cannot reach it.
       - BROWSER_EGRESS_PROXY=${BROWSER_EGRESS_PROXY-http://browser-egress:3128}
       - SUBSCRIPTION_GATEWAY_URL=${SUBSCRIPTION_GATEWAY_URL-http://subscription-gateway:8400}
+      - BIFROST_API_KEY=${BIFROST_API_KEY:-}
+      - BIFROST_MODEL=${BIFROST_MODEL:-}
+      - BIFROST_BASE_URL=${BIFROST_BASE_URL:-https://bifrost.t3.group/v1}
       - SUBSCRIPTION_GATEWAY_TOKEN=${SUBSCRIPTION_GATEWAY_TOKEN:-agenticos-local-subscription-gateway-token}
       # Empty outside compose, so a bare `uvicorn` run degrades to "no container
       # workspace available" rather than erroring. Note what is absent here:
@@ -230,6 +233,9 @@ services:
       # .env only for a browser outside compose that cannot reach it.
       - BROWSER_EGRESS_PROXY=${BROWSER_EGRESS_PROXY-http://browser-egress:3128}
       - SUBSCRIPTION_GATEWAY_URL=${SUBSCRIPTION_GATEWAY_URL-http://subscription-gateway:8400}
+      - BIFROST_API_KEY=${BIFROST_API_KEY:-}
+      - BIFROST_MODEL=${BIFROST_MODEL:-}
+      - BIFROST_BASE_URL=${BIFROST_BASE_URL:-https://bifrost.t3.group/v1}
       - SUBSCRIPTION_GATEWAY_TOKEN=${SUBSCRIPTION_GATEWAY_TOKEN:-agenticos-local-subscription-gateway-token}
     networks:
       - backend

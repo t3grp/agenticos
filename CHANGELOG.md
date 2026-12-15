@@ -21,6 +21,13 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Deployment-managed Bifrost model.** Set `BIFROST_API_KEY` and
+  `BIFROST_MODEL` (optionally `BIFROST_BASE_URL`, https only) and every
+  organization gets a managed Bifrost profile on the fixed deployment
+  endpoint - no per-organization key or LiteLLM proxy profile. The profile
+  cannot be edited or deleted by organization users; an Owner or Admin may
+  opt the organization out (`bifrost_model_enabled`).
+
 - **Organization Tailscale switch.** Tailscale network connections are now
   opt-in per organization as well as per deployment: an Owner or Admin turns
   them on in organization settings (audited), inside the deployment's

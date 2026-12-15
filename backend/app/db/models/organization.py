@@ -275,6 +275,13 @@ class Organization(Base, TimestampMixin):
     # ceiling: the effective gate is both. Off again refuses new enrollment
     # and use at once; existing connections stay readable and can still be
     # paused or revoked, and logout cleanup still settles.
+    # Whether the deployment-managed Bifrost model (#509) is available here.
+    # On by default so every organization gets it; an Owner/Admin may opt
+    # out, which hides the managed profile and refuses runs on it. The key
+    # and endpoint are deployment-scoped and never org-editable.
+    bifrost_model_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
     tailscale_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )

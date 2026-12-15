@@ -502,6 +502,11 @@ PROVIDERS: dict[str, ProviderSpec] = {
             requires_base_url=True,
         ),
         _api_key("openrouter", "OpenRouter", base_url_param="base_url"),
+        # Deployment-managed Bifrost gateway (#509): OpenAI-compatible Chat
+        # Completions at the deployment's fixed endpoint. No base_url_param,
+        # so a profile cannot repoint it; the endpoint comes from deployment
+        # settings in build_provider, never from organization input.
+        _api_key("bifrost", "Bifrost", model_prefix="openai-chat"),
         _api_key("github_copilot", "GitHub Copilot", model_prefix="github-copilot"),
         _api_key(
             "otari",
@@ -915,6 +920,18 @@ def _build_provider(
             api_key=secret.api_key.get_secret_value(),
             base_url=credential.base_url or STAV_BASE_URL,
             region=credential.region or STAV_DEFAULT_REGION,
+        )
+    if spec.id == "bifrost":
+        from app.core.config import settings
+
+        if credential.base_url is not None and credential.base_url != settings.BIFROST_BASE_URL:
+            raise BadRequestError(message="Bifrost uses the fixed deployment endpoint")
+        if not isinstance(secret, ApiKeySecret):
+            raise BadRequestError(message="Bifrost requires the deployment API key")
+        return OpenAICompatibleProvider(
+            "bifrost",
+            base_url=settings.BIFROST_BASE_URL,
+            api_key=secret.api_key.get_secret_value(),
         )
     if spec.id == "llmtr":
         return OpenAIProvider(api_key=secret.api_key.get_secret_value(), base_url=LLMTR_BASE_URL)

@@ -512,6 +512,16 @@ async def set_tailscale_enabled(
     return org
 
 
+async def set_bifrost_model_enabled(
+    db: AsyncSession, org: Organization, *, enabled: bool
+) -> Organization:
+    """Allow or forbid the deployment-managed Bifrost model here (#509)."""
+    org.bifrost_model_enabled = enabled
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
 async def set_text_to_speech(
     db: AsyncSession, org: Organization, *, defaults: dict[str, str | bool | None] | None
 ) -> Organization:

@@ -246,6 +246,14 @@ class OrganizationUpdate(MonetaryInputSchema):
             "signed in as themselves."
         ),
     )
+    bifrost_model_enabled: bool | None = Field(
+        default=None,
+        description=(
+            "Whether the deployment-managed Bifrost model is available in "
+            "this organization. Omit to leave it alone. Needs 'org:settings' "
+            "(Owner or Admin), signed in as themselves."
+        ),
+    )
     tailscale_enabled: bool | None = Field(
         default=None,
         description=(
@@ -405,6 +413,10 @@ class OrganizationRead(BaseSchema, TimestampSchema):
             "Whether workflow steps may poll a Microsoft Graph mailbox in this "
             "organization, read-only"
         ),
+    )
+    bifrost_model_enabled: bool = Field(
+        default=True,
+        description="Whether the deployment-managed Bifrost model is available here",
     )
     tailscale_enabled: bool = Field(
         default=False,
