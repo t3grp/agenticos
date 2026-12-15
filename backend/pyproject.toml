@@ -47,7 +47,7 @@ dependencies = [
     "greenlet>=3.5.5",
     "pyjwt>=2.15.1",
     "bcrypt>=4.0.0",
-    "authlib>=1.9.9",
+    "authlib>=1.9.11",
     # Imported at module scope in `app/services/rag_document.py`, and until #155
     # declared only in the `dev` group - so `uv sync --no-dev`, which is what the
     # image builds with, was relying on Starlette to pull it in.
@@ -137,7 +137,7 @@ dependencies = [
     # wherever an object crosses into or out of a vendor SDK, and a library our
     # own code imports is one this manifest names (#1820).
     "httpx[http2]>=0.28.1",
-    "httpx2>=2.16.2",
+    "httpx2>=2.18.0",
     "click>=8.5.1",
     # `cli/commands.py` renders every list the CLI prints. It has no import site
     # under `app/`, which is how it was briefly deleted as dead (#155) - the
