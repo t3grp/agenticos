@@ -92,7 +92,7 @@ def _brand_exception(files: Mapping[str, str]) -> bool:
     """A supplied brand, declared in the manifest, may bring its own CSS."""
     try:
         manifest = json.loads(files.get(_MANIFEST, ""))
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError, TypeError:
         return False
     return isinstance(manifest, dict) and manifest.get("brand") is True
 
@@ -127,9 +127,7 @@ def _css_problems(path: str, source: str) -> list[ProjectProblem]:
             continue
         brace = text.find("{", index)
         if brace == -1:
-            problems.append(
-                ProjectProblem("Custom CSS is not part of the React standard.", path)
-            )
+            problems.append(ProjectProblem("Custom CSS is not part of the React standard.", path))
             break
         selector = " ".join(text[index:brace].split())
         depth = 0
@@ -235,7 +233,9 @@ def validate_project(files: Mapping[str, str]) -> list[ProjectProblem]:
             )
             continue
         if size > MAX_FILE_BYTES:
-            problems.append(ProjectProblem(f"{size} bytes; at most {MAX_FILE_BYTES} per file.", path))
+            problems.append(
+                ProjectProblem(f"{size} bytes; at most {MAX_FILE_BYTES} per file.", path)
+            )
         if path.endswith(".css") and not brand:
             problems.extend(_css_problems(path, source))
         if path.endswith((".ts", ".tsx")):

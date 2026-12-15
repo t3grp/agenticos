@@ -83,6 +83,8 @@ async def test_elapsed_budget_is_checked_before_document_metadata_expansion(
     document.__enter__.return_value = document
     document.__exit__.return_value = None
     document.__len__.return_value = 1
+    document.is_pdf = True
+    document.needs_pass = False
 
     with (
         patch("pymupdf.open", return_value=document),

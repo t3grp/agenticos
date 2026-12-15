@@ -8,24 +8,32 @@ Installed copies are independent clones and are never touched by a state
 change here.
 """
 
+from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import ForeignKey, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, String, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, TimestampMixin
+from app.db.base import Base
 
 
-class MarketplaceListing(Base, TimestampMixin):
+class MarketplaceListing(Base):
     __tablename__ = "marketplace_listings"
-    __table_args__ = (UniqueConstraint("package_id", "version"),)
+    # Index names as 0436 created them (`ix_*`, not the metadata convention's
+    # `*_idx`): deployed databases carry the migration's names, so the model
+    # names them explicitly rather than asking Alembic to rename them.
+    __table_args__ = (
+        UniqueConstraint("package_id", "version"),
+        Index("ix_marketplace_listings_package_id", "package_id"),
+        Index("ix_marketplace_listings_state", "state"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    package_id: Mapped[str] = mapped_column(String(160), index=True)
+    package_id: Mapped[str] = mapped_column(String(160))
     version: Mapped[str] = mapped_column(String(32))
     # listed | unlisted | revoked
-    state: Mapped[str] = mapped_column(String(16), default="listed", index=True)
+    state: Mapped[str] = mapped_column(String(16), default="listed", server_default="listed")
     publisher_organization_id: Mapped[UUID] = mapped_column(
         ForeignKey("organizations.id", ondelete="CASCADE")
     )
@@ -35,6 +43,18 @@ class MarketplaceListing(Base, TimestampMixin):
     manifest: Mapped[dict] = mapped_column(JSONB)
     manifest_hash: Mapped[str] = mapped_column(String(64))
     state_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # 0436 made both timestamps NOT NULL with server defaults, unlike
+    # TimestampMixin's nullable updated_at; deployed rows hold that shape,
+    # so this model declares its own pair instead of inheriting the mixin.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
 
     def __repr__(self) -> str:
         return f"MarketplaceListing(package_id={self.package_id!r}, version={self.version!r})"

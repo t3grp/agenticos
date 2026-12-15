@@ -65,7 +65,7 @@ Google products: Gmail (search/read, labels, draft/send), Calendar (events and f
 
 Microsoft products: Outlook mail, Calendar, OneDrive/SharePoint files, Excel and Word documents, and Teams chats/channels. Slack offers search, my mentions, history/threads, channels/users, lookup, posting/replies, DMs and reactions. IMAP offers search and message reads without marking them seen.
 
-Choose **personal** to use the accounts of the person talking to the agent. The capability does not ask its author for user account names. Existing name filters in saved specs remain visible and can be explicitly removed. Personal tools require a private conversation and current organization membership; the agent never borrows another member’s or its publisher’s account.
+Choose **personal** to use the accounts of the person talking to the agent. The capability does not ask its author for user account names. Existing name filters in saved specs remain visible and can be explicitly removed. Personal tools require a private conversation nobody else reads and current organization membership: a room, a project chat, a chat shared for editing, an answer to a record comment and an agent filling a table column never reach them; the agent never borrows another member’s or its publisher’s account.
 
 Choose **organization** and select the accounts the agent may use. Existing specs with one `connection_id` remain valid; `connection_ids` admits several accounts. Publication checks every selected account and its enabled operations. Each operation rechecks the binding author's current access.
 
@@ -114,6 +114,66 @@ curl --fail-with-body --config auth.conf --json @account.json \
 
 For Odoo, change the final path to `/odoo`; the template keeps write access off. For an organization account, use `/api/v1/connected-accounts/imap` or `/odoo` instead; the caller needs `mcp:manage`. Success returns the connection ID, not its credentials. Reconnect in place by adding `connection_id` to the payload. A refused hostname or invalid credential must be repaired before the account is usable. Templates and local tests do not establish a live connection.
 
+### Business Central (unposted drafts only)
+
+Business Central is an organization account pinned to one tenant, environment
+and company; there is no personal variant and run input cannot override the
+scope. Setup is an operator task, in this order:
+
+1. In Microsoft Entra, register an application in the Business Central tenant
+   and create a client secret. Grant the Dynamics 365 Business Central
+   application permission (`API.ReadWrite.All` is the permission Business
+   Central exposes for app-only API access; the effective rights are then
+   narrowed inside Business Central).
+2. In Business Central, open **Microsoft Entra Applications**, add the app's
+   client ID, and assign the narrowest permission set that can read vendors,
+   accounts, dimensions and tax groups and create unposted purchase invoices
+   with lines, dimension set lines and document attachments. Do not grant
+   posting, approval or vendor-maintenance rights to this application.
+3. Note the tenant ID, environment name and company ID (the company GUID from
+   the standard API `companies` endpoint).
+4. Connect through the API with the
+   [payload template](assets/setup/business-central-account.example.json),
+   copied outside the repository and restricted to the operator:
+
+```bash
+curl --fail-with-body --config auth.conf --json @account.json \
+  https://agenticos.example.com/api/v1/connected-accounts/business-central
+```
+
+The caller needs `mcp:manage`, or connect from Vault in the console. Every
+knob is a per-organization connection parameter, edited in the console or by
+API with no redeploy: tenant, environment and company; the client secret
+(sealed in the organization vault); `write` drafting opt-in (off by default);
+enablement; and `settings` — request timeout, read retries (writes are never
+resent; they resume by external key), response and attachment byte caps,
+lines and dimensions per draft, reference row counts, and per-operation
+reference fields (which may only narrow the built-in allowlist).
+
+Edit them
+without re-entering the secret:
+`PATCH /api/v1/connected-accounts/{id}/business-central` with any of
+`write`, `is_enabled`, `label`, `settings`. That opt-in, plus human approval
+before the create step in a workflow (or the approval prompt on the agent
+tool), gates every draft. Only platform ceilings (field lengths Business
+Central itself imposes, hosts, and the operation catalog) live in code.
+
+The connector surface is deliberately small: read reference data with
+allowlisted fields, find a draft by external key, read a draft, and create or
+resume one **unposted** purchase-invoice draft. No post, approve, delete or
+vendor-write operation exists. Creation is idempotent on a deterministic
+external key (max 35 characters, stored as `vendorInvoiceNumber` because the
+standard API has no external-document field): a retry finds the existing
+draft and appends only missing lines, dimensions or attachment, then reads
+the draft back and compares it before reporting success.
+
+Persist the returned
+`state` in the workflow's tables between attempts; a mismatch, duplicate or
+non-Draft document returns an exception state for review instead of retrying
+silently. `dry_run: true` renders the exact calls and performs no request.
+Live-tenant behaviour (permission sets, tax and dimension validation) must be
+proven in a sandbox company before drafting is enabled anywhere real.
+
 ### Configure polled routines from the terminal
 
 For an already connected account, `integration-trigger-setup --list` lists the native polling presets from the platform catalog without network access. `--accounts` reads accessible account IDs, ownership and reconnect/polling status from your own instance; it does not contact Google, Microsoft or another provider. Use your personal AgenticOS access token, entered at the hidden prompt or read with `--access-token-file`. The account listing requires `agents:view`; creation checks access to the selected agent and account through the existing API.
@@ -146,3 +206,27 @@ The Odoo cursor also retains a deduplicated snapshot of its timestamp boundary, 
 ## Exchange Online
 
 Outlook mail and Outlook Calendar connect to Microsoft Exchange Online through Microsoft Graph. Use the Microsoft wizard with delegated OAuth, or an Entra application account with admin-consented application permissions and the target mailbox. No separate IMAP password or Work IQ licence is needed. This path targets Exchange Online; it does not add on-premises Exchange or EWS support.
+
+### Read-only mailbox polling for workflows
+
+Workflow steps `graph_mailbox.poll`, `graph_mailbox.read_message` and
+`graph_mailbox.fetch_attachment` pull mail from one shared mailbox without
+ever modifying it. They are off for every organization until an Owner or
+Admin turns on **Microsoft mailbox polling** in organization settings, after
+the setup below is reviewed. That switch is the organization's own parameter:
+turning it on changes nothing for any other organization, and turning it off
+refuses publish and execution at once.
+
+1. In Microsoft Entra, register an app for this mailbox. Add the Microsoft
+   Graph **application** permission `Mail.Read` only, and grant administrator
+   consent. Do not add `Mail.ReadWrite` or `Mail.Send`.
+2. Restrict the app to the one mailbox with an Exchange application access
+   policy (`New-ApplicationAccessPolicy`), so the tenant-wide permission
+   reaches no other mailbox.
+3. Create a client secret, store it in the organization vault as an
+   `entra_app` secret, and connect an organization Microsoft application
+   account for Outlook mail with the mailbox as its subject and write access
+   off. Certificate credentials are not supported yet.
+4. In the workflow, poll on a schedule trigger, register each message by its
+   `dedupe_key`, and only then persist `next_cursor`. Fetch attachments into
+   the run and scan them before any parser reads them.

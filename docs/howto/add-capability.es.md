@@ -277,7 +277,9 @@ operador nombra el paquete en `EXTRA_CAPABILITY_PACKAGES` —una lista JSON de
 rutas de importación con puntos, como `["acme_capabilities.weather"]`— y el
 registro lo importa junto a las integradas. El registro es el mismo
 `@register` en el `__init__.py` del paquete, y el paquete debe ser importable
-por el backend: instalado, o en `PYTHONPATH`. Un paquete nombrado que no se
+por el backend: instalado, o en `PYTHONPATH`.
+
+Un paquete nombrado que no se
 importa, o que se importa sin registrar una capability, se rechaza en voz alta
 en la primera consulta al registro, en lugar de faltar en silencio en el
 Builder. Vacío, el valor por defecto, es exactamente el conjunto integrado.

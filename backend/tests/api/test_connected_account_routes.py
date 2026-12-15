@@ -47,6 +47,8 @@ def service() -> MagicMock:
     stub = MagicMock()
     stub.account_needs_reconnect = AsyncMock(return_value=False)
     stub.account_credentials_source.return_value = "own"
+    # A Google account carries no Business Central parameters.
+    stub.business_central_parameters.return_value = None
     stub.list_accounts = AsyncMock(return_value=[_account()])
     stub.account_start = AsyncMock(return_value="https://accounts.google.com/o/oauth2/v2/auth?x=1")
     stub.delete_account = AsyncMock(return_value=None)

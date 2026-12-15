@@ -58,8 +58,7 @@ def downgrade() -> None:
     # Attempts recorded while paused would violate the narrower CHECK; they
     # are bounded history, and the closest old reason is the honest mapping.
     op.execute(
-        "UPDATE trigger_attempts SET reason = 'agent_unavailable' "
-        "WHERE reason = 'agent_paused'"
+        "UPDATE trigger_attempts SET reason = 'agent_unavailable' WHERE reason = 'agent_paused'"
     )
     op.drop_constraint("ck_trigger_attempt_reason", "trigger_attempts", type_="check")
     op.create_check_constraint(

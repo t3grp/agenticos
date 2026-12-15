@@ -17,7 +17,10 @@
 # skips the backup.
 name: Deploy
 
-on:
+# workflow_run is the design: staging deploys only after Images succeeds
+# on a push (gated in the job below), the tag is validated as v*-t3.*
+# before use, and no code from the triggering run is checked out.
+on: # zizmor: ignore[dangerous-triggers]
   workflow_run:
     workflows: [Images]
     types: [completed]
@@ -31,7 +34,6 @@ on:
 permissions:
   contents: read
   packages: read
-  id-token: write
 
 concurrency:
   group: deploy-pipeline
@@ -52,6 +54,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment: staging-deploy
+    permissions:
+      contents: read
+      packages: read
+      # Azure OIDC login in the backup step only.
+      id-token: write
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
@@ -86,6 +93,7 @@ jobs:
           docker logout ghcr.io
 
       - name: Azure login via OIDC and mint backup SAS
+        id: backup
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -113,11 +121,13 @@ jobs:
           # The script derives the same blob name from its own timestamp
           # window; pass the exact blob through the SAS URL only, and pin
           # the script stamp via the URL path it uploads to.
-          echo "AZURE_BACKUP_SAS_URL=https://${AZURE_STORAGE_ACCOUNT}.blob.core.windows.net/${AZURE_STORAGE_CONTAINER}/${blob}?${sas}" >> "$GITHUB_ENV"
-          echo "AZURE_BACKUP_BLOB=$blob" >> "$GITHUB_ENV"
+          echo "sas_url=https://${AZURE_STORAGE_ACCOUNT}.blob.core.windows.net/${AZURE_STORAGE_CONTAINER}/${blob}?${sas}" >> "$GITHUB_OUTPUT"
+          echo "blob=$blob" >> "$GITHUB_OUTPUT"
 
       - name: Deploy and verify staging
         env:
+          AZURE_BACKUP_SAS_URL: ${{ steps.backup.outputs.sas_url }}
+          AZURE_BACKUP_BLOB: ${{ steps.backup.outputs.blob }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_STAGING_TOKEN }}
           COOLIFY_SERVICE_UUID: ${{ vars.COOLIFY_STAGING_SERVICE_UUID }}
           COOLIFY_EXPECTED_SERVICE_NAME: agenticos-demo
@@ -133,12 +143,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment: production-deploy
+    permissions:
+      contents: read
+      # Azure OIDC login in the backup step only.
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Azure login via OIDC and mint backup SAS
+        id: backup
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -162,11 +177,13 @@ jobs:
             --permissions w --expiry "$expiry" --https-only \
             --auth-mode login --as-user -o tsv)"
           echo "::add-mask::$sas"
-          echo "AZURE_BACKUP_SAS_URL=https://${AZURE_STORAGE_ACCOUNT}.blob.core.windows.net/${AZURE_STORAGE_CONTAINER}/${blob}?${sas}" >> "$GITHUB_ENV"
-          echo "AZURE_BACKUP_BLOB=$blob" >> "$GITHUB_ENV"
+          echo "sas_url=https://${AZURE_STORAGE_ACCOUNT}.blob.core.windows.net/${AZURE_STORAGE_CONTAINER}/${blob}?${sas}" >> "$GITHUB_OUTPUT"
+          echo "blob=$blob" >> "$GITHUB_OUTPUT"
 
       - name: Deploy and verify production
         env:
+          AZURE_BACKUP_SAS_URL: ${{ steps.backup.outputs.sas_url }}
+          AZURE_BACKUP_BLOB: ${{ steps.backup.outputs.blob }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_PRODUCTION_TOKEN }}
           # Pinned production service identity; asserted by name in the
           # script before any mutation.

@@ -153,7 +153,7 @@ class ConnectedOdooAccount(BaseSchema):
 class ConnectedBusinessCentralAccount(BaseSchema):
     """Organization-only: tenant, environment and company are pinned on the credential.
 
-    ``write`` enables unposted-draft creation and is off by default; read
+    `write` enables unposted-draft creation and is off by default; read
     operations work without it.
     """
 

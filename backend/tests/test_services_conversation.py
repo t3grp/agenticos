@@ -2571,6 +2571,7 @@ class TestSayingATurnWasStopped:
                 "app.services.room_thread.RoomThreadService.summaries_for_messages",
                 new=AsyncMock(return_value={}),
             ),
+            patch("app.services.conversation.reactions_by_message", AsyncMock(return_value={})),
         ):
             ratings.get_user_ratings_for_messages = AsyncMock(return_value={})
             ratings.get_rating_counts_for_messages = AsyncMock(return_value={})

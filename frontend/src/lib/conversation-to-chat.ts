@@ -9,10 +9,10 @@ import type {
   MessageReply,
   RoomMessageMention,
   RoomThreadSummary,
+  ReactionGroup,
   ToolCall,
   TurnFileSource,
 } from "@/types";
-import type { RoomMessageReactionSummary } from "@/types/room-message-reaction";
 
 /**
  * Shape of a persisted message as returned by the backend (MessageRead).
@@ -28,6 +28,9 @@ export interface RawToolCall {
   status: string;
   mcp_app?: McpAppData | null;
   duration_ms?: number | null;
+  approval_id?: string | null;
+  decided_via?: ToolCall["decided_via"];
+  plan_approval_id?: string | null;
 }
 
 /** One entry of a stored timeline - see `MessagePart` in the backend schemas. */
@@ -68,7 +71,6 @@ export interface RawMessage {
   thread_summary?: RoomThreadSummary | null;
   /** Structured room recipients, separate from resource mention parts. */
   room_mentions?: RoomMessageMention[] | null;
-  reactions?: RoomMessageReactionSummary[] | null;
   id: string;
   conversation_id: string;
   ordinal?: number | null;
@@ -99,6 +101,7 @@ export interface RawMessage {
   /** Reader-scoped status on authenticated transcript pages; absent elsewhere. */
   is_pinned?: boolean | null;
   rating_count?: { likes: number; dislikes: number } | null;
+  reactions?: ReactionGroup[] | null;
   files?: ChatMessageFile[] | null;
   sender?: ChatPerson | null;
   sender_gone?: boolean;
@@ -252,6 +255,9 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     status: replayedStatus(tc.status),
     mcp_app: tc.mcp_app ?? null,
     durationMs: tc.duration_ms ?? undefined,
+    approval_id: tc.approval_id ?? null,
+    decided_via: tc.decided_via ?? null,
+    plan_approval_id: tc.plan_approval_id ?? null,
   }));
 
   const parts: MessagePart[] | undefined =
@@ -277,7 +283,6 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     threadLastActivityAt: msg.thread_last_activity_at,
     threadSummary: msg.thread_summary ?? undefined,
     roomMentions: msg.room_mentions ?? undefined,
-    reactions: msg.reactions ?? undefined,
     role: msg.role,
     content: msg.content,
     thinking: msg.thinking ?? undefined,
@@ -314,6 +319,7 @@ export function conversationMessageToChatMessage(msg: RawMessage): ChatMessage {
     user_rating: msg.user_rating ?? undefined,
     ...(typeof msg.is_pinned === "boolean" ? { isPinned: msg.is_pinned } : {}),
     rating_count: msg.rating_count ?? undefined,
+    reactions: msg.reactions?.length ? msg.reactions : undefined,
     files,
     fileIds: files?.map((f) => f.id),
     mentions: mentions.length > 0 ? mentions : undefined,

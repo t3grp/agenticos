@@ -84,15 +84,19 @@ def _install_network_seccomp() -> None:
         (_BPF_LD_W_ABS, 0, 0, 0),  # seccomp_data.nr
     ]
     if reject_x32:
-        instructions.extend([
-            (_BPF_JMP_JSET_K, 0, 1, _SECCOMP_X32_SYSCALL_BIT),
-            (_BPF_RET_K, 0, 0, _SECCOMP_RET_ERRNO | errno.EPERM),
-        ])
+        instructions.extend(
+            [
+                (_BPF_JMP_JSET_K, 0, 1, _SECCOMP_X32_SYSCALL_BIT),
+                (_BPF_RET_K, 0, 0, _SECCOMP_RET_ERRNO | errno.EPERM),
+            ]
+        )
     for syscall_number in denied_syscalls:
-        instructions.extend([
-            (_BPF_JMP_JEQ_K, 0, 1, syscall_number),
-            (_BPF_RET_K, 0, 0, _SECCOMP_RET_ERRNO | errno.EPERM),
-        ])
+        instructions.extend(
+            [
+                (_BPF_JMP_JEQ_K, 0, 1, syscall_number),
+                (_BPF_RET_K, 0, 0, _SECCOMP_RET_ERRNO | errno.EPERM),
+            ]
+        )
     instructions.append((_BPF_RET_K, 0, 0, _SECCOMP_RET_ALLOW))
     filters = (_SockFilter * len(instructions))(*(_SockFilter(*item) for item in instructions))
     program = _SockFprog(len(filters), ctypes.cast(filters, ctypes.POINTER(_SockFilter)))

@@ -304,7 +304,11 @@ class TestGeneratedMedia:
         with _patched(mocks), patch("app.core.background.spawn_after_commit") as spawned:
             await OrganizationService(db).purge(org)
 
-        assert mocks["dispatch"].call_args.kwargs["prefixes"] == [f"generated_{org.id}"]
+        # Generated media and the table record files, whose rows cascade too.
+        assert mocks["dispatch"].call_args.kwargs["prefixes"] == [
+            f"generated_{org.id}",
+            f"table-attachments/{org.id}",
+        ]
         assert mocks["dispatch"].call_args.kwargs["organization_id"] == org.id
         assert [call.kwargs["name"] for call in spawned.call_args_list] == ["org_purge_media"]
         for call in spawned.call_args_list:

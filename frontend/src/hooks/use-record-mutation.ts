@@ -75,10 +75,20 @@ export function useRecordMutation(tableId: string) {
     await queryClient.cancelQueries({ queryKey });
     await queryClient.invalidateQueries({ queryKey });
   }, [queryClient, tableId]);
+  // A new record, or a changed cell an agent column reads, can start that column's
+  // fill on the server; its status stopped polling when the last fill ended.
+  const written = useCallback(
+    () =>
+      Promise.all([
+        invalidate(),
+        queryClient.invalidateQueries({ queryKey: qk.tables.fills(tableId) }),
+      ]),
+    [invalidate, queryClient, tableId],
+  );
 
   const create = useMutation({
     mutationFn: (data: RecordCreate) => createRecord(tableId, data),
-    onSuccess: () => invalidate(),
+    onSuccess: () => written(),
     onError: (error) => toast.error(getErrorMessage(error, tErrors)),
   });
 
@@ -87,7 +97,12 @@ export function useRecordMutation(tableId: string) {
   const update = useMutation({
     mutationFn: ({ recordId, data }: { recordId: string; data: RecordUpdate }) =>
       updateRecord(tableId, recordId, data),
-    onSuccess: () => invalidate(),
+    // The record page's activity reads the record's history, which this write added to.
+    onSuccess: (_written, { recordId }) =>
+      Promise.all([
+        written(),
+        queryClient.invalidateQueries({ queryKey: qk.tables.revisions(tableId, recordId) }),
+      ]),
   });
 
   const remove = useMutation({
@@ -116,26 +131,35 @@ export function useRecordMutation(tableId: string) {
    *
    * Every refusal but a conflict is toasted, unless `inline` says the caller
    * shows a problem the server named with one of the written values beside its
-   * field - see `cellProblem`.
+   * field - see `cellProblem`. `draftedByRunId` names the caller's agent run
+   * whose suggestion the values accept, so the record's history says so.
    */
   const commit = useCallback(
     (
       record: Pick<RecordRead, "id" | "revision">,
       values: NonNullable<RecordUpdate["values"]>,
-      linkChangesOrOptions?: RecordUpdate["link_changes"] | { inline?: boolean },
-      options: { inline?: boolean } = {},
+      linkChangesOrOptions?:
+        RecordUpdate["link_changes"] | { inline?: boolean; draftedByRunId?: string },
+      options: { inline?: boolean; draftedByRunId?: string } = {},
     ) => {
       // The third argument is either the link changes (record-detail sheet,
-      // grid) or the inline flag (upstream's refused-value reopen): a column
-      // named "inline" would confuse the two, and there is none.
+      // grid) or the options object (upstream's refused-value reopen and
+      // drafted values): a column named "inline" or "draftedByRunId" would
+      // confuse the two, and there is none.
+      const thirdIsOptions =
+        linkChangesOrOptions !== undefined &&
+        ("inline" in linkChangesOrOptions || "draftedByRunId" in linkChangesOrOptions);
       const linkChanges: Record<string, RecordLinkChange> | undefined =
-        linkChangesOrOptions !== undefined && !("inline" in linkChangesOrOptions)
+        linkChangesOrOptions !== undefined && !thirdIsOptions
           ? (linkChangesOrOptions as Record<string, RecordLinkChange>)
           : undefined;
       const inline =
-        (linkChangesOrOptions !== undefined && "inline" in linkChangesOrOptions
-          ? linkChangesOrOptions.inline
-          : undefined) ?? options.inline;
+        (thirdIsOptions ? (linkChangesOrOptions as { inline?: boolean }).inline : undefined) ??
+        options.inline;
+      const draftedByRunId =
+        (thirdIsOptions
+          ? (linkChangesOrOptions as { draftedByRunId?: string }).draftedByRunId
+          : undefined) ?? options.draftedByRunId;
       const { tails, revisions } = chainsFor(queryClient);
       const previous = tails.get(record.id) ?? Promise.resolve();
       const result = previous.then(async () => {
@@ -148,6 +172,7 @@ export function useRecordMutation(tableId: string) {
             expected_revision: Math.max(known, record.revision),
             values,
             ...(linkChanges ? { link_changes: linkChanges } : {}),
+            ...(draftedByRunId ? { drafted_by_run_id: draftedByRunId } : {}),
           },
         });
         revisions.set(record.id, updated.revision);

@@ -40,7 +40,9 @@ export function RecordBodySection({
   // cannot race on the same expected revision.
   const queue = useRef<Promise<void>>(Promise.resolve());
   const state = useRef({ draft, saved, revision });
-  state.current = { draft, saved, revision };
+  useEffect(() => {
+    state.current = { draft, saved, revision };
+  }, [draft, saved, revision]);
 
   useEffect(() => {
     let active = true;

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { ApiError, getErrorMessage } from "@/lib/api-error";
 import { clientId } from "@/lib/ids";
@@ -13,6 +14,37 @@ import type { MessageReply } from "@/types/chat";
 import type { RoomParticipantRead, RoomPendingUpload } from "@/types/room";
 import type { FileUploadResponse } from "@/lib/file-api";
 
+function roomDraftKey(
+  accountId: string | undefined,
+  tenantId: string | null,
+  conversationId: string | null,
+  threadRootMessageId: string | null,
+): string {
+  return JSON.stringify([accountId, tenantId, conversationId, threadRootMessageId]);
+}
+
+/**
+ * The thread panel's reply setter, without subscribing it to the draft.
+ * `useRoomDraft` re-renders its caller on every keystroke, so the panel -
+ * transcript, routing and context included - must not be that caller: the
+ * main room keeps its draft in the composer leaf, and a thread does the
+ * same. This hook only writes the reply into the thread's draft slot.
+ */
+export function useRoomDraftReply(conversationId: string, threadRootMessageId: string) {
+  const chatApi = useChatStore.useApi();
+  const accountId = useAuthStore((state) => state.user?.id);
+  const tenantId = useOrgStore((state) => state.activeOrgId);
+  const generation = useChatStore((state) => state.roomDraftGeneration);
+  const key = roomDraftKey(accountId, tenantId, conversationId, threadRootMessageId);
+  return useCallback(
+    (value: MessageReply | null) => {
+      if (chatApi.getState().roomDraftGeneration !== generation) return;
+      chatApi.getState().updateRoomDraft(key, (held) => ({ ...held, reply: value }));
+    },
+    [chatApi, generation, key],
+  );
+}
+
 /** An uncertain POST keeps its exact payload until the server acknowledges it. */
 export function useRoomDraft(
   conversationId: string | null,
@@ -25,7 +57,7 @@ export function useRoomDraft(
   const accountId = useAuthStore((state) => state.user?.id);
   const tenantId = useOrgStore((state) => state.activeOrgId);
   const generation = useChatStore((state) => state.roomDraftGeneration);
-  const key = JSON.stringify([accountId, tenantId, conversationId, threadRootMessageId]);
+  const key = roomDraftKey(accountId, tenantId, conversationId, threadRootMessageId);
   const draft = useChatStore((state) => state.roomDrafts[key]) ?? EMPTY_ROOM_DRAFT;
   const reply = useChatStore((state) =>
     threadRootMessageId === null ? state.replyTo : (state.roomDrafts[key]?.reply ?? null),

@@ -90,9 +90,7 @@ async def _ensure_for_org(db: AsyncSession, organization_id: UUID) -> bool:
     return True
 
 
-async def ensure_bifrost_profiles(
-    db: AsyncSession, organization_id: UUID | None = None
-) -> int:
+async def ensure_bifrost_profiles(db: AsyncSession, organization_id: UUID | None = None) -> int:
     """Provision the managed Bifrost profile into one or every organization."""
     if not configured():
         return 0

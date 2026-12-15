@@ -1472,6 +1472,19 @@ class TestTheBundledSkill:
             "templates/react-app/src/index.css",
             "templates/react-app/src/lib/utils.ts",
             "templates/react-app/src/components/ui/button.tsx",
+            "references/react-components.md",
+            "templates/react-app/patterns/decision.tsx",
+            "templates/react-app/patterns/records.tsx",
+            "templates/react-app/patterns/report.tsx",
+            "templates/react-app/src/components/ui/alert.tsx",
+            "templates/react-app/src/components/ui/arc/badge.tsx",
+            "templates/react-app/src/components/ui/arc/button.tsx",
+            "templates/react-app/src/components/ui/arc/skeleton.tsx",
+            "templates/react-app/src/components/ui/badge.tsx",
+            "templates/react-app/src/components/ui/card.tsx",
+            "templates/react-app/src/components/ui/input.tsx",
+            "templates/react-app/src/components/ui/table.tsx",
+            "templates/react-app/src/components/ui/tabs.tsx",
         }
 
     def test_product_studio_is_admitted_as_a_self_contained_page(self) -> None:

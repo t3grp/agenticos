@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 
 import { PageHeader } from "@/components/dashboard/page-header";
 import { PeriodControl } from "@/components/dashboard/period-control";
+import { LinkedApproval } from "@/components/runs/linked-approval";
 import { ApprovalsTab } from "@/components/runs/approvals-tab";
 import { WorkflowApprovalsCard } from "@/components/runs/workflow-approvals-card";
 import { RunDetailPanel } from "@/components/runs/run-detail-panel";
@@ -20,6 +21,7 @@ import {
   useRuns,
   useSpend,
   useUrlState,
+  useWorkflowApprovalHistory,
   useWorkflowApprovals,
 } from "@/hooks";
 import { useUrlOverlay } from "@/hooks/use-url-state";
@@ -119,8 +121,10 @@ export default function RunsPage() {
   // (#935). Resolved against the permission below rather than trusted, so a
   // link naming a tab the reader may not open lands on one they may.
   const [tabParam, changeTab] = useUrlState("tab");
+  const [approvalId, changeApproval] = useUrlState("approval");
   const {
     can,
+    isLoaded: permissionsLoaded,
     isLoading: permissionsLoading,
     error: permissionsError,
     refetch: retryPermissions,
@@ -142,13 +146,40 @@ export default function RunsPage() {
   // time, and a badge that stops at fifty is a badge that stops being a count.
   const { total: toolsWaiting } = useApprovals({ enabled: canDecide });
   // Workflow steps waiting on a person are the same queue to the reader.
-  const { total: stepsWaiting } = useWorkflowApprovals({ enabled: canDecide });
-  const waiting = toolsWaiting + stepsWaiting;
+  const steps = useWorkflowApprovals({ enabled: permissionsLoaded });
+  const range = { from: periodStart(period), to: periodEnd(period) };
+  const personalApprovalsLink = !canDecide && tabParam === "approvals";
+  // After the last decision, the same link can still open the person's record.
+  const personalHistory = useWorkflowApprovalHistory(range, {
+    enabled: permissionsLoaded && personalApprovalsLink,
+  });
+  const hasPersonalApprovalContext =
+    personalApprovalsLink &&
+    (personalHistory.total > 0 ||
+      steps.error !== null ||
+      personalHistory.error !== null ||
+      (steps.isLoading && steps.isFetched) ||
+      (personalHistory.isLoading && personalHistory.isFetched));
+  const canOpenApprovals = canDecide || steps.total > 0 || hasPersonalApprovalContext;
+  const resolvingPersonalApprovals =
+    personalApprovalsLink && !canOpenApprovals && (steps.isLoading || personalHistory.isLoading);
+  // A linked request still owes the reader an explanation if access was withdrawn.
+  // Leave the tab in the URL until the notice is dismissed and its IDs are cleared.
+  const emptyPersonalApprovalsLink =
+    !approvalId &&
+    permissionsLoaded &&
+    personalApprovalsLink &&
+    steps.isFetched &&
+    personalHistory.isFetched &&
+    !canOpenApprovals;
+  useEffect(() => {
+    if (emptyPersonalApprovalsLink) changeTab(null);
+  }, [emptyPersonalApprovalsLink, changeTab]);
+  const waiting = (canDecide ? toolsWaiting : 0) + steps.total;
   // The two figures that were three cards above the strip. On the tab they name
   // instead: a card of one number is a lot of the page's height for something a
   // badge says, and the height mattered - the three of them cost about 380px, so
   // a 900px viewport left the table three rows deep under them.
-  const range = { from: periodStart(period), to: periodEnd(period) };
   // One control, drawn first among the open tab's filters: the window narrows
   // every tab, so each carries it where its other filters are.
   const periodControl = <PeriodControl period={period} onChange={changePeriod} variant="menu" />;
@@ -188,7 +219,7 @@ export default function RunsPage() {
           carrying `?tab=approvals` would resolve against a `can()` that has
           simply not answered yet and open the run history instead. The badges
           wait with it, for the second half of that reason. */}
-      {permissionsLoading ? (
+      {permissionsLoading || resolvingPersonalApprovals ? (
         <LoadingState variant="pending" />
       ) : permissionsError ? (
         <ErrorState
@@ -197,8 +228,19 @@ export default function RunsPage() {
         />
       ) : (
         <>
+          {tabParam === "approvals" && approvalId && (
+            <LinkedApproval
+              key={approvalId}
+              id={approvalId}
+              runId={permissionsLoaded && canDecide ? searchParams.get("approvalRun") : null}
+              onClose={() => {
+                changeApproval(null);
+                setUrlParam("approvalRun", null);
+              }}
+            />
+          )}
           <Tabs
-            value={parseRunsTab(tabParam, canDecide)}
+            value={parseRunsTab(tabParam, canOpenApprovals)}
             className="flex min-h-0 flex-1 flex-col"
             onValueChange={(next) => {
               // `null` for the default, so switching back to Runs leaves no
@@ -223,7 +265,7 @@ export default function RunsPage() {
                 {t("runs2")}
                 {runCount > 0 && <TabCount>{runCount.toLocaleString(locale)}</TabCount>}
               </TabsTrigger>
-              {canDecide && (
+              {canOpenApprovals && (
                 <TabsTrigger value="approvals" data-tour="activity-tab-approvals">
                   <ShieldCheck className="size-4 shrink-0" aria-hidden />
                   {t("approvals")}
@@ -247,7 +289,7 @@ export default function RunsPage() {
                 )}
                 ref={listColumn}
               >
-                {canDecide && (
+                {canOpenApprovals && (
                   <TabsContent
                     value="approvals"
                     data-tour="activity-approvals"
@@ -259,6 +301,7 @@ export default function RunsPage() {
                         period={period}
                         onFocusRun={focusRun}
                         periodControl={periodControl}
+                        includeToolApprovals={canDecide}
                       />
                     </div>
                   </TabsContent>

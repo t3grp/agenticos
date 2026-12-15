@@ -75,7 +75,16 @@ _SECRET_FIELDS = frozenset(
 # `provisioning_uri` and `manual_key` - neither secret-named, so no
 # schema-and-field exception is needed. The route assertion below still
 # bounds where that material may appear: the enroll route only.
-_ISSUED_FIELDS = frozenset()
+_ISSUED_FIELDS = frozenset(
+    {
+        # Marketplace export preview: the location and kind of a possible
+        # secret, never the matched text (`secret_findings` in package.py).
+        ("ExportPreview", "secret_findings"),
+        # What a package declares it needs - key, kind and label of each
+        # secret requirement, never a value (`SecretRequirement`).
+        ("PackageRequirements", "secrets"),
+    }
+)
 
 # Names on the list above are the ones somebody thought of. This pattern
 # catches the ones nobody did - any string-ish field whose name says "secret".

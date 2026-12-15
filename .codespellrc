@@ -49,7 +49,13 @@
 #   trough     The low point of an economic cycle, paired with its peak.
 #   mape       Mean Absolute Percentage Error, a forecast accuracy measure.
 #   browseable Samba's documented `smb.conf` setting name.
-ignore-words-list = dependant,nam,adres,ue,couldn,re-use,re-declaring,selectin,ans,oraz,jest,informacji,falied,instrucitons,ist,sie,unter,referenz,plattform,afterall,foto,convertor,convertors,tekst,tabel,fulfilment,trough,mape,connexion,browseable
+#   te         The HTTP TE header name, in hop-by-hop header lists.
+#   alle       German, in the parsing benchmark's multilingual case
+#              (`evals/parsing/cases.py`), which a parser has to read back whole.
+#   fo         The XSL-FO namespace prefix OpenDocument writes page and
+#              paragraph properties in (`fo:page-width`), in the drawing the
+#              PDF corpus exports (`backend/tests/fixtures/pdf_corpus`).
+ignore-words-list = te,dependant,nam,adres,ue,couldn,re-use,re-declaring,selectin,ans,oraz,jest,informacji,falied,instrucitons,ist,sie,unter,referenz,plattform,afterall,foto,convertor,convertors,tekst,tabel,fulfilment,trough,mape,connexion,browseable,alle,fo
 
 # Lockfiles, generated code, uploaded media, the third-party licence texts and
 # the translated message catalogs and documentation pages are not English prose.

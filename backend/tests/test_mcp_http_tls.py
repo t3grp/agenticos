@@ -290,8 +290,6 @@ async def test_a_plain_http_proxy_is_asked_for_the_pinned_address(
         assert origin_requests == []
         assert dials == ["127.0.0.1"]
         assert len(proxy_requests) == 1
-        assert proxy_requests[0].startswith(
-            f"GET http://{PUBLIC}:{port}/mcp HTTP/1.1\r\n".encode()
-        )
+        assert proxy_requests[0].startswith(f"GET http://{PUBLIC}:{port}/mcp HTTP/1.1\r\n".encode())
     sent = (origin_requests or proxy_requests)[0]
     assert f"Host: {HOST}:{port}\r\n".encode() in sent

@@ -361,3 +361,21 @@ it("formats a budget notice from its own frozen quote while preserving legacy US
   expect(notificationSummary(routine, t, stop, "pl")).toContain("100,00");
   expect(notificationSummary(routine, t, stop, "pl")).toContain("104,00");
 });
+
+it("words the hourly breaker", async () => {
+  const { createTranslator } = await import("next-intl");
+  const en = (await import("../../messages/en.json")).default;
+  const values = { agent: "Probe", scope: "hour", department: "", spent: "$1.02", limit: "$1.00" };
+
+  const english = createTranslator({ locale: "en", messages: en, namespace: "notifications" });
+
+  expect(english("kind.budgetExceeded", values)).toContain("its hourly budget");
+});
+
+it("words a row whose kept values leave some out, with nothing where each was", () => {
+  const empty = (kind: string) => notificationSummary(worded(kind, {}), t, stop);
+  expect(empty("approval_requested")).toBe("kind.approvalRequested()");
+  expect(empty("budget_exceeded")).toBe("kind.budgetExceeded(,,,$0.00,$0.00)");
+  expect(empty("workflow_input_requested")).toBe("kind.workflowApproval()");
+  expect(empty("budget_warning")).toBe("kind.budgetWarning(,,$0.00)");
+});

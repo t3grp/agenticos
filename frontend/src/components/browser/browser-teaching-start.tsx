@@ -37,6 +37,7 @@ import {
   browserProcedureTeachingOrigin,
   browserProcedureTeachingOrigins,
 } from "@/lib/browser-procedure-teaching-review";
+import { clientUuid } from "@/lib/ids";
 import { ROUTES } from "@/lib/constants";
 import { Perm } from "@/types/permissions";
 import { ApiError } from "@/lib/api-error";
@@ -146,7 +147,7 @@ function TeachingStartForm({ browse, canStart, onStarted }: StartProps) {
       kind: "start",
       targetSkillId: target === "new" ? null : target,
       body: {
-        request_id: crypto.randomUUID(),
+        request_id: clientUuid(),
         run_id: browse.runId!,
         call_id: browse.callId,
         tab_id: browse.tabId!,

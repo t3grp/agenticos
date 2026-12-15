@@ -84,7 +84,14 @@ TOP_KEYS = {
     "accounts",
 }
 ACCOUNT_KEYS = {"pool_member", "snapshot"}
-SNAPSHOT_KEYS = {"status", "source", "reason_code", "fields_observed", "windows", "model_catalog_status"}
+SNAPSHOT_KEYS = {
+    "status",
+    "source",
+    "reason_code",
+    "fields_observed",
+    "windows",
+    "model_catalog_status",
+}
 WINDOW_KEYS = {"name", "unit", "used_present", "resets_at_present", "window_duration_present"}
 VERSION = re.compile(r"^v?\d+\.\d+\.\d+(?:-[a-z0-9.]+)?$")
 SECRET_LIKE = re.compile(
@@ -106,7 +113,9 @@ def _secret_like(value: object, path: str, errors: list[str]) -> None:
             _secret_like(item, f"{path}[{index}]", errors)
 
 
-def _keys(value: object, allowed: set[str], path: str, errors: list[str]) -> dict[str, object] | None:
+def _keys(
+    value: object, allowed: set[str], path: str, errors: list[str]
+) -> dict[str, object] | None:
     if not isinstance(value, dict):
         errors.append(f"{path}: must be an object")
         return None
@@ -170,7 +179,9 @@ def _snapshot(value: object, path: str, errors: list[str]) -> None:
         errors.append(f"{path}.windows: each window may appear once")
     if status == "available":
         if snapshot.get("source") != "native_runtime" or not windows:
-            errors.append(f"{path}: available requires a native_runtime source and a reported window")
+            errors.append(
+                f"{path}: available requires a native_runtime source and a reported window"
+            )
         required = {"status", "observed_at", "valid_until", "source", "windows"}
         if not required <= set(fields):
             errors.append(f"{path}.fields_observed: available requires {sorted(required)}")
@@ -196,9 +207,9 @@ def validate(receipt: object) -> list[str]:
     recorded = top.get("recorded_at")
     try:
         parsed = datetime.fromisoformat(str(recorded).replace("Z", "+00:00"))
-        if parsed.tzinfo is None:
-            raise ValueError
     except ValueError:
+        parsed = None
+    if parsed is None or parsed.tzinfo is None:
         errors.append("receipt.recorded_at: must be an ISO 8601 timestamp with a timezone")
     for field in ("release", "codex_runtime_version"):
         if not isinstance(top.get(field), str) or not VERSION.fullmatch(str(top[field])):
@@ -244,7 +255,7 @@ def render_markdown(receipt: dict[str, object]) -> str:
     ]
     entries = receipt["accounts"]
     if not isinstance(entries, list):
-        raise ValueError("render only a validated receipt")
+        raise TypeError("render only a validated receipt")
     for index, entry in enumerate(entries, start=1):
         snapshot = entry["snapshot"]
         fields = ", ".join(f"`{field}`" for field in snapshot["fields_observed"])

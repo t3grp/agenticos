@@ -76,7 +76,9 @@ async def test_frozen_migration_refuses_cross_tenant_parents_without_mutation(
                         "JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = relation.relnamespace "
                         "WHERE namespace.nspname = 'public' AND relation.relname = ANY(:objects)"
                     ),
-                    {"objects": list(table_rls.TABLE_OBJECTS)},
+                    # Only 0328's own objects: later migrations' policies
+                    # (record files, the upstream tables) stay installed.
+                    {"objects": list(module._POLICIES)},
                 )
                 == 0
             )

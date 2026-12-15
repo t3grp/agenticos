@@ -434,8 +434,15 @@ async def test_remote_directory_depth_is_bounded(config, share):
     for depth in range(65):
         share.entries["/".join(["x"] * depth)] = [entry("x", directory=True)]
     connector = await bound(config)
-    with pytest.raises(BadRequestError, match="path beyond"):
-        await connector.list_files(config, None)
+    listing = await connector.list_files(config, None)
+    # One stray over-deep branch must not block the whole share (#310): the
+    # entry past the depth limit is skipped and reported, and the listing
+    # reads incomplete so nothing under it is removed by the sync.
+    assert listing.files == []
+    assert listing.complete is False
+    assert connector.skipped_unsafe_count == 1
+    assert len(listing.problems) == 1
+    assert "path beyond the supported limits" in listing.problems[0]
 
 
 @pytest.mark.security

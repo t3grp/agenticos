@@ -21,8 +21,6 @@ Coolify scheduled-task commands (255 char limit), the tasks are
 deleted afterwards, and the SAS expires within the hour.
 """
 
-from __future__ import annotations
-
 import argparse
 import ast
 import base64
@@ -32,11 +30,14 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
+from urllib.parse import urlsplit
+from urllib.response import addinfourl
 
 TAG_RE = re.compile(r"^v[0-9][A-Za-z0-9._-]*-t3\.[0-9]+$")
 IMAGE_RE = re.compile(
@@ -89,6 +90,52 @@ def fail(message: str) -> SystemExit:
     return SystemExit(f"[deploy] ERROR: {message}")
 
 
+class _HttpRequestShape(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+    """Set the method and headers on the opener's Request, first hop only."""
+
+    def __init__(self, method: str, headers: dict[str, str]) -> None:
+        super().__init__()
+        self._method = method
+        self._headers = headers
+        self._applied = False
+
+    def http_request(self, request: urllib.request.Request) -> urllib.request.Request:
+        return self._shape(request)
+
+    def https_request(self, request: urllib.request.Request) -> urllib.request.Request:
+        return self._shape(request)
+
+    def _shape(self, request: urllib.request.Request) -> urllib.request.Request:
+        if not self._applied:
+            self._applied = True
+            request.method = self._method
+            for name, value in self._headers.items():
+                request.add_header(name, value)
+        return super().do_request_(request)
+
+
+def _open_http(
+    url: str,
+    *,
+    method: str = "GET",
+    data: bytes | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: int = 60,
+) -> addinfourl:
+    """Open an http(s) URL; no other scheme can be opened through here."""
+    scheme = urlsplit(url).scheme
+    if scheme not in {"http", "https"}:
+        raise fail(f"refusing URL with scheme {scheme!r}; only http/https")
+    opener = urllib.request.OpenerDirector()
+    opener.add_handler(urllib.request.ProxyHandler())
+    opener.add_handler(_HttpRequestShape(method, headers or {}))
+    opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
+    opener.add_handler(urllib.request.HTTPRedirectHandler())
+    opener.add_handler(urllib.request.HTTPErrorProcessor())
+    opener.add_handler(urllib.request.UnknownHandler())
+    return opener.open(url, data=data, timeout=timeout)
+
+
 class Coolify:
     def __init__(self, base_url: str, token: str, service_uuid: str) -> None:
         self.base = base_url.rstrip("/")
@@ -96,24 +143,24 @@ class Coolify:
         self.uuid = service_uuid
 
     def call(self, method: str, path: str, body: dict | None = None) -> object:
-        request = urllib.request.Request(
-            f"{self.base}{path}",
-            method=method,
-            data=json.dumps(body).encode() if body is not None else None,
-            headers={
-                "Authorization": f"Bearer {self.token}",
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
-        )
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with _open_http(
+                f"{self.base}{path}",
+                method=method,
+                data=json.dumps(body).encode() if body is not None else None,
+                headers={
+                    "Authorization": f"Bearer {self.token}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+                timeout=60,
+            ) as response:
                 raw = response.read().decode()
         except urllib.error.HTTPError as error:
             detail = error.read().decode(errors="replace")[:300]
-            raise fail(f"Coolify {method} {path} -> HTTP {error.code}: {detail}")
+            raise fail(f"Coolify {method} {path} -> HTTP {error.code}: {detail}") from None
         except urllib.error.URLError as error:
-            raise fail(f"Coolify {method} {path} unreachable: {error.reason}")
+            raise fail(f"Coolify {method} {path} unreachable: {error.reason}") from None
         return json.loads(raw) if raw.strip() else {}
 
     def service(self) -> dict:
@@ -170,7 +217,9 @@ class Coolify:
                                 {"enabled": False},
                             )
                         except SystemExit:
-                            log(f"WARNING: could not disable scheduled task {name} after first execution")
+                            log(
+                                f"WARNING: could not disable scheduled task {name} after first execution"
+                            )
                     # The cron refires every minute, so several executions
                     # can exist and list order is not guaranteed; a single
                     # running row must not mask a finished one.
@@ -180,8 +229,7 @@ class Coolify:
                         if str(row.get("status", "")).lower() == "success":
                             return str(row.get("message") or "")
                     if rows and all(
-                        str(e.get("status", "")).lower()
-                        in {"failed", "failure", "error"}
+                        str(e.get("status", "")).lower() in {"failed", "failure", "error"}
                         for e in rows
                     ):
                         detail = redact(str(rows[0].get("message") or ""))[-2000:]
@@ -206,7 +254,9 @@ class Coolify:
                 if any(task["uuid"] == task_uuid for task in tasks):
                     raise fail(f"scheduled task {name} still exists after deletion")
             except SystemExit as error:
-                raise fail(f"scheduled task {name} cleanup failed ({error}); remove it manually") from None
+                raise fail(
+                    f"scheduled task {name} cleanup failed ({error}); remove it manually"
+                ) from None
 
 
 def rewrite_compose(compose: str, tag: str) -> tuple[str, list[str]]:
@@ -251,8 +301,17 @@ def rewrite_compose(compose: str, tag: str) -> tuple[str, list[str]]:
 # #16), so both names are discovered from the fetched compose.
 SERVICE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 NON_API_MARKERS = (
-    "migrate", "worker", "wa-", "whatsapp", "keeper", "subscription",
-    "sandbox", "rehearse", "backup", "browser", "visual",
+    "migrate",
+    "worker",
+    "wa-",
+    "whatsapp",
+    "keeper",
+    "subscription",
+    "sandbox",
+    "rehearse",
+    "backup",
+    "browser",
+    "visual",
 )
 
 
@@ -296,15 +355,13 @@ def parse_compose_services(compose: str) -> dict[str, str]:
         if match:
             services_at, services_indent = i, len(match.group(1))
             break
-    body = lines[services_at + 1:] if services_at is not None else lines
+    body = lines[services_at + 1 :] if services_at is not None else lines
     base_indent = services_indent if services_at is not None else -1
 
     services: dict[str, str] = {}
     service_indent: int | None = None
     current: str | None = None
-    key_re = re.compile(
-        r"^(\s*)[\"']?([A-Za-z0-9][A-Za-z0-9_.-]*)[\"']?\s*:(?:\s+(.*))?$"
-    )
+    key_re = re.compile(r"^(\s*)[\"']?([A-Za-z0-9][A-Za-z0-9_.-]*)[\"']?\s*:(?:\s+(.*))?$")
     for line in body:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
@@ -330,7 +387,8 @@ def parse_compose_services(compose: str) -> dict[str, str]:
 def _service_image(block: str) -> str:
     match = re.search(
         r"(?:^|[\s{,])image\s*:\s*[\"']?([^\"\'\s#,]+)",
-        block, re.MULTILINE,
+        block,
+        re.MULTILINE,
     )
     return match.group(1).rstrip("}") if match else ""
 
@@ -345,14 +403,19 @@ def discover_api_container(compose: str) -> str:
     scored: list[tuple[int, str]] = []
     for name, block in services.items():
         image = _service_image(block)
-        if "agenticos-backend" not in image and not image.endswith("-backend") \
-                and "-backend:" not in image and "-backend}" not in image:
+        if (
+            "agenticos-backend" not in image
+            and not image.endswith("-backend")
+            and "-backend:" not in image
+            and "-backend}" not in image
+        ):
             continue
         if "whatsapp-bridge" in image:
             continue
         lowered = name.lower()
         command = " ".join(
-            line.split(":", 1)[1] for line in block.splitlines()
+            line.split(":", 1)[1]
+            for line in block.splitlines()
             if re.match(r"^\s*(command|entrypoint):", line)
         ).lower()
         # Name markers exclude sidecars. Command markers must be
@@ -387,8 +450,7 @@ def discover_api_container(compose: str) -> str:
     scored.sort(reverse=True)
     if len(scored) > 1 and scored[0][0] == scored[1][0]:
         raise fail(
-            "ambiguous API service in compose "
-            f"({[name for _, name in scored]}); refusing to guess"
+            f"ambiguous API service in compose ({[name for _, name in scored]}); refusing to guess"
         )
     name = scored[0][1]
     if not SERVICE_NAME_RE.match(name):
@@ -400,9 +462,10 @@ def discover_db_host(compose: str) -> str:
     """Database service name, for the POSTGRES_HOST fallback in pg_dump."""
     for name, block in parse_compose_services(compose).items():
         image = _service_image(block)
-        if "pgvector" in image or re.search(r"(^|/)postgres[:@]", image):
-            if SERVICE_NAME_RE.match(name):
-                return name
+        if (
+            "pgvector" in image or re.search(r"(^|/)postgres[:@]", image)
+        ) and SERVICE_NAME_RE.match(name):
+            return name
     for fallback in ("agenticos-db", "db", "postgres"):
         if fallback in parse_compose_services(compose):
             return fallback
@@ -432,13 +495,22 @@ def run_backup_attempts(attempt, max_attempts: int = 3) -> bool:
 def azure_blob_size(account: str, container: str, blob: str) -> int:
     result = subprocess.run(
         [
-            "az", "storage", "blob", "show",
-            "--account-name", account,
-            "--container-name", container,
-            "--name", blob,
-            "--auth-mode", "login",
-            "--query", "properties.contentLength",
-            "-o", "tsv",
+            "az",
+            "storage",
+            "blob",
+            "show",
+            "--account-name",
+            account,
+            "--container-name",
+            container,
+            "--name",
+            blob,
+            "--auth-mode",
+            "login",
+            "--query",
+            "properties.contentLength",
+            "-o",
+            "tsv",
             "--only-show-errors",
         ],
         check=True,
@@ -451,12 +523,20 @@ def azure_blob_size(account: str, container: str, blob: str) -> int:
 def azure_blob_download(account: str, container: str, blob: str, dest: str) -> None:
     subprocess.run(
         [
-            "az", "storage", "blob", "download",
-            "--account-name", account,
-            "--container-name", container,
-            "--name", blob,
-            "--file", dest,
-            "--auth-mode", "login",
+            "az",
+            "storage",
+            "blob",
+            "download",
+            "--account-name",
+            account,
+            "--container-name",
+            container,
+            "--name",
+            blob,
+            "--file",
+            dest,
+            "--auth-mode",
+            "login",
             "--only-show-errors",
         ],
         check=True,
@@ -466,8 +546,11 @@ def azure_blob_download(account: str, container: str, blob: str, dest: str) -> N
 
 
 def backup_database(
-    coolify: Coolify, env_name: str, stamp: str,
-    api_container: str, db_host: str,
+    coolify: Coolify,
+    env_name: str,
+    stamp: str,
+    api_container: str,
+    db_host: str,
 ) -> tuple[str, str]:
     account = os.environ.get("AZURE_STORAGE_ACCOUNT", "")
     container = os.environ.get("AZURE_STORAGE_CONTAINER", "")
@@ -494,7 +577,7 @@ def backup_database(
     encoded = base64.b64encode(PG_DUMP_SETUP.encode()).decode()
     coolify.run_task(f"{prefix}-pg0", api_container, "rm -f /tmp/pgsetup.b64", timeout=300)
     for index in range(0, len(encoded), 180):
-        chunk = encoded[index:index + 180]
+        chunk = encoded[index : index + 180]
         output = coolify.run_task(
             f"{prefix}-pg{index // 180 + 1}",
             api_container,
@@ -519,9 +602,9 @@ def backup_database(
         api_container,
         # Short form: the long form exceeded the 255-char task limit
         # with the staging db host name (Deploy #24).
-        'PGPASSWORD=$POSTGRES_PASSWORD PATH=/tmp/pg:$PATH pg_dump -Fc '
-        f'-h ${{POSTGRES_HOST:-{db_host}}} -p ${{POSTGRES_PORT:-5432}} '
-        '-U $POSTGRES_USER -d $POSTGRES_DB '
+        "PGPASSWORD=$POSTGRES_PASSWORD PATH=/tmp/pg:$PATH pg_dump -Fc "
+        f"-h ${{POSTGRES_HOST:-{db_host}}} -p ${{POSTGRES_PORT:-5432}} "
+        "-U $POSTGRES_USER -d $POSTGRES_DB "
         "-f /tmp/d.part && mv /tmp/d.part /tmp/d && "
         "sha256sum /tmp/d && wc -c </tmp/d",
         timeout=1800,
@@ -533,13 +616,15 @@ def backup_database(
             "read:sensitive); refusing to switch without verified backup"
         )
     expected_sha = match.group(0)
-    sizes = re.findall(r"\b\d+\b", output[match.end():])
+    sizes = re.findall(r"\b\d+\b", output[match.end() :])
     if not sizes:
         raise fail("could not read dump size from task output; refusing to switch")
     expected_size = int(sizes[-1])
     log(f"dump complete: {expected_size} bytes sha256={expected_sha}")
     log("uploading backup to Azure Blob")
-    coolify.run_task(f"{prefix}-url0", api_container, "umask 077; rm -f /tmp/u; touch /tmp/u", timeout=300)
+    coolify.run_task(
+        f"{prefix}-url0", api_container, "umask 077; rm -f /tmp/u; touch /tmp/u", timeout=300
+    )
     for index in range(0, len(sas_url), 180):
         part = sas_url[index : index + 180]
         escaped = part.replace("'", "'\\''")
@@ -550,11 +635,10 @@ def backup_database(
             timeout=300,
         )
         verify_append_size(output, index + len(part), "backup SAS URL")
-    output = coolify.run_task(
-        f"{prefix}-urlhash", api_container, "sha256sum /tmp/u", timeout=300
-    )
+    output = coolify.run_task(f"{prefix}-urlhash", api_container, "sha256sum /tmp/u", timeout=300)
     if hashlib.sha256(sas_url.encode()).hexdigest() not in output:
         raise fail("backup SAS URL SHA-256 mismatch after chunk upload; refusing")
+
     def attempt(index: int) -> bool:
         # Re-hash the dump in-container before each upload: a mutated
         # or truncated /tmp/d must never reach the blob.
@@ -564,7 +648,7 @@ def backup_database(
             "python3 -c \"import hashlib;d=open('/tmp/d','rb');"
             "h=hashlib.sha256();"
             "[h.update(c) for c in iter(lambda:d.read(1<<20),b'')];"
-            "print(h.hexdigest())\"",
+            'print(h.hexdigest())"',
             timeout=600,
         )
         if expected_sha not in output:
@@ -573,12 +657,12 @@ def backup_database(
         coolify.run_task(
             f"{prefix}-upload{index}",
             api_container,
-            "python3 -c \"import os,urllib.request as q;"
+            'python3 -c "import os,urllib.request as q;'
             "f=open('/tmp/d','rb');"
             "r=q.Request(open('/tmp/u').read(),data=f,method='PUT',"
             "headers={'x-ms-blob-type':'BlockBlob',"
             "'Content-Length':str(os.path.getsize('/tmp/d'))});"
-            "q.urlopen(r,timeout=900)\"",
+            'q.urlopen(r,timeout=900)"',
             timeout=1800,
         )
         try:
@@ -592,19 +676,19 @@ def backup_database(
         if blob_size != expected_size:
             return False
         log("downloading backup back to verify SHA-256")
-        dest = f"/tmp/{env_name}-predeploy-download.dump"
-        try:
-            azure_blob_download(account, container, blob, dest)
-        except subprocess.CalledProcessError as error:
-            log(f"backup download-back failed: {error.stderr.strip()[:300]}")
-            return False
         digest = hashlib.sha256()
         downloaded = 0
-        with open(dest, "rb") as handle:
-            for chunk in iter(lambda: handle.read(1 << 20), b""):
-                digest.update(chunk)
-                downloaded += len(chunk)
-        os.unlink(dest)
+        with tempfile.TemporaryDirectory(prefix=f"{env_name}-predeploy-") as tmp_dir:
+            dest = Path(tmp_dir) / "download.dump"
+            try:
+                azure_blob_download(account, container, blob, str(dest))
+            except subprocess.CalledProcessError as error:
+                log(f"backup download-back failed: {error.stderr.strip()[:300]}")
+                return False
+            with dest.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+                    downloaded += len(chunk)
         log(
             f"downloaded {downloaded} bytes sha256={digest.hexdigest()} "
             f"(expected {expected_size} bytes sha256={expected_sha})"
@@ -615,7 +699,12 @@ def backup_database(
         verified = run_backup_attempts(attempt)
     finally:
         try:
-            coolify.run_task(f"{prefix}-cleanup", api_container, "rm -rf /tmp/d /tmp/d.part /tmp/u /tmp/pg", timeout=300)
+            coolify.run_task(
+                f"{prefix}-cleanup",
+                api_container,
+                "rm -rf /tmp/d /tmp/d.part /tmp/u /tmp/pg",
+                timeout=300,
+            )
         except SystemExit:
             log("WARNING: backup temp cleanup failed; remove /tmp/d, /tmp/u and /tmp/pg manually")
     if not verified:
@@ -628,13 +717,13 @@ def poll_url(url: str, needle: str, timeout: int, label: str) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(url, timeout=15) as response:
+            with _open_http(url, timeout=15) as response:
                 body = response.read().decode(errors="replace")
                 if response.status == 200 and needle.lower() in body.lower():
                     log(f"{label} OK")
                     return True
-        except Exception:
-            pass
+        except Exception as error:
+            log(f"{label} not ready yet ({error})")
         time.sleep(15)
     log(f"{label} did not become ready within {timeout}s")
     return False
@@ -668,8 +757,10 @@ def expected_alembic_head(versions: Path | None = None) -> str:
                 continue
             try:
                 literal = ast.literal_eval(value)
-            except (ValueError, SyntaxError):
-                raise fail(f"non-literal {name} in {path.name}; cannot compute Alembic head")
+            except ValueError, SyntaxError:
+                raise fail(
+                    f"non-literal {name} in {path.name}; cannot compute Alembic head"
+                ) from None
             if name == "revision":
                 if isinstance(literal, str):
                     revisions.add(literal)
@@ -709,7 +800,7 @@ def verify(coolify: Coolify, env_name: str, tag: str, stamp: str) -> list[str]:
         output = coolify.run_task(
             f"deploy-{env_name}-{stamp}-alembic",
             api_container,
-            "timeout 120 python -c \"from sqlalchemy import create_engine,text;"
+            'timeout 120 python -c "from sqlalchemy import create_engine,text;'
             "from app.core.config import settings;"
             "e=create_engine(settings.DATABASE_URL_SYNC);"
             "print(e.connect().execute(text("
@@ -719,9 +810,7 @@ def verify(coolify: Coolify, env_name: str, tag: str, stamp: str) -> list[str]:
         revisions = re.findall(r"\b[0-9a-f]{4,}_[a-z0-9_]+\b|\b[0-9a-f]{12}\b", output)
         log(f"alembic current={revisions or 'unparsed'} expected head={expected}")
         if not revisions or revisions[-1] != expected:
-            problems.append(
-                f"Alembic current {revisions or 'unreadable'} != head {expected}"
-            )
+            problems.append(f"Alembic current {revisions or 'unreadable'} != head {expected}")
     except SystemExit as error:
         problems.append(str(error))
     check_logs(coolify, service)
@@ -781,16 +870,18 @@ def main() -> int:
             f"got {actual_name!r}; aborting before any change"
         )
     log(f"deploying {args.env} ({actual_name}) to {args.tag}")
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     original_compose = service.get("docker_compose_raw") or ""
     if not original_compose:
         raise fail("service has no docker_compose_raw; refusing to switch")
-    rollback_path = f"/tmp/{args.env}-compose-rollback.yml"
-    with open(rollback_path, "w") as handle:
+    with tempfile.NamedTemporaryFile(
+        mode="w", prefix=f"{args.env}-compose-rollback-", suffix=".yml", delete=False
+    ) as handle:
         handle.write(original_compose)
-    os.chmod(rollback_path, 0o600)
+        rollback_path = Path(handle.name)
+    rollback_path.chmod(0o600)
     compose_sha = hashlib.sha256(original_compose.encode()).hexdigest()
-    log(f"previous compose saved (sha256={compose_sha})")
+    log(f"previous compose saved to {rollback_path} (sha256={compose_sha})")
     new_compose, old_images = rewrite_compose(original_compose, args.tag)
     log(f"previous images: {old_images}")
     # Backup tasks exec into the API container; if a prior rollback left
@@ -798,21 +889,23 @@ def main() -> int:
     # health before backing up (never switch on an unverified backup).
     if not poll_url(
         f"https://{os.environ['DEPLOY_API_HOST']}/api/v1/health",
-        "healthy", 60, "health endpoint before backup",
+        "healthy",
+        60,
+        "health endpoint before backup",
     ):
         log("service unhealthy before backup; restarting current compose")
         coolify.call("POST", f"/services/{coolify.uuid}/restart")
         if not poll_url(
             f"https://{os.environ['DEPLOY_API_HOST']}/api/v1/health",
-            "healthy", 600, "health endpoint after restart",
+            "healthy",
+            600,
+            "health endpoint after restart",
         ):
             raise fail("service still unhealthy after restart; refusing to deploy")
     api_container = discover_api_container(original_compose)
     db_host = discover_db_host(original_compose)
     log(f"API container: {api_container} (db host fallback: {db_host})")
-    backup_blob, backup_sha = backup_database(
-        coolify, args.env, stamp, api_container, db_host
-    )
+    backup_blob, backup_sha = backup_database(coolify, args.env, stamp, api_container, db_host)
     log("switching images and restarting")
     switch(coolify, new_compose)
     problems = verify(coolify, args.env, args.tag, stamp)
@@ -833,7 +926,7 @@ def main() -> int:
     log(f"{args.env} deployed to {args.tag} and verified")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
-        with open(summary, "a") as handle:
+        with Path(summary).open("a") as handle:
             handle.write(
                 f"### {args.env} deployed to `{args.tag}`\n"
                 f"- service: {actual_name}\n"

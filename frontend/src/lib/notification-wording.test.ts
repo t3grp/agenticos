@@ -19,6 +19,18 @@ const english = translator("en", en);
 const say = (params: Record<string, string>, t: Translate = english) => wordedSummary(params, t);
 
 describe("wordedSummary", () => {
+  it("shows the source and the before and after dates for a memory cancellation", () => {
+    const event = {
+      wording: "memory_deadline_change",
+      object_name: "XYZ",
+      change: "cancelled",
+      source: "gmail",
+      before: "2026-12-03",
+      after: "",
+    };
+    expect(say(event)).toBe("XYZ · Deadline cancelled · 2026-12-03 → — · Gmail");
+  });
+
   it("words a run and a routine, with and without what they said", () => {
     expect(say({ wording: "run_completed", agent_name: "Clerk" })).toBe("Clerk finished a run.");
     expect(say({ wording: "routine_finished", routine_name: "Digest" })).toBe("Digest finished.");
@@ -35,6 +47,12 @@ describe("wordedSummary", () => {
     expect(say({ wording: "run_failed", agent_name: "Clerk", error: "Out of budget" })).toBe(
       "Clerk's run failed: Out of budget",
     );
+    expect(say({ wording: "workflow_finished", workflow_name: "Invoices" })).toBe(
+      "Invoices finished.",
+    );
+    expect(
+      say({ wording: "workflow_failed", workflow_name: "Invoices", status: "budget_exceeded" }),
+    ).toBe("Invoices did not finish: its budget ran out.");
   });
 
   it("words a routine held on its budget, named or not", () => {
@@ -110,6 +128,15 @@ describe("wordedSummary", () => {
       "AgenticOS has a new suggestion for you.",
     );
     expect(say({ wording: "briefing", count: "2" })).toBe("Your watches found 2 new things.");
+    expect(
+      say({ wording: "morning", findings: "0", waiting: "2", problems: "0", learned: "3" }),
+    ).toBe("Morning briefing: waiting for you: 2, new in your memory: 3.");
+    expect(say({ wording: "morning", finished: "4" })).toBe(
+      "Morning briefing: finished overnight: 4.",
+    );
+    expect(say({ wording: "briefing_needs_model" })).toBe(
+      "Suggestions are on but no model is chosen yet. Choose one in AI & services.",
+    );
     expect(say({ wording: "resource_shared", resource_name: "Q3", group_name: "Sales" })).toBe(
       "“Q3” was shared with Sales.",
     );
@@ -133,6 +160,12 @@ describe("wordedSummary", () => {
     expect(say({ wording: "mentioned", mentioned_by: "Ann", conversation_title: "Q3" })).toBe(
       "Ann mentioned you in “Q3”.",
     );
+    expect(say({ wording: "comment_mentioned", mentioned_by: "Ann", record_title: "Acme" })).toBe(
+      "Ann mentioned you in a comment on “Acme”.",
+    );
+    expect(
+      say({ wording: "table_cells_review", column_label: "City", table_name: "Leads", count: "3" }),
+    ).toBe("Cells of “City” in “Leads” need your review: 3.");
   });
 
   it("words a room mention and a thread reply", () => {
@@ -353,6 +386,7 @@ describe("every sentence", () => {
     { wording: "routine_access_expanded", sources: "Drive" },
     { wording: "suggestions_ready", count: "3" },
     { wording: "briefing", count: "1" },
+    { wording: "morning", findings: "1", finished: "3", waiting: "2", problems: "1", learned: "4" },
     { wording: "sync_failed", collection_name: "", error: "x" },
     { wording: "conversation_shared", shared_by: "Ann", conversation_title: "Q3" },
     {

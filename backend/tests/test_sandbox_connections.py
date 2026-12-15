@@ -2098,9 +2098,7 @@ class TestScopingTheDeploymentsSandboxToNamedOrganizations:
         monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", "acme")
         assert await service.can_provide(org) is True
 
-    async def test_an_excluded_organization_cannot_store_or_probe_with_the_token(
-        self, monkeypatch
-    ):
+    async def test_an_excluded_organization_cannot_store_or_probe_with_the_token(self, monkeypatch):
         service = self._setup(monkeypatch)
         monkeypatch.setattr(settings, "SANDBOX_LOCAL_AUTOPROVISION_ORGS", "other-org")
         service.secrets.create = AsyncMock()

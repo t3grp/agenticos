@@ -198,8 +198,14 @@ def _resolve_relative(importer: str, specifier: str, files: Mapping[str, str]) -
     target = "/".join(parts)
     if not target.startswith("src/"):
         return None
-    for candidate in (target, f"{target}.tsx", f"{target}.ts", f"{target}.css",
-                      f"{target}/index.tsx", f"{target}/index.ts"):
+    for candidate in (
+        target,
+        f"{target}.tsx",
+        f"{target}.ts",
+        f"{target}.css",
+        f"{target}/index.tsx",
+        f"{target}/index.ts",
+    ):
         if candidate in files:
             return candidate
     return None
@@ -211,17 +217,21 @@ def _preflight(files: Mapping[str, str]) -> tuple[str, list[BuildError]]:
     title = "Untitled app"
     try:
         manifest = json.loads(files.get("artifact.json", ""))
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError, TypeError:
         manifest = None
     if not isinstance(manifest, dict):
-        errors.append(BuildError("validation", "`artifact.json` must be a JSON object.", "artifact.json"))
+        errors.append(
+            BuildError("validation", "`artifact.json` must be a JSON object.", "artifact.json")
+        )
     else:
         if manifest.get("template") != TEMPLATE:
-            errors.append(BuildError(
-                "validation",
-                f'`artifact.json` template must be "{TEMPLATE}".',
-                "artifact.json",
-            ))
+            errors.append(
+                BuildError(
+                    "validation",
+                    f'`artifact.json` template must be "{TEMPLATE}".',
+                    "artifact.json",
+                )
+            )
         raw_title = manifest.get("title")
         if isinstance(raw_title, str) and raw_title.strip():
             title = raw_title.strip()[:200]
@@ -233,37 +243,47 @@ def _preflight(files: Mapping[str, str]) -> tuple[str, list[BuildError]]:
                 if not specifier.startswith(("./", "../")):
                     continue  # bare imports are the validator's allowlist job
                 if specifier.endswith(".css"):
-                    errors.append(BuildError(
-                        "validation",
-                        "Import CSS only through `src/index.css`, not from a component.",
-                        path,
-                    ))
+                    errors.append(
+                        BuildError(
+                            "validation",
+                            "Import CSS only through `src/index.css`, not from a component.",
+                            path,
+                        )
+                    )
                 elif _resolve_relative(path, specifier, files) is None:
-                    errors.append(BuildError(
-                        "validation",
-                        f"Import `{specifier}` does not resolve to a file inside `src/`. "
-                        "Relative imports may only name submitted project files.",
-                        path,
-                    ))
+                    errors.append(
+                        BuildError(
+                            "validation",
+                            f"Import `{specifier}` does not resolve to a file inside `src/`. "
+                            "Relative imports may only name submitted project files.",
+                            path,
+                        )
+                    )
         elif path.endswith(".css"):
             for specifier in _CSS_IMPORT.findall(source):
                 if specifier == "tailwindcss":
                     continue
-                if specifier.startswith(("./", "../")) and _resolve_relative(path, specifier, files):
+                if specifier.startswith(("./", "../")) and _resolve_relative(
+                    path, specifier, files
+                ):
                     continue
-                errors.append(BuildError(
-                    "validation",
-                    f'CSS `@import "{specifier}"` is not allowed. Use '
-                    '`@import "tailwindcss";` or a relative project file.',
-                    path,
-                ))
+                errors.append(
+                    BuildError(
+                        "validation",
+                        f'CSS `@import "{specifier}"` is not allowed. Use '
+                        '`@import "tailwindcss";` or a relative project file.',
+                        path,
+                    )
+                )
             for url in _CSS_URL.findall(source):
                 if not url.startswith(("data:", "#")):
-                    errors.append(BuildError(
-                        "validation",
-                        "CSS `url()` may only name a `data:` URI; network assets are not fetched.",
-                        path,
-                    ))
+                    errors.append(
+                        BuildError(
+                            "validation",
+                            "CSS `url()` may only name a `data:` URI; network assets are not fetched.",
+                            path,
+                        )
+                    )
     return title, errors
 
 
@@ -274,13 +294,15 @@ def _template_problem(template_dir: Path | None) -> str | None:
     manifest_path = template_dir / "package.json"
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         return "The builder template has no readable package.json."
     if manifest.get("dependencies") != TEMPLATE_DEPS:
         return "The builder template dependencies do not match the pinned set."
     if not (template_dir / "node_modules" / "react").is_dir():
         return "The builder template dependencies are not installed."
-    if not (template_dir / "node_modules" / "@tailwindcss" / "cli" / "dist" / "index.mjs").is_file():
+    if not (
+        template_dir / "node_modules" / "@tailwindcss" / "cli" / "dist" / "index.mjs"
+    ).is_file():
         return "The builder template has no Tailwind CLI."
     return None
 
@@ -324,7 +346,7 @@ async def _run(argv: list[str], cwd: Path, timeout: float, max_output: int) -> t
     except TimeoutError:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
+        except ProcessLookupError, PermissionError:
             proc.kill()
         await proc.wait()
         return -1, "timeout"
@@ -340,12 +362,16 @@ async def _run(argv: list[str], cwd: Path, timeout: float, max_output: int) -> t
 def _tool_errors(tool: str, stderr: str, workdir: Path) -> list[BuildError]:
     """Bun/Tailwind stderr as structured errors, paths made project-relative."""
     if stderr == _LAUNCHER_RESTRICTIONS_ERROR:
-        return [BuildError(
-            "builder_misconfigured",
-            "The artifact builder could not install its Linux process restrictions.",
-        )]
+        return [
+            BuildError(
+                "builder_misconfigured",
+                "The artifact builder could not install its Linux process restrictions.",
+            )
+        ]
     if stderr == _LAUNCHER_SPAWN_ERROR:
-        return [BuildError("builder_misconfigured", "The artifact builder launcher could not start.")]
+        return [
+            BuildError("builder_misconfigured", "The artifact builder launcher could not start.")
+        ]
     if stderr == "timeout":
         return [BuildError("timeout", f"The {tool} build step timed out.")]
     messages = _BUN_ERROR.findall(stderr)
@@ -404,24 +430,40 @@ async def build_project(
 
     def done(result: BuildResult) -> BuildResult:
         return BuildResult(
-            ok=result.ok, html=result.html, errors=result.errors, cache_key=key,
+            ok=result.ok,
+            html=result.html,
+            errors=result.errors,
+            cache_key=key,
             cached=result.cached,
             duration_ms=int((time.monotonic() - started) * 1000),
-            js_bytes=result.js_bytes, css_bytes=result.css_bytes,
+            js_bytes=result.js_bytes,
+            css_bytes=result.css_bytes,
         )
 
     if enabled is None:
         enabled = settings.ARTIFACT_REACT_BUILDER_ENABLED
     if not enabled:
-        return done(BuildResult(ok=False, errors=(BuildError(
-            "builder_disabled",
-            "The React artifact builder is not enabled on this deployment.",
-        ),)))
+        return done(
+            BuildResult(
+                ok=False,
+                errors=(
+                    BuildError(
+                        "builder_disabled",
+                        "The React artifact builder is not enabled on this deployment.",
+                    ),
+                ),
+            )
+        )
     problems = validate_project(files)
     if problems:
-        return done(BuildResult(ok=False, errors=tuple(
-            BuildError("validation", problem.message, problem.path) for problem in problems
-        )))
+        return done(
+            BuildResult(
+                ok=False,
+                errors=tuple(
+                    BuildError("validation", problem.message, problem.path) for problem in problems
+                ),
+            )
+        )
     title, errors = _preflight(files)
     if errors:
         return done(BuildResult(ok=False, errors=tuple(errors)))
@@ -429,18 +471,33 @@ async def build_project(
         template_dir = Path(settings.ARTIFACT_BUILDER_TEMPLATE_DIR)
     problem = _template_problem(template_dir)
     if problem is not None or template_dir is None:
-        return done(BuildResult(ok=False, errors=(BuildError("builder_misconfigured", problem or ""),)))
+        return done(
+            BuildResult(ok=False, errors=(BuildError("builder_misconfigured", problem or ""),))
+        )
     hit = _cache.get(key)
     if hit is not None:
-        return done(BuildResult(
-            ok=True, html=hit.html, cached=True,
-            js_bytes=hit.js_bytes, css_bytes=hit.css_bytes,
-        ))
+        return done(
+            BuildResult(
+                ok=True,
+                html=hit.html,
+                cached=True,
+                js_bytes=hit.js_bytes,
+                css_bytes=hit.css_bytes,
+            )
+        )
     bun = bun_path or settings.ARTIFACT_BUILDER_BUN_PATH
     if shutil.which(bun) is None and not Path(bun).is_file():
-        return done(BuildResult(ok=False, errors=(BuildError(
-            "builder_misconfigured", "The builder runtime (bun) was not found.",
-        ),)))
+        return done(
+            BuildResult(
+                ok=False,
+                errors=(
+                    BuildError(
+                        "builder_misconfigured",
+                        "The builder runtime (bun) was not found.",
+                    ),
+                ),
+            )
+        )
     timeout = timeout_seconds or settings.ARTIFACT_BUILDER_TIMEOUT_SECONDS
 
     with tempfile.TemporaryDirectory(prefix="artifact-build-") as raw_workdir:
@@ -450,9 +507,18 @@ async def build_project(
                 continue
             target = (workdir / path).resolve()
             if not target.is_relative_to(workdir.resolve()):
-                return done(BuildResult(ok=False, errors=(BuildError(
-                    "validation", f"Path `{path}` escapes the project.", path,
-                ),)))
+                return done(
+                    BuildResult(
+                        ok=False,
+                        errors=(
+                            BuildError(
+                                "validation",
+                                f"Path `{path}` escapes the project.",
+                                path,
+                            ),
+                        ),
+                    )
+                )
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(source, encoding="utf-8")
         (workdir / "main.tsx").write_text(_ENTRY, encoding="utf-8")
@@ -477,21 +543,43 @@ async def build_project(
         tailwind_cli = template_dir / "node_modules" / "@tailwindcss" / "cli" / "dist" / "index.mjs"
         code, stderr = await _run(
             [bun, str(tailwind_cli), "-i", "src/index.css", "-o", "out.css", "--minify"],
-            workdir, timeout, max_output_bytes,
+            workdir,
+            timeout,
+            max_output_bytes,
         )
         if code != 0:
-            return done(BuildResult(ok=False, errors=tuple(_tool_errors("tailwind", stderr, workdir))))
+            return done(
+                BuildResult(ok=False, errors=tuple(_tool_errors("tailwind", stderr, workdir)))
+            )
         remaining = timeout - (time.monotonic() - started)
         if remaining <= 0:
-            return done(BuildResult(ok=False, errors=(BuildError(
-                "timeout", "The build timed out.",
-            ),)))
+            return done(
+                BuildResult(
+                    ok=False,
+                    errors=(
+                        BuildError(
+                            "timeout",
+                            "The build timed out.",
+                        ),
+                    ),
+                )
+            )
         code, stderr = await _run(
-            [bun, "build", "main.tsx", "--minify", "--target=browser",
-             "--format=iife", "--reject-unresolved",
-             '--define', 'process.env.NODE_ENV="production"',
-             "--outfile=out.js"],
-            workdir, remaining, max_output_bytes,
+            [
+                bun,
+                "build",
+                "main.tsx",
+                "--minify",
+                "--target=browser",
+                "--format=iife",
+                "--reject-unresolved",
+                "--define",
+                'process.env.NODE_ENV="production"',
+                "--outfile=out.js",
+            ],
+            workdir,
+            remaining,
+            max_output_bytes,
         )
         if code != 0:
             return done(BuildResult(ok=False, errors=tuple(_tool_errors("bun", stderr, workdir))))
@@ -499,19 +587,36 @@ async def build_project(
             js = (workdir / "out.js").read_text(encoding="utf-8")
             css = (workdir / "out.css").read_text(encoding="utf-8")
         except OSError:
-            return done(BuildResult(ok=False, errors=(BuildError(
-                "build", "The builder produced no output.",
-            ),)))
+            return done(
+                BuildResult(
+                    ok=False,
+                    errors=(
+                        BuildError(
+                            "build",
+                            "The builder produced no output.",
+                        ),
+                    ),
+                )
+            )
     document = _document(title, css, js)
     if len(document.encode("utf-8")) > max_output_bytes:
-        return done(BuildResult(ok=False, errors=(BuildError(
-            "output_too_large",
-            f"The built document exceeds {max_output_bytes} bytes. "
-            "Reduce component or dependency weight.",
-        ),)))
+        return done(
+            BuildResult(
+                ok=False,
+                errors=(
+                    BuildError(
+                        "output_too_large",
+                        f"The built document exceeds {max_output_bytes} bytes. "
+                        "Reduce component or dependency weight.",
+                    ),
+                ),
+            )
+        )
     result = BuildResult(
-        ok=True, html=document,
-        js_bytes=len(js.encode("utf-8")), css_bytes=len(css.encode("utf-8")),
+        ok=True,
+        html=document,
+        js_bytes=len(js.encode("utf-8")),
+        css_bytes=len(css.encode("utf-8")),
     )
     _cache.put(key, result)
     return done(result)

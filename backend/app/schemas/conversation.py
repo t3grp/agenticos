@@ -8,14 +8,14 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, JsonValue, ValidationInfo, field_validator
+from pydantic import ConfigDict, Field, JsonValue, ValidationInfo, field_validator, model_validator
 
 from app.db.models.agent_run import PartialReason
 from app.schemas.base import BaseSchema, TimestampSchema
 from app.schemas.mcp_app import McpAppRead
 from app.schemas.mention import MentionKind
+from app.schemas.message_reaction import ReactionGroup
 from app.schemas.room_participant import RoomMentionRead
-from app.schemas.room_reaction import RoomMessageReactionRead
 from app.schemas.room_thread import RoomThreadMovedStubRead, RoomThreadSummary
 
 if TYPE_CHECKING:
@@ -327,6 +327,19 @@ class ToolCallRead(ToolCallBase):
         default=None,
         description="The page the call's MCP server shows with it, where its connection shows pages.",
     )
+    approval_id: UUID | None = Field(
+        default=None, description="The approval that let this gated call run, if one did."
+    )
+    decided_via: Literal["click", "standing", "plan"] | None = Field(
+        default=None,
+        description=(
+            "How that approval was given: a person's click on the call, a conversation's "
+            "standing consent, or a click on a plan listing it. Null for an ungated call"
+        ),
+    )
+    plan_approval_id: UUID | None = Field(
+        default=None, description="The plan's own approval, when `decided_via` is `plan`."
+    )
 
 
 class MessageBase(BaseSchema):
@@ -497,6 +510,24 @@ class MessageReplyRef(BaseSchema):
     )
 
 
+class MessageReactionRead(ReactionGroup):
+    """One emoji on a message, from either reaction store, as the reader sees it.
+
+    Room reactions and chat reactions are stored apart (the fork's rooms and
+    upstream's chat), but a transcript reads one list: `reacted_by_me` is the
+    room spelling of `mine`, kept in step so both readers see their own mark.
+    """
+
+    reacted_by_me: bool = False
+
+    @model_validator(mode="after")
+    def _own_mark_agrees(self) -> MessageReactionRead:
+        own = self.mine or self.reacted_by_me
+        self.mine = own
+        self.reacted_by_me = own
+        return self
+
+
 class MessageRead(MessageBase, TimestampSchema):
     """Schema for reading a message (API response)."""
 
@@ -506,7 +537,7 @@ class MessageRead(MessageBase, TimestampSchema):
         default=None, description="Stable transcript order for persisted messages"
     )
     room_mentions: list[RoomMentionRead] = Field(default_factory=list)
-    reactions: list[RoomMessageReactionRead] = Field(
+    reactions: list[MessageReactionRead] = Field(
         default_factory=list,
         description="Aggregated human emoji reactions for the current signed-in reader",
     )

@@ -84,8 +84,7 @@ def specimen_metrics(source: str, *, react: bool) -> dict[str, float]:
         ),
         "raw_color": float(_count(r"#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(|oklch\(", source)),
         "dark_mode": 1.0
-        if "dark:" in source or "prefers-color-scheme" in source
-        or "agenticos-4.css" in source
+        if "dark:" in source or "prefers-color-scheme" in source or "agenticos-4.css" in source
         else 0.0,
         "spacing_steps": float(
             _distinct(
@@ -221,19 +220,40 @@ def build_react_specimen(
         started = time.monotonic()
         bun = shutil.which("bun") or "bun"
         js = subprocess.run(
-            [bun, "build", "main.tsx", "--minify", "--target=browser",
-             "--format=iife", "--reject-unresolved",
-             '--define', 'process.env.NODE_ENV="production"',
-             "--outfile=out.js"],
-            cwd=work / "project", capture_output=True, text=True, timeout=60,
+            [
+                bun,
+                "build",
+                "main.tsx",
+                "--minify",
+                "--target=browser",
+                "--format=iife",
+                "--reject-unresolved",
+                "--define",
+                'process.env.NODE_ENV="production"',
+                "--outfile=out.js",
+            ],
+            cwd=work / "project",
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
         if js.returncode != 0:
             print(f"{name}: bun build failed\n{js.stderr[-2000:]}", file=sys.stderr)
             return None, 0
         css = subprocess.run(
-            [bun, str(template_dir / "node_modules/@tailwindcss/cli/dist/index.mjs"),
-             "-i", "src/index.css", "-o", "out.css", "--minify"],
-            cwd=work / "project", capture_output=True, text=True, timeout=60,
+            [
+                bun,
+                str(template_dir / "node_modules/@tailwindcss/cli/dist/index.mjs"),
+                "-i",
+                "src/index.css",
+                "-o",
+                "out.css",
+                "--minify",
+            ],
+            cwd=work / "project",
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
         if css.returncode != 0:
             print(f"{name}: tailwind failed\n{css.stderr[-2000:]}", file=sys.stderr)
@@ -271,8 +291,11 @@ def main() -> int:
         source = template.read_text()
         metrics = specimen_metrics(source, react=False)
         specimens["before"].append(
-            {"name": template.name, "metrics": metrics,
-             "scores": score_specimen(metrics, build_ms=None)}
+            {
+                "name": template.name,
+                "metrics": metrics,
+                "scores": score_specimen(metrics, build_ms=None),
+            }
         )
         (out_dir / f"html-{template.name}").write_text(source)
 
@@ -281,8 +304,7 @@ def main() -> int:
         react_sources[pattern.stem] = pattern.read_text()
     # Component sources carry the kit evidence (focus, motion, tokens).
     components = "\n".join(
-        p.read_text()
-        for p in sorted((SKILL / "templates/react-app/src/components").rglob("*.tsx"))
+        p.read_text() for p in sorted((SKILL / "templates/react-app/src/components").rglob("*.tsx"))
     )
     for name, app in react_sources.items():
         build_ms, size = (None, 0)
@@ -290,8 +312,13 @@ def main() -> int:
             build_ms, size = build_react_specimen(name, app, args.template_dir, out_dir)
         metrics = specimen_metrics(app + "\n" + components, react=True)
         specimens["after"].append(
-            {"name": name, "metrics": metrics, "build_ms": build_ms,
-             "built_bytes": size, "scores": score_specimen(metrics, build_ms=build_ms)}
+            {
+                "name": name,
+                "metrics": metrics,
+                "build_ms": build_ms,
+                "built_bytes": size,
+                "scores": score_specimen(metrics, build_ms=build_ms),
+            }
         )
 
     system = system_scores()
@@ -307,8 +334,7 @@ def main() -> int:
             )
             for dim in DIMENSIONS
         }
-    report = {"specimens": specimens, "system": system, "summary": summary,
-              "out_dir": str(out_dir)}
+    report = {"specimens": specimens, "system": system, "summary": summary, "out_dir": str(out_dir)}
     if args.json:
         print(json.dumps(report, indent=2))
     else:

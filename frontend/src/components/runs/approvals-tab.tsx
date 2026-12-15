@@ -11,6 +11,7 @@ import { DecidedWorkflowApproval } from "@/components/runs/workflow-approvals-ca
 import { ExportMenu } from "@/components/runs/export-menu";
 import { EmptyState, ErrorState } from "@/components/states";
 import {
+  Button,
   ListCard,
   ListCardFootRow,
   Pager,
@@ -49,10 +50,11 @@ import { Perm } from "@/types/permissions";
  * conversation is read, which is usually what an approver wants before saying
  * yes.
  *
- * Only ever rendered for a caller holding `approvals:decide`; that is the
- * page's decision, not this component's. A failed queue read says so rather
- * than drawing "nothing waiting" - the one sentence this table must not say
- * when it does not know.
+ * The tool queue is only read for a caller holding `approvals:decide` - the
+ * page says so through `includeToolApprovals`, and a reader the workflow
+ * steps are assigned to sees the record without it. A failed queue read says
+ * so rather than drawing "nothing waiting" - the one sentence this table
+ * must not say when it does not know.
  */
 /** One server page of the queue - `GET /approvals`' own default. */
 const APPROVALS_PAGE = 50;
@@ -68,6 +70,12 @@ interface ApprovalsTabProps {
    * the same table they do, so it sits with them rather than in a band above.
    */
   periodControl?: ReactNode;
+  /**
+   * Whether the tool-approval queue and its record belong in this tab. Only a
+   * caller holding `approvals:decide` may read them; without it the tab is
+   * the workflow steps' decided record alone.
+   */
+  includeToolApprovals?: boolean;
 }
 
 export function ApprovalsTab(props: ApprovalsTabProps) {
@@ -77,7 +85,12 @@ export function ApprovalsTab(props: ApprovalsTabProps) {
   );
 }
 
-function ScopedApprovalsTab({ period, onFocusRun, periodControl }: ApprovalsTabProps) {
+function ScopedApprovalsTab({
+  period,
+  onFocusRun,
+  periodControl,
+  includeToolApprovals = true,
+}: ApprovalsTabProps) {
   const t = useTranslations("pages.runs");
   const browser = useTranslations("browserCredentials");
   const continuation = useTranslations("browserContinuation");
@@ -89,10 +102,16 @@ function ScopedApprovalsTab({ period, onFocusRun, periodControl }: ApprovalsTabP
   // period selector does not redefine what is being paged.
   const [page, setPage] = useState(0);
 
-  const { approvals, total, isLoading, error, decide, refetch } = useApprovals({
+  const toolQueue = useApprovals({
     skip: page * APPROVALS_PAGE,
+    enabled: includeToolApprovals,
   });
-  const toolHistory = useApprovalHistory(range);
+  const approvals = includeToolApprovals ? toolQueue.approvals : [];
+  const total = includeToolApprovals ? toolQueue.total : 0;
+  const isLoading = includeToolApprovals && toolQueue.isLoading;
+  const error = includeToolApprovals ? toolQueue.error : null;
+  const { decide, refetch } = toolQueue;
+  const toolHistory = useApprovalHistory(range, { enabled: includeToolApprovals });
   // The workflow steps' requests are drawn by the card above this table; this
   // tab only has to know that some wait (so it does not say nothing does) and
   // to keep the record of those decided, beside the tool calls' own.
@@ -102,15 +121,18 @@ function ScopedApprovalsTab({ period, onFocusRun, periodControl }: ApprovalsTabP
   // two are paged separately, so the merge is cut back to one page: the newest
   // rows of what was fetched, and the footnote below says as much.
   const decided = [
-    ...toolHistory.approvals.map((approval) => ({ kind: "tool" as const, approval })),
+    ...(includeToolApprovals ? toolHistory.approvals : []).map((approval) => ({
+      kind: "tool" as const,
+      approval,
+    })),
     ...stepHistory.approvals.map((approval) => ({ kind: "step" as const, approval })),
   ]
     .sort((a, b) => askedAt(b.approval.created_at) - askedAt(a.approval.created_at))
     .slice(0, APPROVALS_PAGE);
   const history = {
-    isLoading: toolHistory.isLoading || stepHistory.isLoading,
-    error: toolHistory.error ?? stepHistory.error,
-    total: toolHistory.total + stepHistory.total,
+    isLoading: (includeToolApprovals && toolHistory.isLoading) || stepHistory.isLoading,
+    error: (includeToolApprovals ? toolHistory.error : null) ?? stepHistory.error,
+    total: (includeToolApprovals ? toolHistory.total : 0) + stepHistory.total,
     shown: decided.length,
   };
 
@@ -120,6 +142,17 @@ function ScopedApprovalsTab({ period, onFocusRun, periodControl }: ApprovalsTabP
   const pageCount = Math.max(1, Math.ceil(total / APPROVALS_PAGE));
   const quiet = total === 0 && !stepQueue.error && stepQueue.total === 0 && decided.length === 0;
   if (page >= pageCount) setPage(pageCount - 1);
+  if (
+    !includeToolApprovals &&
+    (stepQueue.total > 0 || stepQueue.error) &&
+    decided.length === 0 &&
+    !history.isLoading &&
+    !history.error
+  ) {
+    // The workflow card above already carries the requests or its retry
+    // action; an empty record card under it would only repeat the question.
+    return null;
+  }
 
   return (
     <>
@@ -271,9 +304,25 @@ function ScopedApprovalsTab({ period, onFocusRun, periodControl }: ApprovalsTabP
             )}
             {history.error != null && (
               <ListCardFootRow>
-                <p className="text-muted-foreground text-xs" role="note">
-                  {t("decisionsCouldNotBeRead")}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-muted-foreground text-sm" role="alert">
+                    {t("decisionsCouldNotBeRead")}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    loading={
+                      (includeToolApprovals && toolHistory.isFetching) || stepHistory.isFetching
+                    }
+                    onClick={() => {
+                      if (includeToolApprovals && toolHistory.error) void toolHistory.refetch();
+                      if (stepHistory.error) void stepHistory.refetch();
+                    }}
+                  >
+                    {t("tryAgain")}
+                  </Button>
+                </div>
               </ListCardFootRow>
             )}
           </>

@@ -305,10 +305,18 @@ async def test_every_tool_definition_and_the_complete_catalog_fit_discovery_allo
     async with Client(server) as client:
         tools = await client.list_tools()
     rows = [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in tools]
-    # 231,948 bytes at the 1.98.0 sync (203 tools); the allowance is the
-    # discovery budget, not a count, so it moves with the catalog's real size.
-    assert len(json.dumps(rows, ensure_ascii=False).encode()) < 240000
-    assert max(len(json.dumps(row, ensure_ascii=False).encode()) for row in rows) < 6000
+    # Raised from 230000 for the operator's tools (#3904), then from 280000 for the
+    # tables' fills, history, imports, sprints and calendar reads (#3959 review): the
+    # platform's whole console reachable by its own agent. The fork's own tools ride
+    # on top; if this trips, measure before raising.
+    # Per-tool 6000 -> 7500 at the 1.122.0 sync, measured: the two tools carrying
+    # `list[ColumnDef]` are the only ones over - update_virtual_table_schema at
+    # 7224 bytes and create_virtual_table at 6517, next is create_routine at
+    # 4916 - because upstream's ColumnDef grew the agent-fill settings, number
+    # prefix and companion fields every column definition now describes. The
+    # whole catalog still fits its allowance (286006 of 300000, 267 tools).
+    assert len(json.dumps(rows, ensure_ascii=False).encode()) < 300000
+    assert max(len(json.dumps(row, ensure_ascii=False).encode()) for row in rows) < 7500
     names = {row["name"] for row in rows}
     assert {"get_authoring_schema", "read_platform_details", "get_dataset_case"} <= names
 

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileUploadResponse } from "@/lib/file-api";
 import { useAuthStore, useChatStore, useConversationStore, useOrgStore } from "@/stores";
 import type { RoomParticipantRead } from "@/types/room";
-import { useRoomDraft } from "./use-room-draft";
+import { useRoomDraft, useRoomDraftReply } from "./use-room-draft";
 
 vi.mock("@/lib/api-client", () => ({
   apiClient: { get: vi.fn(), post: vi.fn() },
@@ -260,5 +260,36 @@ describe("room draft replies", () => {
     expect(useChatStore.getState().replyTo).toBeNull();
     act(() => result.current.clearReply());
     expect(result.current.reply).toBeNull();
+  });
+
+  it("sets a thread reply without subscribing the caller to the draft", () => {
+    const { result, rerender } = renderHook(() => useRoomDraftReply("room-a", "root-1"), {
+      wrapper,
+    });
+    const setReply = result.current;
+    // Typing in the composer rewrites the draft slot; the panel's setter
+    // must neither change identity nor drag the panel into that render.
+    act(() => {
+      useChatStore.getState().updateRoomDraft(threadKey, (held) => ({
+        ...held,
+        content: "typed",
+      }));
+    });
+    rerender();
+    expect(result.current).toBe(setReply);
+
+    act(() => setReply(parent));
+    expect(useChatStore.getState().roomDrafts[threadKey]).toMatchObject({
+      content: "typed",
+      reply: parent,
+    });
+    expect(useChatStore.getState().replyTo).toBeNull();
+    act(() => setReply(null));
+    expect(useChatStore.getState().roomDrafts[threadKey]?.reply).toBeNull();
+
+    // A setter captured before a draft reset must not recreate the slot.
+    act(() => useChatStore.getState().clearRoomDrafts());
+    act(() => setReply(parent));
+    expect(useChatStore.getState().roomDrafts[threadKey]).toBeUndefined();
   });
 });

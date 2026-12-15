@@ -8,7 +8,13 @@ from uuid import uuid4
 import pytest
 
 from app.core.config import settings
-from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.exceptions import (
+    BadRequestError,
+    ConfigurationError,
+    ConflictError,
+    NotFoundError,
+)
+from app.schemas.network_connection import NetworkConnectionCreate
 from app.services.network_connections import (
     NetworkConnectionService,
     authority,
@@ -54,6 +60,22 @@ async def test_availability_fails_closed_for_a_missing_organization(
     monkeypatch.setattr(authority.organization_repo, "get_by_id", AsyncMock(return_value=None))
     service = NetworkConnectionService(MagicMock())
     assert await service.available(uuid4()) is False
+
+
+@pytest.mark.security
+async def test_creating_under_a_disabled_deployment_is_refused(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The deployment ceiling refuses before any row is written, even when
+    the organization itself opted in."""
+    monkeypatch.setattr(settings, "TAILSCALE_ENABLED", False)
+    with pytest.raises(ConfigurationError, match="not enabled on this deployment"):
+        await env.service.create(
+            env.ctx,
+            NetworkConnectionCreate(name="My devices", scope="user"),
+            session_id=env.session_id,
+        )
+    env.create.assert_not_awaited()
 
 
 async def test_pausing_a_revoked_connection_is_refused(env: SimpleNamespace) -> None:

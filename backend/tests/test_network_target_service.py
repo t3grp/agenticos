@@ -33,7 +33,11 @@ from app.repositories import (
     network_target_repo,
     resource_grant_repo,
 )
-from app.schemas.network_target import NetworkTargetCreate, NetworkTargetUpdate
+from app.schemas.network_target import (
+    NetworkTargetCreate,
+    NetworkTargetRequestCreate,
+    NetworkTargetUpdate,
+)
 from app.services import sharing
 from app.services.access import NETWORK_CONNECTION, NETWORK_TARGET
 from app.services.network_connections import authority, targets
@@ -358,12 +362,29 @@ class TestSchemaShape:
             {"allowed_actions": []},
             {"path_prefix": "relative"},
             {"path_prefix": "/a/../b"},
-            {"service_type": "ssh", "path_prefix": "/home"},
+            # Probe alone is a legal ssh action, so this reaches the prefix rule.
+            {"service_type": "ssh", "allowed_actions": ["probe"], "path_prefix": "/home"},
+            {"service_type": "tcp", "allowed_actions": ["probe"], "path_prefix": "/raw"},
         ],
     )
     def test_refused_shapes(self, changes):
         with pytest.raises(ValidationError):
             _create_data(**changes)
+
+    def test_request_body_is_text_or_base64_never_both_and_never_on_a_get(self):
+        assert NetworkTargetRequestCreate(path="/api").method == "GET"
+        assert NetworkTargetRequestCreate(method="POST", path="/api", body="x").body == "x"
+        assert (
+            NetworkTargetRequestCreate(method="POST", path="/api", body_b64="eA==").body_b64
+            == "eA=="
+        )
+        for changes in (
+            {"method": "POST", "body": "x", "body_b64": "eA=="},
+            {"method": "GET", "body": "x"},
+            {"method": "GET", "body_b64": "eA=="},
+        ):
+            with pytest.raises(ValidationError):
+                NetworkTargetRequestCreate(path="/api", **changes)
 
     def test_default_action_is_probe_and_duplicates_collapse(self):
         data = NetworkTargetCreate(peer_id="p", service_type="tcp", port=9000, label="Raw")
@@ -624,6 +645,50 @@ class TestManage:
         assert read.id == target.id
         env.audited.assert_not_awaited()
 
+    async def test_get_answers_for_the_owner_and_for_a_parent_manager(self, env):
+        target, _read = await _make(env)
+        read = await env.service.get(env.admin, target_id=target.id)
+        assert read.id == target.id and read.can_manage
+
+        # Managing the parent connection alone also sees its private targets,
+        # even with no grant on the target itself.
+        await env.sharing.share(
+            env.admin,
+            env.parent,
+            resource_type=NETWORK_CONNECTION,
+            subject_user_id=env.member.user_id,
+            level=GrantLevel.EDIT,
+        )
+        read = await env.service.get(env.member, target_id=target.id, connection_id=env.parent.id)
+        assert read.id == target.id and read.can_manage and not read.can_use
+
+    async def test_update_hostname_dns_and_path_prefix_including_clearing(self, env):
+        target, _read = await _make(env, path_prefix="/api")
+        read = await env.service.update(
+            env.admin,
+            target_id=target.id,
+            data=NetworkTargetUpdate(
+                hostname="nas-2", dns_name="nas-2.example.ts.net.", path_prefix="/v2"
+            ),
+        )
+        assert read.hostname == "nas-2"
+        assert read.dns_name == "nas-2.example.ts.net."
+        assert read.path_prefix == "/v2"
+        assert env.audited.await_args.kwargs["details"]["fields"] == [
+            "dns_name",
+            "hostname",
+            "path_prefix",
+        ]
+
+        # Explicit nulls clear the nullable fields rather than being ignored.
+        read = await env.service.update(
+            env.admin,
+            target_id=target.id,
+            data=NetworkTargetUpdate(dns_name=None, path_prefix=None),
+        )
+        assert read.dns_name is None and read.path_prefix is None
+        assert read.hostname == "nas-2"
+
     async def test_delete_removes_grants_and_the_row(self, env):
         target = await _share_pair(env, env.member.user_id)
         await env.service.delete(env.admin, target_id=target.id)
@@ -672,6 +737,19 @@ class TestGuardAndAnonymousEdges:
         with pytest.raises(NotFoundError):
             await env.service.get(env.admin, target_id=target.id)
 
+    @pytest.mark.security
+    async def test_guard_refuses_team_visibility_on_a_share_change(self, env):
+        target, _read = await _make(env)
+        guard = NetworkSharingGuard()
+        for resource in (target, env.parent):
+            with pytest.raises(BadRequestError, match="private or organization-wide"):
+                await guard.before_share(
+                    env.db,
+                    env.admin,
+                    resource,
+                    ShareChange(visibility=Visibility.TEAM, level=GrantLevel.USE),
+                )
+
     async def test_anonymous_context_lists_nothing(self, env):
         await _make(env)
         anonymous = AuthContext(user_id=None, organization_id=env.parent.organization_id, role="")
@@ -689,3 +767,11 @@ class TestGuardAndAnonymousEdges:
             )
             is None
         )
+
+
+async def test_a_missing_network_target_is_reported_as_not_found(env):
+    """A stray id answers exactly as a personal connection's target does."""
+    db = MagicMock()
+    db.get = AsyncMock(return_value=None)
+    with pytest.raises(NotFoundError, match="Network target not found"):
+        await load_network_target(db, uuid4(), env.admin)

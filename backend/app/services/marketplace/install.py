@@ -11,15 +11,21 @@ connection and secret requirements are declarations the installer supplies.
 import hashlib
 import json
 import re
-from typing import Any
+from typing import Any, get_args
 from uuid import UUID, uuid4
 
+from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.spec import AgentSpec, CapabilityBindingSpec
 from app.agents.table_bindings import TableGrant, TableOperation
 from app.core.audit import record_audit
-from app.core.exceptions import AlreadyExistsError, AuthorizationError, BadRequestError, ConflictError
+from app.core.exceptions import (
+    AlreadyExistsError,
+    AuthorizationError,
+    BadRequestError,
+    ConflictError,
+)
 from app.core.permissions import AuthContext, Perm
 from app.db.models.artifact import ArtifactMediaType
 from app.db.models.resource_grant import Visibility
@@ -29,17 +35,20 @@ from app.schemas.marketplace import (
     AgentContent,
     AppContent,
     CatalogEntry,
+    InstalledResource,
     InstallPlan,
     InstallReceipt,
     InstallRequest,
-    InstalledResource,
     PackageManifest,
     SkillContent,
+    TableColumnContent,
     TableContent,
     WorkflowContent,
 )
 from app.schemas.virtual_table import (
+    CellValue,
     ColumnInput,
+    ColumnTypeName,
     OptionInput,
     RecordBatchCreate,
     RecordCreate,
@@ -74,6 +83,77 @@ _KIND_PERMISSIONS: dict[str, tuple[Perm, ...]] = {
     "skill": (Perm.SKILLS_EDIT,),
     "app": (Perm.ARTIFACTS_EDIT,),
 }
+
+
+def _column_type(value: str) -> ColumnTypeName:
+    for candidate in get_args(ColumnTypeName):
+        if value == candidate:
+            return candidate
+    raise BadRequestError(message=f"Package column type is not supported: {value}")
+
+
+def _cell_value(value: JsonValue) -> CellValue:
+    """A manifest default or seed value, narrowed to what a table cell holds."""
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, list):
+        items: list[str] = []
+        for item in value:
+            if not isinstance(item, str):
+                break
+            items.append(item)
+        else:
+            return items
+    raise BadRequestError(message="Package value is not a table cell value")
+
+
+def package_column_input(
+    column: TableColumnContent, *, link_table_id: UUID | None, column_id: UUID | None = None
+) -> ColumnInput:
+    """One manifest column as a table-schema input, its loose fields narrowed."""
+    return ColumnInput(
+        id=column_id,
+        label=column.label,
+        type=_column_type(column.type),
+        nullable=column.nullable,
+        default=_cell_value(column.default),
+        options=[OptionInput(label=option) for option in column.options],
+        link_table_id=link_table_id,
+        formula=column.formula,
+    )
+
+
+def _malformed_graph(field: str) -> BadRequestError:
+    return BadRequestError(message="Package workflow graph is malformed", details={"field": field})
+
+
+def _graph_objects(template: dict[str, JsonValue], field: str) -> list[dict[str, JsonValue]]:
+    """One graph list (`nodes`, `edges`, `bindings`) as a list of objects."""
+    value = template.get(field, [])
+    if not isinstance(value, list):
+        raise _malformed_graph(field)
+    objects: list[dict[str, JsonValue]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise _malformed_graph(field)
+        objects.append(item)
+    return objects
+
+
+def _graph_field(graph_object: dict[str, JsonValue], field: str) -> JsonValue:
+    if field not in graph_object:
+        raise _malformed_graph(field)
+    return graph_object[field]
+
+
+def _node_id(node_ids: dict[str, UUID], reference: JsonValue) -> UUID:
+    found = node_ids.get(str(reference))
+    if found is None:
+        raise BadRequestError(
+            message="Package reference cannot be rewired",
+            details={"reference": str(reference)},
+        )
+    return found
 
 
 def required_permissions(manifest: PackageManifest) -> list[str]:
@@ -182,16 +262,13 @@ class MarketplaceService:
                     state_reason=state_reason,
                     installed_version=installed_version,
                     update_available=bool(
-                        installed_version
-                        and installed_version != manifest.package.version
+                        installed_version and installed_version != manifest.package.version
                     ),
                 )
             )
         return entries
 
-    async def package_or_404(
-        self, package_id: str, version: str | None = None
-    ) -> PackageManifest:
+    async def package_or_404(self, package_id: str, version: str | None = None) -> PackageManifest:
         manifest = await resolve_manifest(self.db, package_id, version)
         if manifest is None:
             raise BadRequestError(message="Package not found", details={"package_id": package_id})
@@ -381,14 +458,8 @@ class MarketplaceService:
                         description=resource.description,
                         visibility="private",
                         columns=[
-                            ColumnInput(
-                                label=column.label,
-                                type=column.type,  # type: ignore[arg-type]
-                                nullable=column.nullable,
-                                default=column.default,
-                                options=[OptionInput(label=option) for option in column.options],
-                                link_table_id=ids.get(column.link_table_key or ""),
-                                formula=column.formula,
+                            package_column_input(
+                                column, link_table_id=ids.get(column.link_table_key or "")
                             )
                             for column in resource.columns
                         ],
@@ -412,8 +483,7 @@ class MarketplaceService:
     ) -> Any:
         if isinstance(value, dict):
             return {
-                key: self._resolve(item, ids, columns, models, notes)
-                for key, item in value.items()
+                key: self._resolve(item, ids, columns, models, notes) for key, item in value.items()
             }
         if isinstance(value, list):
             return [self._resolve(item, ids, columns, models, notes) for item in value]
@@ -450,13 +520,19 @@ class MarketplaceService:
         notes: list[str],
     ) -> dict[str, Any]:
         template = resource.graph
-        node_ids = {str(node["key"]): uuid4() for node in template.get("nodes", [])}  # type: ignore[union-attr]
+        template_nodes = _graph_objects(template, "nodes")
+        node_ids = {str(_graph_field(node, "key")): uuid4() for node in template_nodes}
         nodes = []
-        for node in template.get("nodes", []):  # type: ignore[union-attr]
+        for node in template_nodes:
             config = self._resolve(node.get("config", {}), ids, columns, models, notes)
             # Table pins name the cloned table and its first schema version.
             table_key = config.pop("table_key", None) if isinstance(config, dict) else None
             if table_key:
+                if not isinstance(table_key, str) or table_key not in ids:
+                    raise BadRequestError(
+                        message="Package reference cannot be rewired",
+                        details={"reference": str(table_key)},
+                    )
                 config["table"] = {
                     "kind": "table",
                     "table_id": str(ids[table_key]),
@@ -464,8 +540,8 @@ class MarketplaceService:
                 }
             nodes.append(
                 {
-                    "id": str(node_ids[str(node["key"])]),
-                    "definition_id": node["definition_id"],
+                    "id": str(_node_id(node_ids, _graph_field(node, "key"))),
+                    "definition_id": _graph_field(node, "definition_id"),
                     "definition_version": node.get("definition_version", 1),
                     "config": config,
                     "label": node.get("label"),
@@ -476,36 +552,47 @@ class MarketplaceService:
         edges = [
             {
                 "id": str(uuid4()),
-                "source_node_id": str(node_ids[str(edge["source"])]),
+                "source_node_id": str(_node_id(node_ids, _graph_field(edge, "source"))),
                 "source_port": edge.get("source_port", "out"),
-                "target_node_id": str(node_ids[str(edge["target"])]),
+                "target_node_id": str(_node_id(node_ids, _graph_field(edge, "target"))),
                 "target_port": edge.get("target_port", "in"),
             }
-            for edge in template.get("edges", [])  # type: ignore[union-attr]
+            for edge in _graph_objects(template, "edges")
         ]
         bindings = []
-        for binding in template.get("bindings", []):  # type: ignore[union-attr]
-            source = dict(binding["source"])
+        for binding in _graph_objects(template, "bindings"):
+            source_value = _graph_field(binding, "source")
+            if not isinstance(source_value, dict):
+                raise _malformed_graph("source")
+            source: dict[str, JsonValue] = dict(source_value)
             if source.get("kind") == "node_output":
-                source["node_id"] = str(node_ids[str(source.pop("node"))])
+                source["node_id"] = str(_node_id(node_ids, _graph_field(source, "node")))
+                del source["node"]
             if source.get("kind") == "template":
-                parts = []
-                for part in source.get("parts", []):
+                parts_value = source.get("parts", [])
+                if not isinstance(parts_value, list):
+                    raise _malformed_graph("parts")
+                parts: list[JsonValue] = []
+                for part in parts_value:
                     if isinstance(part, dict) and part.get("kind") == "node_output":
-                        part = dict(part)
-                        part["node_id"] = str(node_ids[str(part.pop("node"))])
+                        rewritten = {
+                            **part,
+                            "node_id": str(_node_id(node_ids, _graph_field(part, "node"))),
+                        }
+                        del rewritten["node"]
+                        part = rewritten
                     parts.append(part)
                 source["parts"] = parts
-            source = self._resolve(source, ids, columns, models, notes)
+            resolved_source = self._resolve(source, ids, columns, models, notes)
             bindings.append(
                 {
-                    "target_node_id": str(node_ids[str(binding["target"])]),
-                    "target_field": binding["target_field"],
-                    "source": source,
+                    "target_node_id": str(_node_id(node_ids, _graph_field(binding, "target"))),
+                    "target_field": _graph_field(binding, "target_field"),
+                    "source": resolved_source,
                 }
             )
         return {
-            "entry_node_id": str(node_ids[str(template["entry"])]),
+            "entry_node_id": str(_node_id(node_ids, _graph_field(template, "entry"))),
             "nodes": nodes,
             "edges": edges,
             "bindings": bindings,
@@ -530,12 +617,11 @@ class MarketplaceService:
             ),
         )
         graph = self._graph(resource, ids, columns, models, notes)
-        detail = await service.update_draft(
+        return await service.update_draft(
             ctx,
             workflow.id,
             WorkflowDraftUpdate(graph=graph, expected_revision=workflow.draft_revision),
         )
-        return detail
 
     async def _create_agent(
         self,
@@ -551,9 +637,7 @@ class MarketplaceService:
             capabilities.append(
                 CapabilityBindingSpec(
                     id="workflows",
-                    config={
-                        "workflow_ids": [str(ids[key]) for key in resource.workflow_keys]
-                    },
+                    config={"workflow_ids": [str(ids[key]) for key in resource.workflow_keys]},
                 )
             )
         spec = AgentSpec(
@@ -592,15 +676,24 @@ class MarketplaceService:
         for action in resource.actions:
             if action.workflow_key:
                 workflow = workflows[action.workflow_key]
+                workflow_resource = manifest.resource(action.workflow_key)
+                if not isinstance(workflow_resource, WorkflowContent):
+                    raise BadRequestError(
+                        message="Package reference cannot be rewired",
+                        details={"reference": action.workflow_key},
+                    )
                 entry = next(
                     (
                         node
-                        for node in manifest.resource(action.workflow_key).graph.get("nodes", [])  # type: ignore[union-attr]
-                        if node.get("key") == manifest.resource(action.workflow_key).graph.get("entry")  # type: ignore[union-attr]
+                        for node in _graph_objects(workflow_resource.graph, "nodes")
+                        if node.get("key") == workflow_resource.graph.get("entry")
                     ),
                     {},
                 )
-                if entry.get("definition_id") in _UNATTENDED:
+                definition_id = entry.get("definition_id")
+                if definition_id is not None and not isinstance(definition_id, str):
+                    raise _malformed_graph("definition_id")
+                if definition_id in _UNATTENDED:
                     notes.append(
                         f"Workflow {names[action.workflow_key]} installed as draft; "
                         "enable its trigger to use it"
@@ -612,9 +705,7 @@ class MarketplaceService:
                     WorkflowPublish(expected_revision=workflow.draft_revision),
                 )
                 workflows[action.workflow_key] = published
-                actions.append(
-                    ActionRequest(workflow=str(workflow.id), label=action.label)
-                )
+                actions.append(ActionRequest(workflow=str(workflow.id), label=action.label))
             elif action.agent_key:
                 agent = agents[action.agent_key]
                 await AgentRegistryService(self.db).publish(ctx, agent.id)
@@ -641,8 +732,7 @@ class MarketplaceService:
                 limit=binding.limit,
             )
         table_grants = {
-            ids[binding.table_key]: frozenset({"read"})
-            for binding in resource.bindings.values()
+            ids[binding.table_key]: frozenset({"read"}) for binding in resource.bindings.values()
         }
         published = await publish_with(
             self.db,
@@ -674,7 +764,7 @@ class MarketplaceService:
         for seed in manifest.seed:
             rows = [
                 {
-                    str(columns[seed.table_key][key]): value
+                    str(columns[seed.table_key][key]): _cell_value(value)
                     for key, value in row.items()
                     if key in columns.get(seed.table_key, {})
                 }

@@ -44,9 +44,7 @@ async def sweep_webhook_receipts() -> int:
     captured delivery replayed after its receipt is swept fires again.
     Answers how many went.
     """
-    cutoff = datetime.now(UTC) - timedelta(
-        days=settings.TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS
-    )
+    cutoff = datetime.now(UTC) - timedelta(days=settings.TRIGGER_WEBHOOK_RECEIPT_RETENTION_DAYS)
     removed = 0
     while True:
         async with get_db_context() as db:

@@ -112,6 +112,7 @@ const BUILDER_STEPS = [
 const KB_STEPS = [
   "kb-header",
   "kb-documents",
+  "kb-search",
   "kb-ingestion",
   "kb-sync",
   "kb-gaps",
@@ -228,6 +229,7 @@ describe("pageKey", () => {
       "record-access",
     ]);
     expect(stepsForPage(ROUTES.TABLES, () => true).map((step) => step.id)).toEqual([
+      "tables-start-with",
       "tables-catalog",
       "tables-new",
     ]);
@@ -506,6 +508,8 @@ describe("stepsForPage", () => {
       "desktop-local-agents",
       "settings-appearance",
       "memory-views",
+      "memory-create-claim",
+      "memory-create-note",
       "my-memory",
       "my-claims",
       "sign-in-to-site",
@@ -999,7 +1003,7 @@ it("gives subscription settings their own help instead of hunting for the old pr
 
 it("opens configuration panels for optional help without expanding the required first-run tour", () => {
   expect(TOUR_STEPS.find((step) => step.id === "personal-console-navigation")).toMatchObject({
-    activate: "personal-console-navigation-open",
+    activate: ["personal-console-expand", "personal-console-navigation-open"],
     optional: true,
   });
   expect(stepsForPage("/projects/project-1", () => true)).toContainEqual(

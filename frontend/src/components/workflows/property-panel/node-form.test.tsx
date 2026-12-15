@@ -160,6 +160,7 @@ vi.mock("@/components/workflows/pickers", () => ({
   }) => (
     <div>
       <button type="button" aria-label="set-target" onClick={() => onChange("target-1")} />
+      <button type="button" aria-label="clear-target" onClick={() => onChange(null)} />
       <span>{value ?? "target-none"}</span>
     </div>
   ),
@@ -901,6 +902,24 @@ describe("NodeForm sections", () => {
     await userEvent.click(screen.getByRole("button", { name: "set-host" }));
     expect(updateNodeConfig).toHaveBeenLastCalledWith("N", { connection_id: "host-1" });
     await userEvent.click(screen.getByRole("button", { name: "default-host" }));
+    expect(updateNodeConfig).toHaveBeenLastCalledWith("N", {});
+  });
+
+  it("picks a step's shared network target, and clears it back to none", async () => {
+    const httpStep = makeDefinition({
+      id: "http.request",
+      config_schema: {
+        type: "object",
+        properties: {
+          network_target_id: { "x-resource": "network_target", title: "Network target" },
+        },
+      } as Schema,
+    });
+    const { updateNodeConfig } = renderForm({ definition: httpStep });
+    expect(screen.getByText("target-none")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "set-target" }));
+    expect(updateNodeConfig).toHaveBeenLastCalledWith("N", { network_target_id: "target-1" });
+    await userEvent.click(screen.getByRole("button", { name: "clear-target" }));
     expect(updateNodeConfig).toHaveBeenLastCalledWith("N", {});
   });
 

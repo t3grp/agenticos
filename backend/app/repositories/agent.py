@@ -311,9 +311,7 @@ def _visible_clauses(
         where.append(
             or_(
                 Agent.shipped_template.is_(None),
-                Agent.shipped_template["key"].astext.is_distinct_from(
-                    "general/platform-assistant"
-                ),
+                Agent.shipped_template["key"].astext.is_distinct_from("general/platform-assistant"),
             )
         )
     if not include_archived:

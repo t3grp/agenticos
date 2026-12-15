@@ -5,7 +5,7 @@ ids of rows in `virtual_table_record_files` whose `column_id` names that
 column; a record-page attachment (#388 slice 3) is the same row with
 `column_id` NULL, so #449 rebases onto this table instead of keeping a
 second attachment system. Bytes live in general file storage under
-``table-attachments/{organization}/{table}/{record}/...`` - the prefix
+`table-attachments/{organization}/{table}/{record}/...` - the prefix
 #449 chose - so record delete, table purge and organization purge each
 queue one prefix delete in the durable cleanup job, and no enumeration of
 paths can miss an object. The metadata row is the authority record.

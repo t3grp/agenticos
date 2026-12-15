@@ -95,6 +95,9 @@ def _workflow(**overrides: object) -> MagicMock:
 def _db() -> MagicMock:
     db = MagicMock()
     db.add = MagicMock()
+    # The node catalog asks each gated node whether this organization offers
+    # it, which reads the organization row; no row means none of them do.
+    db.get = AsyncMock(return_value=None)
     db.flush = AsyncMock()
     db.refresh = AsyncMock()
     # `record_audit` (via `create`/`publish`) reads the chain head and takes the

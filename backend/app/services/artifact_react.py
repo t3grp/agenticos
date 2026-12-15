@@ -1,11 +1,11 @@
 """A React artifact version's stored form (issue #411, slice 3).
 
-A version of media type ``application/vnd.agenticos.react-app+json`` stores
+A version of media type `application/vnd.agenticos.react-app+json` stores
 one JSON envelope: the source project the agent submitted, and the HTML the
 builder derived from it at publish time. Serving reads the built document
 out of the envelope, so the content route, CSP, grants, public links and
 export see exactly the document an HTML version would carry, and no build
-runs on a read. The source stays in the envelope so ``read_artifact`` can
+runs on a read. The source stays in the envelope so `read_artifact` can
 hand the project back for revision, and a rebuild is a republish.
 
 The envelope is written only by :func:`build_envelope`, after a successful
@@ -33,9 +33,12 @@ class ReactVersion:
 
 
 def parse_project(text: str) -> dict[str, str]:
-    """The file map in a project submission, or ``ValueError`` saying how.
+    """The file map in a project submission, or an error saying how.
 
-    Accepts ``{"files": {path: source}}`` - the shape ``read_artifact``
+    `ValueError` for a submission that is not a project, `TypeError`
+    where a file does not map a path to its source text.
+
+    Accepts `{"files": {path: source}}` - the shape `read_artifact`
     returns for a React version, so an edit round-trips - or the bare file
     map itself.
     """
@@ -57,14 +60,12 @@ def parse_project(text: str) -> dict[str, str]:
         )
     for path, source in files.items():
         if not isinstance(path, str) or not isinstance(source, str):
-            raise ValueError(
-                f"Project file {path!r} must map a path to its source text."
-            )
+            raise TypeError(f"Project file {path!r} must map a path to its source text.")
     return dict(files)
 
 
 def project_text(files: Mapping[str, str]) -> str:
-    """The canonical project submission ``read_artifact`` hands back."""
+    """The canonical project submission `read_artifact` hands back."""
     return json.dumps({"files": dict(sorted(files.items()))}, indent=2) + "\n"
 
 
@@ -97,7 +98,7 @@ async def build_envelope(files: Mapping[str, str]) -> bytes | tuple[BuildError, 
     """Build `files` and return the version bytes, or the build's errors.
 
     The builder is invoked only when `ARTIFACT_REACT_BUILDER_ENABLED` is on
-    (it refuses with ``builder_disabled`` otherwise), validates the import
+    (it refuses with `builder_disabled` otherwise), validates the import
     allowlist before any subprocess, and caches by source hash - an
     identical republish is a cache hit with identical envelope bytes, so
     the publish path's unchanged check still holds.
@@ -121,7 +122,7 @@ async def build_envelope(files: Mapping[str, str]) -> bytes | tuple[BuildError, 
 
 
 def decode(data: bytes) -> ReactVersion:
-    """The envelope in `data`, or ``ValueError`` when it is not one.
+    """The envelope in `data`, or `ValueError` when it is not one.
 
     A version row of the React media type only ever holds bytes
     :func:`build_envelope` wrote, so a failure here means storage and the
@@ -153,7 +154,7 @@ def decode(data: bytes) -> ReactVersion:
 
 
 def envelope_problem(data: bytes) -> str | None:
-    """Why these bytes cannot stand as a React version, or ``None``.
+    """Why these bytes cannot stand as a React version, or `None`.
 
     Checked at publish so no caller can store an unbuilt project, or one
     whose source breaks the import allowlist, under the React media type:

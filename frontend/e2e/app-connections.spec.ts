@@ -148,10 +148,9 @@ test.describe("personal Gmail and Outlook connections (synthetic)", () => {
     for (const row of await rowsAt(page.request, CONNECTIONS)) {
       if (typeof row.label === "string" && row.label.startsWith("E2E synthetic")) {
         const removed = await page.request.delete(`${CONNECTIONS}/${String(row.id)}`);
-        expect(
-          removed.ok(),
-          `removing a leftover synthetic row answered ${removed.status()}`,
-        ).toBe(true);
+        expect(removed.ok(), `removing a leftover synthetic row answered ${removed.status()}`).toBe(
+          true,
+        );
       }
     }
 
@@ -185,14 +184,17 @@ test.describe("personal Gmail and Outlook connections (synthetic)", () => {
       await expect(page.getByText("Your app authorization was verified.")).toBeVisible();
       const connected = accountRow(page, label);
       await expect(connected.getByText(/not a verified email/)).toBeVisible();
-      await expect(connected.getByText("Connected", { exact: true })).toBeVisible();
+      // The first account for a toolkit is its default, and the status line
+      // says so after "Connected" - whether a sibling exists depends on what
+      // ran before in the shard, so the suffix is optional here.
+      await expect(connected.getByText(/^Connected( · Default account)?$/)).toBeVisible();
       await expect(connected.getByText(/Authorization verified/)).toBeVisible();
 
       // Read-only smoke: checking access re-verifies the grant with the
       // provider and changes nothing about the account.
       await connected.getByRole("button", { name: "Check access", exact: true }).click();
       await expect(page.getByText("Account status refreshed.")).toBeVisible();
-      await expect(connected.getByText("Connected", { exact: true })).toBeVisible();
+      await expect(connected.getByText(/^Connected( · Default account)?$/)).toBeVisible();
 
       // Revocation at the provider: the next check reports the grant gone
       // and offers reconnect instead of presenting a working account.
@@ -210,7 +212,7 @@ test.describe("personal Gmail and Outlook connections (synthetic)", () => {
       await page.getByRole("dialog").getByRole("button", { name: "Continue to app" }).click();
       await consent(page, "Approve");
       await expect(page.getByText("Your app authorization was verified.")).toBeVisible();
-      await expect(connected.getByText("Connected", { exact: true })).toBeVisible();
+      await expect(connected.getByText(/^Connected( · Default account)?$/)).toBeVisible();
 
       // Disconnect removes the account from the product, confirmed through
       // the API rather than only by the row leaving the page.

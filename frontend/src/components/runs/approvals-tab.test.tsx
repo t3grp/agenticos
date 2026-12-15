@@ -8,6 +8,7 @@ import { ApprovalsTab } from "./approvals-tab";
 import type { Period } from "@/lib/dashboard/period";
 import { apiClient } from "@/lib/api-client";
 import type { WorkflowApprovalRead } from "@/lib/workflows/types";
+import { BROWSER_IDS as ids } from "@/test-utils/browser-credential-fixtures";
 import type { ToolApproval } from "@/types/runs";
 
 /**
@@ -32,6 +33,9 @@ vi.mock("@/lib/api-client", async () => {
 vi.mock("@/lib/file-access", () => ({ saveBlob: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/runs/approval-delegate", () => ({ ApprovalDelegate: () => null }));
+vi.mock("@/components/browser/browser-credential-review", () => ({
+  BrowserCredentialReview: () => <div>credential review body</div>,
+}));
 
 const PERIOD: Period = { preset: "30d", from: "2026-07-16", to: "2026-08-14" };
 function wrapper({ children }: { children: ReactNode }) {
@@ -196,8 +200,8 @@ describe("deciding a parked call", () => {
     render(<ApprovalsTab period={PERIOD} onFocusRun={vi.fn()} />, { wrapper });
 
     expect(await screen.findByText("Change a record in Support")).toBeVisible();
-    // The ids it was made with stay one click away, under the sentence.
-    const [described] = screen.getAllByRole("button", { name: "Details" });
+    // The ids it was made with stay one click away: the request unfolds them.
+    const [described] = screen.getAllByRole("button", { name: /wants to/ });
     await userEvent.click(described as HTMLElement);
     expect(screen.getByText(/6f1c/)).toBeVisible();
     expect(screen.getByText("change_ticket")).toBeVisible();
@@ -480,6 +484,63 @@ describe("the workflow steps beside the tool calls", () => {
     render(<ApprovalsTab period={PERIOD} onFocusRun={vi.fn()} />, { wrapper });
 
     expect(await screen.findByText("The decided record could not be read.")).toBeVisible();
+  });
+
+  it("draws nothing for a step-only reader while a step waits and the record is empty", async () => {
+    backend({ stepQueue: [{ ...STEP, status: "pending" }] });
+
+    const { container } = render(
+      <ApprovalsTab period={PERIOD} onFocusRun={vi.fn()} includeToolApprovals={false} />,
+      { wrapper },
+    );
+
+    await waitFor(() =>
+      expect(apiClient.get).toHaveBeenCalledWith("/workflow-approvals", {
+        params: { limit: "50", skip: "0" },
+      }),
+    );
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+
+  it("retries both halves of the record when neither could be read", async () => {
+    backend({ failing: ["toolDecided", "stepDecided"] });
+
+    render(<ApprovalsTab period={PERIOD} onFocusRun={vi.fn()} />, { wrapper });
+
+    expect(await screen.findByText("The decided record could not be read.")).toBeVisible();
+    const decidedReads = () =>
+      vi
+        .mocked(apiClient.get)
+        .mock.calls.filter(([, options]) =>
+          Array.isArray((options as { params?: unknown } | undefined)?.params),
+        ).length;
+    const before = decidedReads();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(decidedReads()).toBe(before + 2));
+  });
+
+  it("closes the credential review dialog it opened from the queue", async () => {
+    backend({
+      queue: [
+        {
+          ...PARKED,
+          id: ids.plan,
+          run_id: ids.run,
+          tool_id: "browser_fill_credential",
+          capability_tool_id: "browser_fill_credential",
+          tool_args: { plan_id: ids.plan },
+        },
+      ],
+    });
+
+    render(<ApprovalsTab period={PERIOD} onFocusRun={vi.fn()} />, { wrapper });
+    await userEvent.click(await screen.findByRole("button", { name: "Review destination" }));
+
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(screen.getByText("credential review body")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("interleaves decided steps and tool calls newest first", async () => {

@@ -3,7 +3,7 @@
 Repository-authored curated packages remain the seed catalog. A published
 listing row for the same package id supersedes the seed at its version;
 versions are immutable, so publishing an existing package id + version is
-refused. Only ``listed`` rows are browsable or installable.
+refused. Only `listed` rows are browsable or installable.
 """
 
 from sqlalchemy import select
@@ -13,7 +13,7 @@ from app.core.audit import record_audit
 from app.core.exceptions import AlreadyExistsError, AuthorizationError, BadRequestError
 from app.core.permissions import AuthContext
 from app.db.models.marketplace_listing import MarketplaceListing
-from app.schemas.marketplace import PackageManifest
+from app.schemas.marketplace import ListingRead, PackageManifest
 from app.services.marketplace.package import (
     catalog_packages,
     manifest_sha256,
@@ -36,6 +36,19 @@ def require_curator(ctx: AuthContext) -> None:
 async def all_listings(db: AsyncSession) -> list[MarketplaceListing]:
     rows = await db.scalars(select(MarketplaceListing))
     return sorted(rows, key=lambda row: (row.package_id, version_key(row.version)))
+
+
+def listing_read(row: MarketplaceListing) -> ListingRead:
+    manifest = listing_manifest(row)
+    return ListingRead(
+        package_id=row.package_id,
+        name=manifest.package.name,
+        version=row.version,
+        state=row.state,
+        publisher=manifest.package.publisher.display_name,
+        manifest_sha256=row.manifest_hash,
+        state_reason=row.state_reason,
+    )
 
 
 def listing_manifest(row: MarketplaceListing) -> PackageManifest:
@@ -108,17 +121,13 @@ async def catalog_entries(
     for row in await all_listings(db):
         manifest = listing_manifest(row)
         current = latest.get(row.package_id)
-        if current is None or version_key(row.version) >= version_key(
-            current[0].package.version
-        ):
+        if current is None or version_key(row.version) >= version_key(current[0].package.version):
             latest[row.package_id] = (manifest, row.state, row.state_reason)
     return [latest[key] for key in sorted(latest)]
 
 
 async def catalog_manifests(db: AsyncSession) -> list[PackageManifest]:
-    return [
-        manifest for manifest, state, _ in await catalog_entries(db) if state == "listed"
-    ]
+    return [manifest for manifest, state, _ in await catalog_entries(db) if state == "listed"]
 
 
 _TRANSITIONS = {
@@ -197,9 +206,7 @@ async def resolve_manifest(
     return None
 
 
-async def listing_state(
-    db: AsyncSession, package_id: str, version: str
-) -> str:
+async def listing_state(db: AsyncSession, package_id: str, version: str) -> str:
     for row in await all_listings(db):
         if row.package_id == package_id and row.version == version:
             return row.state
