@@ -1,7 +1,12 @@
 name: CI
 
-# Tests and checks run only on an authorized manual dispatch.
+# Pull requests get required-check placeholders only: every job skips before a
+# runner starts. The merge queue runs the full gate; authorized manual dispatches
+# remain available for pre-checks. Image publishing stays in `images.yml`.
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
   workflow_dispatch:
 
 # Superseded PR placeholders may cancel by PR ref. Queue and dispatch runs are
