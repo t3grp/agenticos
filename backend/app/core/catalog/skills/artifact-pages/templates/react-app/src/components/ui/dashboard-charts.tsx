@@ -1,40 +1,125 @@
-// Copy into the artifact project. Null means unknown, never zero.
-export type ValueRow = { label: string; value: number | null };
-export type StackRow = { label: string; values: (number | null)[] };
-const valid = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= 0;
-const fills = ["fill-foreground", "fill-foreground/60", "fill-foreground/30"];
-const swatches = ["bg-foreground", "bg-foreground/60", "bg-foreground/30"];
+import type { ReactNode } from "react";
 
-export function StackedBars({ rows, series, tableId }: { rows: StackRow[]; series: string[]; tableId: string }) {
-  const complete = rows.filter((r) => r.values.length === series.length && r.values.every(valid));
-  if (!rows.length || !series.length || series.length > fills.length) return <p className="text-sm text-muted-foreground">No data to chart.</p>;
-  const max = Math.max(1, ...complete.map((r) => r.values.reduce<number>((a, b) => a + (b ?? 0), 0)));
-  const width = 80 / rows.length;
+export type Team = { label: string; status?: string; index: number };
+type Point = { label: string; value: number | null };
+type Day = { label: string; values: (number | null)[] };
+
+const colors = [
+  "text-blue-700 dark:text-blue-300",
+  "text-teal-700 dark:text-teal-300",
+  "text-violet-700 dark:text-violet-300",
+];
+const shapes = ["rounded-full", "rounded-sm", "rotate-45"];
+const color = (index: number) => colors[index] ?? "text-foreground";
+const display = (value: number | null) => value ?? "Unknown";
+
+function Label({ team }: { team: Team }) {
+  return <span className={`inline-flex min-w-0 items-center gap-2 font-medium ${color(team.index)}`}>
+    <span aria-hidden="true" className={`size-2 shrink-0 bg-current ${shapes[team.index] ?? ""}`} />
+    <span className="min-w-0 wrap-anywhere">{team.label}</span>
+  </span>;
+}
+
+function Values({ id, title, columns, rows }: {
+  id: string; title: string; columns: string[]; rows: (string | number)[][];
+}) {
+  return <details id={id} className="mt-4 border-t border-border pt-3 text-sm">
+    <summary className="cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring">{title}</summary>
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
+      <table className="mt-2 w-full text-right tabular-nums">
+        <caption className="sr-only">{title}</caption>
+        <thead><tr>{columns.map((name, i) =>
+          <th key={i} scope="col" className="min-w-16 max-w-40 px-1 py-2 wrap-anywhere first:text-left">{name}</th>
+        )}</tr></thead>
+        <tbody>{rows.map(([name, ...values], i) => <tr key={i} className="border-t border-border">
+          <th scope="row" className="max-w-40 px-1 py-2 text-left font-medium wrap-anywhere">{name}</th>
+          {values.map((value, j) => <td key={j} className="px-1 wrap-anywhere">{value}</td>)}
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </details>;
+}
+
+// Both marks and labels occupy the centers of equal calendar slots.
+const center = (i: number, count: number) => `${100 * (i + 0.5) / count}%`;
+const top = (value: number, max: number) => `${100 - 100 * value / max}%`;
+
+function Plot({ points, max, title, tableId, children }: {
+  points: Point[]; max: number; title: string; tableId: string; children: ReactNode;
+}) {
+  return <div role="img" aria-label={title} aria-describedby={tableId} className="mt-3 grid grid-cols-[auto_1fr] gap-x-2 text-xs text-muted-foreground tabular-nums">
+    <div className="flex h-40 flex-col justify-between text-right leading-none">
+      <span className="-translate-y-1/2">{max}</span><span>{max / 2}</span><span className="translate-y-1/2">0</span>
+    </div>
+    <div className="relative h-40">
+      {[0, 50, 100].map(tick => <div key={tick} className="absolute w-full border-t border-border" style={{ top: `${tick}%` }} />)}
+      {children}
+    </div>
+    <div className="col-start-2 mt-3 flex text-center">
+      {points.map((p, i) => <span key={i} className="min-w-0 flex-1 px-0.5 wrap-anywhere">{p.label}</span>)}
+    </div>
+  </div>;
+}
+
+export function DailyChart({ days, teams, points, tableId, stacked = false }: {
+  days: Day[]; teams: Team[]; points: Point[]; tableId: string; stacked?: boolean;
+}) {
+  const known = points.flatMap(p => p.value === null ? [] : [p.value]);
+  const max = Math.max(2, 2 * Math.ceil(known.reduce((a, b) => Math.max(a, b), 0) / 2));
+  const title = stacked ? "Daily completions by team" : "Daily completions";
+  const draw = points.length <= 7 && (!stacked || teams.every(team => team.index < colors.length));
   return <>
-    <div className="text-xs text-muted-foreground">Scale: 0–{max} completed items</div>
-    <svg viewBox="0 0 100 54" className="h-48 w-full" preserveAspectRatio="none" role="img" aria-label="Daily completed items by team" aria-describedby={tableId}>
-      
-      {rows.map((row, i) => { let bottom = 48; if (row.values.length !== series.length || !row.values.every(valid)) return null; return row.values.map((value, j) => { const height = (value ?? 0) / max * 42; bottom -= height; return <rect key={`${i}-${j}`} x={12 + i * width} y={bottom} width={width * 0.7} height={height} className={fills[j]} />; }); })}
-    </svg>
-    <div className="flex justify-around gap-1 text-xs text-muted-foreground">{rows.map((r, i) => <span key={i}>{r.label}</span>)}</div>
-    <div className="flex flex-wrap gap-3 text-xs">{series.map((s, i) => <span key={s}><span aria-hidden="true" className={`mr-1 inline-block h-2 w-2 ${swatches[i]}`} />{s}</span>)}</div>
-    <details id={tableId} className="mt-3 text-sm"><summary className="cursor-pointer font-medium">Daily values</summary><div className="overflow-x-auto"><table className="mt-2 w-full text-left"><caption className="sr-only">Completed items by day and team</caption><thead><tr><th scope="col">Day</th>{series.map((s) => <th scope="col" className="px-2 text-right" key={s}>{s}</th>)}</tr></thead><tbody>{rows.map((r, i) => <tr key={i}><th scope="row" className="font-normal">{r.label}</th>{series.map((_, j) => <td key={j} className="px-2 text-right tabular-nums">{valid(r.values[j] ?? null) ? r.values[j] : "—"}</td>)}</tr>)}</tbody></table></div></details>
+    {!known.length ? <p className="text-sm text-muted-foreground">No complete daily totals.</p> :
+      !draw ? <p className="text-sm text-muted-foreground">See daily values for the full breakdown.</p> :
+      <Plot points={points} max={max} title={title} tableId={tableId}>
+        {stacked ? <div className="absolute inset-0 flex">
+          {days.map((day, i) => <div key={i} className="flex min-w-0 flex-1 flex-col-reverse items-center">
+            {points[i].value === null ? <span>?</span> : points[i].value === 0 ? <span>0</span> :
+              teams.map((team, j) => <div key={j}
+                className={`flex w-3/5 max-w-16 items-center justify-center overflow-hidden bg-current ${color(team.index)}`}
+                style={{ height: `${100 * (day.values[j] ?? 0) / max}%` }}>
+                {(day.values[j] ?? 0) * 160 >= max * 16 && String(day.values[j]).length <= 2 &&
+                  <span className="font-semibold text-card">{day.values[j]}</span>}
+              </div>)}
+          </div>)}
+        </div> : <svg className="absolute inset-0 h-full w-full overflow-visible text-foreground">
+          {points.map(({ value }, i) => {
+            const previous = points[i - 1]?.value;
+            return value === null || previous == null ? null :
+              <line key={i} x1={center(i - 1, points.length)} y1={top(previous, max)}
+                x2={center(i, points.length)} y2={top(value, max)} stroke="currentColor" strokeWidth={2} />;
+          })}
+          {points.map(({ value }, i) => value === null ? null :
+            <circle key={i} cx={center(i, points.length)} cy={top(value, max)} r={5}
+              className="fill-current stroke-card" strokeWidth={2} />)}
+        </svg>}
+      </Plot>}
+    {stacked && draw && <div className="mt-4 flex flex-wrap gap-4 text-sm">
+      {teams.map(team => <Label key={team.index} team={team} />)}
+    </div>}
+    <Values id={tableId} title={title + " · exact values"}
+      columns={["Day", ...(stacked ? teams.map(t => t.label) : []), "Total"]}
+      rows={points.map((p, i) => [p.label, ...(stacked ? days[i].values.map(display) : []), display(p.value)])} />
   </>;
 }
 
-export function ValueChart({ rows, tableId, variant, unit }: { rows: ValueRow[]; tableId: string; variant: "bar" | "line"; unit: string }) {
-  const data = rows;
-  const known = data.flatMap((r) => valid(r.value) ? [r.value] : []);
-  if (!data.length || !known.length) return <p className="text-sm text-muted-foreground">No data to chart.</p>;
-  const max = Math.max(1, ...known);
-  const x = (i: number) => data.length === 1 ? 50 : 8 + i * 84 / (data.length - 1);
-  const y = (v: number) => 48 - v / max * 42;
+export function TeamChart({ teams }: { teams: (Team & Point)[] }) {
+  const max = teams.reduce((m, t) => Math.max(m, t.value ?? 0), 1);
   return <>
-    {variant === "bar" ? <div className="space-y-2">{data.map((r, i) => <div key={i} className="grid grid-cols-[minmax(5rem,1fr)_3fr_auto] items-center gap-2 text-sm"><span className="break-words">{r.label}</span><div className="h-3 bg-muted" aria-hidden="true"><div className="h-full bg-foreground/70" style={{ width: valid(r.value) ? `${r.value / max * 100}%` : "0%" }} /></div><span className="tabular-nums">{valid(r.value) ? r.value : "—"}</span></div>)}<div className="flex justify-between text-xs text-muted-foreground"><span>0</span><span>{max} {unit}</span></div></div> : <><div className="text-xs text-muted-foreground">Scale: 0–{max} {unit}</div><svg viewBox="0 0 100 54" className="h-48 w-full" preserveAspectRatio="none" role="img" aria-label="Daily trend" aria-describedby={tableId}>
-      
-      {data.map((r, i) => { const prev = data[i - 1]; return i > 0 && valid(r.value) && prev && valid(prev.value) ? <line key={`l${i}`} x1={x(i - 1)} y1={y(prev.value)} x2={x(i)} y2={y(r.value)} className="stroke-foreground" strokeWidth="0.6" /> : null; })}
-      {data.map((r, i) => <g key={i}>{valid(r.value) && <circle cx={x(i)} cy={y(r.value)} r="1" className="fill-foreground" />}</g>)}
-    </svg><div className="flex justify-between gap-1 text-xs text-muted-foreground">{data.map((r, i) => <span key={i}>{r.label}</span>)}</div></>}
-    <details id={tableId} className="mt-3 text-sm"><summary className="cursor-pointer font-medium">Exact values</summary><table className="mt-2 w-full text-left"><caption className="sr-only">Values in chart order</caption><thead><tr><th scope="col">Label</th><th scope="col" className="text-right">{unit}</th></tr></thead><tbody>{data.map((r, i) => <tr key={i}><th scope="row" className="font-normal">{r.label}</th><td className="text-right tabular-nums">{valid(r.value) ? r.value : "—"}</td></tr>)}</tbody></table></details>
+    <div className="space-y-4 text-sm">
+      {teams.map(team => <div key={team.index}>
+        <div className="mb-1.5 flex items-center gap-2">
+          <Label team={team} />
+          {team.status && <span className="text-xs text-muted-foreground wrap-anywhere">{team.status}</span>}
+          <strong className="ml-auto tabular-nums">{display(team.value)}</strong>
+        </div>
+        <div className="h-3 overflow-hidden rounded-sm bg-muted" aria-hidden="true">
+          <div className={`h-full bg-current ${color(team.index)}`} style={{ width: `${100 * (team.value ?? 0) / max}%` }} />
+        </div>
+      </div>)}
+      <div className="flex justify-between text-xs text-muted-foreground"><span>0</span><span>{max} items</span></div>
+    </div>
+    <Values id="team-values" title="Team totals · exact values" columns={["Team", "Status", "Completed"]}
+      rows={teams.map(t => [t.label, t.status ?? "Unknown", display(t.value)])} />
   </>;
 }
