@@ -19,6 +19,15 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.122.0-t3.2] - 2026-12-15
+
+### Security
+
+- Require current organization membership for conversation sharing and access
+  through shared links (#516).
+- Upgrade Filelock to 4.4.2 (#514).
+- Upgrade Authlib to 1.9.11 and HTTPX2/HTTPCore2 to 2.18.0 (#515).
+
 ## [1.122.0] - 2026-12-14
 
 ### Added
@@ -25153,7 +25162,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.122.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.122.0-t3.2...HEAD
+[1.122.0-t3.2]: https://github.com/t3grp/agenticos/compare/v1.122.0-t3.1...v1.122.0-t3.2
 [1.122.0]: https://github.com/vstorm-co/agenticos/compare/v1.121.0...v1.122.0
 [1.121.0]: https://github.com/vstorm-co/agenticos/compare/v1.120.0...v1.121.0
 [1.120.0]: https://github.com/vstorm-co/agenticos/compare/v1.119.0...v1.120.0
