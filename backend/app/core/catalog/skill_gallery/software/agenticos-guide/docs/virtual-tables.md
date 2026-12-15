@@ -24,7 +24,7 @@ Set a typed **Default value** in column settings or when adding a column. New re
 
 Quick add sits directly after the loaded rows in their scroll area. The console's CSV export includes the four record properties. API exports keep their existing shape unless `include_metadata: true` is requested. System properties are skipped when creating a table from an exported CSV; imported records receive fresh system metadata.
 
-In a Markdown document, type `/` at the beginning of a line to search for a block: to-do, heading, list, quote, code, divider, table, image, video or link. Arrow keys and Enter choose a block; Escape closes the menu. Paste copied images directly into the editor. PNG, JPEG, GIF and WebP images up to 5 MiB are stored with the table, count against its storage quota and follow its current access grants. Images remain available when the table is archived, including references retained in record history.
+In a Markdown document, type `/` at the beginning of a line to search for a block: to-do, heading, list, quote, code, divider, table, image, video or link. Arrow keys and Enter choose a block; Escape closes the menu. Paste copied images directly into the editor. PNG, JPEG, GIF and WebP images up to 100 MiB are stored with the table, count against its storage quota and follow its current access grants. Images remain available when the table is archived, including references retained in record history.
 
 Reading table images currently requires access to every row in the table. Users
 limited to selected rows receive 404, including for images in visible records,
@@ -892,7 +892,7 @@ the table is archived, or a row cannot be read as CSV.
 
 `POST /tables/{id}/imports` starts one with the file's name, size, delimiter (`,`, `;`
 or a tab) and the target of each file column (a column id, `external_id` or `null`);
-it is refused for an agent's key and past `TABLES_MAX_IMPORT_BYTES` (5 GiB), and with
+it is refused for an agent's key and past `TABLES_MAX_IMPORT_BYTES` (100 MiB), and with
 `QUOTA_EXCEEDED` when the organization's imports would hold more than
 `TABLES_MAX_STAGED_IMPORT_BYTES_PER_ORGANIZATION` (10 GiB) of files at once. Each part
 is the raw bytes of `PUT /tables/{id}/imports/{import_id}/parts/{index}`, in order, from
@@ -1321,7 +1321,7 @@ against another's, and is refused with `QUOTA_EXCEEDED` (402) when a write would
 |---|---|---|
 | `TABLES_MAX_PER_ORGANIZATION` | 200 | Tables an organization has. Archived ones count, because a table is never deleted |
 | `TABLES_MAX_RECORDS_PER_TABLE` | 100,000 | Records in one table. Updating a record in a full table is allowed |
-| `TABLES_MAX_IMPORT_BYTES` | 5 GiB | One CSV file imported in the background |
+| `TABLES_MAX_IMPORT_BYTES` | 100 MiB | One CSV file imported in the background |
 | `TABLES_MAX_STAGED_IMPORT_BYTES_PER_ORGANIZATION` | 10 GiB | Files one organization's background imports hold at once |
 | `TABLES_MAX_RECORD_BYTES` | 1,000,000 | The serialized values of one record, in bytes |
 | `TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION` | 1,073,741,824 | Stored PostgreSQL payload bytes per organization across records (their values and what an agent fill noted about each cell), history, receipts, outbox and record comments, plus image bytes and relationship definition, edge and evidence rows; physical table/index overhead is separate |

@@ -442,6 +442,8 @@ CALLS: tuple[Call, ...] = (
     # exactly what lets them create the trigger there.
     Call("GET", "/runs", Perm.RUNS_VIEW),
     Call("GET", "/failure-learning/patterns", Perm.RUNS_VIEW),
+    Call("GET", "/runs/rag", Perm.RUNS_VIEW),
+    Call("GET", "/runs/rag/{call_id}", Perm.RUNS_VIEW),
     Call(
         "GET",
         "/runs/export",

@@ -1189,7 +1189,7 @@ async def revoke_record_group_grant(
 async def upload_table_image(
     table_id: UUID, file: UploadFile, ctx: Auth, service: VirtualTableSvc
 ) -> Any:
-    """Paste a raster image (at most 5 MiB); reads require unrestricted table-row access."""
+    """Paste a raster image (at most 100 MiB); reads require unrestricted table-row access."""
     try:
         data = await file.read(MAX_IMAGE_BYTES + 1)
     finally:

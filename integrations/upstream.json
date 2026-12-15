@@ -2,8 +2,8 @@
   "schema_version": 1,
   "upstream": {
     "branch": "main",
-    "commit": "581cb923601104088489d59306fb056bd4cfdfb0",
-    "release": "v1.98.0",
+    "commit": "cb645a84bef8f4040add7e70aabd09873017b338",
+    "release": "v1.123.2",
     "repository": "https://github.com/vstorm-co/agenticos"
   },
   "fork": {
@@ -11,11 +11,11 @@
     "mirror_branch": "main",
     "repository": "https://github.com/t3grp/agenticos"
   },
-  "selected_on": "2026-11-30",
+  "selected_on": "2026-12-16",
   "timezone": "Asia/Singapore",
   "compatibility": {
     "evidence": [],
-    "reason": "v1.98.0 sync candidate (includes v1.96.0 and v1.97.0); full current-source CI, migration rehearsal and downstream acceptance remain required.",
+    "reason": "v1.123.2 sync candidate (includes v1.123.0 and v1.123.1); full current-source CI, migration rehearsal and downstream acceptance remain required.",
     "status": "not_tested"
   }
 }

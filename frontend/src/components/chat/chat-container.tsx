@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useWorkingStore } from "@/stores/working-store";
 
 import { onRemoteChange } from "@/lib/live-updates";
@@ -8,6 +9,7 @@ import { useChatSendModePreference } from "@/stores/chat-send-mode-store";
 import { useMessageJump, type MessageJumpState } from "@/hooks/use-message-jump";
 import { MessageJumpNotice } from "./message-jump-notice";
 import {
+  useId,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -621,6 +623,7 @@ export function ChatContainer({
     liveSteerAgentId,
     isStopping,
     isFollowingOtherTurn,
+    canSteer,
     canStopParked,
     compacting,
     compactionImpossible,
@@ -634,6 +637,7 @@ export function ChatContainer({
     detachedTurnPending,
     leftTurnPending,
     acknowledgeDetachedTurn,
+    recheckTurn,
     personalGaps,
     lastUsage,
     delegations,
@@ -719,6 +723,13 @@ export function ChatContainer({
     () => rawMessages.filter((message) => message.threadRootMessageId === undefined),
     [rawMessages],
   );
+  // Only installed clients have a sealed outbox. In a tab, reloading
+  // otherwise loses follow-ups that are waiting for an answer.
+  const queueGuard = useId();
+  useUnsavedChanges(queueGuard, {
+    dirty: queuedMessages.length > 0 && !offlineAvailable(),
+    discard: clearQueued,
+  });
   // An agent that works on this computer is sent to with the folder this chat or
   // the agent was given; with none, it asks when it needs the files.
   const sendMessage = useAiConsentGuard(
@@ -754,13 +765,19 @@ export function ChatContainer({
     onConversationCreated: handleConversationListable,
   });
 
-  // The reader pressing the notice's button has gone to look for the answer, so
-  // the notice stops saying one is on its way. The re-read is the same one a
-  // reconnect does; only the acknowledgement is extra.
-  const handleRecheck = useCallback(() => {
-    acknowledgeDetachedTurn();
-    handleTurnInterrupted();
-  }, [acknowledgeDetachedTurn, handleTurnInterrupted]);
+  const handleRecheck = useCallback(async () => {
+    recheckTurn();
+    void refreshConversations();
+    const checked = currentConversationId ? await rereadConversation(currentConversationId) : false;
+    if (checked) acknowledgeDetachedTurn();
+    return checked;
+  }, [
+    currentConversationId,
+    recheckTurn,
+    refreshConversations,
+    rereadConversation,
+    acknowledgeDetachedTurn,
+  ]);
 
   // An answer being written under a session this tab does not hold (#2108): the
   // question was asked, then the tab closed, the app quit or the page reloaded,
@@ -781,7 +798,8 @@ export function ChatContainer({
     runningSince !== null &&
     !isProcessing &&
     !callActive(voice) &&
-    messages.at(-1)?.role === "user";
+    messages.at(-1)?.role === "user" &&
+    !messages.at(-1)?.runFailed;
   // And fetch the answer when that run ends, rather than waiting for a reload:
   // the run's end clears `running_since`, and the transcript is where it landed.
   //
@@ -791,7 +809,8 @@ export function ChatContainer({
   const runningIn = useRef<{ id: string | null; running: boolean }>({ id: null, running: false });
   // The conversation whose run ended without writing an answer.
   const [lostIn, setLostIn] = useState<string | null>(null);
-  const answered = messages.at(-1)?.role === "assistant";
+  const last = messages.at(-1);
+  const answered = !!last?.runFailed || (last?.role === "assistant" && !last.socketDropped);
   const hasForegroundTurn = isProcessing || callActive(voice);
   useEffect(() => {
     if (!isProcessing || !runningSince || !currentConversationId) return;
@@ -824,7 +843,8 @@ export function ChatContainer({
         // clears every message and briefly replaces the transcript with a loader.
         await rereadConversation(id);
         if (!waiting) return;
-        if (useConversationStore.getState().currentMessages.at(-1)?.role === "assistant") return;
+        const tail = useConversationStore.getState().currentMessages.at(-1);
+        if (tail?.role === "assistant" || tail?.run_status === "failed") return;
       }
       // The run ended and wrote nothing: its process died under it and the
       // stale-run sweep closed it. No answer is coming, so say that instead.
@@ -842,7 +862,8 @@ export function ChatContainer({
     lostIn === currentConversationId &&
     runningSince === null &&
     !isProcessing &&
-    unanswered?.role === "user"
+    unanswered?.role === "user" &&
+    !unanswered.runFailed
       ? unanswered.content
       : null;
   const askAgain = useCallback(
@@ -1537,7 +1558,7 @@ export function ChatContainer({
         onCancelQueued={cancelQueued}
         onRetryQueued={retryQueued}
         onResumeQueued={resumeQueued}
-        onSendQueuedNow={sendQueuedNow}
+        onSendQueuedNow={canSteer ? sendQueuedNow : undefined}
         steerAgentId={liveSteerAgentId}
         onRunQueuedAsTask={runQueuedAsTaskAndOpen}
         onMoveQueued={moveQueued}
@@ -1658,7 +1679,7 @@ interface ChatUIProps {
   /** Ask the unanswered question again. */
   onAskAgain?: () => void;
   /** Read the transcript again, for the notice above. */
-  onRecheck?: () => void;
+  onRecheck?: () => Promise<boolean | undefined>;
   /** The agent's personal MCP services this person cannot reach, drawn as a card with the button that connects one. */
   personalGaps: PersonalServiceGap[];
   /** What the last turn cost, drawn under the input. Null until one has run. */
@@ -2327,9 +2348,8 @@ function ChatUIContent({
       })),
     [messages, agentNames, authUser, t],
   );
-  // The same query the file panel beside the transcript makes, so the fill under the
-  // input costs nothing extra - and appears when a conversation is *opened* rather than
-  // after the next turn reports one.
+  // The usage meter and closed Files button share the default listing. Only
+  // the open panel needs to resolve and read a specific file location.
   const { workspace } = useConversationWorkspace(conversationId);
   const usageReadings = useUsageReadings({
     usage: lastUsage,
@@ -2858,9 +2878,29 @@ function ChatUIContent({
               compact && "bg-background",
             )}
           >
+            {/* Floating decisions must not resize the measured dock or shift the transcript. */}
+            {pendingApproval && onResumeDecisions && (
+              <div
+                data-chat-approval-overlay
+                className="absolute inset-x-0 bottom-full mx-(--chat-scroll-gutter) pb-2"
+              >
+                <div className={contentRail}>
+                  <div className="chat-composer-width pointer-events-auto max-h-[min(50dvh,28rem)] overflow-y-auto overscroll-contain rounded-xl shadow-lg">
+                    <ToolApprovalDialog
+                      savedDecisions={pendingApproval.savedDecisions}
+                      actionRequests={pendingApproval.actionRequests}
+                      reviewConfigs={pendingApproval.reviewConfigs}
+                      onDecisions={onResumeDecisions}
+                      mayRemember={mayRememberApproval}
+                      disabled={readOnly || !isConnected || isStopping}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
             {/* Back to the newest message, floating over the transcript just
                 above the composer, round as the phone app's own chrome is. */}
-            {behindLatest && onJumpToLatest && (
+            {behindLatest && onJumpToLatest && !(pendingApproval && onResumeDecisions) && (
               <button
                 type="button"
                 onClick={onJumpToLatest}
@@ -2876,7 +2916,7 @@ function ChatUIContent({
               </button>
             )}
             <div data-chat-composer-region className="mx-(--chat-scroll-gutter)">
-              {/* Findings and approval decisions sit beside the composer. */}
+              {/* Findings sit beside the composer. */}
               {conversationId && !compact && (
                 <div className={cn(contentRail, "pointer-events-auto")}>
                   <OutcomeCards
@@ -2935,6 +2975,7 @@ function ChatUIContent({
                   </div>
                 )}
                 <InterruptedNotice
+                  key={conversationId}
                   interrupted={interrupted}
                   detached={detachedTurnPending}
                   left={leftTurnPending}
@@ -3119,6 +3160,16 @@ function ChatUIContent({
                           costs the row a button. */}
                             <AiConsentGate>
                               <ChatInput
+                                containerProjectId={
+                                  chatProject?.backend === "service" ? chatProject.id : null
+                                }
+                                containerConversationId={
+                                  !chatProject &&
+                                  workspace?.backend === "service" &&
+                                  workspace.scope === "conversation"
+                                    ? conversationId
+                                    : null
+                                }
                                 composerDraft={composerDraft}
                                 key={JSON.stringify([accountId, activeOrgId, selectionVersion])}
                                 autoFocus={
@@ -3447,6 +3498,7 @@ function ChatUIContent({
           agentUsesLocalTools={agentUsesLocalTools}
           conversationId={conversationId}
           revision={turns}
+          defaultItems={workspace?.items}
           attachments={attachments}
           busy={
             isProcessing ||

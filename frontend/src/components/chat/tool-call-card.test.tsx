@@ -184,8 +184,8 @@ describe("a tool call in the transcript", () => {
     expect(document.querySelector('[data-state="idle"]')).toBeInTheDocument();
     expect(screen.queryByText("Running")).toBeNull();
     expect(screen.queryByLabelText("Failed")).toBeNull();
-    // Not a call that worked: the row says the run ended under it.
-    expect(screen.getByText("interrupted")).toBeVisible();
+    expect(screen.getByText("No result recorded")).toBeVisible();
+    expect(screen.queryByText("interrupted")).toBeNull();
   });
 
   it("says why a call failed on its own row", () => {

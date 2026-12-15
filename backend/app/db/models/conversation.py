@@ -105,6 +105,11 @@ class Conversation(Base, TimestampMixin):
         ARRAY(UUID(as_uuid=True)), nullable=False, server_default=text("'{}'::uuid[]")
     )
     """Agents reserved when their console prompt is committed, before the first answer."""
+    container_upload_bytes: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    """Cumulative direct uploads, which have no chat_files blob to count."""
+
     title: Mapped[str | None] = mapped_column(String(255), nullable=True)
     room_visibility: Mapped[str | None] = mapped_column(String(16), nullable=True)
     """Whether this is a private or public first-class room; null on legacy chats."""

@@ -3875,6 +3875,7 @@ class McpConnectionService:
             payload = _payload_pinned_to_google(
                 connection, payload.model_copy(update={"client_secret": org_secret})
             )
+        previous_refresh = None
         if payload.bridge_url:
             from app.services.integrations import bridge
 
@@ -3913,8 +3914,8 @@ class McpConnectionService:
                 live = _decode_payload(connection, connection.oauth_payload)
                 if live is not None and live.refresh_token:
                     if connection.purpose != "account":
-                        # Keep polling grants working when re-consent omits a refresh token.
-                        payload = payload.model_copy(update={"refresh_token": live.refresh_token})
+                        # Wait for the mailbox identity before retaining offline access.
+                        previous_refresh = live.refresh_token
                     else:
                         # The account picker can switch identities, and the displayed
                         # address is not proof that the old token belongs to this grant.
@@ -3994,7 +3995,14 @@ class McpConnectionService:
                 else None
             )
             if not _same_account(poll_cursor, fresh):
+                if previous_refresh and connection.portal_key in portal_catalog.MAILBOX_PORTAL_KEYS:
+                    raise OAuthError(
+                        "Could not confirm the same mailbox. Reconnect and allow offline access "
+                        "to replace the existing account."
+                    )
                 poll_cursor = fresh
+        if previous_refresh:
+            payload = payload.model_copy(update={"refresh_token": previous_refresh})
         connection = await mcp_connection_repo.update(
             self.db,
             db_connection=connection,

@@ -1758,8 +1758,8 @@ describe("reading an open conversation again (#54)", () => {
           pending.push(resolve);
         }),
     );
-    let first!: Promise<void>;
-    let second!: Promise<void>;
+    let first!: ReturnType<typeof result.current.rereadConversation>;
+    let second!: ReturnType<typeof result.current.rereadConversation>;
     act(() => {
       first = result.current.rereadConversation("c-1");
       second = result.current.rereadConversation("c-1");
@@ -1843,7 +1843,7 @@ describe("loaded transcript provenance", () => {
   it("distinguishes a pending empty selection from a successfully loaded empty room", async () => {
     const result = await hook();
     const pending = holdTranscripts();
-    let reading!: Promise<void>;
+    let reading!: Promise<boolean | void>;
     act(() => {
       reading = result.current.selectConversation("room-a");
     });
@@ -1926,7 +1926,7 @@ describe("loaded transcript provenance", () => {
     const firstHook = await hook();
     const secondHook = await hook();
     const pending = holdTranscripts();
-    let oldRead!: Promise<void>;
+    let oldRead!: Promise<boolean | void>;
     let newRead!: Promise<void>;
     act(() => {
       oldRead = firstHook.current.selectConversation("room-a");
@@ -1950,7 +1950,7 @@ describe("loaded transcript provenance", () => {
     const firstHook = await hook();
     const secondHook = await hook();
     const pending = holdTranscripts();
-    let oldRead!: Promise<void>;
+    let oldRead!: Promise<boolean | void>;
     let otherRead!: Promise<void>;
     let newRead!: Promise<void>;
     act(() => {
@@ -1985,7 +1985,7 @@ describe("loaded transcript provenance", () => {
       await result.current.selectConversation("room-a");
     });
     const pending = holdTranscripts();
-    let oldRead!: Promise<void>;
+    let oldRead!: Promise<boolean | void>;
     let otherRead!: Promise<void>;
     let newRead!: Promise<void>;
     act(() => {
@@ -2019,7 +2019,7 @@ describe("loaded transcript provenance", () => {
       await result.current.selectConversation("room-a");
     });
     const pending = holdTranscripts();
-    let reading!: Promise<void>;
+    let reading!: Promise<boolean | void>;
     act(() => {
       reading =
         read === "select"

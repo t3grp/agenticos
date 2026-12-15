@@ -39,7 +39,7 @@ from app.agents.capabilities.media._store import (
     MediaReadLimitError,
 )
 from app.agents.ephemeral_media import dump_messages
-from app.agents.failures import stored_failure_summary
+from app.agents.failures import REAPED_ERROR, stored_failure_summary
 from app.agents.model_context import ModelContextCheck
 from app.agents.steering import STEER_PREFIX
 from app.agents.untrusted_text import as_data
@@ -110,9 +110,10 @@ from app.schemas.conversation import (
 from app.schemas.conversation_share import AdminConversationList, AdminConversationRead
 from app.schemas.message_reaction import ReactionGroup
 from app.schemas.room_reaction import RoomMessageReactionRead
-from app.services import chat_room
+from app.services import chat_room, live_turn
 from app.services.access import AGENT, PROJECT, accessible_ids, resolve_access, visible_resource_ids
 from app.services.channels import membership as channel_membership
+from app.services.file_limits import check_chat_files
 from app.services.file_storage import delete_files_best_effort, delete_prefix_best_effort
 from app.services.generated_media import GeneratedMediaService
 from app.services.message_history import (
@@ -3290,6 +3291,19 @@ class ConversationService:
                 )
                 msg_schema.run_duration_ms = outcome.duration_ms if outcome else None
                 msg_schema.run_started_at = outcome.started_at if outcome else None
+                # The last question may outlive the writer that held its reply.
+                # This display-only view never enters history used by a model.
+                if (
+                    not for_model
+                    and msg is items[-1]
+                    and msg_schema.role == "user"
+                    and msg_schema.run_id is not None
+                    and outcome
+                    and (outcome.status == "running" or outcome.error == REAPED_ERROR)
+                ):
+                    msg_schema.run_step_names = await live_turn.recent_steps(
+                        conversation_id, msg_schema.run_id
+                    )
                 enriched.append(msg_schema)
             return enriched, total, cost
         return list(items), total, cost
@@ -3593,6 +3607,7 @@ class ConversationService:
                 message="File is already attached to a message",
                 details={"file_ids": taken},
             )
+        await check_chat_files(self.db, rows, message_id=message_id)
         linked = await chat_file_repo.link_to_message(
             self.db, message_id=message_id, file_ids=ids, user_id=user_id
         )
