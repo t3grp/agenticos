@@ -6,11 +6,12 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, EmailStr, Field, JsonValue, field_validator
+from pydantic import AfterValidator, EmailStr, Field, JsonValue, SecretStr, field_validator
 
 from app.core.chat_costs import ChatCostVisibility
 from app.core.currency import CurrencyCode
 from app.core.permissions import OrgRoleName
+from app.core.secret_kinds import MIN_CREDENTIAL_LENGTH
 from app.db.models.organization import MembershipSourceLiteral, OnboardingStep, ProactiveTiming
 from app.db.models.watch import MIN_WATCH_MINUTES
 from app.schemas.base import BaseSchema, TimestampSchema
@@ -46,6 +47,28 @@ class OrganizationTextToSpeech(BaseSchema):
     model: str = Field(min_length=1, max_length=255)
     voice: str | None = Field(default=None, max_length=255)
     secret_id: UUID
+
+
+BifrostKeySource = Literal["organization", "deployment", "none"]
+"""Whose key the managed Bifrost model runs on (#550)."""
+
+
+class BifrostKeyRead(BaseSchema):
+    """The organization Bifrost key's source, and its hint when it is their own.
+
+    Never a value: the hint is the last characters of the organization's
+    key, and the deployment fallback contributes no hint at all.
+    """
+
+    key_source: BifrostKeySource
+    hint: str | None = None
+
+
+class BifrostKeyUpdate(BaseSchema):
+    """An organization Bifrost key to set or rotate to, sealed before storage."""
+
+    # BaseSchema strips surrounding whitespace, so a pasted key seals clean.
+    api_key: SecretStr = Field(min_length=MIN_CREDENTIAL_LENGTH, max_length=8192)
 
 
 class OrganizationCreate(BaseSchema):
@@ -250,7 +273,7 @@ class OrganizationUpdate(MonetaryInputSchema):
     bifrost_model_enabled: bool | None = Field(
         default=None,
         description=(
-            "Whether the deployment-managed Bifrost model is available in "
+            "Whether the managed Bifrost model is available in "
             "this organization. Omit to leave it alone. Needs 'org:settings' "
             "(Owner or Admin), signed in as themselves."
         ),
@@ -417,7 +440,14 @@ class OrganizationRead(BaseSchema, TimestampSchema):
     )
     bifrost_model_enabled: bool = Field(
         default=True,
-        description="Whether the deployment-managed Bifrost model is available here",
+        description="Whether the managed Bifrost model is available here",
+    )
+    bifrost_key_source: BifrostKeySource = Field(
+        default="none",
+        description=(
+            "Whose key the managed Bifrost model runs on here: the "
+            "organization's own vault key, the deployment fallback, or none"
+        ),
     )
     tailscale_enabled: bool = Field(
         default=False,

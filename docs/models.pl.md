@@ -1,5 +1,5 @@
 ---
-source_sha: "38f6b04ea0b2"
+source_sha: "e784dfaefaa9"
 ---
 
 # Modele i providery { #models-and-providers }
@@ -410,6 +410,12 @@ Integracja używa wbudowanego w Pydantic AI `OtariProvider` z jego modelem Chat 
 Żądania zawsze używają Chat Completions; formularz nie oferuje Responses ani kontroli regionu Stav. Klucz i endpoint pochodzą jawnie z profilu, bez pobierania zastępczych wartości ze zmiennych `OTARI_*` lub `OPENAI_API_KEY`. Budżety i routing bramki Otari są dodatkową warstwą; AgenticOS nadal stosuje własne budżety i zatwierdzenia.
 
 Bezpośrednie selektory `provider:model` korzystają w budżetach AgenticOS z katalogowej ceny modelu dostawcy; aliasy routingu bez prefiksu i nieznane modele pozostają jawnie częściowo wycenione. Są to szacunki według cen dostawcy: opłaty bramki sprawdzaj w widoku użycia Otari.
+
+### Bramka Bifrost { #bifrost-gateway }
+
+Ustaw `BIFROST_MODEL`, a każda organizacja dostanie zarządzany profil Bifrost pod stałym adresem `BIFROST_BASE_URL` deploymentu (tylko https); profilu nie da się edytować ani przekierować, a Owner lub Admin może wyłączyć go dla swojej organizacji w jej ustawieniach (`bifrost_model_enabled`).
+
+To, na czyim kluczu działa, zależy od organizacji. Owner lub Admin może ustawić własny klucz Bifrost organizacji na tej samej karcie ustawień: jest zapieczętowany w vaulcie jako `Bifrost (organization)` (cel `bifrost`), pokazywany z powrotem tylko jako podpowiedź, i można go tam rotować lub usunąć. Bez niego runy korzystają z klucza deploymentu `BIFROST_API_KEY`; bez żadnego profil jest ukryty, a runy są odrzucane. Usunięcie klucza organizacji przywraca klucz zastępczy - unieważnienie klucza w bramce to osobny krok w samym Bifrost.
 
 ## Providery { #providers }
 

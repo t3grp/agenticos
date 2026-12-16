@@ -19,6 +19,15 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- Per-organization Bifrost keys: an Owner or Admin can set, rotate or
+  remove their organization's own key for the managed Bifrost model in
+  organization settings, sealed in the vault and shown back only as a
+  hint. Without one, runs fall back to the deployment `BIFROST_API_KEY`;
+  provisioning now needs only `BIFROST_MODEL`, so an organization can
+  bring its own key on a deployment that carries none (#550).
+
 ### Fixed
 
 - Marketplace installs with sample rows no longer fail when a seed row names

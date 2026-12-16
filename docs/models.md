@@ -397,6 +397,12 @@ Requests always use Chat Completions; the form does not offer Responses or Stav'
 
 Direct `provider:model` selectors use the upstream model's bundled catalog price for AgenticOS budgets; bare routing aliases and unknown models remain explicitly partially priced. These are upstream price estimates: use Otari's usage view for gateway charges.
 
+### Bifrost gateway
+
+Set `BIFROST_MODEL` and every organization gets a managed Bifrost profile at the deployment's fixed `BIFROST_BASE_URL` (https only); the profile cannot be edited or repointed, and an Owner or Admin can turn it off for their organization in organization settings (`bifrost_model_enabled`).
+
+Whose key it runs on is per organization. An Owner or Admin can set the organization's own Bifrost key on the same settings card: it is sealed in the vault as `Bifrost (organization)` (purpose `bifrost`), shown back only as a hint, and can be rotated or removed there. Without one, runs fall back to the deployment's `BIFROST_API_KEY`; with neither, the profile is hidden and runs refuse. Removing the organization's key resumes the fallback - revoking the key at the gateway is a separate step in Bifrost itself.
+
 ## Providers
 
 Chat providers supported by Pydantic AI, Stav with its regional routing among them, plus Otari through its built-in provider and MiniMax through its compatible API.

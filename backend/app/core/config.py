@@ -677,10 +677,12 @@ class Settings(BaseSettings):
 
     # Supplied by the operator's secret store. End users authorize their own apps;
     # the project key and auth-config selection never come from their browser.
-    # Deployment-managed Bifrost model (#509): one gateway key and model for
-    # every organization, provisioned as a managed profile per org. The key
-    # lives only in the deployment secret store; org users never see, edit or
-    # repoint it. Unset key or model disables provisioning entirely.
+    # Managed Bifrost model (#509, #550): one gateway model for every
+    # organization, provisioned as a managed profile per org. An organization
+    # may set its own key in the vault; BIFROST_API_KEY is the deployment
+    # fallback for organizations that have not, lives only in the deployment
+    # secret store, and is never shown to org users. Provisioning needs only
+    # BIFROST_MODEL; unset, no managed profile is provisioned.
     BIFROST_API_KEY: SecretStr | None = None
     BIFROST_MODEL: str | None = None
     BIFROST_BASE_URL: str = "https://bifrost.t3.group/v1"
