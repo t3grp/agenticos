@@ -1,5 +1,5 @@
 ---
-source_sha: "c0149d885796"
+source_sha: "8730923b2e33"
 ---
 
 # Słownik { #glossary }
@@ -174,7 +174,6 @@ w [Capabilities](capabilities.md).
 | Pamięć | `memory_files` |
 | Mirage (wirtualny terminal) | `mirage` |
 | Planowanie | `planning` |
-| Projekty | `projects` |
 | Praca w trakcie narzędzi | `background_tools` |
 | Tematy w tle | `background_tasks` |
 | Wiadomości agentów | `agent_messages` |

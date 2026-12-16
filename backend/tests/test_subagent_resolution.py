@@ -2368,6 +2368,7 @@ class TestResumingIntoADelegation:
         }
         run = MagicMock(
             id=uuid.uuid4(),
+            user_id=uuid.uuid4(),
             agent_id=uuid.uuid4(),
             agent_version_id=uuid.uuid4(),
             conversation_id=None,

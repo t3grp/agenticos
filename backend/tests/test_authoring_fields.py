@@ -589,7 +589,6 @@ STAYS_INSIDE = frozenset(
         "media",
         "memory_files",
         "planning",
-        "projects",
         "proof_scenario",
         "require_verification",
         "run_limits",

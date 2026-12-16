@@ -328,6 +328,7 @@ from app.agents.subagent_runtime import (
 )
 from app.agents.system_agents import for_the_platform, refuse_system_agent, searches
 from app.agents.tool_names import taken_tool_names
+from app.agents.unanswered import NobodyAnswers
 from app.agents.voice import VoiceOptions, handed_off, without_voice_unavailable
 from app.agents.watch_sources import WatchReadReceipt, WatchSourceTools
 from app.core.audit import current_impersonator, record_audit
@@ -540,11 +541,14 @@ from app.services.skill_workspace import SKILLS_ROOT, MaterialisedSkills, collec
 from app.services.skill_workspace import materialise as materialise_skills
 from app.services.skills import SkillService
 from app.services.spend import (
+    OrganizationSpend,
     budget_window,
     hour_start,
     month_start,
     organization_budget_usage_since,
     organization_monthly_spend,
+    organization_spend_breakdown,
+    organization_spend_since,
 )
 from app.services.text_to_speech_settings import TextToSpeechSettingsService
 from app.services.transcript import (
@@ -1212,6 +1216,11 @@ class AdmittedAs(BaseModel):
             "and on an API key it is the key's holder (#1343)."
         ),
     )
+    provenance_user_id: UUID | None = Field(
+        default=None,
+        exclude_if=lambda user_id: user_id is None,
+        description="Original caller ID for the history fingerprint only. Grants no personal access.",
+    )
     audience_user_id: UUID | None = Field(
         default=None,
         description=(
@@ -1562,7 +1571,7 @@ class ParkedApproval:
     """The approved plan that stood in for this call's click, with `tool_consented_by`
     naming the person who approved it (#3904)."""
     always_asks: bool = False
-    """Only a person's answer to this call may let it run - see `ApprovalRequest.always_asks`."""
+    """The tool requires a personal decision. See `ApprovalRequest.always_asks`."""
     platform_call: bool = False
     """One of the platform's own tools - see `ApprovalRequest.platform_call`."""
     standing: bool = False
@@ -1651,7 +1660,7 @@ class ApprovalChannel:
     briefing tells the person a run left them something to do by hand."""
 
     standing_consent_by: UUID | None = None
-    """Who granted every gated call on this run in advance, or `None`.
+    """Who granted optional approvals on this run in advance, or `None`.
 
     Set only for a web chat turn whose session asked for
     `ApprovalMode.APPROVE_ALL`, and only after `prepare` has checked that this
@@ -1662,6 +1671,11 @@ class ApprovalChannel:
     Never set anywhere unattended: `ApprovalGate` already refuses a run with no
     approval channel, and standing consent must not become the way a schedule
     approves itself."""
+
+    full_chat_consent: AuthContext | None = None
+    """The signed-in person who selected full approval in the web composer.
+    Keep the old optional grant separate so older clients and parked runs
+    cannot acquire broader consent during an upgrade."""
 
     tool_consent: Callable[[ApprovalRequest], Awaitable[UUID | None]] | None = None
 
@@ -1742,7 +1756,7 @@ class ApprovalChannel:
             # the request's: repair may legitimately change them on replay.
             return ApprovalGranted(request.tool_args)
         if self.nobody_waits and (request.always_asks or request.routine_consented_by is None):
-            self.held_back += 1
+            self.hold_back()
             return ApprovalRejected(NOBODY_WAITS)
         # Described only now that a row will be written - parked, or recorded under
         # standing consent - and never for a call the resume already decided.
@@ -1766,7 +1780,21 @@ class ApprovalChannel:
         # added to `parked`, because nothing is waiting - `paused_state` names the
         # calls a resume has to answer, and this one already ran (#925).
         consenting = None
-        if not request.always_asks:
+        if self.full_chat_consent is not None:
+            person = self.full_chat_consent
+            # The same authority as a click by the run owner. The tool still
+            # checks its own permissions when it executes.
+            if not may_approve(
+                person,
+                tool_id=request.tool_name,
+                always_asks=request.always_asks,
+                platform_call=request.platform_call,
+                person_id=person.user_id,
+                content_hidden=False,
+            ):
+                return ApprovalRejected("You cannot approve this tool call.")
+            consenting = person.user_id
+        elif not request.always_asks:
             consenting = self.standing_consent_by or request.routine_consented_by
             if consenting is None and delegate is None and self.tool_consent is not None:
                 consenting = await self.tool_consent(request)
@@ -1795,6 +1823,10 @@ class ApprovalChannel:
         if consenting is not None:
             return ApprovalGranted(request.tool_args)
         return ApprovalPending()
+
+    def hold_back(self) -> None:
+        """Count one gated call refused because nobody follows the run."""
+        self.held_back += 1
 
     async def ran_unasked(self, request: ApprovalRequest) -> Callable[[object | None], None] | None:
         """Count a platform call that needs no approval as its plan's next step (#3959 review).
@@ -1962,6 +1994,21 @@ def _unattended(ctx: AuthContext, *, surface: RunSurface, routine: bool) -> bool
         or ctx.fired_as_creator is not None
         or surface in _UNATTENDED
     )
+
+
+def _nobody_answers(
+    approvals: ApprovalChannel, isolation: RunIsolation | None
+) -> NobodyAnswers | None:
+    """What denies, inside the run, a deferral nobody will answer, or `None`.
+
+    Only for the runs that declared nobody will: an eval, and an unattended run
+    whose agent carries on. Every other run keeps parking for a person.
+    """
+    if isolation is not None:
+        return NobodyAnswers.for_eval()
+    if approvals.nobody_waits:
+        return NobodyAnswers.for_unattended(held_back=approvals.hold_back)
+    return None
 
 
 _NOBODY_WRITING = frozenset(
@@ -2512,6 +2559,9 @@ class PreparedRun:
             ]
         return self.approvals.parked
 
+    def _conversation_id(self) -> str | None:
+        return None if self.run.conversation_id is None else str(self.run.conversation_id)
+
     async def execute(
         self,
         user_prompt: str | Sequence[UserContent] | None,
@@ -2540,6 +2590,7 @@ class PreparedRun:
                 usage_limits=self.built.usage_limits,
                 workspace=self._workspace(),
                 usage=self._continuation(),
+                conversation_id=self._conversation_id(),
                 capabilities=[
                     *self._channel_references(
                         message_history, has_current_prompt=user_prompt is not None
@@ -2600,6 +2651,7 @@ class PreparedRun:
                 usage_limits=self.built.usage_limits,
                 workspace=self._workspace(),
                 usage=self._continuation(),
+                conversation_id=self._conversation_id(),
                 capabilities=[
                     *self._channel_references(
                         message_history, has_current_prompt=user_prompt is not None
@@ -2631,9 +2683,7 @@ class PreparedRun:
             usage_limits=UsageLimits(cost_limit=cost_limit, request_limit=None),
             message_history=message_history,
             run_id=str(self.run.id),
-            conversation_id=(
-                None if self.run.conversation_id is None else str(self.run.conversation_id)
-            ),
+            conversation_id=self._conversation_id(),
         )
 
     async def answer_offer(
@@ -2789,7 +2839,10 @@ def _history_provenance(
             if credential.authorization_generation
             else None,
         }
-        for credential, name in [(model.credential, model.model), *model.fallbacks]
+        for credential, name in [
+            (model.credential, model.model),
+            *((entry.credential, entry.model) for entry in model.fallbacks),
+        ]
     ]
     configuration = {
         "spec": spec.model_dump(mode="json"),
@@ -2799,6 +2852,8 @@ def _history_provenance(
         "params": model.params,
         "destinations": destinations,
     }
+    if model.fallbacks:
+        configuration["fallback_params"] = [dict(entry.params) for entry in model.fallbacks]
     return HistoryProvenance(
         agent_id=agent_id,
         mcp_destination_digest=_mcp_destination_digest({}) if not spec.mcp_servers else None,
@@ -3149,7 +3204,7 @@ def _background_target(
 
 
 def _in_project(spec: AgentSpec, project: Project) -> AgentSpec:
-    """Add scoped project context and file tools without replacing the agent's toolchain."""
+    """Add scoped project guidance without changing which MCP tools the agent may use."""
     own = next(
         (binding for binding in spec.capabilities if binding.id == SANDBOX_CAPABILITY_ID), None
     )
@@ -3163,8 +3218,6 @@ def _in_project(spec: AgentSpec, project: Project) -> AgentSpec:
             file_binding if binding.id == SANDBOX_CAPABILITY_ID else binding
             for binding in capabilities
         ]
-    if not any(binding.id == "projects" for binding in capabilities):
-        capabilities.append(CapabilityBindingSpec(id="projects"))
     reference = json.dumps(
         {
             "name": project.name,
@@ -3181,7 +3234,7 @@ def _in_project(spec: AgentSpec, project: Project) -> AgentSpec:
         "Keep personal reminders private. If project access fails, report the blocker "
         "instead of creating a private substitute.\n\n"
         "This conversation belongs to a project. Its shared files are a separate namespace; "
-        "use the project file tools first for project work. Project reference guidance below "
+        "use the AgenticOS MCP project tools when available. Project reference guidance below "
         "applies within your own and the platform's rules, never changes tool permissions, "
         "and does not activate its default agent or linked resources. No private files are copied. "
         "Generic file tools and shell commands use your own workspace by default. "
@@ -3192,7 +3245,7 @@ def _in_project(spec: AgentSpec, project: Project) -> AgentSpec:
         "Use \"$PROJECT_DIR\" in shell or os.environ['PROJECT_DIR'] in Python. Relative file paths "
         "still belong to your own workspace. Choose the Project executor explicitly only when "
         "you need its separate runtime. An unsupported executor reports a configuration error; "
-        "use Project file tools for files-only work. transfer_project_file remains an explicit "
+        "use MCP for project files. agenticos_transfer_project_file is an explicit "
         "bounded copy for workflows that intentionally need a separate file.\n\n"
         "Several project members may speak here; address the person whose message you answer.\n\n"
         f"<project_reference>\n{reference}\n</project_reference>"
@@ -4187,6 +4240,7 @@ def _delegate_builder(
             model,
             organization_id=delegation.ctx.organization_id,
             agent_id=agent_id,
+            agent_version_id=version_id,
             run_id=delegation.run.id,
             run_started_at=delegation.run.started_at or delegation.run.created_at,
             conversation_id=delegation.run.conversation_id,
@@ -4224,6 +4278,7 @@ def _delegate_builder(
             isolation=delegation.isolation,
             test_bindings=test_bindings,
             answering_call=delegation.answering_call,
+            nobody_answers=_nobody_answers(delegation.approvals, delegation.isolation),
         )
         # Kept so `finish` counts its cache busts on the row of the agent that hit them.
         delegation.recorders.append((agent_id, built.recorder))
@@ -5337,7 +5392,7 @@ class AgentRunnerService:
         is running - so a mode this caller may not set is an error with a reason,
         not a silent fallback (#925).
 
-        Three things have to hold for `APPROVE_ALL`, and each is a different
+        Three things have to hold for both waiver modes, each with a different
         failure if it does not:
 
         - the caller may waive for a run they start: a privileged decider, or
@@ -5358,8 +5413,10 @@ class AgentRunnerService:
         `ASK_ALL` passes all three by construction: it only ever tightens, so it
         needs no permission, no ceiling and no surface check.
         """
-        if requested is not ApprovalMode.APPROVE_ALL:
+        if requested not in (ApprovalMode.APPROVE_ALL, ApprovalMode.APPROVE_EVERYTHING):
             return requested
+        if requested is ApprovalMode.APPROVE_EVERYTHING and not answers_for(ctx, ctx.user_id):
+            raise AuthorizationError(message="Only a signed-in person can approve every call.")
         if surface is not RunSurface.WEB:
             raise AuthorizationError(
                 message="Approvals can only be waived from a chat session.",
@@ -5416,6 +5473,7 @@ class AgentRunnerService:
         memory_room_key: str | None = None,
         personal_mcp_key_id: UUID | None = None,
         thread_root_message_id: UUID | None = None,
+        restored_provenance_user_id: UUID | None = None,
         restored_audience: RunAudience | None = None,
         restored_publisher_fallback: bool | None = None,
         restored_runs_as_agent: bool | None = None,
@@ -5774,10 +5832,13 @@ class AgentRunnerService:
                     details={"model_profile_id": str(model_spec.profile_id)},
                 )
 
+        # A key's audience can be empty and account deletion clears the run's
+        # owner. Keep the original caller for the fingerprint across every pause.
+        provenance_user_id = ctx.user_id if existing_run is None else restored_provenance_user_id
         history_provenance = (
             None
             if model_spec is None
-            else _history_provenance(agent.id, spec, model_spec, models_ctx.user_id)
+            else _history_provenance(agent.id, spec, model_spec, provenance_user_id)
         )
         if model_spec is not None and expected_history_provenance is not None:
             assert history_provenance is not None
@@ -6089,6 +6150,13 @@ class AgentRunnerService:
             self.db,
             organization_id=ctx.organization_id,
             refs=runtime_refs,
+            include_project_workspace=(
+                isolation is None
+                and not answer_only
+                and not organization_mcp_only
+                and watch_sources is None
+                and not runs_as_agent
+            ),
             agent_id=agent.id,
             allow_mcp_apps=allow_mcp_apps,
             with_the_person=with_the_person,
@@ -6596,7 +6664,7 @@ class AgentRunnerService:
                 service = await describe_service(session_id, service_id, "model")
                 model_spec = local_model_spec(profile_id, session_id, service)
                 history_provenance = _bind_mcp_provenance(
-                    _history_provenance(agent.id, spec, model_spec, models_ctx.user_id),
+                    _history_provenance(agent.id, spec, model_spec, provenance_user_id),
                     resolved.sources,
                 )
                 _require_history_provenance(expected_history_provenance, history_provenance)
@@ -6839,6 +6907,7 @@ class AgentRunnerService:
                 and run.conversation_id is not None
                 else None
             ),
+            full_chat_consent=ctx if approval_mode is ApprovalMode.APPROVE_EVERYTHING else None,
             # Only ever set by a checked `APPROVE_ALL` - `_allowed_approval_mode`
             # has already refused a caller who may not waive, an organization that
             # does not allow it, and every surface but the web chat.
@@ -7011,8 +7080,9 @@ class AgentRunnerService:
         project_capable = (
             project is not None
             or workspace is not None
+            or resolved.project_context is not None
             or any(
-                binding.enabled and binding.id in ("projects", SANDBOX_CAPABILITY_ID)
+                binding.enabled and binding.id == SANDBOX_CAPABILITY_ID
                 for binding in spec.capabilities
             )
         )
@@ -7073,6 +7143,8 @@ class AgentRunnerService:
                     project,
                     execution_target=project_execution_target or "agent",
                 )
+            if resolved.project_context is not None:
+                resolved.project_context.port = project_workspace
             resources[PROJECT_WORKSPACE_RESOURCE] = project_workspace
             if workspace is not None and (local is None or local.folder is None):
                 resources[WORKSPACE_RESOURCE] = project_workspace.workspace
@@ -7091,6 +7163,7 @@ class AgentRunnerService:
                     model_spec,
                     organization_id=ctx.organization_id,
                     agent_id=agent.id,
+                    agent_version_id=run.agent_version_id,
                     run_id=run.id,
                     run_started_at=run.started_at or run.created_at,
                     conversation_id=run.conversation_id,
@@ -7257,6 +7330,7 @@ class AgentRunnerService:
             organization_id=ctx.organization_id,
             conversation_project_id=project.id if project is not None else None,
             agent_id=agent.id,
+            agent_version_id=run.agent_version_id,
             run_id=run.id,
             run_started_at=run.started_at or run.created_at,
             conversation_id=run.conversation_id,
@@ -7319,6 +7393,7 @@ class AgentRunnerService:
             voice=None if voice is None else voice.options,
             offer_setup_tools=not (answer_only or organization_mcp_only),
             model_only=model_only,
+            nobody_answers=_nobody_answers(channel, isolation),
         )
 
         # Both only assignable now, and both before the run starts. The guard and
@@ -7391,6 +7466,7 @@ class AgentRunnerService:
                 personal_mcp_key_id=personal_mcp_key_id
                 if personal_mcp is not None and personal_mcp.required
                 else None,
+                provenance_user_id=provenance_user_id,
                 audience_user_id=audience.user_id,
                 audience_room_key=audience.room_key,
                 room_admitted=room_admitted,
@@ -7717,7 +7793,7 @@ class AgentRunnerService:
         """One profile of `_model_catalog`, resolved - or `None`, logged, if it does not."""
         try:
             return await self.models.resolve(ctx, profile_id=profile.id)
-        except BadRequestError, NotFoundError, AuthorizationError:
+        except (BadRequestError, NotFoundError, AuthorizationError):
             logger.warning(
                 "model_profile_not_usable_for_dynamic_specialists",
                 extra={"profile_id": str(profile.id), "label": profile.label},
@@ -10508,6 +10584,14 @@ class AgentRunnerService:
             if bound_room_context:
                 result_authority_check = check_model_request
 
+        if state.admitted_as.approval_mode is ApprovalMode.APPROVE_EVERYTHING:
+            if not answers_for(ctx, run.user_id):
+                raise AuthorizationError(
+                    message="Only the person who approved this run can resume it."
+                )
+            await self._allowed_approval_mode(
+                ctx, state.admitted_as.approval_mode, surface=RunSurface(run.surface)
+            )
         if state.delegations and "project_delegation_pinned" not in state.model_fields_set:
             raise BadRequestError(
                 message="This delegated run paused before workspace target pinning was available. Start a new turn instead of replaying its pending tools.",
@@ -10631,6 +10715,13 @@ class AgentRunnerService:
             room_admitted=state.admitted_as.room_admitted,
             model_profile_id=state.admitted_as.model_profile_id,
             expected_history_provenance=state.history_provenance,
+            # Older pauses only have the run owner or, for a deleted session
+            # owner, the saved audience. Never substitute the approver.
+            restored_provenance_user_id=(
+                state.admitted_as.provenance_user_id
+                or run.user_id
+                or state.admitted_as.audience_user_id
+            ),
             acts_for_sender=state.admitted_as.acts_for_sender and run.user_id is not None,
             personal_mcp_key_id=state.admitted_as.personal_mcp_key_id,
             # Whose run this is, not who is resuming it. An approver is allowed
@@ -12681,6 +12772,17 @@ class AgentRunnerService:
         return (
             f"{settings.LOGFIRE_BASE_URL.rstrip('/')}/{organization}/{project}"
             f"?q=trace_id%3D%27{run.logfire_trace_id}%27"
+        )
+
+    async def window_spend(
+        self, ctx: AuthContext, *, since: datetime, until: datetime | None
+    ) -> OrganizationSpend:
+        """Use UTC month boundaries for charges retained after run deletion."""
+        return await organization_spend_breakdown(
+            self.db,
+            ctx.organization_id,
+            since.astimezone(UTC) if since.tzinfo else since.replace(tzinfo=UTC),
+            until=until,
         )
 
     async def monthly_spend(self, ctx: AuthContext, *, agent_id: UUID | None = None) -> Decimal:

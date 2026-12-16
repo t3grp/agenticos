@@ -1,5 +1,5 @@
 ---
-source_sha: "6a5cef59a0fe"
+source_sha: "b0bc63da30ec"
 ---
 
 Selektor modeli utrzymuje nagłówek, karty dostawcy i wyszukiwarkę na miejscu, a listy modeli i dostawców przewijają się niezależnie. Zmiana karty dashboardu zachowuje krótkie przejście; wejście na dashboard ani przywrócenie historii przeglądarki nie animuje całego panelu. Karuzela avatarów pozostaje dostępna także obok wgranego zdjęcia, z wyjaśnieniem, że wybór koloru dotyczy avatara pokazywanego, gdy zdjęcie jest niedostępne.
@@ -225,6 +225,12 @@ Linki internetowe w odpowiedzi korzystają z tych samych favicon niezależnie od
 Nieudany run pokazuje błąd oddzielnie od odpowiedzi agenta, poza zwijanymi narzędziami, także po odświeżeniu rozmowy. Filtr treści dostawcy ma osobne wyjaśnienie; surowe odpowiedzi dostawcy i nieznane historyczne komunikaty błędów nie są kopiowane do udostępnianych transkrypcji. Częściowe wyniki pozostają dostępne, a nieudana praca nie jest oznaczana jako ukończona.
 
 Załączniki pozostają wewnątrz pola wiadomości w jednym przewijanym wierszu. Bezpieczne obrazy mają lokalną miniaturę podczas wysyłania; trwające wysyłanie wskazuje animowany wskaźnik bez wymyślonego procentu. Podkreślenia kart i zaznaczenia segmentów płynnie przechodzą między opcjami; przy ograniczeniu animacji zmiana jest natychmiastowa.
+
+W polu wiadomości wpisz `-`, `*` lub `1.`, a potem spację. **Shift+Enter** dodaje kolejny punkt listy, a **Tab** i **Shift+Tab** zmieniają wcięcie. W pustym punkcie **Backspace** lub **Shift+Enter** kończy listę. **Enter** wysyła wiadomość w formacie Markdown. Aby włączyć kolorowanie składni podczas pisania, zacznij blok kodu od trzech znaków grawisu i nazwy języka, np. `python`.
+
+Dopóki nie wybierzesz odbiorcy, przycisk wysyłania pozostaje nieaktywny i możesz dalej edytować szkic. Wybierz agenta lub proces, aby go wysłać. W pustym polu wiadomości **Cmd+Z** lub **Ctrl+Z** przywraca ostatnio usunięty tekst z tego czatu. Wysłane pliki pozostają przy pierwotnej wiadomości.
+
+Jeśli lista agentów się nie wczyta, otwórz menu wyboru i spróbuj ponownie. Gdy odświeżanie się nie uda, wybrany agent pozostaje bez zmian. Po udzieleniu odpowiedzi na karcie pytania widać nazwy wybranych opcji. Długie odpowiedzi zawijają się w obrębie karty.
 
 Nowy czat pokazuje do czterech promptów bieżącego agenta pod polem wiadomości lub dwa nad nim na telefonie. Kliknięcie dodaje prompt do edytowalnego szkicu. Pisanie ukrywa propozycje bez przesuwania pola wiadomości; wyczyszczenie szkicu je przywraca. Fokus w pustym polu pozostawia widoczną stałą wskazówkę o komendach `/` i zasobach `@`. Zatwierdzenie znaku za pomocą IME nie wysyła wiadomości.
 
@@ -1273,6 +1279,8 @@ Każda wiadomość jest dymkiem: wiadomość agenta w jasnym odcieniu koloru jeg
 
 Najedź na wiadomość, żeby zareagować: buźka otwiera sześć emoji (**+** pokazuje więcej). W tym samym rzędzie możesz wybrać **Odpowiedz** albo otworzyć **⋯**: kopiowanie, ponowne wygenerowanie, utworzenie skilla, rozgałęzienie, uruchamianie prośby według harmonogramu albo zrobienie z niej agenta, ocenę odpowiedzi, dodanie jej do datasetu i zgłoszenie. Dół menu **⋯** pokazuje, kiedy wiadomość powstała i ile kosztowała odpowiedź.
 
+Jeśli po przekazaniu rozmowy wystąpi błąd, **Ponów** kieruje pytanie do agenta, który przerwał odpowiedź. Używa zapisanej wiadomości i jej załączników. Przy błędzie modelu (HTTP 404) przed ponowieniem wybierz dostępny model.
+
 Długa odpowiedź powtarza ten rząd na końcu, więc nie trzeba przewijać do góry: najpierw kopiowanie, potem reakcje, **Odpowiedz** i **⋯**, a obok czas i koszt. Na telefonie przytrzymaj palec na wiadomości, żeby dostać te same reakcje i akcje, a przeciągnij ją w bok, żeby odpowiedzieć.
 
 Reakcje są społeczne. Siedzą na wiadomości z twarzami osób, które zareagowały, a dodać je może każdy, kto może czytać czat. Reakcja nigdy nie liczy się jako ocena. Agent, który napisał odpowiedź, czyta reakcje na nią na początku swojej następnej tury, jako każde emoji, liczbę osób, które je dodały, i ich imiona, wydzielone jako dane z konsoli, więc imię nigdy nie czyta się jak słowa tej osoby. Oceny zostają tam, gdzie czytają je dashboardy, ewaluacje i datasety: czat pyta **Czy to pomogło?** pod najnowszą odpowiedzią, gdy wskaźnik na niej spoczywa, a **Oceń tę odpowiedź** w **⋯** pyta pod każdą inną.
@@ -1385,7 +1393,9 @@ Przycisk tablicy u góry listy otwiera **Tablicę czatów**: kolumnę na każdy 
 
 ## Aktywność { #activity }
 
-Otwórz kartę **RAG**, aby zobaczyć wywołania modeli podczas indeksowania, wyszukiwania i testów embeddingów. Wybierz okres i operację, a potem wiersz, aby sprawdzić dane wejściowe, obraz, wygenerowany tekst lub wektory. Wywołania sprzed aktualizacji nie mają osobnych wpisów. Lista wymaga `runs:view` i sprawdza aktualny dostęp do źródłowej bazy wiedzy.
+Otwórz widok **Uruchomienia → RAG i podsumowania**, aby zobaczyć wywołania modeli podczas indeksowania, wyszukiwania i testów embeddingów. Wybierz okres i operację, a potem wiersz, aby sprawdzić dane wejściowe, obraz, wygenerowany tekst lub wektory. Wywołania sprzed aktualizacji nie mają osobnych wpisów. Lista wymaga `runs:view` i sprawdza aktualny dostęp do źródłowej bazy wiedzy.
+
+Tu znajdziesz również rozliczone podsumowania rozmów. Z treści żądania i odpowiedzi zapisujemy tylko liczbę wiadomości. Koszt podsumowania jest już wliczony w uruchomienie. Eksport CSV obejmuje wszystkie strony dla wybranego okresu i operacji, bez treści żądań i odpowiedzi.
 
 **Aktywność** (Activity) wymienia każdy run w organizacji osobie z `runs:view`:
 rozmowy, agentów organizacji odpowiadających na przypadki ewaluacji i agentów

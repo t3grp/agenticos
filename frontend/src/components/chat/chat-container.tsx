@@ -35,7 +35,7 @@ import {
 } from "@/hooks";
 import type { ChatTesting, SavedTurnScope, SteerDraft } from "@/hooks/use-chat";
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
-import { AgentPicker, isChattable } from "./agent-picker";
+import { AgentPicker, isChattable, isRunnable } from "./agent-picker";
 import { ChatApprovalSelector } from "./chat-approval-selector";
 import { useChatModelOverride, useSavedChatControls } from "@/hooks/use-saved-chat-controls";
 import { ChatControls } from "./chat-controls";
@@ -1072,7 +1072,13 @@ export function ChatContainer({
   // A ref, not state: releasing it is a send, not something to render.
   const held = useRef<Parameters<typeof sendMessage> | null>(null);
   const send = useCallback(
-    (content: string, fileIds?: string[], files?: ChatMessageFile[], mentions?: Mentionable[]) => {
+    (
+      content: string,
+      fileIds?: string[],
+      files?: ChatMessageFile[],
+      mentions?: Mentionable[],
+      retryOf?: string,
+    ) => {
       // Typing on after a call: its summary has said its piece, and would otherwise
       // sit under the new turn.
       if (sendDisabled || isRoom) return;
@@ -1085,18 +1091,14 @@ export function ChatContainer({
         selectAgent(named.id);
         // `sendMessage` checks this computer's access for the agent picked
         // until now; the named one's check takes the message once it is picked.
-        held.current = submission
-          ? [content, fileIds, files, mentions, submission]
-          : [content, fileIds, files, mentions];
+        held.current = [content, fileIds, files, mentions, submission, retryOf];
         return;
       }
-      if (selectedWorkflow && !named) void workflowChat.send(selectedWorkflow, content);
+      if (selectedWorkflow && !named && !retryOf)
+        void workflowChat.send(selectedWorkflow, content);
       else if (holdSending)
-        held.current = submission
-          ? [content, fileIds, files, mentions, submission]
-          : [content, fileIds, files, mentions];
-      else if (submission) sendMessage(content, fileIds, files, mentions, submission);
-      else sendMessage(content, fileIds, files, mentions);
+        held.current = [content, fileIds, files, mentions, submission, retryOf];
+      else sendMessage(content, fileIds, files, mentions, submission, retryOf);
     },
     [
       sendMessage,
@@ -1173,14 +1175,53 @@ export function ChatContainer({
       for (let i = idx; i >= 0; i--) {
         const m = messages[i];
         if (m?.role === "user") {
-          // Regeneration is a new request to the selected agent and current page.
-          send(m.content, m.fileIds, m.files, m.mentions);
+          const ownPrompt = !m.sender || m.sender.user_id === meId;
+          if (!ownPrompt && m.fileIds?.length) return;
+          const answer = messages[idx];
+          const target = answer?.runFailed ? answer.agentId : undefined;
+          const retryOf =
+            ownPrompt && !m.isTemporaryId && (answer?.runFailed || m.fileIds?.length)
+              ? m.id
+              : undefined;
+          // Participant mentions take priority over the picker on the server.
+          // Replaying them would start the chain again at its first agent.
+          const mentions = target
+            ? m.mentions?.filter((item) => item.kind !== "participant")
+            : m.mentions;
+          if (target && target !== selectedAgentId) {
+            // Pick the failed answer's agent first, then hold the send until
+            // the picker (and the gates wrapped around it) see that agent.
+            // The submission is captured after the pick, so it names the
+            // target and carries the current page, as a fresh send would.
+            selectAgent(target);
+            dismissCall();
+            const submission = pageContext ? captureSubmission() : undefined;
+            held.current = [m.content, m.fileIds, m.files, mentions, submission, retryOf];
+          } else {
+            // Regeneration is a new request to the selected agent and current page.
+            send(m.content, m.fileIds, m.files, mentions, retryOf);
+          }
           return;
         }
       }
     },
-    [messages, send, sendDisabled],
+    [
+      messages,
+      send,
+      sendDisabled,
+      selectedAgentId,
+      selectAgent,
+      meId,
+      dismissCall,
+      pageContext,
+      captureSubmission,
+    ],
   );
+
+  // Only the original sender may reuse a saved attachment in a shared chat.
+  const lastPrompt = messages.findLast((message) => message.role === "user");
+  const otherMembersFile =
+    lastPrompt?.sender && lastPrompt.sender.user_id !== meId && lastPrompt.fileIds?.length;
 
   const canForkOpenConversation =
     ownsOpenConversation || openConversation?.can_fork_routine_log === true;
@@ -1518,6 +1559,10 @@ export function ChatContainer({
           pageContext === undefined && selectedWorkflow === null && !holdSending
         }
         sendDisabled={sendDisabled}
+        missingRecipient={
+          !selectedWorkflow &&
+          (!selectedAgentId || (!agentFixed && (!selectedAgent || !isRunnable(selectedAgent))))
+        }
         steers={steers}
         // Kept here as well as pushed into the hook, because the context gauge is a
         // share of *this* model's window: a switch has to move the figure at once,
@@ -1530,7 +1575,9 @@ export function ChatContainer({
         // context gauge the model switch has to move.
         onApprovalModeChange={setApprovalMode}
         onRegenerate={
-          readOnly || isRoom || compactionStatus === "running" ? undefined : handleRegenerate
+          readOnly || isRoom || compactionStatus === "running" || otherMembersFile
+            ? undefined
+            : handleRegenerate
         }
         onFork={canForkOpenConversation && accessKnown ? handleFork : undefined}
         forkingMessageId={forkingMessageId}
@@ -1733,6 +1780,7 @@ interface ChatUIProps {
   projectReadOnly: boolean;
   accessState?: "checking" | "error" | "routine";
   onRetryAccess: () => void;
+  missingRecipient: boolean;
   sendMessage: (
     content: string,
     fileIds?: string[],
@@ -1899,6 +1947,7 @@ function ChatUIContent({
   projectReadOnly,
   accessState,
   onRetryAccess,
+  missingRecipient,
   sendMessage,
   onSteer,
   showSendMode = true,
@@ -1966,6 +2015,8 @@ function ChatUIContent({
   const currentMovedThreadStubs = useConversationStore((state) => state.currentMovedThreadStubs);
   const selectionVersion = useConversationStore((state) => state.selectionVersion);
   const composerFocusRequest = useConversationStore((state) => state.composerFocusRequest);
+  // A new chat receiving its first server ID is still the same draft scope.
+  const createdId = useConversationStore((state) => state.createdConversationId);
   const t = useTranslations("chat");
   const tThread = useTranslations("chat.roomThread");
   const latestRoutineAnswer = messages.findLast(
@@ -3187,6 +3238,8 @@ function ChatUIContent({
                                 }
                                 preserveReadingFocus={requestedMessageId !== null}
                                 focusRequest={composerFocusRequest}
+                                missingRecipient={missingRecipient}
+                                undoScope={`${activeOrgId}:${conversationId === createdId ? "" : (conversationId ?? "")}`}
                                 onSend={sendMessage}
                                 sendMode={
                                   showSendMode &&

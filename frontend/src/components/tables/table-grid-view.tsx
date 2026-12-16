@@ -364,17 +364,23 @@ export function TableGridView({
     const value = record.values[column.id] ?? null;
     if (editing?.recordId === record.id && editing.columnId === column.id) {
       return (
-        <InlineCell
-          tableId={tableId}
-          recordId={record.id}
-          files={record.files?.[column.id]}
-          column={column}
-          value={editing.refused ? editing.refused.value : value}
-          error={editing.refused?.problem}
-          links={record.links?.[column.id]}
-          onCommit={(next, linkChange) => writeCell(record, column.id, next, linkChange)}
-          onDone={() => setEditing(null)}
-        />
+        <>
+          {/* Keep the value in the auto-layout width calculation during editing. */}
+          <div aria-hidden="true" className="invisible h-0 overflow-hidden">
+            {display(column, record)}
+          </div>
+          <InlineCell
+            tableId={tableId}
+            recordId={record.id}
+            files={record.files?.[column.id]}
+            column={column}
+            value={editing.refused ? editing.refused.value : value}
+            error={editing.refused?.problem}
+            links={record.links?.[column.id]}
+            onCommit={(next, linkChange) => writeCell(record, column.id, next, linkChange)}
+            onDone={() => setEditing(null)}
+          />
+        </>
       );
     }
     return (

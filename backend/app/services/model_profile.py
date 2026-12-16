@@ -20,6 +20,7 @@ from app.agents.model_resolver import (
     ModelApi,
     ModelRegion,
     ModelRequestSpec,
+    ProfileFallback,
     ProviderSpec,
     ResolvedCredential,
     api_for_model,
@@ -418,7 +419,7 @@ class ModelProfileService:
     async def _native_connected(ctx: AuthContext) -> bool:
         try:
             state = await ClaudeSubscriptionService().status(ctx)
-        except ConfigurationError, ExternalServiceError:
+        except (ConfigurationError, ExternalServiceError):
             # An unavailable optional runtime disables only its own picker rows.
             return False
         return state.available and state.connected
@@ -1191,10 +1192,10 @@ class ModelProfileService:
                 ),
                 details={"profile_id": str(spec.profile_id)},
             )
-        usable = [entry for entry in spec.fallbacks if await _may_spend(entry[0], person)]
+        usable = [entry for entry in spec.fallbacks if await _may_spend(entry.credential, person)]
         if person is None or not any(
             _personal_gateway(credential)
-            for credential in (spec.credential, *(entry[0] for entry in usable))
+            for credential in (spec.credential, *(entry.credential for entry in usable))
         ):
             return spec if len(usable) == len(spec.fallbacks) else replace(spec, fallbacks=usable)
         # Subscription accounts are the runner's own: bound only now, to the
@@ -1203,8 +1204,12 @@ class ModelProfileService:
             spec,
             credential=await bind_to_person(self.db, spec.credential, ctx.organization_id, person),
             fallbacks=[
-                (await bind_to_person(self.db, credential, ctx.organization_id, person), model)
-                for credential, model in usable
+                entry._replace(
+                    credential=await bind_to_person(
+                        self.db, entry.credential, ctx.organization_id, person
+                    )
+                )
+                for entry in usable
             ],
         )
 
@@ -1239,7 +1244,7 @@ class ModelProfileService:
                 ),
                 details={"profile_id": str(spec.profile_id)},
             )
-        usable = [entry for entry in spec.fallbacks if await _may_spend(entry[0], None)]
+        usable = [entry for entry in spec.fallbacks if await _may_spend(entry.credential, None)]
         return spec if len(usable) == len(spec.fallbacks) else replace(spec, fallbacks=usable)
 
     async def profile_for_organization(
@@ -1312,7 +1317,7 @@ class ModelProfileService:
             )
         credential = await self.resolve_credential(organization_id, profile, ctx=ctx)
 
-        fallbacks: list[tuple[ResolvedCredential, str]] = []
+        fallbacks: list[ProfileFallback] = []
         fallback_ids = [UUID(pid) for pid in profile.fallback_profile_ids[:MAX_FALLBACK_DEPTH]]
         if native_decision and fallback_ids:
             raise BadRequestError(
@@ -1348,12 +1353,13 @@ class ModelProfileService:
                     continue
                 try:
                     fallbacks.append(
-                        (
+                        ProfileFallback(
                             await self.resolve_credential(organization_id, fallback, ctx=ctx),
                             fallback.model,
+                            dict(fallback.params),
                         )
                     )
-                except BadRequestError, AuthorizationError:
+                except (BadRequestError, AuthorizationError):
                     logger.warning(
                         "Fallback profile %s is not usable; skipping", fallback.id, exc_info=True
                     )

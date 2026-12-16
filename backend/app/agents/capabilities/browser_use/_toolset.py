@@ -97,6 +97,8 @@ from app.agents.capabilities.browser_use._teaching_capture import BrowserTeachin
 from app.agents.capabilities.browser_use._teaching_page import BrowserProcedureTeachingPage
 from app.agents.capabilities.skills._log import SkillUseLog
 from app.agents.deps import AgentDeps
+from app.agents.model_fallback import inherited_model
+from app.agents.observability import inherited_instrumentation
 from app.core.browser_continuation import (
     BrowserContinuationReason,
     BrowserContinuationRefused,
@@ -636,7 +638,7 @@ def build_toolset(
         # `Model`, which `MeteredModel` (a `WrapperModel`) needs. Either way it is
         # metered against the run's budget.
         browser_model = MeteredModel(
-            step_model if step_model is not None else cast(Model, ctx.model)
+            step_model if step_model is not None else cast(Model, inherited_model(ctx))
         )
         # Three tries at a well-formed step: a small model sometimes leaves out a
         # field (a click with no element number), and reading the refusal is
@@ -644,6 +646,7 @@ def build_toolset(
         stepper: Agent[None, Step] = Agent(
             browser_model, output_type=Step, instructions=INSTRUCTIONS, retries={"output": 3}
         )
+        stepper.instrument = inherited_instrumentation(ctx.agent)
 
         async def decide(
             goal: str,
@@ -808,7 +811,7 @@ def build_toolset(
                         if not url or urlsplit(url).scheme not in ("http", "https"):
                             continue
                         state = await session.page.capture_sign_in()
-                    except DomainRefused, EndpointError:
+                    except (DomainRefused, EndpointError):
                         logger.warning("Browser checkpoint skipped an unavailable page")
                         continue
                     tabs.append(_sessions.SavedTab(id=tab_id, url=url, sign_in=state))

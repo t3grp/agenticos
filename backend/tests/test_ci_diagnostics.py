@@ -25,6 +25,7 @@ class Workflow(EnvironmentScope):
     ("directory", "filename"),
     [
         ("workflows", "ci.yml"),
+        ("workflows", "agent-frameworks.yml"),
         ("workflows-disabled", "load.yml"),
         ("workflows-disabled", "dependency-freshness.yml"),
     ],
