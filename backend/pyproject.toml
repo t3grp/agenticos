@@ -3253,10 +3253,12 @@ exclude-dependencies = ["orjson"]
 
 # CVE-2026-126360: bound untrusted traceparent parsing in the tracing stack.
 constraint-dependencies = [
+    "bracex>=3.3", # GHSA-pp9p-82pw-f8cj: bound brace pattern processing.
     "dnspython>=2.9.2", # GHSA-vvf4-9x63-8xvv: bound WKS service bitmaps.
     "filelock>=4.4.2", # GHSA-wr33-425q-xc9r and GHSA-fc9f-wpf7-548x.
     "grpcio>=1.85.5,!=1.86.0", # GHSA-7cp4-9h55-9589: AsyncIO server safety.
     "opentelemetry-api>=1.45.2", # GHSA-mf5v-w3w3-f6cg: bound traceparent parsing.
+    "urllib3>=2.8.1", # Security fixes in urllib3 2.8.1.
 ]
 
 # aiogram 3.31 caps pydantic below 2.14, and every pydantic 2.13 pins a
