@@ -65,6 +65,16 @@
   #dx-connector{position:absolute;inset:0;pointer-events:none;overflow:visible}
   @media(max-width:759px){#dx-connector{display:none}}
   .dx-recordbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+  .dx-bar{height:4px;border-radius:2px;background:var(--ao-border);margin-top:6px;overflow:hidden}
+  .dx-bar i{display:block;height:100%;border-radius:2px;background:var(--ao-success)}
+  .dx-bar i.warn{background:var(--ao-warning)}
+  .dx-progress{height:6px;border-radius:3px;background:var(--ao-border);overflow:hidden;flex:1;min-width:60px}
+  .dx-progress i{display:block;height:100%;background:var(--ao-accent);transition:width .2s}
+  .dx-keys{font-size:11px;color:var(--ao-muted-fg);padding:6px 14px;border-top:1px solid var(--ao-border)}
+  .dx-keys kbd{border:1px solid var(--ao-border-strong);border-bottom-width:2px;border-radius:4px;padding:0 4px;font:11px ui-monospace,monospace}
+  .dx-dirty{color:var(--ao-warning);font-weight:700}
+  .dx-zoom{margin-left:auto;display:flex;gap:4px}
+  .dx-filter{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ao-muted-fg)}
   .dx-recordbar select{border:1px solid var(--ao-border);border-radius:8px;padding:8px 10px;background:transparent;color:inherit;max-width:420px}
   :focus-visible{outline:2px solid var(--ao-ring);outline-offset:2px}
   @media(prefers-reduced-motion:reduce){
@@ -102,6 +112,7 @@
         <span class="name" id="dx-doc-name">No document</span>
         <span class="dx-badge" id="dx-doc-type" hidden></span>
         <span class="dx-badge" id="dx-doc-status" hidden></span>
+        <span class="dx-zoom"><button class="dx-btn secondary small" id="dx-zoom-out" type="button" aria-label="Zoom out">−</button><button class="dx-btn secondary small" id="dx-zoom-in" type="button" aria-label="Zoom in">+</button></span>
       </div>
       <div class="dx-canvas" id="dx-canvas" tabindex="0" aria-label="Document text">
         <div class="dx-scan" id="dx-scan"></div>
@@ -114,6 +125,9 @@
         <button class="dx-tab" role="tab" id="tab-fields" aria-selected="true" data-pane="fields" type="button">Fields</button>
         <button class="dx-tab" role="tab" id="tab-json" aria-selected="false" data-pane="json" type="button">JSON</button>
         <button class="dx-tab" role="tab" id="tab-schema" aria-selected="false" data-pane="schema" type="button">Schema</button>
+        <span class="spacer" style="flex:1"></span>
+        <label class="dx-filter"><input type="checkbox" id="dx-low-only"> Low confidence only</label>
+        <button class="dx-btn secondary small" id="dx-copy-json" type="button">Copy JSON</button>
       </div>
       <div class="dx-pane" id="pane-fields" role="tabpanel" aria-labelledby="tab-fields"></div>
       <div class="dx-pane" id="pane-json" role="tabpanel" aria-labelledby="tab-json" hidden>
@@ -123,11 +137,12 @@
         <pre class="dx-json" id="dx-schema">{}</pre>
       </div>
       <div class="dx-footer">
-        <span id="dx-summary" role="status"></span>
+        <span id="dx-summary" role="status"></span><span class="dx-progress" aria-hidden="true"><i id="dx-progress-fill" style="width:0%"></i></span>
         <span class="spacer"></span>
         <button id="dx-save" class="dx-btn secondary" type="button">Save corrections</button>
         <button id="dx-accept" class="dx-btn" type="button">Accept all</button>
       </div>
+      <div class="dx-keys"><kbd>Enter</kbd> next field · <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>n</kbd> next to check · <kbd>c</kbd> looks right · <kbd>Ctrl</kbd>+<kbd>S</kbd> save · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> accept all</div>
     </section>
     <svg id="dx-connector" aria-hidden="true"><path id="dx-path" fill="none" stroke-width="2" stroke-linecap="round" opacity="0"/></svg>
   </div>
@@ -139,7 +154,7 @@
   var SERIES = ['var(--ao-series-1)', 'var(--ao-series-2)', 'var(--ao-series-3)', 'var(--ao-series-4)'];
   var chosen = null, records = [], documents = [], definitions = [];
   var current = null, fields = [], checked = {}, edited = {}, activeKey = null;
-  var saving = false, seenIds = null, placedKeys = {};
+  var saving = false, seenIds = null, placedKeys = {}, zoom = 14, dirty = false, lowOnly = false;
   var $ = function (id) { return document.getElementById(id); };
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -307,12 +322,15 @@
       pane.innerHTML = '<p class="dx-muted">No extracted fields on this record.</p>';
       return;
     }
-    pane.innerHTML = fields.map(function (f, i) {
+    var shown = lowOnly ? fields.filter(function (f) { return needsCheck(f) || (f.confidence != null && f.confidence < THRESHOLD); }) : fields;
+    if (!shown.length) { pane.innerHTML = '<p class="dx-muted">Nothing low-confidence left to check.</p>'; return; }
+    pane.innerHTML = shown.map(function (f) { var i = fields.indexOf(f);
       var err = validate(record, f);
       return '<div class="dx-field" data-key="' + esc(f.key) + '">' +
         '<div class="head"><span class="dx-dot" data-series="' + (i % 4) + '"></span>' +
         '<label for="f-' + esc(f.key) + '">' + esc(f.label) + '</label>' +
         (placedKeys[f.key] ? '' : '<span class="dx-conf">no source</span>') + confHtml(f) + '</div>' +
+        (f.confidence != null ? '<div class="dx-bar" aria-hidden="true"><i class="' + (f.confidence < THRESHOLD && !checked[f.key] && !edited[f.key] ? 'warn' : '') + '" style="width:' + Math.round(Math.max(0, Math.min(1, f.confidence)) * 100) + '%"></i></div>' : '') +
         '<input id="f-' + esc(f.key) + '" data-key="' + esc(f.key) + '" value="' + esc(f.value) + '"' +
         (err ? ' class="invalid" aria-invalid="true" aria-describedby="e-' + esc(f.key) + '"' : '') + '>' +
         (needsCheck(f) ? '<p class="dx-note">' + esc(f.note || 'Low confidence — check against the document.') + '</p>' : '') +
@@ -327,7 +345,7 @@
       input.addEventListener('mouseenter', function () { setActive(key); });
       input.addEventListener('input', function () {
         var f = fields.filter(function (x) { return x.key === key; })[0];
-        if (f) { f.value = input.value; edited[key] = true; }
+        if (f) { f.value = input.value; edited[key] = true; dirty = true; }
         renderJson(record); renderSummary(record);
       });
       input.addEventListener('change', function () { refreshFieldChrome(record, key); });
@@ -335,7 +353,7 @@
     pane.querySelectorAll('[data-check]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var k = btn.getAttribute('data-check');
-        checked[k] = true;
+        checked[k] = true; dirty = true;
         refreshFieldChrome(record, k); renderSummary(record);
         var input = document.querySelector('input[data-key="' + CSS.escape(k) + '"]');
         if (input) input.focus();
@@ -385,8 +403,11 @@
     var toCheck = fields.filter(needsCheck).length;
     var confs = fields.map(function (f) { return f.confidence; }).filter(function (c) { return c != null; });
     var avg = confs.length ? Math.round(confs.reduce(function (a, b) { return a + b; }, 0) / confs.length * 100) : null;
-    $('dx-summary').textContent =
-      (toCheck ? toCheck + ' to check' : 'All checked') +
+    var done = fields.length - toCheck;
+    $('dx-progress-fill').style.width = (fields.length ? Math.round(done / fields.length * 100) : 0) + '%';
+    $('dx-summary').innerHTML =
+      esc((toCheck ? toCheck + ' to check' : 'All checked') + ' · ' + done + '/' + fields.length) +
+      (dirty ? ' · <span class="dx-dirty">unsaved</span>' : '') +
       (avg != null ? ' · avg confidence ' + avg + '%' :
         (record.confidence != null ? ' · confidence ' + Math.round(record.confidence * 100) + '%' : ''));
   }
@@ -451,7 +472,7 @@
 
   /* ---- record selection + save ---- */
   function selectRecord(record) {
-    current = record; checked = {}; edited = {};
+    current = record; checked = {}; edited = {}; dirty = false;
     fields = parseFields(record);
     activeKey = null; $('dx-path').setAttribute('opacity', '0');
     $('dx-record-meta').textContent = record
@@ -500,7 +521,7 @@
       document_date: byKey.document_date != null ? byKey.document_date : (current.document_date || ''),
       total: byKey.total != null ? byKey.total : (current.total || ''),
       currency: byKey.currency != null ? byKey.currency : (current.currency || '')
-    }).then(function () { setStatus(status === 'approved' ? 'Accepted.' : 'Saved.'); })
+    }).then(function () { dirty = false; renderSummary(current); setStatus(status === 'approved' ? 'Accepted.' : 'Saved.'); })
       .catch(function (e) { setStatus(e.message); })
       .finally(function () { saving = false; });
   }
@@ -531,6 +552,56 @@
       if (current === record) save('approved');
     }, reduced ? 0 : unchecked.length * 90 + 120);
   });
+
+  /* ---- keyboard review flow ---- */
+  function focusField(key) {
+    var input = document.querySelector('input[data-key="' + CSS.escape(key) + '"]');
+    if (input) { input.scrollIntoView({block: 'nearest'}); input.focus(); input.select(); }
+    setActive(key);
+    var span = document.querySelector('.dx-span[data-key="' + CSS.escape(key) + '"]');
+    if (span) span.scrollIntoView({block: 'nearest'});
+  }
+  function stepField(dir) {
+    if (!fields.length) return;
+    var idx = fields.findIndex(function (f) { return f.key === activeKey; });
+    var next = fields[(idx + dir + fields.length) % fields.length] || fields[0];
+    if (lowOnly && !needsCheck(next)) { /* still allow stepping */ }
+    focusField(next.key);
+  }
+  function nextToCheck() {
+    var start = fields.findIndex(function (f) { return f.key === activeKey; });
+    for (var n = 1; n <= fields.length; n++) {
+      var f = fields[(start + n) % fields.length];
+      if (needsCheck(f)) { focusField(f.key); return; }
+    }
+    setStatus('Nothing left to check.');
+  }
+  document.addEventListener('keydown', function (e) {
+    if (!current) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save('corrected'); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); $('dx-accept').click(); return; }
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' && e.key === 'Enter') { e.preventDefault(); stepField(1); return; }
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'j') { e.preventDefault(); stepField(1); }
+    else if (e.key === 'k') { e.preventDefault(); stepField(-1); }
+    else if (e.key === 'n') { e.preventDefault(); nextToCheck(); }
+    else if (e.key === 'c' && activeKey) {
+      e.preventDefault(); checked[activeKey] = true; dirty = true;
+      refreshFieldChrome(current, activeKey); renderSummary(current); nextToCheck();
+    }
+  });
+  $('dx-low-only').addEventListener('change', function () {
+    lowOnly = this.checked; if (current) { renderFields(current); drawConnector(); }
+  });
+  $('dx-copy-json').addEventListener('click', function () {
+    var text = $('dx-json').textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { setStatus('JSON copied.'); }, function () { setStatus('Copy failed.'); });
+  });
+  function applyZoom() { $('dx-sheet').style.fontSize = zoom + 'px'; drawConnector(); }
+  $('dx-zoom-in').addEventListener('click', function () { zoom = Math.min(22, zoom + 1); applyZoom(); });
+  $('dx-zoom-out').addEventListener('click', function () { zoom = Math.max(11, zoom - 1); applyZoom(); });
 
   /* ---- upload + extract ---- */
   $('dx-choose').addEventListener('click', function () {

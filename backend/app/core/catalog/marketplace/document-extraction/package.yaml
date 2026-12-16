@@ -3,7 +3,7 @@ format_version: 1
 package:
   id: group.t3.document-extraction
   name: Document Extraction
-  version: 1.1.0
+  version: 1.2.0
   publisher:
     display_name: T3
   license: proprietary
