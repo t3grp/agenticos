@@ -46,6 +46,7 @@ Cost is reported to the workflow run as it lands on the agent run - for a
 resumed run, only what the continuation added.
 """
 
+import asyncio
 import logging
 from decimal import Decimal
 from typing import Any
@@ -68,6 +69,7 @@ from app.agents.capabilities.guardrails import GuardrailBlocked
 from app.agents.failures import run_failure_summary
 from app.agents.output_schema import runnable_output_schema
 from app.agents.spec import AgentSpec, checked_output_schema
+from app.core.config import settings
 from app.core.exceptions import AppException, BadRequestError
 from app.core.permissions import AuthContext
 from app.db.models.agent_run import AgentRun, RunStatus, RunSurface
@@ -90,6 +92,7 @@ from app.workflows.contracts.results import (
     Waiting,
     WorkflowError,
 )
+from app.workflows.nodes import _documents
 from app.workflows.nodes._approvals import notify_question
 from app.workflows.nodes._model_step import outcome, schema_problems
 
@@ -99,7 +102,12 @@ MAX_SOURCES = 50
 """The most passages one step hands an agent as context."""
 
 MAX_ATTACHMENTS = 10
-"""The most images one step shows an agent."""
+"""The most files one step hands an agent, and the most pictures it shows."""
+
+MAX_DOCUMENT_CHARS = 200_000
+"""The most PDF text one step puts in front of an agent, across attachments."""
+
+_PDF_RENDER_DPI = 144
 
 MAX_ATTACHMENT_BYTES = 20_000_000
 """The largest image one step shows an agent - the size vision APIs take inline."""
@@ -192,7 +200,10 @@ class AgentRunInput(BaseModel):
     attachments: tuple[FileRef, ...] = Field(
         default=(),
         max_length=MAX_ATTACHMENTS,
-        description="Images from the run's files, shown to the agent as pictures.",
+        description=(
+            "Images shown to the agent as pictures, and PDFs read for it "
+            "(text layer, scanned pages as pictures)."
+        ),
     )
 
 
@@ -241,10 +252,13 @@ def check_config(config: BaseModel) -> list[tuple[str, str]]:
     )
 
 
-def _prompt(node_input: AgentRunInput) -> str:
-    """The prompt, with its sources appended as numbered context to cite."""
+def _prompt(node_input: AgentRunInput, documents: tuple[str, ...] = ()) -> str:
+    """The prompt, with attached documents and sources appended as context."""
+    prompt = node_input.prompt
+    if documents:
+        prompt += "\n\n" + "\n\n".join(documents)
     if not node_input.sources:
-        return node_input.prompt
+        return prompt
     passages = "\n\n".join(
         f"[{index}] {source.filename}"
         + (f", page {source.page}" if source.page is not None else "")
@@ -252,7 +266,7 @@ def _prompt(node_input: AgentRunInput) -> str:
         for index, source in enumerate(node_input.sources, start=1)
     )
     return (
-        f"{node_input.prompt}\n\n"
+        f"{prompt}\n\n"
         "Answer from the context below where it applies, citing it inline as [1], [2]:\n\n"
         f"{passages}"
     )
@@ -316,28 +330,116 @@ def _settled(
     )
 
 
-async def _images(refs: tuple[FileRef, ...]) -> list[BinaryContent] | Failed:
-    """The run's image files as content a model can look at, never a URL it cannot open.
+async def _attachments(
+    refs: tuple[FileRef, ...],
+) -> tuple[list[BinaryContent], tuple[str, ...]] | Failed:
+    """The run's attachments as content a model can read, never a URL it cannot open.
 
-    Only images: a document is read with `text.extract` first, and a type the
-    step cannot show fails here rather than being dropped without a word.
+    Images are shown as pictures. A PDF is read for the agent: its text layer
+    goes into the prompt, and a scanned page (no text, an image on it) is
+    rendered and shown as a picture, so a packaged workflow can bind an
+    upload straight to this step for either kind. A type the step cannot
+    read fails here rather than being dropped without a word.
     """
     images: list[BinaryContent] = []
+    documents: list[str] = []
     remaining = MAX_ATTACHMENT_BYTES
+    chars_left = MAX_DOCUMENT_CHARS
     for ref in refs:
         stored = await files.load(ref, max_bytes=remaining)
         if isinstance(stored, Failed):
             return stored
-        if stored.content_type not in _IMAGE_TYPES:
+        remaining -= len(stored.data)
+        if stored.content_type in _IMAGE_TYPES:
+            images.append(BinaryContent(data=stored.data, media_type=stored.content_type))
+            continue
+        if stored.content_type != "application/pdf":
             return files.failed(
                 "UNSUPPORTED_ATTACHMENT_TYPE",
-                f"An agent is shown PNG, JPEG, WebP or GIF images, not {stored.content_type} - "
-                "extract a document's text with an Extract text step first",
+                f"An agent is shown PNG, JPEG, WebP or GIF images, or a PDF it reads, "
+                f"not {stored.content_type} - extract another document's text with an "
+                "Extract text step first",
                 content_type=stored.content_type,
             )
-        remaining -= len(stored.data)
-        images.append(BinaryContent(data=stored.data, media_type=stored.content_type))
-    return images
+        read = await _pdf(
+            stored, chars_left=chars_left, pictures_left=MAX_ATTACHMENTS - len(images)
+        )
+        if isinstance(read, Failed):
+            return read
+        text, pages = read
+        chars_left -= len(text)
+        for png in pages:
+            if len(png) > remaining:
+                return files.failed(
+                    "FILE_TOO_LARGE",
+                    "The rendered PDF pages are larger than one step shows an agent",
+                )
+            remaining -= len(png)
+            images.append(BinaryContent(data=png, media_type="image/png"))
+        name = stored.filename or "document.pdf"
+        body = text or "(no text layer; its pages are shown as pictures)"
+        documents.append(f"Attached document {name} (PDF):\n{body}")
+    return images, tuple(documents)
+
+
+async def _pdf(
+    stored: files.StoredFile, *, chars_left: int, pictures_left: int
+) -> tuple[str, list[bytes]] | Failed:
+    """One PDF's text, and its scanned pages rendered as PNG pictures."""
+    try:
+        extracted = await asyncio.to_thread(
+            _documents.pdf_text, stored.data, max_chars=max(chars_left, 0)
+        )
+    except _documents.DocumentTextTooLong:
+        return files.failed(
+            "TEXT_TOO_LONG",
+            "The attached PDF text exceeds what one step puts in front of an agent",
+            max_chars=MAX_DOCUMENT_CHARS,
+        )
+    except _documents.DocumentTooLarge:
+        return files.failed("DOCUMENT_TOO_LARGE", "This PDF has more pages than the step allows")
+    except _documents.DocumentEncrypted:
+        return files.failed("DOCUMENT_ENCRYPTED", "This PDF is protected by a password")
+    except _documents.DocumentCorrupt:
+        return files.failed("DOCUMENT_CORRUPT", "This PDF is damaged or not what it claims")
+    scanned = extracted.scanned_pages
+    if len(scanned) > pictures_left:
+        return files.failed(
+            "TOO_MANY_SCANNED_PAGES",
+            f"This PDF has {len(scanned)} scanned pages and one step shows an agent "
+            f"at most {MAX_ATTACHMENTS} pictures",
+            scanned_pages=list(scanned),
+        )
+    pages: list[bytes] = []
+    if scanned:
+        try:
+            sizes = await asyncio.to_thread(_documents.pdf_page_sizes, stored.data)
+        except _documents.DocumentTooLarge:
+            return files.failed(
+                "DOCUMENT_TOO_LARGE", "This PDF has more pages than the step allows"
+            )
+        except _documents.DocumentEncrypted:
+            return files.failed("DOCUMENT_ENCRYPTED", "This PDF is protected by a password")
+        except _documents.DocumentCorrupt:
+            return files.failed("DOCUMENT_CORRUPT", "This PDF is damaged or not what it claims")
+        scale = _PDF_RENDER_DPI / 72
+        for page in scanned:
+            width, height = sizes[page - 1]
+            if int(width * scale) * int(height * scale) > settings.CHAT_IMAGE_MAX_PIXELS:
+                return files.failed(
+                    "IMAGE_TOO_LARGE",
+                    f"Page {page} renders larger than a picture one step shows an agent",
+                    page=page,
+                )
+            png, _, _ = await asyncio.to_thread(
+                _documents.pdf_page_png,
+                stored.data,
+                page_number=page,
+                dpi=_PDF_RENDER_DPI,
+            )
+            pages.append(png)
+    text = "\n\n".join(page.strip() for page in extracted.pages if page.strip())
+    return text, pages
 
 
 async def _pinned(db: AsyncSession, config: AgentRunConfig) -> tuple[UUID, UUID] | Failed:
@@ -438,9 +540,10 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
                 text, run, answer = segment.output, segment.run, segment.structured
             else:
                 before = Decimal(0)
-                images = await _images(node_input.attachments)
-                if isinstance(images, Failed):
-                    return images
+                attached = await _attachments(node_input.attachments)
+                if isinstance(attached, Failed):
+                    return attached
+                images, documents = attached
                 pinned = await _pinned(db, config)
                 if isinstance(pinned, Failed):
                     return pinned
@@ -457,7 +560,7 @@ async def handle(config: BaseModel | None, node_input: BaseModel | None) -> Node
                 text, run = await runner.execute(
                     current.auth,
                     agent_id,
-                    _prompt(node_input),
+                    _prompt(node_input, documents),
                     said=node_input.prompt,
                     surface=RunSurface.WORKFLOW,
                     conversation_id=conversation.id,
