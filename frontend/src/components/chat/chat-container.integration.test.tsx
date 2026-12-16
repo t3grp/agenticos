@@ -2953,7 +2953,10 @@ describe("the chat container - @-mentions (#2189)", () => {
           run_error: "Model not found",
         },
       ] satisfies RawMessage[];
-      useConversationStore.getState().setCurrentMessages(history);
+      // loadTranscript, not a bare setCurrentMessages: the fork only copies the
+      // conversation store's messages into the chat when the loadedTranscript
+      // identity matches, and a bare seed leaves it null.
+      loadTranscript(history as never);
       mount();
       if (source === "other-file") {
         await screen.findByText("Model not found");

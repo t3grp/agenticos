@@ -42,7 +42,7 @@ from app.agents.capabilities.budget import (
     SpendLedger,
     SpendLimit,
 )
-from app.agents.factory import build_agent
+from app.agents.factory import DEFAULT_MODEL_TIMEOUTS, build_agent
 from app.agents.manifest import RequestAttempts, RunRecorder, as_payload
 from app.agents.model_fallback import (
     Candidate,
@@ -602,7 +602,16 @@ class TestTheAgentFactory:
         )
 
         assert isinstance(built.agent.model, ProfileModel)
-        assert built.agent.model.settings == {"cache": True, "temperature": 0.1, "top_p": 0.5}
+        # The fork's default deadlines sit under every candidate's own
+        # profile settings, so the primary carries them beside its
+        # temperature and the agent's top_p - and the fallback carries them
+        # without the primary's temperature leaking into its settings.
+        assert built.agent.model.settings == {
+            "cache": True,
+            **DEFAULT_MODEL_TIMEOUTS,
+            "temperature": 0.1,
+            "top_p": 0.5,
+        }
         assert built.agent.model_settings == {"top_p": 0.5}
         fallbacks = [
             capability
@@ -610,6 +619,9 @@ class TestTheAgentFactory:
             if isinstance(capability, ModelFallback)
         ]
         assert [model.model_name for model in fallbacks[0].models] == ["gpt-4.1-mini"]
+        assert [model.settings for model in fallbacks[0].models] == [
+            {"cache": True, **DEFAULT_MODEL_TIMEOUTS, "top_p": 0.5}
+        ]
 
     def test_a_profile_without_fallbacks_has_no_chain(self):
         load_builtins()

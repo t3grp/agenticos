@@ -55,6 +55,7 @@ from app.agents.spec import (
     AgentSpec,
     AlertAudience,
     AlertSpec,
+    CapabilityBindingSpec,
     CodeModeSpec,
     LoopGuardSpec,
     NotificationSpec,
@@ -2136,32 +2137,36 @@ class TestWorkflowModelOnlyBoundary:
             result = await built.agent.run("score", deps=built.deps)
         assert result.output == {"score": 7}
 
-    @pytest.mark.parametrize("rewrite", ["channel", "project"])
-    def test_runner_spec_rewrites_fail_closed(self, rewrite: str):
-        from types import SimpleNamespace
-
-        from app.services.agent_runner import _in_project
+    def test_channel_spec_rewrite_fails_closed(self):
+        # The project rewrite no longer belongs here: since upstream removed
+        # the Projects capability (1.124), `_in_project` adds guidance only -
+        # no capability, toolset or MCP server - and the project tools its
+        # briefing mentions arrive through extra toolsets or the spec's MCP
+        # servers, which model-only clears and rejects respectively. Where
+        # the rewrite reconfigures an enabled sandbox binding, that binding
+        # itself is rejected by the capability check below.
         from app.services.channel_actions import with_actions
 
-        spec = AgentSpec(name="model-only")
-        if rewrite == "channel":
-            spec = with_actions(spec, frozenset({"send_chat_message"}), ask_before_sending=True)
-        else:
-            spec = _in_project(
-                spec,
-                SimpleNamespace(id=uuid.uuid4(), name="synthetic", description="", instructions=""),
-            )
+        spec = with_actions(
+            AgentSpec(name="model-only"),
+            frozenset({"send_chat_message"}),
+            ask_before_sending=True,
+        )
         with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
             build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
 
-    def test_action_capability_is_rejected(self):
+    @pytest.mark.parametrize("capability_id", ["tool_search", "projects", "no_such_capability"])
+    def test_action_capability_is_rejected(self, capability_id: str):
+        # `model_copy` bypasses spec validation - including the withdrawal
+        # that strips a stored `projects` binding - exactly as a runner
+        # rewrite adds a binding. The factory boundary still refuses known,
+        # removed and unknown ids alike: only `thinking` may shape a
+        # model-only step.
+        spec = AgentSpec(name="x").model_copy(
+            update={"capabilities": [CapabilityBindingSpec(id=capability_id)]}
+        )
         with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
-            build_agent(
-                AgentSpec(name="x", capabilities=[{"id": "tool_search"}]),
-                _model_spec(),
-                organization_id=uuid.uuid4(),
-                model_only=True,
-            )
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
 
 
 class TestUnattendedApproval:
