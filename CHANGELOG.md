@@ -21,6 +21,11 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- The theme no longer flips when moving between tabs and app pages: the
+  pre-paint bootstrap sets the saved light/dark class, viewer app pages adopt
+  the account appearance, artifact frames follow the console theme until
+  pinned, and `dark:` utilities follow the explicit theme instead of the OS
+  (#554).
 - Marketplace installs with sample rows no longer fail when a seed row names
   a select choice by label: the installer resolves labels to the created
   options' ids, so Document Extraction's field definitions install (#545).
