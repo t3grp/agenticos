@@ -47,6 +47,7 @@ from app.schemas.marketplace import (
 )
 from app.schemas.virtual_table import (
     CellValue,
+    ColumnDef,
     ColumnInput,
     ColumnTypeName,
     OptionInput,
@@ -61,6 +62,7 @@ from app.services.marketplace.listings import catalog_entries, listing_state, re
 from app.services.marketplace.package import manifest_sha256, scrub_findings, secret_findings
 from app.services.skills import SkillService
 from app.services.virtual_tables import VirtualTableService
+from app.services.virtual_tables.presentation import AmbiguousOptionError, match_option
 from app.services.workflow_registry import WorkflowRegistryService
 
 _PLACEHOLDER = re.compile(r"\{\{(table|column|model|agent|workflow|skill):([^}]+)\}\}")
@@ -105,6 +107,32 @@ def _cell_value(value: JsonValue) -> CellValue:
         else:
             return items
     raise BadRequestError(message="Package value is not a table cell value")
+
+
+def _seed_cell_value(column: ColumnDef, value: JsonValue) -> CellValue:
+    """A seed value as a cell: select choices named by label become option ids.
+
+    A manifest is authored before the clone exists, so its seed rows can only
+    name a choice by label; record creation validates by option id. A value
+    naming no option passes through for the validator to refuse by name.
+    """
+    cell = _cell_value(value)
+    if column.type == "single_select" and isinstance(cell, str):
+        try:
+            option = match_option(column, cell)
+        except AmbiguousOptionError:
+            return cell
+        return str(option.id) if option is not None else cell
+    if column.type == "multi_select" and isinstance(cell, list):
+        resolved: list[str] = []
+        for item in cell:
+            try:
+                option = match_option(column, item)
+            except AmbiguousOptionError:
+                option = None
+            resolved.append(str(option.id) if option is not None else item)
+        return resolved
+    return cell
 
 
 def package_column_input(
@@ -316,6 +344,7 @@ class MarketplaceService:
         ids: dict[str, UUID] = {}
         names: dict[str, str] = {}
         columns: dict[str, dict[str, UUID]] = {}
+        column_defs: dict[str, dict[str, ColumnDef]] = {}
 
         for resource in manifest.resources:
             if isinstance(resource, TableContent):
@@ -328,8 +357,13 @@ class MarketplaceService:
                     if created.label == column.label
                 }
                 # Column order is preserved by create; map by label as a guard.
-                by_label = {created.label: created.id for created in table.columns}
+                by_label = {created.label: created for created in table.columns}
                 columns[resource.key] = {
+                    column.key: by_label[column.label].id
+                    for column in resource.columns
+                    if column.label in by_label
+                }
+                column_defs[resource.key] = {
                     column.key: by_label[column.label]
                     for column in resource.columns
                     if column.label in by_label
@@ -381,7 +415,7 @@ class MarketplaceService:
                 names[resource.key] = resource.title
 
         if request.include_seed:
-            await self._seed(ctx, manifest, ids, columns)
+            await self._seed(ctx, manifest, ids, columns, column_defs)
         elif manifest.seed:
             notes.append("Seed rows not installed")
 
@@ -759,12 +793,15 @@ class MarketplaceService:
         manifest: PackageManifest,
         ids: dict[str, UUID],
         columns: dict[str, dict[str, UUID]],
+        column_defs: dict[str, dict[str, ColumnDef]],
     ) -> None:
         service = VirtualTableService(self.db)
         for seed in manifest.seed:
             rows = [
                 {
-                    str(columns[seed.table_key][key]): _cell_value(value)
+                    str(columns[seed.table_key][key]): _seed_cell_value(
+                        column_defs[seed.table_key][key], value
+                    )
                     for key, value in row.items()
                     if key in columns.get(seed.table_key, {})
                 }
@@ -779,5 +816,15 @@ class MarketplaceService:
                 if result.failed:
                     raise BadRequestError(
                         message="Seed rows could not be installed",
-                        details={"failed": len(result.failed)},
+                        details={
+                            "failed": len(result.failed),
+                            "failures": [
+                                {
+                                    "index": failure.index,
+                                    "code": failure.code,
+                                    "message": failure.message,
+                                }
+                                for failure in result.failed
+                            ],
+                        },
                     )

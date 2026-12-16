@@ -19,6 +19,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- Marketplace installs with sample rows no longer fail when a seed row names
+  a select choice by label: the installer resolves labels to the created
+  options' ids, so Document Extraction's field definitions install (#545).
+
 ### Added
 
 - Today page: one feed of approvals waiting, tasks due or waiting on you,
