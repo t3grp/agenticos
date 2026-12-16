@@ -8,7 +8,7 @@ Modules inventoried: 37. Modules with no recognized file: 0.
 
 ## Go runtime and standard-library notices
 
-Built with go1.27.4. The Go runtime and standard-library code are linked into the broker; this bundle includes the Go distribution license, any available patent notice, and all recognized license/notice files found under GOROOT/src/vendor.
+Built with go1.27.5. The Go runtime and standard-library code are linked into the broker; this bundle includes the Go distribution license, any available patent notice, and all recognized license/notice files found under GOROOT/src/vendor.
 
 - LICENSE (SHA-256 911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad; bundled as go-toolchain/LICENSE)
 - PATENTS (SHA-256 96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc; bundled as go-toolchain/PATENTS)

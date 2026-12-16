@@ -10,7 +10,7 @@
 
 # The optional Tailscale runtime is a userspace child process, with no host TUN
 # device or privileged container. Its version is pinned by go.mod/go.sum.
-FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS tailscale-broker
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS tailscale-broker
 ARG TARGETOS
 ARG TARGETARCH
 ENV CGO_ENABLED=0

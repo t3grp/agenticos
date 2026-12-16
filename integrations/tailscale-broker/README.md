@@ -17,7 +17,7 @@ limits.
 ## Pinned toolchain
 
 The tailscale.com dependency is pinned to v1.104.7 and the module requires Go
-1.27.4. Docker pins its build-stage toolchain to Go 1.27.4.
+1.27.5. Docker pins its build-stage toolchain to Go 1.27.5.
 
 ## Protocol
 
