@@ -2129,7 +2129,8 @@ class TestWorkflowModelOnlyBoundary:
             spec = with_actions(spec, frozenset({"send_chat_message"}), ask_before_sending=True)
         else:
             spec = _in_project(
-                spec, SimpleNamespace(name="synthetic", description="", instructions="")
+                spec,
+                SimpleNamespace(id=uuid.uuid4(), name="synthetic", description="", instructions=""),
             )
         with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
             build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)

@@ -2095,7 +2095,7 @@ describe("the model the agent is already on", () => {
       collapseConnection: true,
       autoSave: true,
     });
-    expect(screen.getByLabelText("Key")).toHaveTextContent("Choose a key");
+    expect(screen.getByLabelText("Key")).toHaveTextContent("Choose a connection");
     expect(screen.getByLabelText("Key")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("button", { name: /Connection settings/ })).toHaveAttribute(
       "aria-expanded",
@@ -2131,7 +2131,7 @@ describe("the model the agent is already on", () => {
     await userEvent.click(screen.getByLabelText("Model"));
     await userEvent.click(screen.getByRole("option", { name: /New model/ }));
     await waitFor(() => expect(state.refreshKeys).toHaveBeenCalledOnce());
-    expect(screen.getByLabelText("Key")).toHaveTextContent("Choose a key");
+    expect(screen.getByLabelText("Key")).toHaveTextContent("Choose a connection");
     await userEvent.click(screen.getByLabelText("Key"));
     await userEvent.click(screen.getByRole("option", { name: /Team key/ }));
     await waitFor(() =>

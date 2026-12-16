@@ -2581,7 +2581,7 @@ describe("the chat container - an answer still being written after its person le
 
   it("checks an unsaved answer by following its running turn and re-reading the transcript", async () => {
     useConversationStore.getState().setCurrentConversationId(LEFT);
-    useConversationStore.getState().setCurrentMessages([
+    loadTranscript([
       {
         id: "m-1",
         conversation_id: LEFT,

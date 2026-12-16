@@ -2450,6 +2450,10 @@ function ChatUIContent({
 
   const matchesAction = (scope: string | null, root: string | null) => scope === root;
   const actionsDisabled = (isRoom ? !canStartThread : readOnly) || !isConnected || isStopping;
+  // The main transcript's approval floats over the dock (below); a thread's
+  // approval renders in that thread's panel through `renderActions`. One
+  // pending approval, one card - rendering both places duplicated it.
+  const mainApproval = actionThreadRoots.approval === null ? pendingApproval : null;
   const otherActions = [
     ...new Set([
       ...(pendingApproval ? [actionThreadRoots.approval] : []),
@@ -2461,18 +2465,21 @@ function ChatUIContent({
   ].filter((root) => root !== threadRootId);
   const renderActions = (root: string | null, scopeReadOnly = false) => (
     <>
-      {pendingApproval && onResumeDecisions && matchesAction(actionThreadRoots.approval, root) && (
-        <div className="pointer-events-auto mx-auto w-full max-w-4xl min-w-0 px-4 pb-2 sm:px-6">
-          <ToolApprovalDialog
-            savedDecisions={pendingApproval.savedDecisions}
-            actionRequests={pendingApproval.actionRequests}
-            reviewConfigs={pendingApproval.reviewConfigs}
-            onDecisions={onResumeDecisions}
-            mayRemember={mayRememberApproval}
-            disabled={scopeReadOnly || actionsDisabled || (root !== null && !isRoom)}
-          />
-        </div>
-      )}
+      {root !== null &&
+        pendingApproval &&
+        onResumeDecisions &&
+        matchesAction(actionThreadRoots.approval, root) && (
+          <div className="pointer-events-auto mx-auto w-full max-w-4xl min-w-0 px-4 pb-2 sm:px-6">
+            <ToolApprovalDialog
+              savedDecisions={pendingApproval.savedDecisions}
+              actionRequests={pendingApproval.actionRequests}
+              reviewConfigs={pendingApproval.reviewConfigs}
+              onDecisions={onResumeDecisions}
+              mayRemember={mayRememberApproval}
+              disabled={scopeReadOnly || actionsDisabled || (root !== null && !isRoom)}
+            />
+          </div>
+        )}
       {pendingConnection &&
         onConnectionResponse &&
         matchesAction(actionThreadRoots.connection, root) && (
@@ -2879,7 +2886,7 @@ function ChatUIContent({
             )}
           >
             {/* Floating decisions must not resize the measured dock or shift the transcript. */}
-            {pendingApproval && onResumeDecisions && (
+            {mainApproval && onResumeDecisions && (
               <div
                 data-chat-approval-overlay
                 className="absolute inset-x-0 bottom-full mx-(--chat-scroll-gutter) pb-2"
@@ -2887,12 +2894,12 @@ function ChatUIContent({
                 <div className={contentRail}>
                   <div className="chat-composer-width pointer-events-auto max-h-[min(50dvh,28rem)] overflow-y-auto overscroll-contain rounded-xl shadow-lg">
                     <ToolApprovalDialog
-                      savedDecisions={pendingApproval.savedDecisions}
-                      actionRequests={pendingApproval.actionRequests}
-                      reviewConfigs={pendingApproval.reviewConfigs}
+                      savedDecisions={mainApproval.savedDecisions}
+                      actionRequests={mainApproval.actionRequests}
+                      reviewConfigs={mainApproval.reviewConfigs}
                       onDecisions={onResumeDecisions}
                       mayRemember={mayRememberApproval}
-                      disabled={readOnly || !isConnected || isStopping}
+                      disabled={actionsDisabled}
                     />
                   </div>
                 </div>
@@ -2900,7 +2907,7 @@ function ChatUIContent({
             )}
             {/* Back to the newest message, floating over the transcript just
                 above the composer, round as the phone app's own chrome is. */}
-            {behindLatest && onJumpToLatest && !(pendingApproval && onResumeDecisions) && (
+            {behindLatest && onJumpToLatest && !(mainApproval && onResumeDecisions) && (
               <button
                 type="button"
                 onClick={onJumpToLatest}

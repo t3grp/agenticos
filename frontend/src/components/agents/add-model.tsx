@@ -512,17 +512,26 @@ export function AddModel({
     selected.secret_id === null &&
     hasKey(selected) &&
     providerId === selected.provider;
-  const keyUnavailable =
-    secretId === null || (secretId !== "" && !keys.some((key) => key.id === secretId));
   const soleKey = keys.length === 1 ? keys[0] : undefined;
-  const chosenKey = keyUnavailable
+  // Exactly one key is no choice at all, so it is picked for the reader -
+  // unless it would silently move a personal profile onto an organization
+  // key, which is a different payer and always needs an explicit choice.
+  const autoKey =
+    offersNoKey ||
+    !soleKey ||
+    (selected?.usage_scope === "personal" && soleKey.usage_scope !== "personal")
+      ? ""
+      : soleKey.id;
+  // A saved key that is no longer in the list needs a visible replacement:
+  // never the sole key by default, however obvious it looks. A profile whose
+  // key is already gone (`missing_key`, so `secretId` starts `null`) may be
+  // reconnected by that same sole-key pick; a `null` the save refusal below
+  // writes may not, because the key it would re-pick is the one just refused.
+  const staleKey = secretId !== null && secretId !== "" && !keys.some((key) => key.id === secretId);
+  const chosenKey = staleKey
     ? ""
-    : secretId ||
-      (offersNoKey ||
-      !soleKey ||
-      (selected?.usage_scope === "personal" && soleKey.usage_scope !== "personal")
-        ? ""
-        : soleKey.id);
+    : secretId || (secretId === null && !selected?.missing_key ? "" : autoKey);
+  const keyUnavailable = staleKey || (secretId === null && chosenKey === "");
   const chosenConnection = keys.find((secret) => secret.id === chosenKey);
   const personal = chosenConnection?.usage_scope === "personal";
   // Upstream's `personal` here meant the personal gateway; in the fork that is
@@ -1030,7 +1039,7 @@ export function AddModel({
             </div>
             <Select
               disabled={disabled || busy || !!listError}
-              value={keyUnavailable ? "" : chosenKey || NO_KEY}
+              value={keyUnavailable ? "" : chosenKey || (offersNoKey ? NO_KEY : "")}
               onOpenChange={(open) => {
                 if (open) void refreshKeys();
               }}
@@ -1041,7 +1050,7 @@ export function AddModel({
                 aria-invalid={!!keyError}
                 aria-describedby={keyError ? `${fieldId}-key-error` : undefined}
               >
-                <SelectValue placeholder={tVault("speechKey.choose")} />
+                <SelectValue placeholder={tRoot("personalModels.chooseConnection")} />
               </SelectTrigger>
               <SelectContent empty={tVault("noKeysYet")}>
                 {offersNoKey && <SelectItem value={NO_KEY}>{t("noKeyForEndpoint")}</SelectItem>}
