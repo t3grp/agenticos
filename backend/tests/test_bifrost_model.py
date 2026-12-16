@@ -61,6 +61,26 @@ def test_bifrost_base_url_must_be_https_without_credentials() -> None:
         Settings(BIFROST_BASE_URL="https://user:pass@bifrost.example.com/v1")
 
 
+def test_managed_bifrost_keyed_only_when_deployment_configured(monkeypatch) -> None:
+    from pydantic import SecretStr
+
+    from app.agents.model_resolver import lacks_key
+    from app.core.config import settings
+
+    managed = {"deployment_managed": "bifrost"}
+    monkeypatch.setattr(settings, "BIFROST_API_KEY", SecretStr("test-key"))
+    monkeypatch.setattr(settings, "BIFROST_MODEL", "some-model")
+    assert not lacks_key(
+        "bifrost", secret_id=None, base_url=None, runs_without_key=False, params=managed
+    )
+    # Unmanaged bifrost profile still needs its own vault key.
+    assert lacks_key("bifrost", secret_id=None, base_url=None, runs_without_key=False, params={})
+    monkeypatch.setattr(settings, "BIFROST_API_KEY", None)
+    assert lacks_key(
+        "bifrost", secret_id=None, base_url=None, runs_without_key=False, params=managed
+    )
+
+
 # Managed-profile guards in ModelProfileService (#509).
 
 
@@ -87,12 +107,13 @@ def test_bifrost_refuses_a_non_api_key_secret() -> None:
         build_model(credential, "some-model")
 
 
-def test_managed_profile_usable_only_when_configured() -> None:
+def test_managed_profile_usable_only_when_configured(monkeypatch) -> None:
     profile = _managed_profile(uuid.uuid4())
-    with patch.object(mp, "bifrost_configured", return_value=True):
-        assert usable_for_agents(profile) is True
-    with patch.object(mp, "bifrost_configured", return_value=False):
-        assert usable_for_agents(profile) is False
+    monkeypatch.setattr(mp.settings, "BIFROST_API_KEY", SecretStr("test-key"))
+    monkeypatch.setattr(mp.settings, "BIFROST_MODEL", "some-model")
+    assert usable_for_agents(profile) is True
+    monkeypatch.setattr(mp.settings, "BIFROST_API_KEY", None)
+    assert usable_for_agents(profile) is False
 
 
 @pytest.mark.anyio
@@ -179,3 +200,46 @@ async def test_resolve_credential_managed_paths() -> None:
     assert resolved.profile_id == managed.id
     assert resolved.base_url == mp.settings.BIFROST_BASE_URL
     assert isinstance(resolved.secret, ApiKeySecret)
+
+
+@pytest.mark.anyio
+async def test_bifrost_request_carries_virtual_key_header() -> None:
+    """Gateway reads the virtual key from x-bf-vk, not Bearer (#535)."""
+    import json
+
+    import httpx2
+    from pydantic_ai import Agent
+    from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
+
+    sent: list[httpx2.Request] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        body = {
+            "id": "chat-test",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "some-model",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "ok"},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
+        return httpx2.Response(
+            200, content=json.dumps(body), headers={"content-type": "application/json"}
+        )
+
+    credential = ResolvedCredential(
+        provider="bifrost", secret=ApiKeySecret(api_key="dummy-virtual-key")
+    )
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as transport:
+        with patch.object(OpenAICompatibleProvider, "_get_http_client", return_value=transport):
+            model = build_model(credential, "some-model")
+        await Agent(model).run("hello")
+
+    assert sent[0].headers["x-bf-vk"] == "dummy-virtual-key"
+    assert sent[0].headers["authorization"] == "Bearer dummy-virtual-key"

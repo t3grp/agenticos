@@ -412,6 +412,24 @@ class _OpenCodeGoProvider(OpenAICompatibleProvider):
         )
 
 
+BIFROST_VIRTUAL_KEY_HEADER = "x-bf-vk"
+
+
+class _BifrostProvider(OpenAICompatibleProvider):
+    """Bifrost gateway, which reads its virtual key from `x-bf-vk` (#535).
+
+    The gateway ignores `Authorization: Bearer` for virtual keys and answers
+    401 `virtual_key_required`, so the deployment key rides as a client
+    default header as well; Bearer stays for gateways that accept either.
+    """
+
+    def __init__(self, *, api_key: str, base_url: str) -> None:
+        super().__init__("bifrost", base_url=base_url, api_key=api_key)
+        self._client = self._client.with_options(
+            default_headers={BIFROST_VIRTUAL_KEY_HEADER: api_key}
+        )
+
+
 class _EndpointOpenRouterProvider(OpenRouterProvider):
     """Keep OpenRouter's native model handling and SDK-owned client lifecycle."""
 
@@ -731,6 +749,7 @@ def lacks_key(
     secret_id: UUID | None,
     base_url: str | None,
     runs_without_key: bool,
+    params: Mapping[str, Any] | None = None,
 ) -> bool:
     """Whether a profile has nothing to authenticate with and cannot run (#2478).
 
@@ -744,8 +763,23 @@ def lacks_key(
     keeps its endpoint when the key goes - which is why the intent is stored.
 
     One rule for every reader: the profile listing's `missing_key`, publish, and
-    the resolver that refuses the run.
+    the resolver that refuses the run. The deployment-managed Bifrost profile
+    (#509) carries no vault secret by design - its key is the deployment's -
+    so it counts as keyed exactly when that deployment key and model are
+    configured; an unmanaged `bifrost` profile still needs its own key.
     """
+    if (
+        provider == "bifrost"
+        and isinstance(params, Mapping)
+        and params.get("deployment_managed") == "bifrost"
+    ):
+        from app.core.config import settings
+
+        return not (
+            settings.BIFROST_API_KEY
+            and settings.BIFROST_API_KEY.get_secret_value()
+            and settings.BIFROST_MODEL
+        )
     if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
         # This provider authenticates in its isolated native runtime, not with a
         # vault key or a tenant-selected endpoint. The read view adds live state.
@@ -915,8 +949,7 @@ def _build_provider(
             raise BadRequestError(message="Bifrost uses the fixed deployment endpoint")
         if not isinstance(secret, ApiKeySecret):
             raise BadRequestError(message="Bifrost requires the deployment API key")
-        return OpenAICompatibleProvider(
-            "bifrost",
+        return _BifrostProvider(
             base_url=settings.BIFROST_BASE_URL,
             api_key=secret.api_key.get_secret_value(),
         )

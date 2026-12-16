@@ -199,13 +199,12 @@ def usable_for_agents(profile: ModelProfile) -> bool:
         or not model_outputs(profile.provider, profile.model, base_url=profile.base_url).chat
     ):
         return False
-    if is_bifrost_managed(profile):
-        return bifrost_configured()
     return not lacks_key(
         profile.provider,
         secret_id=profile.secret_id,
         base_url=profile.base_url,
         runs_without_key=profile.runs_without_key,
+        params=profile.params if isinstance(profile.params, dict) else None,
     )
 
 
