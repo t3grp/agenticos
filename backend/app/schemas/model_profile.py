@@ -319,17 +319,12 @@ class ModelProfileRead(BaseSchema, TimestampSchema):
         """
         if self.provider == CLAUDE_SUBSCRIPTION_PROVIDER:
             return self.native_connected is not True
-        if (
-            self.provider == "bifrost"
-            and isinstance(self.params, dict)
-            and self.params.get("deployment_managed") == "bifrost"
-        ):
-            return False
         return lacks_key(
             self.provider,
             secret_id=self.secret_id,
             base_url=self.base_url,
             runs_without_key=self.runs_without_key,
+            params=self.params if isinstance(self.params, dict) else None,
         )
 
 
