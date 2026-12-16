@@ -671,7 +671,7 @@ async def test_a_scanned_page_is_shown_as_a_picture(monkeypatch):
     )
 
 
-async def test_rendered_pages_share_the_attachment_byte_budget(monkeypatch):
+async def test_rendered_pages_share_the_attachment_byte_limit(monkeypatch):
     from app.workflows import files
     from app.workflows.nodes import _documents
 
