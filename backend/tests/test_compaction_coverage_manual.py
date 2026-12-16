@@ -183,3 +183,16 @@ async def test_manual_summary_with_no_model_work_adds_no_ledger_entry() -> None:
         )
     assert result == history
     assert ledger.entries == []
+
+
+async def test_manual_summary_leaves_a_realtime_run_alone() -> None:
+    capability = MeteredCompaction(wrapped=build_strategy(CompactionConfig()))
+    ledger = SpendLedger()
+    history = _history()
+    with metered_by(ledger):
+        result = await capability.compact_now(
+            history,
+            RunContext(deps=None, model=SimpleNamespace(), usage=RunUsage()),  # type: ignore[arg-type]
+        )
+    assert result is None
+    assert ledger.entries == []
