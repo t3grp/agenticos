@@ -19,6 +19,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- Today page: one feed of approvals waiting, tasks due or waiting on you,
+  fresh failed runs, unread agent-message threads and suggestions, with
+  review, complete and discuss-in-chat actions (#530).
+
 ## [1.125.0] - 2026-12-16
 
 ### Added

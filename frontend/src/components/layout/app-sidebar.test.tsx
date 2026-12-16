@@ -506,6 +506,7 @@ describe("the navigation definition", () => {
       "dashboard",
       "chat",
       "inbox",
+      "today",
       "backgroundWork",
       "organizations",
       "groups",
