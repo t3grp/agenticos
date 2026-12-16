@@ -634,9 +634,7 @@ async def test_a_pdf_attachment_is_read_for_the_agent(engine: AsyncEngine, model
     seeded = await _setup(engine, _with_attachments(held))
     document = pymupdf.open()
     document.new_page().insert_text((72, 72), "Invoice INV-1 Total 42")
-    storage, ref = await _picture(
-        engine, seeded, tmp_path, document.tobytes(), "application/pdf"
-    )
+    storage, ref = await _picture(engine, seeded, tmp_path, document.tobytes(), "application/pdf")
     seeded = await _bind_attachment(seeded, held[0], ref)
 
     with patch("app.workflows.files.get_file_storage", return_value=storage):
@@ -647,9 +645,7 @@ async def test_a_pdf_attachment_is_read_for_the_agent(engine: AsyncEngine, model
     assert "Invoice INV-1 Total 42" in prompt
 
 
-async def test_an_unreadable_document_is_not_an_attachment(
-    engine: AsyncEngine, model, tmp_path
-):
+async def test_an_unreadable_document_is_not_an_attachment(engine: AsyncEngine, model, tmp_path):
     model("unused")
     held: list[Any] = []
     seeded = await _setup(engine, _with_attachments(held))

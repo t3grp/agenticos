@@ -404,9 +404,7 @@ async def _pdf(
         except _documents.DocumentEncrypted:
             return files.failed("DOCUMENT_ENCRYPTED", "This PDF is protected by a password")
         except _documents.DocumentCorrupt:
-            return files.failed(
-                "DOCUMENT_CORRUPT", "This PDF is damaged or not what it claims"
-            )
+            return files.failed("DOCUMENT_CORRUPT", "This PDF is damaged or not what it claims")
         scale = _PDF_RENDER_DPI / 72
         for page in scanned:
             width, height = sizes[page - 1]
