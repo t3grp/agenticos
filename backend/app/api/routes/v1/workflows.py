@@ -122,9 +122,16 @@ async def download_workflow_bundle(
     response_model=NodeCatalog,
     dependencies=[Depends(require(Perm.WORKFLOWS_VIEW))],
 )
-async def list_node_catalog(service: WorkflowRegistrySvc, ctx: Auth) -> Any:
-    """Every registered node type, for the editor's palette."""
-    return await service.node_catalog(ctx)
+async def list_node_catalog(
+    service: WorkflowRegistrySvc,
+    ctx: Auth,
+    definition_id: str | None = Query(
+        None, min_length=1, description="Only versions of this node type"
+    ),
+    compact: bool = Query(False, description="Skip schemas and ports when browsing summaries"),
+) -> Any:
+    """Registered workflow node types. By default the editor gets the complete catalog."""
+    return await service.node_catalog(ctx, definition_id=definition_id, compact=compact)
 
 
 @router.post(

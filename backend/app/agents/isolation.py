@@ -118,6 +118,7 @@ LIVE_IN_ISOLATION: frozenset[str] = frozenset(
         "capability:projects.list_project_files",
         "capability:proof_scenario.proof_scenario_verdict",
         "capability:projects.read_project_file",
+        "capability:projects.inspect_current_project_csv",
         "capability:projects.present_project_file",
         "capability:sandbox.select_project_workspace",
         "capability:sandbox.select_execution_target",

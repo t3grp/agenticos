@@ -74,7 +74,10 @@ export function useRoomRequests(conversationId: string | null) {
 }
 
 /** Re-read through the existing transcript reconciler; never replace a live answer. */
-export function useRoomSync(conversationId: string | null, reread: (id: string) => Promise<void>) {
+export function useRoomSync(
+  conversationId: string | null,
+  reread: (id: string) => Promise<boolean | void>,
+) {
   const { accountId, organizationId, current } = useRoomIdentity();
   useEffect(() => {
     if (conversationId === null) return;

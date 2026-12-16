@@ -19,6 +19,92 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.123.2] - 2026-12-15
+
+### Fixed
+
+- A project's Tasks tab reserves the board toolbar and full-width lanes while
+  the project, board and records load, including when you open a direct link.
+- The agent sidebar now shows the latest turn in each chat. An earlier failure
+  can no longer turn a later answer red. Other chats still show their own alerts.
+- Chat reuses the workspace summary for the Files button and reads file
+  locations when you open the panel. It also checks for remote preference
+  changes once a minute while the tab is active. Long replies with repeated
+  tool calls take less work to render as new text arrives.
+- Chat keeps tool results when a partial history arrives and shows a new approval
+  request when a resumed run pauses again. A step with no recorded result no
+  longer says it was interrupted.
+- A follow-up sent with Send now keeps the same rounded bubble as your other
+  messages during a reply and when you reopen the chat.
+- Reopening a chat shows the available text immediately. Checking a missing
+  reply reconnects to the live turn and reads the saved chat without sending
+  the question twice. If the server loses a turn before saving its reply, the
+  chat can show recent step names and marks their results as unavailable.
+- Your reactions now use your profile avatar color. The project Files tab
+  starts with the uploads folder collapsed and remembers which folders you
+  opened when you switch project tabs. Project confirmations now appear
+  near the bottom of the screen so they leave the New chat button accessible.
+- Browser tabs warn before a reload would discard a queued follow-up.
+  Queued messages pause if a recovered stream ends without an outcome.
+  After reconnecting, chat keeps follow-ups in order and offers Send now
+  only when the connection can deliver it to the running task.
+- Project settings group instructions and details above the shared workspace
+  with one Save button. The unsaved changes bar sits in the center of the
+  settings column on wide screens.
+- Test draft can run while a disconnected group of disabled steps stays on
+  the canvas. Those steps keep their wires and settings. Active steps still
+  have to supply every value that another active step reads.
+- A temporary network or server error during a large project or chat upload retries the affected part up to three times. The final request still requires confirmation before the console reports success.
+- Python with actions now compresses large checkpoints before the next call.
+  Scripts can resume with up to 4 MiB of state when it fits the 512 KiB storage
+  limit. A script that exceeds either bound stops before dispatching that call.
+- The `table.record.query` and `table.record.exists` steps can filter by an earlier step's value.
+  In the editor, a comma in a text filter stays part of that value.
+  You can copy or drag field references from Input and Output, including
+  individual cells in a list of records.
+  MCP shows how to bind a filter and includes incoming bindings when you read
+  a saved step. Looking up one step type loads only its matching definitions.
+- The project file tool warns when it cannot read the complete listing.
+
+## [1.123.1] - 2026-12-14
+
+### Fixed
+
+- Project and chat uploads now continue after a successful session refresh. The console resends only the rejected part and keeps the original destination and progress.
+- Agents can list, read and write project files without opening a desktop. The Sandboxes panel identifies shared project sessions, and a failed listing reports the HTTP status when available.
+- Task boards keep every card inside its column when you scroll through a long list or load more tasks.
+- In chat questions, the focus outline stays visible at the top and bottom of the answer list.
+
+## [1.123.0] - 2026-12-14
+
+### Added
+
+- Activity now shows RAG model calls. Filter by operation and open a request to inspect text, images, vectors, usage and errors.
+- Agents can import original project files into a knowledge base by path, select a PDF parser when creating the base and check indexing progress. In a private or project chat, an agent can inspect a CSV header and import the file into a table in batches without sending its records to the model. Both imports require approval.
+- **Deployment → File limits** lets administrators set an ordinary per-file limit and separate project, chat and knowledge base totals. Each total defaults to 3072 MiB. Chats follow the project setting until unlinked.
+- Upload files larger than 100 MiB directly to a sandboxd project or conversation in 8 MiB parts. Keep the tab open to track progress. In chat, the draft contains a path. Sharing with a project requires confirmation.
+- The MCP catalog includes LogBrew (#4032). Agents using Keenable can supply an optional search objective (#4037).
+
+### Changed
+
+- New projects automatically select the organization's default sandbox when available. Choose Files for database storage, Container for a specific connection or Computer for a personal desktop folder. Folder uploads retain their paths. Project members can search, select and move several files together.
+- The model picker shows the Vault key below the provider and model. Confirm a key change before it affects other agents. The console uses compact desktop buttons and displays tables as cards. Knowledge bases support selecting documents for parsing and indexing, with a side-by-side preview. The running sandboxes panel fills the available height.
+- AgenticOS uses the current project for project task boards, detects CSV separators and can reuse a mapped column as the record key. Tool search and schema responses now point to the exact workflow fields and dataset checks an agent needs.
+
+### Fixed
+
+- A pending approval stays above the composer without resizing the chat. The decision no longer produces an extra toast. The mobile usage ring stays inside the composer. Inbox approvals have rounded corners, table cards align even without edits, and the Runs list keeps one status badge for test runs.
+- Switch an existing Gmail or Outlook mailbox connection to another account after confirmation (#4047). Personal coding operations record their parent run so a task can return its archive (#4036).
+- The API can start with FastAPI 0.168.0 and Logfire 6.2.0. The dependency check at startup runs outside request instrumentation. Request traces are unchanged (#4038, #4039, #4050).
+
+### Upgrading
+
+- Apply `0467_pending_embed_files.py`. Public pages keep the 5 MiB default. Each page can hold 100 pending files totaling up to 100 MiB (`EMBED_MAX_PENDING_UPLOAD_MB`). Unattached page uploads expire after 24 hours. Visitors should resend files left in a draft across the upgrade.
+- Apply `0465_single_file_limit.py` and `0466_conversation_upload_bytes.py` with the other migrations. Existing files stay in place. Check the new 3072 MiB totals before adding files to larger resources. Set a total to 0 for no application quota. Direct container uploads need Python 3 and enough host disk space. Chat uploads count even if a command later deletes their files.
+- Apply `0464_rag_model_calls.py` before restarting the API and workers. New RAG activity can contain document text and images. Review the Runs retention period and database capacity. An exchange larger than 16 MiB is marked incomplete.
+- Apply `0463_file_storage_limits.py` before starting the API and workers. Existing projects keep their storage. Clients that need database storage for new projects should specify `backend: state`.
+- Review upload settings on public pages and reverse proxies. File uploads now default to 100 MiB, including table CSV imports (previously 5 GiB). The bundled Nginx template allows 105 MiB with framing. Compose sets `SANDBOXD_MAX_READ_BYTES` to 104857600. Check remote sandbox hosts separately. The encoded database workspace defaults to 160 MiB. Use a container for larger projects.
+
 ## [1.122.0-t3.2] - 2026-12-15
 
 ### Security
@@ -25163,6 +25249,9 @@ installed hook did nothing.
   helps.
 
 [Unreleased]: https://github.com/t3grp/agenticos/compare/v1.122.0-t3.2...HEAD
+[1.123.2]: https://github.com/vstorm-co/agenticos/compare/v1.123.1...v1.123.2
+[1.123.1]: https://github.com/vstorm-co/agenticos/compare/v1.123.0...v1.123.1
+[1.123.0]: https://github.com/vstorm-co/agenticos/compare/v1.122.0...v1.123.0
 [1.122.0-t3.2]: https://github.com/t3grp/agenticos/compare/v1.122.0-t3.1...v1.122.0-t3.2
 [1.122.0]: https://github.com/vstorm-co/agenticos/compare/v1.121.0...v1.122.0
 [1.121.0]: https://github.com/vstorm-co/agenticos/compare/v1.120.0...v1.121.0

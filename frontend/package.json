@@ -1,6 +1,6 @@
 {
   "name": "agenticos-frontend",
-  "version": "1.122.0",
+  "version": "1.123.2",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
@@ -142,7 +142,9 @@
     },
     "rehype-katex": {
       "katex": "^0.18.2"
-    }
+    },
+    "semver@^6.3.1": "^6.3.2",
+    "semver@^7.0.0": "^7.8.6"
   },
   "lint-staged": {
     "*.{js,ts,jsx,tsx,mdx}": [

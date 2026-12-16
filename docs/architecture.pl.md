@@ -1,5 +1,5 @@
 ---
-source_sha: "ec2960e3fd43"
+source_sha: "115f2cce8a93"
 ---
 
 # Architektura { #architecture }
@@ -963,8 +963,8 @@ wyłącznie ich właściciel.
 
 ### Limity rozmiaru { #size-limits }
 
-Są dwa, bo są dwie powierzchnie. `MAX_UPLOAD_SIZE_MB` (domyślnie 50 MB) to limit
-dokumentu w bazie wiedzy; `CHAT_MAX_UPLOAD_SIZE_MB` (domyślnie 10 MB) to tyle,
+Są dwa, bo są dwie powierzchnie. `MAX_UPLOAD_SIZE_MB` (domyślnie 100 MiB) to limit
+dokumentu w bazie wiedzy; `CHAT_MAX_UPLOAD_SIZE_MB` (domyślnie 100 MiB) to tyle,
 ile można załączyć w czacie. Są osobnymi ustawieniami, a nie jednym, bo dokument
 jest dzielony na fragmenty i odczytywany z powrotem przez retrieval, podczas gdy
 załącznik do agenta bez workspace'u jest wklejany w całości do promptu — ten sam
