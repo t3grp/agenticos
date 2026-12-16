@@ -422,6 +422,7 @@ _CONSOLE_ROUTES = frozenset(
         "teaching",
         "teachings",
         "terms",
+        "today",
         "users",
         "vault",
         "visuals",

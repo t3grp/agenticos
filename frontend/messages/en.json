@@ -6352,7 +6352,8 @@
     "subscriptions": "Subscriptions",
     "eventSources": "Event sources",
     "reports": "Reports",
-    "marketplace": "Marketplace"
+    "marketplace": "Marketplace",
+    "today": "Today"
   },
   "navigation": {
     "dashboard": "Dashboard",
@@ -35562,5 +35563,42 @@
     "confirmRows": "Archive tables with my rows",
     "uninstalled": "Uninstalled",
     "reason": "Reason"
+  },
+  "today": {
+    "title": "Today",
+    "description": "{count, plural, =0 {Nothing needs you} =1 {1 thing needs you} other {# things need you}}",
+    "failed": "Today could not be loaded.",
+    "emptyTitle": "All clear",
+    "emptyDescription": "Approvals, tasks, failures and unread agent messages will appear here.",
+    "approvals": "{count, plural, =1 {1 approval} other {# approvals}}",
+    "approvalsWaiting": "{count, plural, =1 {1 decision is waiting} other {# decisions are waiting}}",
+    "tasks": "{count, plural, =1 {1 task} other {# tasks}}",
+    "failures": "{count, plural, =1 {1 failed run} other {# failed runs}}",
+    "messages": "{count, plural, =1 {1 unread thread} other {# unread threads}}",
+    "suggestions": "{count, plural, =1 {1 suggestion} other {# suggestions}}",
+    "suggestionsWaiting": "{count, plural, =1 {1 suggestion is waiting} other {# suggestions are waiting}}",
+    "review": "Review",
+    "open": "Open",
+    "complete": "Complete",
+    "discuss": "Discuss",
+    "overdue": "Overdue",
+    "runFailed": "Run failed",
+    "discussTask": "Help me with this task: {title} (task {id}). {detail}",
+    "discussRun": "Help me understand and fix this failed run: {title} (run {id}). {detail}",
+    "feed": "Feed",
+    "chat": "Chat",
+    "chatHint": "Chat about the selected item. Its context is attached.",
+    "chatPlaceholder": "Ask about this item…",
+    "questionsWaiting": "{count, plural, =1 {1 question is waiting} other {# questions are waiting}}",
+    "discussApprovals": "Help me review {count, plural, =1 {1 pending approval} other {# pending approvals}} in my inbox.",
+    "discussQuestions": "Help me answer {count, plural, =1 {1 waiting question} other {# waiting questions}}.",
+    "discussSuggestions": "Help me review {count, plural, =1 {1 suggestion} other {# suggestions}} in my inbox.",
+    "discussThread": "Help me with this agent-message thread: {title} (thread {id}).",
+    "status": {
+      "failed": "Failed",
+      "timed_out": "Timed out",
+      "budget_exceeded": "Budget exceeded",
+      "guardrail_blocked": "Guardrail blocked"
+    }
   }
 }
