@@ -5847,7 +5847,7 @@ def test_desktop_install_snooze_round_trip_preserves_accounts_and_matches_models
 
 
 def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_models() -> None:
-    from app.db.models.event_source import EventDelivery, EventSource, EventSourceCredential
+    from app.db.models.event_source import EventDelivery, EventSourceCredential
 
     previous = "0389_eval_arm_answer_prices"
     result = _alembic("upgrade", previous)
@@ -5878,18 +5878,15 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
                 )
             )
             db.flush()
-            db.add(
-                EventSource(
-                    id=source,
-                    organization_id=organization,
-                    owner_user_id=actor,
-                    name="History",
-                    provider="github",
-                    auth={},
-                    secret_id=secret,
-                )
+            # Seed the historical schema, before event_sources.stopped_at existed.
+            db.execute(
+                text(
+                    "INSERT INTO event_sources"
+                    " (id, organization_id, owner_user_id, name, provider, auth, visibility, is_active, secret_id)"
+                    " VALUES (:id, :org, :owner, 'History', 'github', '{}'::jsonb, 'private', true, :secret)"
+                ),
+                {"id": source, "org": organization, "owner": actor, "secret": secret},
             )
-            db.flush()
             db.add(
                 EventDelivery(
                     id=receipt,
