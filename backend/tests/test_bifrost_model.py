@@ -61,6 +61,26 @@ def test_bifrost_base_url_must_be_https_without_credentials() -> None:
         Settings(BIFROST_BASE_URL="https://user:pass@bifrost.example.com/v1")
 
 
+def test_managed_bifrost_keyed_only_when_deployment_configured(monkeypatch) -> None:
+    from pydantic import SecretStr
+
+    from app.agents.model_resolver import lacks_key
+    from app.core.config import settings
+
+    managed = {"deployment_managed": "bifrost"}
+    monkeypatch.setattr(settings, "BIFROST_API_KEY", SecretStr("test-key"))
+    monkeypatch.setattr(settings, "BIFROST_MODEL", "some-model")
+    assert not lacks_key(
+        "bifrost", secret_id=None, base_url=None, runs_without_key=False, params=managed
+    )
+    # Unmanaged bifrost profile still needs its own vault key.
+    assert lacks_key("bifrost", secret_id=None, base_url=None, runs_without_key=False, params={})
+    monkeypatch.setattr(settings, "BIFROST_API_KEY", None)
+    assert lacks_key(
+        "bifrost", secret_id=None, base_url=None, runs_without_key=False, params=managed
+    )
+
+
 # Managed-profile guards in ModelProfileService (#509).
 
 
