@@ -1,14 +1,16 @@
 # Personal WhatsApp bridge
 
-The bridge and backend callbacks are under development. The user-facing consent and linking flow, complete unlink, outbound delivery, and deployment wiring are not complete. Do not deploy, activate, or connect a real account until those pieces and a separate real-number go are complete.
+Consent, pairing, unlink, paced text replies and the private callback boundary exist in code, with synthetic (mocked-socket) tests. That is not activation proof: deployment topology, independent security review and a separate real-number go remain open in issue #319. Do not deploy, activate, or connect a real account until those gates close.
 
-`WHATSAPP_PERSONAL_BRIDGE_ENABLED` defaults to false. Merging this code does not authorize activation. Before activation, resolve and independently review these gates:
+`WHATSAPP_PERSONAL_BRIDGE_ENABLED`, `WHATSAPP_STAGING_ENABLED` and `WHATSAPP_PERSONAL_STAGING_ACTIVATION` all default to false. The staging gate (`backend/app/core/whatsapp_staging.py`) admits only the canonical staging origins with both staging switches on, so it cannot enable production. Merging this code does not authorize activation. Before activation, resolve and independently review these gates:
 
+- Independently verify the production lock/journal topology, legacy-owner exclusion and topology-bound local erasure; synthetic results do not establish deployment topology.
+- Resolve the remaining transport, credential, recovery, retention, audit and rate-limit gates recorded in issue #319, and separately confirm remote device removal.
 - Narrow broad admission locks and verify their concurrency and latency behavior; serialize the provisioning `existing()` check against competing requests.
 - Define and verify recovery for disconnected and error sessions without reactivating a revoked generation.
 - Replace or explicitly mitigate the deployment-wide static bearer and replay exposure; protect decrypted credentials returned by the sessions endpoint.
 - Prove that the public router cannot expose the private bridge boundary, including network isolation and transport protection.
-- Complete consent, unlink and outbound delivery, and obtain a separate real-number go.
+- Pass the required independent security review and obtain a separate real-number go.
 
 This internal Node 24 service connects one Baileys 7.0.0 socket per linked account. This directory is the repository's GPL-3.0-only exception; the rest of the repository remains Apache-2.0. The Python backend communicates with the separate bridge process over HTTP only.
 
@@ -21,7 +23,7 @@ Set `BACKEND_URL` to the backend's internal origin. Configure independent file s
 
 The backend bridge client requires `WHATSAPP_PERSONAL_BRIDGE_CA_FILE`, `WHATSAPP_PERSONAL_BRIDGE_CLIENT_CERT_FILE`, and `WHATSAPP_PERSONAL_BRIDGE_CLIENT_KEY_FILE` as runtime file references. The bridge requires `WHATSAPP_BACKEND_PRIVATE_IP`, `WHATSAPP_BACKEND_CA_FILE`, `WHATSAPP_BACKEND_CLIENT_CERT_FILE`, and `WHATSAPP_BACKEND_CLIENT_KEY_FILE`. The backend origin must be HTTPS with that exact private IPv4 address in the server certificate's IP SAN. Both clients verify the certificate chain and hostname; missing or invalid configuration fails closed. IPv6 and DNS origins are not supported by this bridge transport. Provisioning identities and proving the proxy boundary remain separate infrastructure work.
 
-Start and reconciliation are disabled until activation is explicitly approved. The backend encrypts each account's device credentials. The bridge keeps transient socket state and a bounded contact list in memory. A user-facing pairing and unlink flow is still needed. If a device is offline, WhatsApp's Linked devices screen can remove it.
+Start and reconciliation stay gated until activation is explicitly approved. The backend encrypts each account's device credentials. The bridge keeps transient socket state and a bounded contact list in memory. If a device is offline, WhatsApp's Linked devices screen can remove it.
 
 Pairing codes are single-read and short-lived. If one is consumed or expires, wait for the next code; an uncertain callback or an older unguarded pairing attempt may instead require canceling pairing and completing the existing cleanup flow before starting again. Cleanup can remain pending and must not be presented as complete until its local closure proof is recorded. Do not start a replacement generation by bypassing cleanup. Previously linked credentials and old callback writers must remain fenced.
 
@@ -31,7 +33,7 @@ Baileys' supported logout call sends a remove-device request and closes the loca
 
 Staging unlink is best-effort: a process paused after its last authorization check may still handle or send a message after unlink before it resumes and stops. A backend generation check fences database intake, but does not confirm that WhatsApp removed the device or retract a send already authorized at the bridge. Ask users to remove the device in WhatsApp's Linked devices screen. Do not promise a fixed time limit for the effect of a paused process.
 
-Only new direct text in Message yourself and selected contacts reaches the backend. The bridge paces replies and requires an admitted inbound chat; backend reply transport is not yet available. Unselected contacts, group messages, history, broadcasts, and media are ignored. The service never logs credentials, phone numbers, QR data, or messages.
+Only new direct text in Message yourself and selected contacts reaches the backend. The bridge paces replies and requires an admitted inbound chat. Unselected contacts, group messages, history, broadcasts, and media are ignored. The service never logs credentials, phone numbers, QR data, or messages.
 
 Linking gives the server a device session with full WhatsApp access. The unofficial protocol violates WhatsApp's terms, can result in a number ban, and may stop working when WhatsApp changes. Run `bun test bridge.test.ts` with mocked sockets. Real-number staging requires separate approval.
 
