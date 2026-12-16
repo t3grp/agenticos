@@ -450,8 +450,8 @@
     drawConnector();
   }
   function drawConnector() {
-    var path = $('dx-path'), dotA = $('dx-dot-a'), dotB = $('dx-dot-b');
-    function hide() { path.setAttribute('opacity', '0'); dotA.setAttribute('opacity', '0'); dotB.setAttribute('opacity', '0'); }
+    var path = $('dx-path'), dotStart = $('dx-dot-a'), dotEnd = $('dx-dot-b');
+    function hide() { path.setAttribute('opacity', '0'); dotStart.setAttribute('opacity', '0'); dotEnd.setAttribute('opacity', '0'); }
     if (!activeKey || window.innerWidth < 760) { hide(); return; }
     var span = document.querySelector('.dx-span[data-key="' + CSS.escape(activeKey) + '"]');
     var onJson = !$('pane-json').hidden;
@@ -473,7 +473,7 @@
       (x2 - mid) + ' ' + y2 + ',' + x2 + ' ' + y2);
     path.setAttribute('stroke', SERIES[Math.max(0, idx) % 4]);
     path.setAttribute('opacity', '0.85');
-    [dotA, dotB].forEach(function (dot, n) {
+    [dotStart, dotEnd].forEach(function (dot, n) {
       dot.setAttribute('cx', n ? x2 : x1); dot.setAttribute('cy', n ? y2 : y1);
       dot.setAttribute('fill', SERIES[Math.max(0, idx) % 4]);
       dot.setAttribute('opacity', '1');
