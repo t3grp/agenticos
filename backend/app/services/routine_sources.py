@@ -1403,6 +1403,11 @@ def routine_intent(trigger: AgentTrigger) -> str:
         content["result_mode"] = "inbox"
     if trigger.project_id is not None:
         content["project_id"] = trigger.project_id
+    # Omitted when unset so reviews saved before the check gate keep their hash.
+    check_command = getattr(trigger, "check_command", None)
+    if isinstance(check_command, str) and check_command:
+        content["check_command"] = check_command
+        content["check_timeout_seconds"] = trigger.check_timeout_seconds
     return hashlib.sha256(json.dumps(content, sort_keys=True, default=str).encode()).hexdigest()
 
 
