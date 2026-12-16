@@ -411,6 +411,24 @@ class _OpenCodeGoProvider(OpenAICompatibleProvider):
         )
 
 
+BIFROST_VIRTUAL_KEY_HEADER = "x-bf-vk"
+
+
+class _BifrostProvider(OpenAICompatibleProvider):
+    """Bifrost gateway, which reads its virtual key from `x-bf-vk` (#535).
+
+    The gateway ignores `Authorization: Bearer` for virtual keys and answers
+    401 `virtual_key_required`, so the deployment key rides as a client
+    default header as well; Bearer stays for gateways that accept either.
+    """
+
+    def __init__(self, *, api_key: str, base_url: str) -> None:
+        super().__init__("bifrost", base_url=base_url, api_key=api_key)
+        self._client = self._client.with_options(
+            default_headers={BIFROST_VIRTUAL_KEY_HEADER: api_key}
+        )
+
+
 class _EndpointOpenRouterProvider(OpenRouterProvider):
     """Keep OpenRouter's native model handling and SDK-owned client lifecycle."""
 
@@ -928,8 +946,7 @@ def _build_provider(
             raise BadRequestError(message="Bifrost uses the fixed deployment endpoint")
         if not isinstance(secret, ApiKeySecret):
             raise BadRequestError(message="Bifrost requires the deployment API key")
-        return OpenAICompatibleProvider(
-            "bifrost",
+        return _BifrostProvider(
             base_url=settings.BIFROST_BASE_URL,
             api_key=secret.api_key.get_secret_value(),
         )
