@@ -25,6 +25,13 @@ Two things are versioned separately from this file and worth knowing about:
   a select choice by label: the installer resolves labels to the created
   options' ids, so Document Extraction's field definitions install (#545).
 
+## [1.125.0-t3.1] - 2026-12-17
+
+Upstream 1.124.0 and 1.125.0 (below), plus the fork changes that landed
+after v1.123.2-t3.1: the Today inbox (#531), Document Extraction 1.2.0
+(#543), Bifrost publish-gate and virtual-key fixes (#512, #536), and the
+Tailscale broker Go toolchain update (#529).
+
 ### Added
 
 - Today page: one feed of approvals waiting, tasks due or waiting on you,
@@ -25454,7 +25461,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.123.2-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.125.0-t3.1...HEAD
+[1.125.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.123.2-t3.1...v1.125.0-t3.1
 [1.125.0]: https://github.com/vstorm-co/agenticos/compare/v1.124.0...v1.125.0
 [1.124.0]: https://github.com/vstorm-co/agenticos/compare/v1.123.2...v1.124.0
 [1.123.2-t3.1]: https://github.com/t3grp/agenticos/compare/v1.122.0-t3.1...v1.123.2-t3.1
