@@ -40,12 +40,13 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from mcp.shared.auth import OAuthToken
 from pydantic import SecretStr, TypeAdapter
+from pydantic_ai.toolsets import CombinedToolset
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -140,6 +141,9 @@ from app.services.portals.exceptions import PortalWriteNotGranted
 from app.services.portals.github_app import GitHubAppPortalAdapter
 from app.services.resource_usage import agents_using_mcp
 from app.services.sharing import SharingService
+
+if TYPE_CHECKING:
+    from app.services.platform_mcp._projects import ProjectMcpContext
 
 logger = logging.getLogger(__name__)
 
@@ -2188,6 +2192,8 @@ class McpConnectionService:
                 redirect_uri=redirect_uri,
                 scopes=scopes,
                 state=state,
+                # A mailbox may need a different account even with a single Google session.
+                select_account=True,
             )
         payload = McpOAuthPayload(
             # A portal grant points at the API it reads rather than at an MCP
@@ -4853,6 +4859,7 @@ class ResolvedMcpToolsets:
     """Each tool an organization connection serves, by the name the model calls,
     mapped to that connection. Filled as the run lists its tools, so read it once
     the run has run - it is what the transcript records each call against."""
+    project_context: ProjectMcpContext | None = None
 
 
 def _held(spec: McpServerSpec, writes_ask: bool) -> McpServerSpec:
@@ -4868,6 +4875,7 @@ async def build_toolsets_for_agent(
     sender_user_id: UUID | None = None,
     test_connections: Mapping[UUID, UUID | None] | None = None,
     platform_credential: str | None = None,
+    include_project_workspace: bool = False,
     personal_sources: Mapping[UUID, McpSourceIdentity] | None = None,
     organization_sources: Mapping[UUID, McpSourceIdentity] | None = None,
     taken_names: Mapping[str, str] | None = None,
@@ -5151,7 +5159,16 @@ async def build_toolsets_for_agent(
             )
         )
     toolsets: list[Any] = []
+    project_context = None
     for spec, toolset in attached:
+        if include_project_workspace and spec.in_process:
+            from app.services.platform_mcp._projects import ProjectMcpContext, project_mcp_toolset
+
+            context = ProjectMcpContext()
+            projects = project_mcp_toolset(context, spec)
+            if projects is not None:
+                project_context = context
+                toolset = CombinedToolset([toolset, projects])
         guarded = _guarded(toolset, spec, binding=bindings[id(spec)], taken=taken_names)
         if (recheck_sources or spec.recheck_source) and spec.source_connection_id is not None:
             guarded = AuthorityChecked(
@@ -5181,6 +5198,7 @@ async def build_toolsets_for_agent(
             if spec.managed_app_name is not None
         ],
         origins=origins,
+        project_context=project_context,
         sources={
             spec.source_connection_id: McpSourceIdentity(
                 endpoint_hash=hashlib.sha256((spec.source_url or spec.url).encode()).hexdigest(),

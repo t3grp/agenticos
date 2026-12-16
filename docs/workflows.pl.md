@@ -1,5 +1,5 @@
 ---
-source_sha: "edc628f87544"
+source_sha: "b353004a29b6"
 ---
 
 ---
@@ -45,6 +45,10 @@ Duplikat to nowy workflow z własnym draftem, nigdy kopia opublikowanej wersji.
     udostępniony Tobie pojawia się na tej samej liście, gdy masz `workflows:view`.
 
 ### Szablony, eksport i import { #templates-exporting-and-importing }
+
+Eksport zachowuje filtry tabel wraz z identyfikatorami kolumn. Jeśli przy imporcie
+wybierzesz inną tabelę, przed publikacją sprawdź kolumny w każdym filtrze. Przy błędnym
+odwołaniu do zasobu komunikat podaje numer i typ kroku.
 
 Szablony z tabelą to **Public API → table** i **Markdown notebook**. Serwer w jednej transakcji przygotowuje tabelę i kompletnie skonfigurowany szkic. Domyślnie są prywatne; jawnie wybrani odbiorcy dotyczą workflow i jego tabeli. Nie trzeba wybierać konta, klucza API ani tabeli. Pierwszy przykład pobiera wpis z [JSONPlaceholder](https://jsonplaceholder.typicode.com/) i zapisuje tytuł oraz treść; drugi zapisuje notatkę Markdown. Kolejne runy używają tej samej tabeli i aktualizują ten sam przykładowy rekord. Utworzenie wymaga uprawnień do tworzenia i edycji tabel. **Starter** i **Two-step sequence** pozostają małymi lokalnymi przykładami.
 
@@ -417,6 +421,22 @@ i **Loop result** muszą być zawsze włączone.
 Wyłączony krok może zachować politykę błędów i powiązania z plikami lub tabelami, nawet gdy zasób nie jest już dostępny. Nie odczytuje ich; po ponownym włączeniu zostaną sprawdzone. Odstawiony krok pojawia się jako **Wyłączony** na karcie kroków przebiegu, bez rekordu wykonania. Przed użyciem **Test step** połącz go z wyzwalaczem.
 
 ### Dane kroku, dane testowe i testowanie jednego kroku { #a-steps-data-pinning-and-testing-one-step }
+
+W obu panelach możesz szukać po nazwie pola lub ścieżce. W widoku **Record** przechodź
+między wierszami, aby przeczytać długie wartości w całości. Przeciągnij uchwyt w nagłówku,
+aby użyć całego wyniku, lub upuść pole w miejscu kursora w tekście. W **Data** i w
+odwołaniach `records.0.fields.number` wybiera kolumnę pierwszego wiersza.
+
+Aby wykonać obliczenie, wybierz **Expression** obok **Data**, wskaż krok źródłowy i wpisz
+`records[0].fields.number + 1`. Ścieżka zaczyna się od wybranego wyniku. Edytor sprawdza
+składnię podczas pisania. W **List records** wybierz kolumnę sortowania lub wpisz jej
+unikalną nazwę. Puste pole oznacza `created_at`.
+
+**Test draft** sprawdza gałąź od wybranego wyzwalacza. **Test step** sprawdza część
+potrzebną do testu. Publikacja nadal sprawdza cały workflow. Jeśli wynik przekroczy 64 000
+bajtów lub suma wyników przekroczyłaby 262 144 bajty, przed potwierdzeniem przeczytaj listę
+kroków. Mogą wykonać się ponownie, także te zapisujące dane. Zmiany przypięć i wyłączanie
+kroków w trakcie testu obowiązują od następnego uruchomienia.
 
 W trakcie edycji okno umieszcza parametry kroku między dwoma panelami. **Input**
 pokazuje, co przekazał jeden wcześniejszy krok, najpierw ten najbliższy; gdy jest ich
@@ -1392,7 +1412,7 @@ oraz **Label** dokładnie - uruchamia run jako członek, który opublikował wor
 
 **Check for new mail every** w bloku skrzynki w kroku zmienia ten takt (1, 5, 15, 30 lub 60 minut). To ustawienie skrzynki i dotyczy każdego triggera na niej.
 
-**Use another account** w tym samym bloku podłącza skrzynkę ponownie innym kontem, po potwierdzeniu. Użyj go, gdy podłączone konto nie może otworzyć skrzynki, którą czytają wyzwalacze, na przykład konto gościa. Nowe konto zastępuje stare dla każdego wyzwalacza i kroku na tym portalu. Wymaga uprawnienia do zarządzania połączeniami.
+**Use another account** w tym samym bloku podłącza skrzynkę ponownie innym kontem, po potwierdzeniu. Użyj go, gdy podłączone konto nie może otworzyć skrzynki, którą czytają wyzwalacze, na przykład konto gościa. Nowe konto zastępuje stare dla każdego wyzwalacza i kroku na tym portalu. Wymaga uprawnienia do zarządzania połączeniami. Google prosi o wybór konta, nawet gdy w przeglądarce aktywne jest tylko jedno konto.
 
 **Sender contains** czyta adres nadawcy, nigdy nazwę wyświetlaną: `@acme.com`
 pasuje dokładnie do tej domeny, a nie do jej poddomen, pełny adres pasuje do tego

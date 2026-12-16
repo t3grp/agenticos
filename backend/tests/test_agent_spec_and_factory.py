@@ -7,6 +7,7 @@ it never carries a secret.
 """
 
 import copy
+import json
 import uuid
 from dataclasses import replace
 from decimal import Decimal
@@ -43,8 +44,6 @@ from app.agents.factory import (
     DEFAULT_MAX_STEPS,
     DEFAULT_MODEL_TIMEOUTS,
     BuiltAgent,
-    OutputSchemaRetry,
-    _fits_schema,
     answer_text,
     build_agent,
 )
@@ -56,6 +55,7 @@ from app.agents.spec import (
     AgentSpec,
     AlertAudience,
     AlertSpec,
+    CapabilityBindingSpec,
     CodeModeSpec,
     LoopGuardSpec,
     NotificationSpec,
@@ -1647,7 +1647,8 @@ class TestAStructuredAnswer:
             ("tool", False)
         ]
 
-    def test_a_non_strict_draft7_tuple_is_still_validated_locally(self):
+    @pytest.mark.anyio
+    async def test_a_non_strict_draft7_tuple_is_still_validated(self):
         schema = {
             "$schema": "http://json-schema.org/draft-07/schema#",
             **_shaped(
@@ -1657,15 +1658,34 @@ class TestAStructuredAnswer:
                 }
             ),
         }
-        validate = _fits_schema(schema)
-        assert validate({"field": [1, "ab"]}) == {"field": [1, "ab"]}
-        with pytest.raises(OutputSchemaRetry, match="field/1"):
-            validate({"field": [1, "too long"]})
+        answers = iter([{"field": [1, "too long"]}, {"field": [1, "ab"]}])
 
-    def test_a_parked_run_passes_the_schema_check_untouched(self):
-        """What a parked run ends with is not an answer, and is handed on untouched."""
-        parked = DeferredToolRequests()
-        assert _fits_schema(_SCORE)(parked) is parked
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name=info.output_tools[0].name, args=next(answers))]
+            )
+
+        built = build_agent(
+            AgentSpec(name="Pair", output_schema=schema),
+            _model_spec(),
+            organization_id=uuid.uuid4(),
+        )
+        with built.agent.override(model=FunctionModel(respond)):
+            result = await built.agent.run("Pair them", deps=built.deps)
+
+        assert result.output == {"field": [1, "ab"]}
+        assert result.usage.requests == 2
+
+    def test_building_leaves_the_specs_own_schema_untouched(self):
+        """A parked run's provenance digests the stored schema, byte for byte."""
+        schema = {"$defs": {"n": {"type": "integer"}}, **_shaped({"$ref": "#/$defs/n"})}
+        stored = json.dumps(schema)
+        spec = AgentSpec(name="Counter", output_schema=schema)
+
+        built = build_agent(spec, _model_spec(), organization_id=uuid.uuid4())
+
+        assert json.dumps(spec.output_schema) == stored
+        assert built.recorder.relaxed_output_schema == []
 
     def test_a_free_text_agent_answers_in_text(self):
         built = build_agent(AgentSpec(name="Writer"), _model_spec(), organization_id=uuid.uuid4())
@@ -2117,32 +2137,36 @@ class TestWorkflowModelOnlyBoundary:
             result = await built.agent.run("score", deps=built.deps)
         assert result.output == {"score": 7}
 
-    @pytest.mark.parametrize("rewrite", ["channel", "project"])
-    def test_runner_spec_rewrites_fail_closed(self, rewrite: str):
-        from types import SimpleNamespace
-
-        from app.services.agent_runner import _in_project
+    def test_channel_spec_rewrite_fails_closed(self):
+        # The project rewrite no longer belongs here: since upstream removed
+        # the Projects capability (1.124), `_in_project` adds guidance only -
+        # no capability, toolset or MCP server - and the project tools its
+        # briefing mentions arrive through extra toolsets or the spec's MCP
+        # servers, which model-only clears and rejects respectively. Where
+        # the rewrite reconfigures an enabled sandbox binding, that binding
+        # itself is rejected by the capability check below.
         from app.services.channel_actions import with_actions
 
-        spec = AgentSpec(name="model-only")
-        if rewrite == "channel":
-            spec = with_actions(spec, frozenset({"send_chat_message"}), ask_before_sending=True)
-        else:
-            spec = _in_project(
-                spec,
-                SimpleNamespace(id=uuid.uuid4(), name="synthetic", description="", instructions=""),
-            )
+        spec = with_actions(
+            AgentSpec(name="model-only"),
+            frozenset({"send_chat_message"}),
+            ask_before_sending=True,
+        )
         with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
             build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
 
-    def test_action_capability_is_rejected(self):
+    @pytest.mark.parametrize("capability_id", ["tool_search", "projects", "no_such_capability"])
+    def test_action_capability_is_rejected(self, capability_id: str):
+        # `model_copy` bypasses spec validation - including the withdrawal
+        # that strips a stored `projects` binding - exactly as a runner
+        # rewrite adds a binding. The factory boundary still refuses known,
+        # removed and unknown ids alike: only `thinking` may shape a
+        # model-only step.
+        spec = AgentSpec(name="x").model_copy(
+            update={"capabilities": [CapabilityBindingSpec(id=capability_id)]}
+        )
         with pytest.raises(BadRequestError, match="Model-only steps cannot configure"):
-            build_agent(
-                AgentSpec(name="x", capabilities=[{"id": "tool_search"}]),
-                _model_spec(),
-                organization_id=uuid.uuid4(),
-                model_only=True,
-            )
+            build_agent(spec, _model_spec(), organization_id=uuid.uuid4(), model_only=True)
 
 
 class TestUnattendedApproval:

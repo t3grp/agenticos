@@ -40,6 +40,8 @@ export interface ChatSubmissionContext {
 }
 
 export interface QueuedMessage {
+  /** Replay this saved prompt without linking its files a second time. */
+  retryOf?: string;
   id: string;
   /** Stable client idempotency key for a server-accepted queued turn. */
   clientQueueId?: string;
@@ -387,6 +389,7 @@ export type WSEventType =
   | "thinking_delta"
   | "part_start"
   | "tool_call_delta"
+  | "response_replaced"
   | "visual_images"
   | "tool_call"
   | "tool_result"

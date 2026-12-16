@@ -29,7 +29,7 @@ import { Perm } from "@/types/permissions";
  * Published agents can run. The trusted, never-published starter can instead
  * explain model setup; selecting it never executes its draft.
  */
-const isRunnable = (agent: Agent): boolean =>
+export const isRunnable = (agent: Agent): boolean =>
   agent.can_run === true && (agent.status === "published" || agent.setup_required === true);
 
 /**
@@ -88,7 +88,8 @@ export function AgentPicker({
   const routinesText = useTranslations("triggers");
   // Archived agents included so a conversation that was had with one still
   // resolves its name; `isRunnable` is what decides who can be picked.
-  const { agents, isLoading, isFetching } = useAgents({ includeArchived: true });
+  const common = useTranslations("common");
+  const { agents, isLoading, isFetching, error, refetch } = useAgents({ includeArchived: true });
   const selectedAgentId = useAgentSelectionStore((state) => state.selectedAgentId);
   const selectAgent = useAgentSelectionStore((state) => state.select);
   const defaultAgentId = useAgentSelectionStore((state) => state.defaultAgentId);
@@ -120,7 +121,7 @@ export function AgentPicker({
   // read at send time, so this is also what keeps a frame from going out
   // without an agent.
   useEffect(() => {
-    if (!autoSelect || isLoading || selected !== null) return;
+    if (!autoSelect || isLoading || error || selected !== null) return;
     // Not while the list is being refetched, and that is the whole of this
     // guard. React Query serves the previous answer until the new one lands, so
     // an agent published a second ago is missing from the list this render sees
@@ -139,6 +140,7 @@ export function AgentPicker({
     allowDefault,
     isLoading,
     isFetching,
+    error,
     selected,
     selectedAgentId,
     runnable,
@@ -306,7 +308,19 @@ export function AgentPicker({
           </>
         )}
 
-        {isLoading && runnable.length === 0 ? (
+        {error ? (
+          <div className="text-muted-foreground flex items-center justify-between gap-2 px-2 py-2 text-xs">
+            <span role="status">{t("loadFailed")}</span>
+            <button
+              type="button"
+              className="text-foreground hover:bg-foreground/5 shrink-0 rounded-md px-2 py-1"
+              disabled={isFetching}
+              onClick={() => void refetch()}
+            >
+              {isFetching ? t("loading") : common("retry")}
+            </button>
+          </div>
+        ) : (isLoading || isFetching) && runnable.length === 0 ? (
           <p className="text-muted-foreground px-2 py-3 text-xs">{t("loading")}</p>
         ) : (
           runnable.length === 0 && (

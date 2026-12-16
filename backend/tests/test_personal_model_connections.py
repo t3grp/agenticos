@@ -368,7 +368,9 @@ async def test_fallbacks_cannot_spend_another_person_or_a_background_jobs_person
             else await service.resolve(ctx, profile_id=primary.id)
         )
     assert len(resolved.fallbacks) == (0 if background else 1)
-    assert all(key.personal_owner_user_id == ctx.user_id for key, _ in resolved.fallbacks)
+    assert all(
+        entry.credential.personal_owner_user_id == ctx.user_id for entry in resolved.fallbacks
+    )
     assert not choosable_for_others(
         primary, {p.id: p for p in [primary, own_profile, other_profile]}
     )

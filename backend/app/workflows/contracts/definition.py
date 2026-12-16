@@ -79,6 +79,17 @@ revoked between publishing a graph and running it.
 """
 
 
+ConfigCheck = Callable[[BaseModel], list[tuple[str, str]]]
+"""A publish-time rule on a validated config that a stored config is not held to.
+
+`validate_graph` refuses a graph whose config breaks it, and a Python actions
+node's bound action is checked the same way. Unlike a `ResourceCheck`, it is
+never re-run when a step or a script call runs: a graph published before the
+rule existed keeps running, and the handler copes with what the rule refuses.
+Each problem is `(field path within the config, message)`.
+"""
+
+
 @dataclass(frozen=True)
 class NodeDefinition:
     """A node type, as `_registry.get()` returns it and the catalog serializes it.
@@ -117,6 +128,7 @@ class NodeDefinition:
     switching on for everybody. The catalog asks it for the caller's
     organization (no organization, no new use); publish and execution refuse
     independently, so the palette is never the gate."""
+    config_check: ConfigCheck | None = None
     retry_guarantee_for: Callable[[BaseModel | None], RetryGuarantee] | None = None
     """The guarantee one configured call gives, when it is not the kind's own.
 

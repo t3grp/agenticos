@@ -1,5 +1,5 @@
 ---
-source_sha: "29ddb4095af9"
+source_sha: "fb645448f772"
 ---
 
 # Workflow-Knoten { #workflow-nodes }
@@ -405,6 +405,12 @@ Framing, `Content-Type`, `Set-Cookie` sowie die CORS- und Browser-Policy-Header.
 ::: app.workflows.nodes.webhook_respond.WebhookRespondConfig
 
 ## data.map { #data-map }
+
+Ausdrücke unterstützen die Rechenzeichen `+`, `-`, `*`, `/` und `%` sowie Listenausschnitte
+wie `source[1:]`. Map stellt `source` bereit, If und Switch stellen `value` bereit, Filter
+und Edit fields liefern `item` und `index`. In diesen Schritten bezeichnet `@` auf oberster
+Ebene das umschließende Objekt. Mit `length(value) > 0` prüfen Sie, ob Ergebnisse vorliegen.
+Bei einer Ausgabebindung wirkt `expression` auf den mit `field_path` ausgewählten Wert.
 
 Baut aus früheren Ausgaben einen kleinen, typisierten Datensatz. Jedes Mapping
 liest einen Wert mit einem JMESPath-Ausdruck und wandelt ihn in `string`,
@@ -865,6 +871,10 @@ Schritt mit `CHANNEL_SENT_WITHOUT_ID`; antwortet Teams nach dem Senden nicht meh
 scheitert er mit `CHANNEL_SEND_UNCERTAIN`. Prüfen Sie den Kanal, bevor Sie ihn erneut
 ausführen.
 
+Füge in **Nachricht senden** für Teams, Slack, Telegram oder WhatsApp bis zu drei Schaltflächen hinzu. Ein Link öffnet eine HTTPS-Adresse. Bei Antwortoptionen wartet der Schritt auf die erste Auswahl im Chat. Lies im nächsten Schritt über `choice` den Wert oder bei leerem Wert die Beschriftung aus. Alle im Chat können antworten. Nutze für Freigaben einen Genehmigungsschritt.
+
+Bei reinen Links geht es sofort weiter. Ohne Antwort endet der Schritt nach 24 Stunden mit `CHANNEL_CHOICE_TIMEOUT`. Verwende bei `whatsapp.message.send` die unternehmensbezogene Benutzer-ID des Kunden als `channel_id` und lasse den Thread leer. Ohne offenes 24-Stunden-Fenster meldet der Schritt `CHANNEL_WINDOW_CLOSED`. Jeder Link kommt einzeln an.
+
 ::: app.workflows.nodes._channels.ChannelBotConfig
 
 ::: app.workflows.nodes.channel_read._handler.ChannelReadConfig
@@ -941,10 +951,15 @@ Ein Agent mit eigenem Antwortformat gibt sein Objekt als `structured` weiter.
 mit diesem Schema, und eine Antwort, die es verletzt, geht zum Korrigieren an das
 Modell zurück. Das Objekt wird noch einmal geprüft, bevor irgendetwas danach läuft.
 Ein Agent, der nie ein passendes liefert, lässt den Schritt mit `AGENT_RUN_FAILED`
-fehlschlagen, und die Fehlermeldung nennt die Regel, die die letzte Antwort
-verletzt hat, oder sagt, dass das Modell weiter in einer anderen Form antwortete.
-Sie zitiert die Antwort nie. Eine Antwort ohne Objekt, wo eines verlangt war, lässt
-den Schritt mit `STRUCTURED_OUTPUT_MISMATCH` fehlschlagen.
+fehlschlagen, und die Fehlermeldung sagt, dass die letzte Antwort nicht zum Schema
+passte, oder dass das Modell weiter in einer anderen Form antwortete. Sie zitiert
+die Antwort nie. Eine Antwort ohne Objekt, wo eines verlangt war, lässt den Schritt
+mit `STRUCTURED_OUTPUT_MISMATCH` fehlschlagen.
+
+Das Veröffentlichen lehnt ein Schema
+ab, das der Validator nicht prüfen kann, etwa ein Muster mit Lookaround oder
+Rückverweis; ein Schritt, der vor dieser Ablehnung veröffentlicht wurde, läuft mit
+diesem Schlüsselwort ungeprüft.
 
 Ein Modell, das sich beim Denken nicht zu einem Tool-Aufruf zwingen lässt, etwa
 Claude, das ab der 5er-Familie standardmäßig denkt, bekommt das Schema über die
