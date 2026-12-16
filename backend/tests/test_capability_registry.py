@@ -615,6 +615,7 @@ class TestReadOnlyDeclarations:
     WRITES = frozenset(
         {
             ("babysit_pr", "babysit_pr_stop"),
+            ("business_central", "business_central_create_draft"),
             ("network_targets", "network_request"),
             ("gmail", "gmail_create_draft"),
             ("gmail", "gmail_send_message"),
@@ -1506,12 +1507,8 @@ class TestConsoleCapabilityGuide:
         guide = self._guide("en")
 
         assert {
-            d.id: d.name
-            for d in all_capabilities()
-            if d.id not in DISCOVERED_CAPABILITY_IDS
-        } == {
-            cap_id: entry["name"] for cap_id, entry in guide.items()
-        }
+            d.id: d.name for d in all_capabilities() if d.id not in DISCOVERED_CAPABILITY_IDS
+        } == {cap_id: entry["name"] for cap_id, entry in guide.items()}
 
     def test_the_glossary_names_each_capability_as_the_console_does(self):
         """`docs/reference/glossary*.md` is the one list of names (#2075); a

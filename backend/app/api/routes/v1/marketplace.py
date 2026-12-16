@@ -1,7 +1,6 @@
 """Curated app marketplace: browse, consent plan, install, package export."""
 
 from typing import Any
-
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
@@ -25,11 +24,11 @@ from app.schemas.marketplace import (
     UpdateReceipt,
     UpdateRequest,
 )
-from app.services.marketplace.install import plan_install
 from app.services.marketplace.export import export_app
+from app.services.marketplace.install import plan_install
 from app.services.marketplace.listings import (
     all_listings,
-    listing_manifest,
+    listing_read,
     publish_listing,
     set_listing_state,
 )
@@ -40,7 +39,9 @@ router = APIRouter()
 
 
 @router.get(
-    "/packages", response_model=list[CatalogEntry], dependencies=[Depends(require(Perm.ARTIFACTS_VIEW))]
+    "/packages",
+    response_model=list[CatalogEntry],
+    dependencies=[Depends(require(Perm.ARTIFACTS_VIEW))],
 )
 async def list_packages(service: MarketplaceSvc, ctx: Auth) -> Any:
     """Curated packages available to this organization."""
@@ -75,9 +76,7 @@ async def package_export_preview(package_id: str, service: MarketplaceSvc, ctx: 
     return export_preview(await service.package_or_404(package_id))
 
 
-@router.post(
-    "/packages/{package_id}/export", dependencies=[Depends(require(Perm.ARTIFACTS_EDIT))]
-)
+@router.post("/packages/{package_id}/export", dependencies=[Depends(require(Perm.ARTIFACTS_EDIT))])
 async def export_package(
     package_id: str, request: ExportRequest, service: MarketplaceSvc, ctx: Auth
 ) -> Response:
@@ -118,15 +117,13 @@ async def preview_app_export(
         publisher_name=payload.publisher_name,
         summary=payload.summary,
         category=payload.category,
-        license=payload.license,
+        license_name=payload.license,
         attribution=payload.attribution,
     )
     return export_preview(manifest)
 
 
-@router.post(
-    "/export/app/{artifact_id}", dependencies=[Depends(require(Perm.ARTIFACTS_EDIT))]
-)
+@router.post("/export/app/{artifact_id}", dependencies=[Depends(require(Perm.ARTIFACTS_EDIT))])
 async def download_app_export(
     artifact_id: UUID,
     payload: AppExportRequest,
@@ -144,7 +141,7 @@ async def download_app_export(
         publisher_name=payload.publisher_name,
         summary=payload.summary,
         category=payload.category,
-        license=payload.license,
+        license_name=payload.license,
         attribution=payload.attribution,
     )
     preview = export_preview(manifest)
@@ -156,9 +153,7 @@ async def download_app_export(
     return Response(
         content=export_zip(manifest),
         media_type="application/zip",
-        headers={
-            "Content-Disposition": f'attachment; filename="{manifest.package.id}.zip"'
-        },
+        headers={"Content-Disposition": f'attachment; filename="{manifest.package.id}.zip"'},
     )
 
 
@@ -168,18 +163,7 @@ async def list_listings(service: MarketplaceSvc, ctx: Auth) -> Any:
     from app.services.marketplace.listings import require_curator
 
     require_curator(ctx)
-    return [
-        ListingRead(
-            package_id=row.package_id,
-            name=listing_manifest(row).package.name,
-            version=row.version,
-            state=row.state,
-            publisher=listing_manifest(row).package.publisher.display_name,
-            manifest_sha256=row.manifest_hash,
-            state_reason=row.state_reason,
-        )
-        for row in await all_listings(service.db)
-    ]
+    return [listing_read(row) for row in await all_listings(service.db)]
 
 
 @router.post(
@@ -203,19 +187,11 @@ async def publish_app(
         publisher_name=payload.publisher_name,
         summary=payload.summary,
         category=payload.category,
-        license=payload.license,
+        license_name=payload.license,
         attribution=payload.attribution,
     )
     row = await publish_listing(svc.db, ctx, manifest, attested=payload.attested)
-    return ListingRead(
-        package_id=row.package_id,
-        name=manifest.package.name,
-        version=row.version,
-        state=row.state,
-        publisher=manifest.package.publisher.display_name,
-        manifest_sha256=row.manifest_hash,
-        state_reason=row.state_reason,
-    )
+    return listing_read(row)
 
 
 @router.get(
@@ -236,51 +212,48 @@ async def update_package(
     return await MarketplaceUpdates(service).apply(ctx, package_id, request)
 
 
-async def _set_state(
-    package_id: str, version: str, state: str,
-    request: ListingStateRequest, service: MarketplaceSvc, ctx: Auth,
-) -> ListingRead:
-    row = await set_listing_state(
-        service.db, ctx, package_id, version, state, reason=request.reason
-    )
-    manifest = listing_manifest(row)
-    return ListingRead(
-        package_id=row.package_id,
-        name=manifest.package.name,
-        version=row.version,
-        state=row.state,
-        publisher=manifest.package.publisher.display_name,
-        manifest_sha256=row.manifest_hash,
-        state_reason=row.state_reason,
-    )
-
-
-@router.post(
-    "/listings/{package_id}/{version}/unpublish", response_model=ListingRead
-)
+@router.post("/listings/{package_id}/{version}/unpublish", response_model=ListingRead)
 async def unpublish_listing(
-    package_id: str, version: str, request: ListingStateRequest,
-    service: MarketplaceSvc, ctx: Auth,
+    package_id: str,
+    version: str,
+    request: ListingStateRequest,
+    service: MarketplaceSvc,
+    ctx: Auth,
 ) -> Any:
     """Remove from browse; installs keep working, no new installs/updates."""
-    return await _set_state(package_id, version, "unlisted", request, service, ctx)
+    row = await set_listing_state(
+        service.db, ctx, package_id, version, "unlisted", reason=request.reason
+    )
+    return listing_read(row)
 
 
 @router.post("/listings/{package_id}/{version}/relist", response_model=ListingRead)
 async def relist_listing(
-    package_id: str, version: str, request: ListingStateRequest,
-    service: MarketplaceSvc, ctx: Auth,
+    package_id: str,
+    version: str,
+    request: ListingStateRequest,
+    service: MarketplaceSvc,
+    ctx: Auth,
 ) -> Any:
-    return await _set_state(package_id, version, "listed", request, service, ctx)
+    row = await set_listing_state(
+        service.db, ctx, package_id, version, "listed", reason=request.reason
+    )
+    return listing_read(row)
 
 
 @router.post("/listings/{package_id}/{version}/revoke", response_model=ListingRead)
 async def revoke_listing(
-    package_id: str, version: str, request: ListingStateRequest,
-    service: MarketplaceSvc, ctx: Auth,
+    package_id: str,
+    version: str,
+    request: ListingStateRequest,
+    service: MarketplaceSvc,
+    ctx: Auth,
 ) -> Any:
     """Safety path: flagged in installers' catalogs, updates blocked, data kept."""
-    return await _set_state(package_id, version, "revoked", request, service, ctx)
+    row = await set_listing_state(
+        service.db, ctx, package_id, version, "revoked", reason=request.reason
+    )
+    return listing_read(row)
 
 
 @router.post("/packages/{package_id}/uninstall", response_model=UninstallReceipt)

@@ -12,6 +12,7 @@ import {
   SEEDED_KB_NAME,
   SEEDED_PROJECT_NAME,
   SEEDED_SKILL_NAME,
+  openPermissionMatrix,
 } from "./helpers";
 import { contentFits, expectTouchTarget } from "./touch-hit";
 
@@ -305,7 +306,11 @@ for (const platform of ["ios", "android"] as const) {
       await page.goto("/inbox");
       // t3 titles this queue "Needs you"; upstream calls it "Approval requests".
       const queue = page.getByRole("region", { name: "Needs you" });
-      const details = queue.getByRole("button", { name: "Details", exact: true });
+      // The request sentence itself unfolds the arguments now; the card draws
+      // no separate Details button (upstream declutter, kept in the merge).
+      // "Reject with feedback" also carries aria-expanded, as a dialog trigger
+      // (aria-haspopup), so the unfold is the expanded button without one.
+      const details = queue.locator("button[aria-expanded]:not([aria-haspopup]):visible");
       await expect(details).toHaveAttribute("aria-expanded", "false");
       // A channel message keeps its text under Details now, so there is no
       // pre-expansion summary to clamp: the message is asserted after opening.
@@ -356,9 +361,7 @@ for (const platform of ["ios", "android"] as const) {
           path: test.info().outputPath(`organization-actions-${width}.png`),
         });
         await roles.tap();
-        await expect(
-          page.getByRole("region", { name: "Permission matrix", exact: true }),
-        ).toBeVisible();
+        await openPermissionMatrix(page);
         await expectContained(page);
       }
     });
@@ -568,8 +571,9 @@ for (const platform of ["ios", "android"] as const) {
       await page.goto(href);
       const row = page.getByRole("row").filter({ hasText: filename });
       await expect(row.getByText(filename, { exact: true })).toBeVisible();
-      await expect(row.getByText("2.0 KB", { exact: true })).toBeVisible();
+      await expect(row.getByText("pdf · 2.0 KB", { exact: true })).toBeVisible();
       await expect(page.getByText("drag files anywhere to add", { exact: true })).toBeHidden();
+      await expectTouchTarget(row.getByRole("button", { name: filename, exact: true }));
       const index = row.getByRole("button", { name: `Index ${filename}` });
       await expectTouchTarget(index);
       const menu = row.getByRole("button", { name: `More actions for ${filename}` });

@@ -2,7 +2,7 @@
 title: Projekty
 seo_title: Projekty - wspólne pliki i instrukcje czatów
 description: Projekt daje bieżącej pracy jeden kontener plików i jeden zestaw instrukcji, wspólne dla każdego czatu w nim, niezależnie od tego, który agent odpowiada.
-source_sha: "277298eb36f1"
+source_sha: "76e3c655a748"
 ---
 
 # Projekty { #projects }
@@ -68,11 +68,11 @@ Dwie drogi:
   domyślnym agentem.
 - Menu **+** w polu wiadomości oferuje **Pracuj w projekcie** przed pierwszą
   wiadomością, podobnie jak `@`: wybrany tam projekt zaczyna w nim czat, zamiast
-  wpisywać jego nazwę do wiadomości. Chip obok wyboru agenta pokazuje projekt; jego **×** zaczyna czat
-  poza nim.
+  wpisywać jego nazwę do wiadomości. Po wyborze **+** ma kropkę, a jego menu
+  nazywa projekt; ponowny wybór zmienia projekt albo zaczyna czat poza nim.
 
-Czat zostaje w projekcie, w którym został rozpoczęty. Chip w istniejącym czacie
-prowadzi z powrotem do projektu.
+Czat zostaje w projekcie, w którym został rozpoczęty. W istniejącym czacie menu
+**+** nazywa projekt i go otwiera.
 
 Capability **Projects** pozwala agentowi wyszukać dostępne projekty, wybrać zwrócone
 ID oraz czytać i zapisywać pliki. AgenticOS i Architect mają ją w zestawie.
@@ -134,12 +134,11 @@ są odmawiane. Restart eksportera unieważnia uchwyty NFS: wykonywanie zatrzymuj
 do jawnego odzyskania systemu plików sandboxa, z zachowaniem jego własnego workspace,
 bez podmiany na puste środowisko.
 
-Dla pulpitu Computer use zachowywanego w rozmowie, w prywatnym workspace Docker z
-montowaniem plików, GUI otrzymuje od pierwszego użycia osobną, niezmienną ścieżkę
-środowiska. Pierwsze rzeczywiste narzędzie plików lub poleceń projektu może przygotować
-pulpit; samo oglądanie czatu lub uruchomienie modelu tego nie robi. `PROJECT_DIR`
-wskazuje wtedy tę samą ścieżkę środowiska, zanim otworzy się aplikacja GUI uruchomiona z
-powłoki.
+Agent może wyświetlać listę plików projektu, czytać je i zapisywać bez uruchamiania
+pulpitu. W prywatnym środowisku Docker z montowaniem plików projektu i pulpitem
+zachowywanym między turami pierwsze polecenie w środowisku agenta może przygotować
+pulpit. Powłoka i aplikacje graficzne korzystają wtedy z tej samej stałej ścieżki
+projektu w `PROJECT_DIR`.
 
 Koniec runu cofa jego osobną dzierżawę, ale edytor otwarty w aktywnym pulpicie nadal
 może zapisywać przez ścieżkę środowiska. Każda operacja ponownie sprawdza właściciela,
@@ -158,7 +157,7 @@ dziennik zasobu pulpitu. Po aktualizacji lub rollbacku otwórz pulpit ponownie z
 przywracać starą ścieżkę.
 
 `transfer_project_file` pozostaje opcjonalną jawną kopią bajtów dla osobnego wyniku
-lub innego obsługiwanego magazynu. Obsługuje pliki binarne do 8 MiB i zwraca ścieżki,
+lub innego obsługiwanego magazynu. Obsługuje pliki binarne do 100 MiB i zwraca ścieżki,
 rozmiar oraz potwierdzenie SHA-256. Istniejący cel wymaga aktualnego `expected_sha256`.
 W przeciwieństwie do dostępu przez montowanie kopia nie przenosi późniejszych zmian;
 kontrola skrótu nie blokuje transakcyjnie zwykłych zapisów powłoki.
@@ -184,10 +183,11 @@ mutowalnego portu wyboru. Każde ma własną ochronę konfliktów odczytu, a roo
 są odmawiane. Wcześniej dopuszczone operacje zdalne zachowują dotychczasowy okres
 oczekiwania na anulowanie i czas życia dostawcy; sprzątanie nie gwarantuje ich końca.
 
-Nowe projekty domyślnie używają **Tylko przechowywanie plików**: wspólne pliki
-i instrukcje nie wymagają uruchomionego kontenera, nawet gdy organizacja ma dostępny
-sandbox. Gdy projekt potrzebuje własnego środowiska wykonawczego, w polu
-**Sandbox projektu** wybierz konkretne połączenie lub tryb automatyczny.
+Nowy projekt domyślnie korzysta z trybu **Kontener → Automatycznie**. Możesz wskazać konkretne aktywne połączenie lub wybrać **Pliki**, aby przechowywać pliki bez powłoki. **Komputer** pozwala wybrać prywatny folder w aplikacji desktopowej. Istniejące projekty zachowują swój magazyn do czasu przeniesienia.
+
+Aby przesłać plik o wielkości kilku gigabajtów, wybierz połączenie sandboxd z odpowiednią ilością miejsca na dysku. [Limity przesyłania](file-processing.md#size-limits) dotyczą wspólnego projektu. Zmiana miejsca wykonania poleceń nie przenosi plików. Podczas wysyłania możesz dalej pracować w karcie.
+
+Na czacie projektu wywołaj `ensure_task_board` z parametrem `scope` ustawionym na `project`. AgenticOS uzupełni brakujący identyfikator bieżącego projektu. Jeśli operacja się nie uda, sprawdź dostęp lub zapytaj użytkownika przed wybraniem prywatnej tablicy.
 
 Tryb ten zapamiętuje połączenie wybrane przy tworzeniu; gdy żadnego nie ma, przechowuje pliki.
 Wybór konkretnego połączenia wymaga `connections:view` i aktywnego połączenia w
@@ -200,7 +200,7 @@ nowe runy, zapisy plików i edycja projektu czekają. Obecne pliki pozostają cz
 Po błędzie pozostaje wybrane źródło. Postęp widać w ustawieniach projektu. Dopiero
 sprawdzona aktywacja usuwa źródłowy warsztat; zdalny kontener usuwa trwałe zadanie.
 
-Limity: 10 000 wpisów, 64 MiB na plik, 1 GiB łącznie; wcześniej usuń dowiązania
+Limity: 10 000 wpisów, 100 MiB na plik; wcześniej usuń dowiązania
 symboliczne. Zainstalowane pakiety i działające procesy nie są kopiowane. Przeniesienie
 do samych plików musi też zmieścić się w limicie dokumentu przechowywanego przez platformę.
 
@@ -230,6 +230,9 @@ który otwiera Markdown, PDF-y, obrazy, arkusze i kod na miejscu.
 - Menu **…** pliku lub folderu pozwala zmienić nazwę, przenieść lub usunąć.
   Przeciągnij element na folder albo na **Pliki projektu**, aby przenieść go do
   katalogu głównego. Istniejący element docelowy nie zostanie nadpisany.
+- Wybierz **Pliki projektu**, aby obok drzewa zobaczyć zawartość głównego
+  folderu. Otwórz tam folder, aby zobaczyć, co zawiera, albo plik, aby go
+  przeczytać; ścieżka nad listą prowadzi z powrotem w górę.
 - **Edytuj plik** otwiera cały plik tekstowy UTF-8 do 1 MiB. Zapisz zmiany lub
   potwierdź ich odrzucenie przed zamknięciem. Zapis odrzuca wersję zmienioną od
   otwarcia edytora; otwórz plik ponownie, aby sprawdzić nowszą wersję.
@@ -376,6 +379,11 @@ kto ma go otwartego w tej chwili, jest pierwszy, z zieloną kropką.
 Czat poza projektem zaczyna jako prywatny. Jego właściciel może jawnie dodać osoby
 lub agentów i przekształcić dotychczasową rozmowę we wspólny pokój bez utraty
 historii.
+
+Gdy kontynuujesz czat w konsoli, agent może korzystać z wcześniejszych argumentów
+i wyników narzędzi zapisanych w transkrypcji. Może ponownie użyć narzędzia, które
+wcześniej zadziałało i nadal jest dostępne. Nowe wywołania podlegają uprawnieniom
+bieżącego uczestnika i aktualnym regułom zatwierdzania.
 
 Czatu projektu nie udostępnia się osobno, linkiem ani konkretnej osobie: czyta się
 go przez projekt, więc udostępnij projekt.

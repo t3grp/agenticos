@@ -95,6 +95,9 @@ def _workflow(**overrides: object) -> MagicMock:
 def _db() -> MagicMock:
     db = MagicMock()
     db.add = MagicMock()
+    # The node catalog asks each gated node whether this organization offers
+    # it, which reads the organization row; no row means none of them do.
+    db.get = AsyncMock(return_value=None)
     db.flush = AsyncMock()
     db.refresh = AsyncMock()
     # `record_audit` (via `create`/`publish`) reads the chain head and takes the
@@ -142,6 +145,25 @@ async def test_the_node_catalog_lists_debug_echo(owner_client: OpenClient):
     body = response.json()
     assert any(item["id"] == "debug.echo" for item in body["items"])
     assert body["total"] == len(body["items"])
+
+
+async def test_node_catalog_can_limit_schema_generation_to_selected_types(owner_client: OpenClient):
+    async with owner_client() as http:
+        full = (await http.get(_url("/node-catalog"))).json()
+        brief = (await http.get(_url("/node-catalog"), params={"compact": True})).json()
+        selected = (
+            await http.get(_url("/node-catalog"), params={"definition_id": "table.record.query"})
+        ).json()
+    assert [row["id"] for row in brief["items"]] == [row["id"] for row in full["items"]]
+    assert all(
+        not row["ports"]
+        and row["config_schema"] is None
+        and row["input_schema"] is None
+        and row["output_schema"] is None
+        for row in brief["items"]
+    )
+    assert selected["total"] == 1
+    assert selected["items"] == [row for row in full["items"] if row["id"] == "table.record.query"]
 
 
 async def test_creating_a_workflow_answers_201_with_the_derived_slug(owner_client: OpenClient):

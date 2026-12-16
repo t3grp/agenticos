@@ -43,6 +43,8 @@ interface ChatControlsProps {
   floating?: boolean;
   /** The main chat's readings of what this conversation has used. */
   usageSlot?: ReactNode;
+  /** The readings in a few characters, beside the closed Usage row. */
+  usageSummary?: ReactNode;
   /** The main chat's open conversation, heading the ⋯ panel with its actions. */
   conversation?: ConversationMenu;
   /** Opens the chat's workspace from the ⋯ on a phone. */
@@ -95,6 +97,7 @@ interface ChatControlsProps {
 export function ChatControls({
   floating = false,
   usageSlot,
+  usageSummary,
   conversation,
   onOpenWorkspace,
   attention = false,
@@ -167,6 +170,7 @@ export function ChatControls({
       <ChatComposerControls
         floating={floating}
         usageSlot={usageSlot}
+        usageSummary={usageSummary}
         conversation={conversation}
         onOpenWorkspace={onOpenWorkspace}
         attention={attention}

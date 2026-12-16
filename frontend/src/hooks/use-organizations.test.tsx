@@ -9,6 +9,7 @@ import {
   serverFallbackOrg,
   useOrganizationList,
   useOrganizations,
+  useTenantGuard,
   useTenantId,
 } from "./use-organizations";
 import { apiClient } from "@/lib/api-client";
@@ -168,6 +169,22 @@ describe("useTenantId", () => {
     const { result } = renderHook(() => useTenantId(), { wrapper });
 
     expect(result.current).toBeNull();
+  });
+});
+
+describe("useTenantGuard", () => {
+  it("answers for the tenant as it stands now, not as it stood at first render", async () => {
+    useOrgStore.setState({ activeOrgId: "org-1" });
+    serve([org(), org({ id: "org-2" })]);
+    const { result } = renderHook(() => useTenantGuard(), { wrapper });
+
+    await waitFor(() => expect(result.current("org-1")).toBe(true));
+    expect(result.current("org-2")).toBe(false);
+    expect(result.current(null)).toBe(false);
+
+    act(() => useOrgStore.setState({ activeOrgId: "org-2" }));
+    await waitFor(() => expect(result.current("org-2")).toBe(true));
+    expect(result.current("org-1")).toBe(false);
   });
 });
 
@@ -406,6 +423,22 @@ describe("useOrganizations", () => {
     await waitFor(() => expect(result.current.orgs[0]?.max_agents_per_chat).toBe(3));
   });
 
+  it("saves the table file caps and updates the organization cache", async () => {
+    const result = await hook();
+    const changes = {
+      table_file_max_bytes: 5 * 1024 * 1024,
+      table_file_max_per_cell: 3,
+      table_file_allowed_extensions: ["pdf"],
+    };
+    vi.mocked(apiClient.patch).mockResolvedValue(org(changes));
+
+    const updated = await result.current.setTableFileLimits("org-1", changes);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", changes);
+    expect(updated.table_file_max_per_cell).toBe(3);
+    await waitFor(() => expect(result.current.orgs[0]?.table_file_max_bytes).toBe(5 * 1024 * 1024));
+  });
+
   it("persists an explicit footer opt-out and updates the organization cache", async () => {
     const result = await hook();
     vi.mocked(apiClient.patch).mockResolvedValue(org({ public_agenticos_attribution: false }));
@@ -433,6 +466,54 @@ describe("useOrganizations", () => {
 
     expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", { public_live_data: true });
     await waitFor(() => expect(result.current.orgs[0]?.public_live_data).toBe(true));
+  });
+
+  it("sends the malware-scan settings in one PATCH and caches the answer", async () => {
+    const settings = {
+      enabled: true,
+      host: "clamd.internal",
+      port: 3310,
+      max_bytes: 1024,
+      timeout_seconds: 30,
+      max_signature_age_hours: 24,
+      allowed_content_types: ["application/pdf"],
+    };
+    const other = org({ id: "org-2" });
+    const result = await hook([org(), other]);
+    vi.mocked(apiClient.patch).mockResolvedValue(org({ malware_scan: settings }));
+
+    const updated = await result.current.setMalwareScan("org-1", settings);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", { malware_scan: settings });
+    expect(updated.malware_scan).toEqual(settings);
+    await waitFor(() => expect(result.current.orgs[0]?.malware_scan).toEqual(settings));
+    expect(result.current.orgs[1]).toEqual(other);
+  });
+
+  it("sends only the graph-mailbox field, and keeps the answer in the list", async () => {
+    const other = org({ id: "org-2" });
+    const result = await hook([org(), other]);
+    vi.mocked(apiClient.patch).mockResolvedValue(org({ graph_mailbox_enabled: true }));
+
+    await result.current.setGraphMailboxEnabled("org-1", true);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", {
+      graph_mailbox_enabled: true,
+    });
+    await waitFor(() => expect(result.current.orgs[0]?.graph_mailbox_enabled).toBe(true));
+    expect(result.current.orgs[1]).toEqual(other);
+  });
+
+  it("sends only the tailscale field, and keeps the answer in the list", async () => {
+    const other = org({ id: "org-2" });
+    const result = await hook([org(), other]);
+    vi.mocked(apiClient.patch).mockResolvedValue(org({ tailscale_enabled: true }));
+
+    await result.current.setTailscaleEnabled("org-1", true);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", { tailscale_enabled: true });
+    await waitFor(() => expect(result.current.orgs[0]?.tailscale_enabled).toBe(true));
+    expect(result.current.orgs[1]).toEqual(other);
   });
 
   it("sends the voice settings in one PATCH and caches the answer", async () => {

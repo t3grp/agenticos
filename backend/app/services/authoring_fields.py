@@ -114,6 +114,7 @@ REACHES_OUTSIDE = frozenset(
         "microsoft_files",
         "mirage",
         "monitor",
+        "network_targets",
         "odoo_accounting",
         "odoo_contacts",
         "odoo_crm",

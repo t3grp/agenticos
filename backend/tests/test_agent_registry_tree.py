@@ -40,6 +40,25 @@ def builtins_loaded():
     load_builtins()
 
 
+@pytest.fixture(autouse=True)
+def _no_agent_is_the_assistant(monkeypatch):
+    """No agent here is the organization's Architect.
+
+    `resolve_access` refuses non-operators the Architect, reading the
+    `organization_assistants` row to tell - a query this file's mocked
+    database cannot answer. Stubbed to "none installed", so the reader
+    access rules below are what is tested.
+    """
+    monkeypatch.setattr(
+        "app.services.access.organization_assistant_repo.get",
+        AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(
+        "app.services.agent_registry.organization_assistant_repo.for_agent",
+        AsyncMock(return_value=None),
+    )
+
+
 def _delegating_spec(
     *,
     name: str = "Support",

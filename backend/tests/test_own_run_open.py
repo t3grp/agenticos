@@ -225,6 +225,9 @@ class TestTheRunRoutes:
         app.dependency_overrides[deps.get_skill_service] = lambda: MagicMock(
             used_in_run=AsyncMock(return_value=[])
         )
+        app.dependency_overrides[deps.get_run_outcome_service] = lambda: MagicMock(
+            list_for_run=AsyncMock(return_value=[])
+        )
         try:
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"

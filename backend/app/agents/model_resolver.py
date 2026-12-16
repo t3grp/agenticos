@@ -461,6 +461,7 @@ COMPATIBLE_ENDPOINTS: dict[str, str] = {
     "cline": "https://api.cline.bot/api/v1",
     "martllm": "https://api.martllm.com/v1",
     "requesty": "https://router.requesty.ai/v1",
+    "atlara": "https://api.atlara.ai/v1",
     "chutes": "https://llm.chutes.ai/v1",
     "synthetic": "https://api.synthetic.new/openai/v1",
     # Required in the profile. Loopback is never reachable from the server, so the
@@ -553,6 +554,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
         _api_key("cline", "Cline", base_url_param="base_url", model_prefix="openai-chat"),
         _api_key("martllm", "MartLLM", base_url_param="base_url", model_prefix="openai-chat"),
         _api_key("requesty", "Requesty", base_url_param="base_url", model_prefix="openai-chat"),
+        _api_key("atlara", "Atlara", base_url_param="base_url", model_prefix="openai-chat"),
         _api_key("chutes", "Chutes", base_url_param="base_url", model_prefix="openai-chat"),
         _api_key("synthetic", "Synthetic", base_url_param="base_url", model_prefix="openai-chat"),
         # A CLIProxyAPI gateway the operator or person runs: it holds account
@@ -919,6 +921,18 @@ def _build_provider(
             base_url=credential.base_url or default,
             api_key=secret.api_key.get_secret_value(),
         )
+    if spec.id == "bifrost":
+        from app.core.config import settings
+
+        if credential.base_url is not None and credential.base_url != settings.BIFROST_BASE_URL:
+            raise BadRequestError(message="Bifrost uses the fixed deployment endpoint")
+        if not isinstance(secret, ApiKeySecret):
+            raise BadRequestError(message="Bifrost requires the deployment API key")
+        return OpenAICompatibleProvider(
+            "bifrost",
+            base_url=settings.BIFROST_BASE_URL,
+            api_key=secret.api_key.get_secret_value(),
+        )
     provider_class = infer_provider_class(spec.prefix)
     if isinstance(secret, NoSecret):
         return provider_class(**endpoint)
@@ -936,18 +950,6 @@ def _build_provider(
             api_key=secret.api_key.get_secret_value(),
             base_url=credential.base_url or STAV_BASE_URL,
             region=credential.region or STAV_DEFAULT_REGION,
-        )
-    if spec.id == "bifrost":
-        from app.core.config import settings
-
-        if credential.base_url is not None and credential.base_url != settings.BIFROST_BASE_URL:
-            raise BadRequestError(message="Bifrost uses the fixed deployment endpoint")
-        if not isinstance(secret, ApiKeySecret):
-            raise BadRequestError(message="Bifrost requires the deployment API key")
-        return OpenAICompatibleProvider(
-            "bifrost",
-            base_url=settings.BIFROST_BASE_URL,
-            api_key=secret.api_key.get_secret_value(),
         )
     if spec.id == "llmtr":
         return OpenAIProvider(api_key=secret.api_key.get_secret_value(), base_url=LLMTR_BASE_URL)
@@ -1120,7 +1122,7 @@ def build_model(credential: ResolvedCredential, model: str, session: str | None 
     """
     model_client = _build_model(credential, model, session)
     if (
-        credential.provider in {"llmtr", "martllm", "requesty"}
+        credential.provider in {"llmtr", "martllm", "requesty", "atlara"}
         and credential.custom_pricing is None
     ):
         from app.agents.profile_pricing import PriceRequiredModel
@@ -1128,7 +1130,7 @@ def build_model(credential: ResolvedCredential, model: str, session: str | None 
         return PriceRequiredModel(
             model_client,
             credential.provider,
-            unpriced=credential.provider in {"martllm", "requesty"},
+            unpriced=credential.provider in {"martllm", "requesty", "atlara"},
         )
     if credential.provider == "stav":
         from app.agents.stav_cost import StavCostModel

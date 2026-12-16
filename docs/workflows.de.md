@@ -1,5 +1,5 @@
 ---
-source_sha: "259e6737639b"
+source_sha: "edc628f87544"
 ---
 
 ---
@@ -23,7 +23,7 @@ abspielt; der Editor selbst hat keine Führung.
 
 ## Einen Workflow erstellen und duplizieren { #creating-and-duplicating-a-workflow }
 
-**New workflow** fragt nach einem Namen und dem Zugriff, mit derselben Auswahl wie bei Agenten: alle, nur Sie oder ausgewählte Personen und Abteilungen. Wählen Sie den Startauslöser, ergänzen Sie optional Beschreibung und Tags und klicken Sie auf **Create**. Die Auswahl eines Auslösers erstellt noch keinen Workflow. **Workflow templates** öffnet eine separate Kategoriengalerie; eine Vorlage füllt Name und Beschreibung im Erstellungsformular aus.
+**New workflow** fragt nach einem Namen und dem Zugriff, mit derselben Auswahl wie bei Agenten: alle, nur Sie oder ausgewählte Personen und Abteilungen. Wählen Sie den Startauslöser, ergänzen Sie optional Beschreibung und Tags und klicken Sie auf **Create**. Die Auswahl eines Auslösers erstellt noch keinen Workflow. **Workflow templates** im Menü **More actions** der Seite, zusammen mit **Import** und **Runs**, öffnet eine separate Kategoriengalerie; eine Vorlage füllt Name und Beschreibung im Erstellungsformular aus. Eine leere Liste bietet **Start from a template** neben **New workflow** an.
 
 Um den Zugriff auf einen bestehenden Workflow zu ändern, öffnen Sie ihn und wählen Sie **More → Settings → Access**. Wählen Sie unter **General access** entweder **Only people with access** oder **Everyone in the organization**. Wenn Sie den Workflow bearbeiten dürfen, können Sie hier auch Personen und Gruppen Zugriff gewähren oder entziehen. Beim Wechsel zu privat bleiben explizite Freigaben erhalten. Rollen, die nur geteilte Workflows erreichen, können den Zugriff verlieren; Rollen mit Zugriff auf alle Workflows behalten ihn. Die Freigabe gilt auch für bisherige Runs; sie pausiert keine Zeitpläne und deaktiviert keine Webhooks.
 
@@ -437,13 +437,14 @@ Bei einem abgeschalteten Schritt, verbunden oder nicht, werden weder Eingaben no
 Einstellungen geprüft: Er liest keine von beiden. Ihn wieder einzuschalten ist eine
 Änderung, die veröffentlicht werden muss, und die Veröffentlichung prüft sie dann.
 
-Ein abgeschalteter Schritt ganz ohne Verbindung ist beiseitegestellt: Er kann neben dem
-Workflow oder in einer Schleife stehen - etwa ein **Combine lists** mit Testdaten -,
-ohne erreichbar zu sein. Ein Run übergeht ihn, und er zählt nicht zum Schrittlimit des
-Runs. Wird er mit irgendetwas verbunden, muss er wieder erreichbar sein. Jeder Schritt
-lässt sich so beiseitestellen, auch einer, der den Weg
-entscheidet, etwa **If**: Ohne Verbindung hat er nichts zu wählen. Nur der Trigger
-sowie **Loop item** und **Loop result** einer Schleife bleiben immer eingeschaltet.
+Sie können einen Schritt oder eine Gruppe von Schritten auch in einer Schleife
+beiseitelegen. Schalten Sie alle Schritte der Gruppe aus und trennen Sie die
+Gruppe von allen aktiven Schritten. Interne Verbindungen und gespeicherte
+Bindungen können bleiben. **Test draft** und veröffentlichte Workflows überspringen
+diese Schritte, auch **If** und **Combine lists**. Sie zählen nicht zum
+Schrittlimit. Sobald Sie die Gruppe mit einem aktiven Schritt verbinden,
+müssen die Schritte wieder erreichbar sein. Trigger, **Loop item** und
+**Loop result** müssen immer eingeschaltet bleiben.
 
 
 Ein ausgeschalteter Schritt darf seine Fehlerstrategie und Datei- oder Tabellenbindungen behalten, auch wenn die Ressource nicht mehr zugänglich ist. Er liest nichts davon; beim erneuten Einschalten wird alles geprüft. Ein beiseitegelegter Schritt erscheint im Schritte-Tab als **Ausgeschaltet**, ohne Ausführungsdatensatz. Verbinden Sie ihn vor **Test step** mit einem Trigger.
@@ -466,10 +467,15 @@ connected yet**. Eine Tabelle zeigt ihre ersten 50 Zeilen, bis **Show more** den
 auslegt, und eine auf ihre Spaltenbreite gekürzte Zelle zeigt beim Überfahren den ganzen
 Wert.
 
-Eine Spalte oder ein Feld aus **Input** lässt sich auf einen Parameter ziehen, der es
-dann aus jenem Schritt liest, als wäre es unter **Data** gewählt - in Text als
-Platzhalter. Ein Feld, das nicht passt, wird mit Grund abgelehnt: ein Typ, den der
-Parameter nicht nimmt, oder ein Schritt, der nicht immer vor diesem läuft.
+In **Input** und **Output** kannst du ein Feld ziehen oder über die Schaltfläche
+daneben einen Verweis wie `{{Manual trigger.payload.thread_id}}` kopieren. Füge
+ihn in einen passenden Parameter ein, etwa den Wert eines `eq`-Filters. Der
+Schritt liest bei jedem Lauf den aktuellen Wert. Du kannst **Output** in einem
+späteren Schritt verwenden. Ein Schritt kann sein eigenes Ergebnis nicht lesen.
+Kopiere oder ziehe in einer Liste die gewünschte Zelle.
+`{{Lookup.records.1.fields.name}}` liest die zweite Zeile in der aktuellen
+Reihenfolge. Fehlt die Zeile, ist der Wert `null`. Ein Pflichtfeld kann ihn
+ablehnen.
 
 Innerhalb eines Werts ohne festgelegte Form, etwa den `values` einer Zuordnung oder dem
 `payload` eines Triggers, gilt der Typ, den der Lauf zeigte. **Data** bietet solche Werte
@@ -1504,6 +1510,8 @@ contains** ohne Groß- und Kleinschreibung, **Label** genau -, startet einen Lau
 das Mitglied, das den Workflow veröffentlicht hat.
 
 **Check for new mail every** im Postfachblock des Schritts ändert diesen Takt (1, 5, 15, 30 oder 60 Minuten). Es ist eine Einstellung des Postfachs und gilt für jeden Trigger darauf.
+
+**Use another account** im selben Block verbindet das Postfach nach einer Bestätigung erneut mit einem anderen Konto. Verwenden Sie es, wenn das verbundene Konto das Postfach, das die Trigger lesen, nicht öffnen kann, zum Beispiel ein Gastkonto. Das neue Konto ersetzt das alte für jeden Trigger und Schritt auf diesem Portal. Es erfordert die Berechtigung, Verbindungen zu verwalten.
 
 **Sender contains** liest die Adresse des Absenders, nie den Anzeigenamen:
 `@acme.com` passt genau auf diese Domain und nicht auf ihre Subdomains, eine

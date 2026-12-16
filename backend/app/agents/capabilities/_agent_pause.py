@@ -70,7 +70,9 @@ class AgentPauseGuard(AbstractCapability[AgentDeps]):
         default=None, init=False, repr=False
     )
 
-    async def _reason(self, organization_id: UUID, agent_id: UUID, run_id: UUID | None) -> str | None:
+    async def _reason(
+        self, organization_id: UUID, agent_id: UUID, run_id: UUID | None
+    ) -> str | None:
         if run_id is None:
             return await self.check(organization_id, agent_id)
         key = (organization_id, agent_id, run_id)

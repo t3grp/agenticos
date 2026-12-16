@@ -38,13 +38,9 @@ class BodyOperations(Operations):
         table = await self._load_table(ctx, table_id, Perm.TABLES_VIEW)
         record = await self._body_record(ctx, table, record_id)
         columns = await self._columns(table)
-        if not await may_view_row(
-            self.db, ctx, table, columns, record.values, record_id=record.id
-        ):
+        if not await may_view_row(self.db, ctx, table, columns, record.values, record_id=record.id):
             raise NotFoundError(message="Record not found", details={"record_id": record_id})
-        writable = await can_write_record(
-            self.db, ctx, table, record.id, columns, record.values
-        )
+        writable = await can_write_record(self.db, ctx, table, record.id, columns, record.values)
         return self._body_read(record, writable=writable)
 
     async def update_record_body(
@@ -69,15 +65,11 @@ class BodyOperations(Operations):
         self._ensure_live(table)
         record = await self._body_record(ctx, table, record_id, for_update=True)
         columns = await self._columns(table)
-        if not await can_write_record(
-            self.db, ctx, table, record.id, columns, record.values
-        ):
+        if not await can_write_record(self.db, ctx, table, record.id, columns, record.values):
             if not await may_view_row(
                 self.db, ctx, table, columns, record.values, record_id=record.id
             ):
-                raise NotFoundError(
-                    message="Record not found", details={"record_id": record_id}
-                )
+                raise NotFoundError(message="Record not found", details={"record_id": record_id})
             raise AuthorizationError(
                 message="You do not have permission to write this record's page",
                 details={"record_id": record_id},

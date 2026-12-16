@@ -8,6 +8,7 @@ import {
   SEEDED_MODEL_ID,
   SEEDED_MODEL_LABEL,
   expectNoRenderedSecret,
+  nameModelProfile,
   openAgent,
   saveDraft,
   savedModels,
@@ -111,14 +112,19 @@ test.describe("Models", () => {
     // Away and back, because what clears the model id is the provider *changing*:
     // picking the one the form already shows is a Radix select answering with the
     // value it holds, so nothing fires and the form stays exactly as it was. That
-    // is why this read as "Add model not found" in CI and passed on a laptop - the
-    // button says "In use" while the fields still match the profile the
-    // agent is on, and which provider that is depends on what ran before.
+    // is why this depends on what ran before.
+    const writes: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET" && request.url().includes("/api/providers/model-profiles"))
+        writes.push(request.method());
+    });
     await pickProvider(page, "Anthropic");
     await pickProvider(page, "OpenAI");
     // The model id is the missing requirement in this test. Supply the seeded
     // provider key first: with multiple keys, the form correctly asks which one
-    // pays for the model instead of silently choosing an account.
+    // pays for the model instead of silently choosing an account (the fork's
+    // rule, kept in the 1.122.0 merge over upstream's first-key default), and
+    // until one is chosen the picker cannot save a model as it is picked.
     // The control id is scoped to this form's generated field id; address it
     // by its label so this contract survives harmless field-id changes.
     const key = page.getByRole("combobox", { name: "Key", exact: true });
@@ -137,13 +143,18 @@ test.describe("Models", () => {
       // A sole matching key is selected automatically and named in the form.
       await expect(automaticKey).toBeVisible();
     }
-    // Refused. A profile with a provider and no model id is one that fails at the
-    // moment a run needs it rather than here.
-    const submit = page.getByRole("button", { name: "Add model" });
-    await expect(submit).toBeDisabled();
+    // Nothing is saved: a profile with a provider and no model id is one that
+    // fails at the moment a run needs it rather than here. The Builder's picker
+    // saves a model as it is picked, so there is no Add model to press either.
+    await expect(page.getByRole("button", { name: "Add model" })).toHaveCount(0);
+    expect(writes).toEqual([]);
 
+    const saved = page.waitForRequest(
+      (request) =>
+        request.method() !== "GET" && request.url().includes("/api/providers/model-profiles"),
+    );
     await pickModel(page, "gpt-4.1-mini");
-    await expect(submit).toBeEnabled();
+    await saved;
   });
 
   test("a self-hosted model needs its endpoint, and then needs no key", async ({ page }) => {
@@ -163,7 +174,7 @@ test.describe("Models", () => {
     // separates a deliberate local model from a profile whose key was deleted.
     await expect(submit).toBeDisabled();
 
-    await nameIt(page, label);
+    await nameModelProfile(page, label);
     await page.locator('[id$="-add-model-endpoint"]:visible').fill("https://example.com/v1");
     await expect(submit).toBeEnabled();
     await submit.click();
@@ -225,7 +236,7 @@ test.describe("Models", () => {
 
     await pickProvider(page, "Ollama");
     await pickModel(page, "llama3.2");
-    await nameIt(page, `e2e-refused-${Date.now().toString(36)}`);
+    await nameModelProfile(page, `e2e-refused-${Date.now().toString(36)}`);
 
     const endpoint = page.locator('[id$="-add-model-endpoint"]:visible');
     await endpoint.fill("file:///etc/passwd");
@@ -258,16 +269,4 @@ async function pickModel(page: Page, model: string): Promise<void> {
   await page.getByPlaceholder("Search models…").fill(model);
   await page.getByRole("option", { name: new RegExp(`^(Use )?${model}\\b`) }).click();
   await expect(page.locator('[id$="-add-model-id"]:visible')).toContainText(model);
-}
-
-/**
- * Name the profile something other than the derived `Provider · model`.
- *
- * Behind a disclosure, because the derived name is right almost always; it
- * exists so an organization can run the same model twice under two keys and tell
- * them apart. Here it is what lets a spec find the row it just created.
- */
-async function nameIt(page: Page, label: string): Promise<void> {
-  await page.getByRole("button", { name: "Name it something else" }).click();
-  await page.locator('[id$="-add-model-label"]:visible').fill(label);
 }

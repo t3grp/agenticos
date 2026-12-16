@@ -136,6 +136,7 @@ from app.services.mcp_catalog import get_entry
 from app.services.notifications import NotificationService
 from app.services.organization_secret import OrganizationSecretService
 from app.services.portals import github_app, github_oauth, google_oauth, microsoft_oauth
+from app.services.portals.exceptions import PortalWriteNotGranted
 from app.services.portals.github_app import GitHubAppPortalAdapter
 from app.services.resource_usage import agents_using_mcp
 from app.services.sharing import SharingService
@@ -2162,7 +2163,7 @@ class McpConnectionService:
         )
         redirect_uri = _oauth_redirect_uri()
         state = secrets.token_urlsafe(32)
-        scopes = list(portal.read_scopes)
+        scopes = [*portal.read_scopes, *portal.write_scopes]
         code_verifier: str | None = None
         if isinstance(creds, MicrosoftOAuthAppSecret):
             pkce = mcp_oauth.new_pkce()
@@ -3074,7 +3075,7 @@ class McpConnectionService:
         """Seal one pinned Business Central company as an organization account.
 
         Organization-only by design (one organization per company): there is
-        no personal variant, and ``write`` (unposted-draft creation) is an
+        no personal variant, and `write` (unposted-draft creation) is an
         explicit opt-in that defaults off at the API schema.
         """
         refuse_binding_while_impersonating("Connecting an account")
@@ -3874,6 +3875,7 @@ class McpConnectionService:
             payload = _payload_pinned_to_google(
                 connection, payload.model_copy(update={"client_secret": org_secret})
             )
+        previous_refresh = None
         if payload.bridge_url:
             from app.services.integrations import bridge
 
@@ -3912,8 +3914,8 @@ class McpConnectionService:
                 live = _decode_payload(connection, connection.oauth_payload)
                 if live is not None and live.refresh_token:
                     if connection.purpose != "account":
-                        # Keep polling grants working when re-consent omits a refresh token.
-                        payload = payload.model_copy(update={"refresh_token": live.refresh_token})
+                        # Wait for the mailbox identity before retaining offline access.
+                        previous_refresh = live.refresh_token
                     else:
                         # The account picker can switch identities, and the displayed
                         # address is not proof that the old token belongs to this grant.
@@ -3993,7 +3995,14 @@ class McpConnectionService:
                 else None
             )
             if not _same_account(poll_cursor, fresh):
+                if previous_refresh and connection.portal_key in portal_catalog.MAILBOX_PORTAL_KEYS:
+                    raise OAuthError(
+                        "Could not confirm the same mailbox. Reconnect and allow offline access "
+                        "to replace the existing account."
+                    )
                 poll_cursor = fresh
+        if previous_refresh:
+            payload = payload.model_copy(update={"refresh_token": previous_refresh})
         connection = await mcp_connection_repo.update(
             self.db,
             db_connection=connection,
@@ -4428,6 +4437,26 @@ class McpConnectionService:
             return None
         return await _oauth_access_token(grant)
 
+    async def portal_write_token(self, *, organization_id: UUID, portal_key: str) -> str | None:
+        """A live access token for a step that changes mail the poll reads.
+
+        As `portal_read_token`, and `None` for the same reasons, but the grant must
+        also hold the portal's `write_scopes`. A grant consented before those were
+        asked for keeps polling; only writing waits for the reconnect.
+
+        Raises:
+            PortalWriteNotGranted: The grant does not hold the write scopes.
+        """
+        grant = await mcp_connection_repo.get_portal_grant(
+            self.db, organization_id=organization_id, portal_key=portal_key
+        )
+        if grant is None or not grant.is_enabled:
+            return None
+        portal = portal_catalog.BY_KEY[portal_key]
+        if not portal_catalog.covers_scopes(portal.write_scopes, grant.granted_scopes or ()):
+            raise PortalWriteNotGranted(details={"portal_key": portal_key})
+        return await _oauth_access_token(grant)
+
     async def reply_mailbox_token(
         self,
         ctx: AuthContext,
@@ -4826,6 +4855,11 @@ class ResolvedMcpToolsets:
     the run has run - it is what the transcript records each call against."""
 
 
+def _held(spec: McpServerSpec, writes_ask: bool) -> McpServerSpec:
+    """`spec` with every call not declared read-only asking afresh, where `writes_ask`."""
+    return replace(spec, writes_ask=True) if writes_ask else spec
+
+
 async def build_toolsets_for_agent(
     db: AsyncSession,
     *,
@@ -4840,6 +4874,9 @@ async def build_toolsets_for_agent(
     recheck_sources: bool = False,
     agent_id: UUID | None = None,
     allow_mcp_apps: bool = False,
+    with_the_person: bool = False,
+    read_alone: bool = True,
+    quotes_others: bool = False,
 ) -> ResolvedMcpToolsets:
     """Agent toolsets for a published agent: exactly the servers its spec names.
 
@@ -4886,6 +4923,14 @@ async def build_toolsets_for_agent(
     inside :class:`~app.agents.mcp.LeftOutOnClash`, which leaves it out of a step
     where one of its tool names is taken (#2890).
 
+    `with_the_person` is a run in a conversation with the person it is for, where
+    the platform binding's `never` on a waivable tool stands (`platform_spec`).
+    `read_alone` is a run whose answer only its person reads; elsewhere the
+    platform server leaves out the tools reading their own day and accounts.
+    `quotes_others` is a run whose input quotes other people: every call to any
+    bound server that does not declare it only reads asks the person afresh,
+    whatever the binding says - the platform's own and every external one alike.
+
     `recheck_sources` guards delegated external runs against connected-account
     revocation or narrowing before each tool call, using a fresh session.
 
@@ -4928,6 +4973,9 @@ async def build_toolsets_for_agent(
                     allowed_tools=ref.allowed_tools,
                     approval="all" if ref.approval == "all" else "writes",
                     tool_approval=ref.tool_approval,
+                    with_the_person=with_the_person,
+                    read_alone=read_alone,
+                    quotes_others=quotes_others,
                 )
                 specs.append(spec)
                 bindings[id(spec)] = "this platform's own server"
@@ -4943,7 +4991,10 @@ async def build_toolsets_for_agent(
                 organization_id=organization_id,
             )
             for account in own:
-                own_spec = _bound(account.spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps)
+                own_spec = _held(
+                    _bound(account.spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps),
+                    quotes_others,
+                )
                 specs.append(own_spec)
                 bindings[id(own_spec)] = f"each person's own {ref.catalog_key}"
                 reaches[id(own_spec)] = AccountNote(
@@ -4972,7 +5023,9 @@ async def build_toolsets_for_agent(
                 found=found,
             )
             if spec is not None:
-                spec = _bound(spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps)
+                spec = _held(
+                    _bound(spec, agent_id, ref, allow_mcp_apps=allow_mcp_apps), quotes_others
+                )
                 specs.append(spec)
                 bindings[id(spec)] = f"the connection {spec.name!r}"
             continue
@@ -5029,6 +5082,7 @@ async def build_toolsets_for_agent(
             authorization_generation=connection.authorization_generation,
             agent_id=agent_id,
             binding_key=binding_key(ref),
+            writes_ask=quotes_others,
         )
         specs.append(spec)
         bindings[id(spec)] = f"the connection {connection.name!r}"

@@ -17,6 +17,17 @@ from app.services.virtual_tables.exceptions import InvalidRowPolicyError, TableA
 from app.services.virtual_tables.row_policy import parse_policy
 
 
+async def bind_organization(db: AsyncSession, organization_id: UUID) -> None:
+    """Bind the tenant a worker payload names, before it reads protected rows.
+
+    The payload's organization was recorded when the work was queued in a
+    bound transaction; the member context rebuilt per step is what
+    authorizes the work itself. Without the binding, an activated policy
+    family hides the queued row from its own worker.
+    """
+    await bind_table_access(db, AuthContext(user_id=None, organization_id=organization_id, role=""))
+
+
 class Operations:
     """A session and the two questions every operation starts with."""
 

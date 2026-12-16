@@ -2,7 +2,7 @@
 title: Projekte
 seo_title: Projekte - gemeinsame Dateien und Anweisungen
 description: Ein Projekt gibt laufender Arbeit einen Container mit Dateien und eine Reihe von Anweisungen, die jeder Chat darin teilt, egal welcher Agent antwortet.
-source_sha: "277298eb36f1"
+source_sha: "76e3c655a748"
 ---
 
 # Projekte { #projects }
@@ -71,11 +71,12 @@ Zwei Wege hinein:
   seinem Standard-Agent bereits gewählt.
 - Das **+**-Menü des Eingabefelds bietet vor der ersten Nachricht **In einem
   Projekt arbeiten** an, und `@` ebenso: Ein dort gewähltes Projekt beginnt den
-  Chat darin, statt seinen Namen in die Nachricht zu schreiben. Der Chip neben der Agent-Auswahl zeigt das Projekt; sein
-  **×** beginnt den Chat stattdessen außerhalb.
+  Chat darin, statt seinen Namen in die Nachricht zu schreiben. Ist es gewählt,
+  trägt das **+** einen Punkt und sein Menü nennt das Projekt; ein erneuter
+  Klick wechselt das Projekt oder beginnt den Chat außerhalb.
 
-Ein Chat bleibt in dem Projekt, in dem er begonnen wurde. Der Chip in einem
-bestehenden Chat führt zurück zum Projekt.
+Ein Chat bleibt in dem Projekt, in dem er begonnen wurde. In einem bestehenden
+Chat nennt das **+**-Menü das Projekt und öffnet es.
 
 Die Capability **Projects** sucht zugängliche Projekte, wählt eine zurückgegebene
 ID und liest oder schreibt deren Dateien. AgenticOS und Architect enthalten sie.
@@ -138,12 +139,11 @@ Eigentümers werden abgelehnt. Ein Exporter-Neustart macht NFS-Handles ungültig
 Ausführung stoppt bis zur expliziten Wiederherstellung des Sandbox-Dateisystems.
 Der eigene Workspace bleibt erhalten und wird nicht still durch einen leeren ersetzt.
 
-Für einen über die Unterhaltung erhaltenen Computer-use-Desktop in einem privaten
-Docker-Unterhaltungs-Workspace mit Mount erhält die GUI ab der ersten Nutzung einen
-eigenen unveränderlichen Umgebungspfad. Das erste tatsächlich verwendete Projektdatei-
-oder Ausführungswerkzeug kann den Desktop vorbereiten; das Anzeigen des Chats oder
-Starten eines Modells tut dies nicht. `PROJECT_DIR` bezeichnet dann denselben
-Umgebungspfad, bevor eine aus der Shell gestartete GUI-App geöffnet wird.
+Der Agent kann gemeinsame Projektdateien auflisten, lesen und schreiben, ohne seinen
+Desktop zu starten. In einem privaten Docker-Workspace mit eingebundenen Projektdateien
+und einem über mehrere Nachrichten hinweg verfügbaren Desktop kann der erste Befehl im
+Workspace des Agenten den Desktop vorbereiten. Shell und grafische Anwendungen nutzen
+dann denselben festen Projektpfad in `PROJECT_DIR`.
 
 Das Laufende widerruft die separate Lauf-Lease, während ein bereits im aktiven Desktop
 geöffneter Editor weiter über den Umgebungspfad speichern kann. Jede Dateisystemanfrage
@@ -163,7 +163,7 @@ besteht. Öffne den Desktop nach Upgrade oder Rollback neu, statt den alten Pfad
 wiederzubeleben.
 
 `transfer_project_file` bleibt eine optionale explizite Bytekopie für ein getrenntes
-Ergebnis oder ein anderes unterstütztes Speicherziel. Binärdateien bis 8 MiB liefern
+Ergebnis oder ein anderes unterstütztes Speicherziel. Binärdateien bis 100 MiB liefern
 Pfade, Größe und SHA-256-Beleg. Ein vorhandenes Ziel benötigt den aktuellen
 `expected_sha256`. Anders als beim Live-Mount werden spätere Änderungen nicht
 übertragen; die Hash-Prüfung sperrt normale Shellschreibvorgänge nicht transaktional.
@@ -191,11 +191,11 @@ Aufräumen werden neue Datei- und Befehlsoperationen abgelehnt. Bereits zugelass
 Remote-Operationen behalten bisherige Abbruchfristen und Anbieter-Lebenszeiten;
 Aufräumen garantiert nicht, dass sie bereits beendet sind.
 
-Neue Projekte verwenden standardmäßig **Nur Dateien speichern**: gemeinsame Dateien
-und Anweisungen benötigen keinen laufenden Container, auch wenn die Organisation eine
-verfügbare Sandbox hat. Wenn das Projekt eine eigene Ausführungsumgebung benötigt,
-wähle unter **Projekt-Sandbox** ausdrücklich eine registrierte Verbindung oder die
-automatische Auswahl.
+Neue Projekte starten mit **Container → Automatisch**. Wähle eine aktive Verbindung für einen bestimmten Host oder **Dateien** für Speicher ohne Shell. **Computer** nutzt einen persönlichen Ordner in der Desktop-App. Bestehende Projekte behalten ihren Speicher bis zu einem Umzug.
+
+Für Dateien von mehreren Gigabyte wählen Sie eine sandboxd-Verbindung mit genug Speicherplatz. Die [Uploadlimits](file-processing.md#size-limits) gelten für das gemeinsame Projekt. Ein anderes Ausführungsziel verschiebt keine Dateien. Während des Uploads können Sie im Tab weiterarbeiten.
+
+Verwenden Sie im Projektchat `ensure_task_board` mit `scope` gleich `project`. AgenticOS ergänzt bei Bedarf die aktuelle Projekt-ID. Prüfen Sie bei einem Fehler den Zugriff oder fragen Sie vor dem Wechsel zu einem privaten Board nach.
 
 Diese behält die beim Erstellen gewählte Verbindung; ohne verfügbare Verbindung
 werden Dateien gespeichert. Eine benannte Verbindung erfordert `connections:view` und
@@ -210,7 +210,7 @@ der Übertragung; bestehende Dateien bleiben lesbar. Bei Fehlern bleibt die Quel
 ausgewählt. Der Fortschritt steht in den Projekteinstellungen. Erst nach geprüfter
 Aktivierung wird die Quelle entfernt; ein dauerhafter Auftrag räumt den Container auf.
 
-Grenzen: 10.000 Einträge, 64 MiB pro Datei, 1 GiB insgesamt; symbolische Links vorher
+Grenzen: 10.000 Einträge, 100 MiB pro Datei; symbolische Links vorher
 entfernen. Installierte Pakete und laufende Prozesse werden nicht kopiert. Beim Wechsel
 zu gespeicherten Dateien gilt zusätzlich das Größenlimit der Plattform.
 
@@ -243,6 +243,9 @@ neben einer Ansicht, die Markdown, PDFs, Bilder, Tabellen und Code direkt öffne
   verschieben oder löschen. Ziehe einen Eintrag auf einen Ordner oder auf
   **Projektdateien**, um ihn ins Stammverzeichnis zu verschieben. Ein bestehendes
   Ziel wird nie überschrieben.
+- Wähle **Projektdateien**, um den obersten Ordner neben dem Baum aufzulisten.
+  Öffne dort einen Ordner, um seinen Inhalt zu sehen, oder eine Datei, um sie zu
+  lesen; der Pfad über der Liste führt wieder nach oben.
 - **Datei bearbeiten** öffnet vollständige UTF-8-Textdateien bis 1 MiB. Speichere
   Änderungen oder bestätige das Verwerfen vor dem Schließen. Wurde die Datei
   seit dem Öffnen geändert, wird das Speichern abgelehnt; öffne sie erneut.
@@ -398,6 +401,12 @@ offen hat, steht vorn, mit einem grünen Punkt. Ein Chat außerhalb eines Projek
 beginnt privat. Sein Eigentümer kann ausdrücklich Personen oder Agents hinzufügen
 und die bestehende Unterhaltung ohne Verlust ihres Verlaufs in einen gemeinsamen
 Raum umwandeln.
+
+Wenn Sie einen Chat in der Konsole fortsetzen, kann der Agent frühere Argumente
+und Ergebnisse aus dem Chatverlauf verwenden. Er kann ein Werkzeug erneut
+verwenden, wenn es zuvor erfolgreich war und weiter verfügbar ist. Neue Aufrufe
+unterliegen den Berechtigungen des aktuellen Teilnehmers und den geltenden
+Freigaberegeln.
 
 Ein Chat eines Projekts wird nicht für sich geteilt, weder per Link noch mit einer
 Person: Gelesen wird er über das Projekt, also teile das Projekt.

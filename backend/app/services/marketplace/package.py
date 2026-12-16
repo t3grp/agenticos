@@ -1,8 +1,8 @@
 """Curated package catalog, integrity, disclosure scan and ZIP export.
 
 Phase 1 is T3-curated: packages are authored in the repository under
-``app/core/catalog/marketplace/<slug>/package.yaml`` (app bodies may live in
-sibling files referenced as ``body_file``). The same manifest shape is what
+`app/core/catalog/marketplace/<slug>/package.yaml` (app bodies may live in
+sibling files referenced as `body_file`). The same manifest shape is what
 export writes and install reads, so open publishing later only changes how a
 listing is admitted, not the format.
 """
@@ -33,7 +33,10 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("password assignment", re.compile(r"(?i)\bpassword\s*[:=]\s*\S+")),
-    ("secret assignment", re.compile(r"(?i)\b(?:api[_-]?key|secret|token)\s*[:=]\s*['\"][^'\"]{8,}['\"]")),
+    (
+        "secret assignment",
+        re.compile(r"(?i)\b(?:api[_-]?key|secret|token)\s*[:=]\s*['\"][^'\"]{8,}['\"]"),
+    ),
 )
 _IDENTITY_KEYS = frozenset(
     {
@@ -70,7 +73,7 @@ def manifest_sha256(manifest: PackageManifest) -> str:
 def _load_package(path: Path) -> PackageManifest:
     raw: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
-        raise ValueError(f"{path} is not a package manifest")
+        raise TypeError(f"{path} is not a package manifest")
     for resource in raw.get("resources", []):
         if isinstance(resource, dict) and "body_file" in resource:
             body_path = (path.parent / str(resource.pop("body_file"))).resolve()
@@ -84,10 +87,7 @@ def _load_package(path: Path) -> PackageManifest:
 def catalog_packages() -> tuple[PackageManifest, ...]:
     if not CATALOG_DIR.exists():
         return ()
-    packages = [
-        _load_package(path)
-        for path in sorted(CATALOG_DIR.glob("*/package.yaml"))
-    ]
+    packages = [_load_package(path) for path in sorted(CATALOG_DIR.glob("*/package.yaml"))]
     ids = [package.package.id for package in packages]
     if len(ids) != len(set(ids)):
         raise ValueError("Curated marketplace package ids must be distinct")

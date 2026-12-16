@@ -76,7 +76,7 @@ def read_aliases(site: Path) -> dict[str, str]:
     aliases: dict[str, str] = {}
     for source, target in raw.items():
         if not isinstance(source, str) or not isinstance(target, str):
-            raise ValueError("Help aliases must map strings to strings")
+            raise TypeError("Help aliases must map strings to strings")
         for value in (source, target):
             if value and (
                 not all(c.isascii() and (c.isalnum() or c in "_./-") for c in value)

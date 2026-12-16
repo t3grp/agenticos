@@ -8,7 +8,7 @@ import { qk } from "@/lib/query-keys";
 import { apiClient } from "@/lib/api-client";
 
 vi.mock("@/lib/api-client", () => ({
-  apiClient: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
+  apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
 }));
 const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
 const toastError = vi.fn();
@@ -206,4 +206,54 @@ it("reports a provider listing failure instead of showing a complete inventory",
   });
   await waitFor(() => expect(result.current.error?.message).toBe("Slack accounts unavailable"));
   expect(result.current.accounts).toEqual([]);
+});
+
+it("connects and updates a Business Central account, refreshing after each", async () => {
+  const { result } = renderHook(() => useConnectedAccounts("organization"), { wrapper });
+  await waitFor(() => expect(result.current.accounts).toEqual([ACCOUNT]));
+  const data = {
+    credential: {
+      tenant_id: "tenant-1",
+      environment: "Production",
+      company_id: "company-1",
+      client_id: "client-1",
+      client_secret: "test-secret",
+    },
+    label: "ERP",
+    write: false,
+    settings: {},
+  };
+  vi.mocked(apiClient.post).mockResolvedValue({ id: "bc-1" });
+  await act(async () => {
+    await result.current.connectBusinessCentral.mutateAsync(data);
+  });
+  expect(apiClient.post).toHaveBeenCalledWith("/connected-accounts/business-central", data);
+  await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(2));
+
+  vi.mocked(apiClient.patch).mockResolvedValue({ id: "bc-1" });
+  await act(async () => {
+    await result.current.updateBusinessCentral.mutateAsync({
+      accountId: "bc-1",
+      data: { label: "ERP renamed" },
+    });
+  });
+  expect(apiClient.patch).toHaveBeenCalledWith("/connected-accounts/bc-1/business-central", {
+    label: "ERP renamed",
+  });
+  await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(3));
+
+  vi.mocked(apiClient.post).mockRejectedValue(new Error("Credential refused"));
+  await act(async () => {
+    await expect(result.current.connectBusinessCentral.mutateAsync(data)).rejects.toThrow(
+      "Credential refused",
+    );
+  });
+  vi.mocked(apiClient.patch).mockRejectedValue(new Error("Update refused"));
+  await act(async () => {
+    await expect(
+      result.current.updateBusinessCentral.mutateAsync({ accountId: "bc-1", data: {} }),
+    ).rejects.toThrow("Update refused");
+  });
+  expect(toastError).toHaveBeenCalledWith("Credential refused");
+  expect(toastError).toHaveBeenCalledWith("Update refused");
 });

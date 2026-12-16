@@ -11,6 +11,7 @@ import { useWorkOnStore } from "@/stores/work-on-store";
 import { useChatControlsStore, chatControlScope } from "@/stores/chat-controls-store";
 import { useBrowserPanelStore, type BrowseSurface } from "@/stores/browser-panel-store";
 import type { ChatMessageFile } from "@/types";
+import type { ConversationFile } from "@/lib/conversation-workspace-api";
 import type { PageComment } from "./browser-comment";
 import { BrowserPanel } from "./browser-panel";
 import { WorkspaceFiles } from "./workspace-files";
@@ -30,6 +31,8 @@ interface WorkspacePanelsProps {
   onBrowserProtected?: (protection: BrowserProtection) => void;
   surfaces: ReadonlyMap<string, BrowseSurface>;
   revision: number;
+  /** Seeded workspace listing for the Files panel count; see WorkspaceFiles. */
+  defaultItems?: ConversationFile[];
   attachments: ChatMessageFile[];
   busy: boolean;
   connected: boolean;
@@ -163,6 +166,7 @@ export function WorkspacePanels(
         key={`${account}:${organization}:${props.agentId}:${props.conversationId}`}
         conversationId={props.conversationId}
         revision={props.revision}
+        defaultItems={props.defaultItems}
         attachments={props.attachments}
         buttonSlot={props.filesButtonSlot ?? filesSlot}
         beforeFirstMessage={props.filesBeforeFirstMessage}

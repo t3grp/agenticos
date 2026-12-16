@@ -168,6 +168,14 @@ Otherwise the agent starts on the stored `state` workspace: files without a shel
 which needs nothing, so a new agent publishes on a deployment with no sandbox
 service.
 
+An operator can scope that automatic setup to named organizations with
+`SANDBOX_LOCAL_AUTOPROVISION_ORGS` in `backend/.env`: a comma-separated list of
+organization ids or slugs. Empty, the default, is every organization. An organization
+not named gets no auto-created connection and no copy of the deployment's sandbox
+token in its vault, so it registers a sandbox of its own or its agents start on
+`state`; a connection or vault entry it already has is left alone. The setting is
+read at startup, so changing it takes a restart.
+
 The capability catalog the Builder starts from and a template install both ask
 this per organization, and the answer is kept for a minute. A `sandboxd` that
 should answer and does not is logged as `sandbox_service_not_answering`, and the
@@ -566,7 +574,7 @@ What holds:
 - no network at all unless the runtime asks for one, and both shipped runtimes do;
 - 2 CPUs, 512 processes and a 64 MiB `tmpfs` at `/tmp` per sandbox, plus
   `SANDBOXD_EXECUTE_TIMEOUT` (300 s) on every command and
-  `SANDBOXD_MAX_READ_BYTES` (8 MiB) on every read;
+  `SANDBOXD_MAX_READ_BYTES` (100 MiB in Compose) on every read;
 - `SANDBOXD_SANDBOX_UID: 10001` — a sandbox runs as an unprivileged user rather
   than as root, and every file an agent writes is owned by that uid on the host. It
   **has to be the service's own uid**: opening a session `chown`s the workspace to
@@ -705,7 +713,7 @@ A file that cannot be read after the download has started is left out and named,
 with the host's reason, in a `NOT-INCLUDED.txt` in the zip's top folder
 (`_NOT-INCLUDED.txt` if the folder has a file of that name). That is a file deleted
 since the listing, or one larger than the host's own read limit
-(`SANDBOXD_MAX_READ_BYTES`, 8 MiB by default). If the host stops answering, or the
+(`SANDBOXD_MAX_READ_BYTES`, 100 MiB in Compose by default). If the host stops answering, or the
 files grow past the byte limit after the listing, the stream stops, and the download
 is incomplete and will not open.
 
@@ -869,10 +877,10 @@ An authorized browser viewer fits an idle page to the actual panel width, height
 
 A retained sandbox desktop requires a conversation-, user-, agent- or project-scoped container-backed executor. Existing run-lifetime desktops using ephemeral run/channel executors keep their original per-run factory and cannot be opened manually between runs. End and idle expiry close the owned view and control session; they do not destroy a shared daemon or workspace container, whose lifecycle follows its own configuration. Owned browser contexts and separate E2B desktops are disposed.
 
-A retained private Docker desktop can keep a separate [Project files
-path](projects.md#what-an-agent-gets-in-a-project) after its agent run ends. The first
-actual Project tool may prepare that desktop. Its file requests never extend idle
-expiry; ending the environment revokes the path.
+A private Docker desktop can keep its own [project file path](projects.md#what-an-agent-gets-in-a-project)
+after an agent run ends. A command in the agent workspace can prepare this desktop.
+Direct project file tools work without opening it. File access leaves the idle
+deadline unchanged. Ending the desktop revokes the path.
 
 ## State after browser and desktop sleep
 

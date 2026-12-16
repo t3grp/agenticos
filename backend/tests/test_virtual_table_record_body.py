@@ -110,3 +110,105 @@ async def test_archived_table_body_is_read_only(setup):
 def test_body_length_ceiling_matches_rich_text():
     with pytest.raises(ValidationError):
         RecordBodyUpdate(body_markdown="x" * (MAX_BODY_MARKDOWN + 1), expected_revision=0)
+
+
+async def test_a_body_is_read_with_the_caller_s_access_on_the_record(setup, monkeypatch):
+    service, ctx, table, record, _update = setup
+
+    read = await service.get_record_body(ctx, table.id, record.id)
+
+    assert (read.record_id, read.body_markdown, read.body_revision, read.access) == (
+        record.id,
+        "old",
+        2,
+        "write",
+    )
+    monkeypatch.setattr(body_module, "can_write_record", AsyncMock(return_value=False))
+    read = await service.get_record_body(ctx, table.id, record.id)
+    assert read.access == "read"
+
+
+@pytest.mark.security
+async def test_writing_a_body_the_caller_cannot_see_is_not_found(setup, monkeypatch):
+    service, ctx, table, record, update = setup
+    monkeypatch.setattr(body_module, "can_write_record", AsyncMock(return_value=False))
+    monkeypatch.setattr(body_module, "may_view_row", AsyncMock(return_value=False))
+
+    with pytest.raises(NotFoundError, match="Record not found"):
+        await service.update_record_body(
+            ctx, table.id, record.id, RecordBodyUpdate(body_markdown="new", expected_revision=2)
+        )
+    update.assert_not_awaited()
+
+
+async def test_a_missing_record_s_body_is_not_found(setup, monkeypatch):
+    service, ctx, table, record, _update = setup
+    monkeypatch.setattr(
+        body_module.virtual_table_repo,
+        "get_record_with_body",
+        AsyncMock(return_value=None),
+    )
+
+    with pytest.raises(NotFoundError, match="Record not found"):
+        await service.get_record_body(ctx, table.id, record.id)
+
+
+# -- the repository statements stay inside their scope ------------------------
+
+
+class _RepoDb:
+    """A session stand-in recording statements instead of executing them."""
+
+    def __init__(self, record=None):
+        self.statements: list = []
+        self.record = record
+
+    async def execute(self, statement):
+        self.statements.append(statement)
+        record = self.record
+        return SimpleNamespace(scalar_one_or_none=lambda: record)
+
+
+@pytest.mark.security
+async def test_the_body_read_is_scoped_to_its_table_and_organization():
+    from app.repositories import virtual_table_repo
+
+    org, table_id, record_id = uuid4(), uuid4(), uuid4()
+    record = SimpleNamespace(id=record_id, body_markdown="page", body_revision=1)
+    for for_update in (False, True):
+        db = _RepoDb(record)
+        found = await virtual_table_repo.get_record_with_body(
+            db,  # type: ignore[arg-type]
+            record_id,
+            table_id=table_id,
+            organization_id=org,
+            for_update=for_update,
+        )
+        assert found is record
+        sql = str(db.statements[0].compile(compile_kwargs={"literal_binds": True}))
+        assert "virtual_table_records.id =" in sql
+        assert "virtual_table_records.table_id =" in sql
+        assert "virtual_table_records.organization_id =" in sql
+        assert ("FOR UPDATE" in sql) is for_update
+
+
+async def test_the_body_write_touches_only_the_body_columns():
+    from app.repositories import virtual_table_repo
+
+    record = SimpleNamespace(
+        id=uuid4(), values={"name": "Ada"}, revision=7, body_markdown="old", body_revision=2
+    )
+    db = _RepoDb()
+
+    await virtual_table_repo.update_record_body(
+        db,  # type: ignore[arg-type]
+        record,  # type: ignore[arg-type]
+        body_markdown="new",
+        body_revision=3,
+    )
+
+    sql = str(db.statements[0].compile(compile_kwargs={"literal_binds": True}))
+    assert sql.startswith("UPDATE virtual_table_records SET body_markdown=")
+    assert "body_revision=" in sql
+    assert "values=" not in sql and "revision=" not in sql.replace("body_revision=", "")
+    assert (record.body_markdown, record.body_revision, record.revision) == ("new", 3, 7)

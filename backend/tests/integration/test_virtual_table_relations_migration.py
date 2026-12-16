@@ -40,11 +40,16 @@ def _migrate(connection, direction):
     ctx = MigrationContext.configure(connection, opts={"target_metadata": Base.metadata})
     operations = Operations(ctx)
     with Operations.context(ctx):
-        # The create_all schema includes revision 0332's room_task_links, whose foreign
-        # key uses the record key 0327 owns. A real rollback removes 0332 first, so the
-        # rehearsal of 0327 alone stands that later key aside and restores it.
+        # The create_all schema includes later revisions' foreign keys on the
+        # record key 0327 owns: 0341's room_task_links and 0438's
+        # virtual_table_record_files. A real rollback removes those revisions
+        # first, so the rehearsal of 0327 alone stands their keys aside and
+        # restores them.
         if direction == "downgrade":
             operations.drop_constraint("fk_room_task_link_task", "room_task_links")
+            operations.drop_constraint(
+                "virtual_table_record_files_record_fkey", "virtual_table_record_files"
+            )
         getattr(_MIGRATION, direction)()
         if direction == "upgrade":
             operations.create_foreign_key(
@@ -52,6 +57,14 @@ def _migrate(connection, direction):
                 "room_task_links",
                 "virtual_table_records",
                 ["organization_id", "table_id", "task_id"],
+                ["organization_id", "table_id", "id"],
+                ondelete="CASCADE",
+            )
+            operations.create_foreign_key(
+                "virtual_table_record_files_record_fkey",
+                "virtual_table_record_files",
+                "virtual_table_records",
+                ["organization_id", "table_id", "record_id"],
                 ["organization_id", "table_id", "id"],
                 ondelete="CASCADE",
             )

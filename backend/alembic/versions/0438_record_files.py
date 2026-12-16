@@ -6,7 +6,7 @@ with the record. `column_id` names the file column whose cell lists the
 file; NULL is a record-page attachment (#388 slice 3), which rebases onto
 this table rather than keeping the separate store #449 drafted. Bytes
 live in general file storage under
-``table-attachments/{organization}/{table}/{record}/``; deletes queue that
+`table-attachments/{organization}/{table}/{record}/`; deletes queue that
 prefix in the durable cleanup job. The tenant RLS policies match the
 Tables family installed by 0328, fingerprints included, so the runtime
 policy inventory accepts this table beside the rest.

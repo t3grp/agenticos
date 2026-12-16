@@ -131,7 +131,11 @@ async def test_a_thread_opened_by_its_link_carries_its_drawings(mock_redis: Magi
         id=uuid4(), organization_id=uuid4(), project_id=None, title="Shared", messages=[message]
     )
     share = SimpleNamespace(
-        id=uuid4(), conversation_id=conversation.id, permission="view", share_token="tok"
+        id=uuid4(),
+        conversation_id=conversation.id,
+        shared_by=uuid4(),
+        permission="view",
+        share_token="tok",
     )
     app.dependency_overrides[deps.get_redis] = lambda: mock_redis
     app.dependency_overrides[deps.get_db_session] = _db
@@ -140,6 +144,10 @@ async def test_a_thread_opened_by_its_link_carries_its_drawings(mock_redis: Magi
             patch(
                 "app.services.conversation_share.conversation_repo.has_imported_thread_context",
                 new=AsyncMock(return_value=False),
+            ),
+            patch(
+                "app.services.conversation_share.member_repo.get_active",
+                new=AsyncMock(return_value=SimpleNamespace()),
             ),
             patch(
                 "app.services.conversation_share.conversation_share_repo.get_by_token",

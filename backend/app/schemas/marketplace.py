@@ -1,8 +1,8 @@
 """App marketplace package format: logical keys only, requirements declared.
 
 A package definition never carries source UUIDs, records, secrets or
-connections. Cross-resource references are logical keys (``table/invoices``)
-or placeholders (``{{table:table/invoices}}``) the installer rewires to the
+connections. Cross-resource references are logical keys (`table/invoices`)
+or placeholders (`{{table:table/invoices}}`) the installer rewires to the
 cloned resources in the installer's organization.
 """
 
@@ -138,7 +138,7 @@ class AppActionContent(BaseSchema):
     agent_key: LogicalKey | None = None
 
     @model_validator(mode="after")
-    def _one_target(self) -> "AppActionContent":
+    def _one_target(self) -> AppActionContent:
         if (self.workflow_key is None) == (self.agent_key is None):
             raise ValueError("An app action names exactly one workflow or agent")
         return self
@@ -177,7 +177,7 @@ class PackageManifest(BaseSchema):
     seed: list[SeedRows] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
-    def _keys(self) -> "PackageManifest":
+    def _keys(self) -> PackageManifest:
         keys = [resource.key for resource in self.resources]
         if len(keys) != len(set(keys)):
             raise ValueError("Package resources need distinct logical keys")
@@ -195,16 +195,11 @@ class PackageManifest(BaseSchema):
                 references = [
                     resource.agent_key,
                     *(binding.table_key for binding in resource.bindings.values()),
-                    *(
-                        action.workflow_key or action.agent_key or ""
-                        for action in resource.actions
-                    ),
+                    *(action.workflow_key or action.agent_key or "" for action in resource.actions),
                 ]
             elif isinstance(resource, TableContent):
                 references = [
-                    column.link_table_key
-                    for column in resource.columns
-                    if column.link_table_key
+                    column.link_table_key for column in resource.columns if column.link_table_key
                 ]
             unknown = [reference for reference in references if reference not in known]
             if unknown:

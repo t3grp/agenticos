@@ -12,15 +12,14 @@ import { toast } from "sonner";
 import type { RecordRead, RecordFilter, TableRead, TableViewList } from "@/types/tables";
 
 /**
- * TableDetail on its own: the handlers and dialogs the page test drives
- * through the near-duplicate page, so this file is what covers them here.
- * The table detail page: tab/URL wiring, the `can_edit` gate on the columns
- * and view-management controls, and the kanban tab's "no grouped view yet"
- * refusal. Each view (grid, kanban, list), the schema editor, the record
- * sheet and the sharing panel all have their own suites, so they are stubbed
- * here - this page's own job is composing and gating them correctly, per
- * `.claude/rules/frontend.md`'s "prove a gated control is absent, not
- * disabled".
+ * TableDetail on its own (the page is a thin wrapper around it, covered by
+ * the page integration suite): tab/URL wiring, the `can_edit` gate on the
+ * columns and view-management controls, and the kanban tab's "no grouped
+ * view yet" refusal. Each view (grid, kanban, list, calendar, timeline),
+ * the schema editor, the record sheet and the sharing panel all have their
+ * own suites, so they are stubbed here - this component's own job is
+ * composing and gating them correctly, per `.claude/rules/frontend.md`'s
+ * "prove a gated control is absent, not disabled".
  */
 
 vi.mock("@/lib/api-client", async () => {
@@ -160,6 +159,133 @@ vi.mock("@/components/tables/table-kanban-view", () => ({
     />
   ),
 }));
+vi.mock("@/components/tables/calendar/table-calendar-view", () => ({
+  TableCalendarView: ({
+    viewId,
+    config,
+    onModeChange,
+    onAddRecord,
+    onLayerNames,
+  }: {
+    viewId: string;
+    config: { mode: string };
+    onModeChange: (mode: string) => void;
+    onAddRecord?: (initial: Record<string, unknown>) => void;
+    onLayerNames: (names: ReadonlyMap<string, string>) => void;
+  }) => (
+    <div data-testid="calendar-view" data-view-id={viewId} data-mode={config.mode}>
+      <button onClick={() => onModeChange("week")}>to-week</button>
+      {onAddRecord && <button onClick={() => onAddRecord({ c4: "2026-12-15" })}>add-on-day</button>}
+      <button onClick={() => onLayerNames(new Map([["view:v9", "Launches"]]))}>name-layers</button>
+    </div>
+  ),
+}));
+vi.mock("@/components/tables/kanban-settings", () => ({
+  KanbanSettings: ({ config, onChange }: { config: object; onChange: (next: object) => void }) => (
+    <div data-testid="kanban-settings" data-config={JSON.stringify(config)}>
+      <button onClick={() => onChange({ ...config, hide_empty_lanes: true })}>
+        hide-empty-lanes
+      </button>
+    </div>
+  ),
+}));
+vi.mock("@/components/tables/change-type-dialog", () => ({
+  ChangeTypeDialog: ({
+    column,
+    onChange,
+    onOpenChange,
+  }: {
+    column: { id: string } | null;
+    onChange: (change: object) => void;
+    onOpenChange: (open: boolean) => void;
+  }) =>
+    column ? (
+      <div role="dialog" aria-label="change-type-dialog" data-column={column.id}>
+        <button onClick={() => onChange({ expected_version: 1, columns: [] })}>change-type</button>
+        <button onClick={() => onOpenChange(false)}>close-change-type</button>
+      </div>
+    ) : null,
+}));
+vi.mock("@/components/tables/column-fill-dialog", () => ({
+  ColumnFillDialog: ({
+    column,
+    onSave,
+    onOpenChange,
+  }: {
+    column: { id: string; fill?: object } | null;
+    onSave: (column: object, fill: object | null) => void;
+    onOpenChange: (open: boolean) => void;
+  }) =>
+    column ? (
+      <div
+        role="dialog"
+        aria-label="fill-dialog"
+        data-column={column.id}
+        data-fill={JSON.stringify(column.fill ?? null)}
+      >
+        <button onClick={() => onSave(column, { agent_id: "a1", instruction: "Size it" })}>
+          save-fill
+        </button>
+        <button onClick={() => onSave(column, null)}>clear-fill</button>
+        <button onClick={() => onOpenChange(false)}>close-fill</button>
+      </div>
+    ) : null,
+}));
+vi.mock("@/components/tables/column-fill-strip", () => ({
+  ColumnFillStrip: ({ column }: { column: { id: string } }) => (
+    <div data-testid={`fill-strip-${column.id}`} />
+  ),
+}));
+vi.mock("@/components/tables/calendar/calendar-settings", () => ({
+  CalendarSettings: ({
+    layerNames,
+    onChange,
+    config,
+  }: {
+    layerNames: ReadonlyMap<string, string>;
+    config: object;
+    onChange: (next: object) => void;
+  }) => (
+    <div data-testid="calendar-settings" data-layer={layerNames.get("view:v9") ?? ""}>
+      <button onClick={() => onChange({ ...config, color_by: "c2" })}>colour-by-status</button>
+    </div>
+  ),
+}));
+vi.mock("@/components/tables/timeline/table-timeline-view", () => ({
+  TableTimelineView: ({
+    viewId,
+    config,
+    onScaleChange,
+  }: {
+    viewId: string;
+    config: { scale: string };
+    onScaleChange: (scale: string) => void;
+  }) => (
+    <div data-testid="timeline-view" data-view-id={viewId} data-scale={config.scale}>
+      <button onClick={() => onScaleChange("quarter")}>to-quarter</button>
+    </div>
+  ),
+}));
+vi.mock("@/components/tables/timeline/timeline-settings", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/components/tables/timeline/timeline-settings")
+  >("@/components/tables/timeline/timeline-settings");
+  return {
+    ...actual,
+    TimelineSettings: ({
+      onChange,
+      config,
+    }: {
+      config: object;
+      onChange: (next: object) => void;
+    }) => (
+      <div data-testid="timeline-settings">
+        <button onClick={() => onChange({ ...config, status_field: "c2" })}>status-by-c2</button>
+        <button onClick={() => onChange({ ...config, owner_field: "c3" })}>owner-by-c3</button>
+      </div>
+    ),
+  };
+});
 const COMPLETE: RecordFilter = { column_id: "c1", op: "contains", value: "ad" };
 const DRAFT = { column_id: "c1", op: "contains", value: null };
 vi.mock("@/components/tables/record-filters-popover", () => ({
@@ -214,6 +340,17 @@ vi.mock("@/components/tables/record-detail-sheet", () => ({
       />
     ) : null;
   },
+}));
+interface ReviewStubProps {
+  column: { id: string } | null;
+  onOpenChange: (open: boolean) => void;
+  onOpenRecord: (recordId: string) => void;
+}
+vi.mock("@/components/tables/cell-review-sheet", () => ({
+  CellReviewSheet: (props: ReviewStubProps) =>
+    props.column ? (
+      <div role="dialog" aria-label="review-sheet" data-column-id={props.column.id} />
+    ) : null,
 }));
 vi.mock("@/components/tables/triggers/table-triggers-panel", () => ({
   TableTriggersPanel: ({
@@ -363,6 +500,14 @@ function views(overrides: Partial<TableViewList> = {}): TableViewList {
   };
 }
 
+const NO_IMPORTS = {
+  imports: [],
+  records: 1,
+  record_limit: 100_000,
+  max_bytes: 5_368_709_120,
+  part_bytes: 8_388_608,
+};
+
 /** Arrive at the page with this query string, as a pasted link would. */
 function arriveAt(query: string) {
   params = new URLSearchParams(query);
@@ -377,6 +522,7 @@ function serve({
     if (path === "/tables/t1") return Promise.resolve(tableFixture);
     if (path === "/tables/t1/views") return Promise.resolve(viewsFixture);
     if (path === "/tables/t1/records/r1") return Promise.resolve({ ...RECORD, revision: 2 });
+    if (path === "/tables/t1/imports") return Promise.resolve(NO_IMPORTS);
     return Promise.resolve({ items: [], total: 0 });
   });
   vi.mocked(apiClient.post).mockImplementation((path: string) => {
@@ -510,6 +656,7 @@ describe("grouping a board", () => {
     const user = userEvent.setup();
     renderDetail();
     await screen.findByTestId("kanban-view");
+    await user.click(screen.getByRole("button", { name: "View settings" }));
     await user.click(screen.getByRole("combobox", { name: "Group by" }));
     await user.click(screen.getByRole("option", { name: "Priority" }));
     expect(screen.getByTestId("kanban-view")).toHaveAttribute("data-group-by", "c4");
@@ -536,6 +683,7 @@ describe("grouping a board", () => {
     const user = userEvent.setup();
     renderDetail();
     await screen.findByTestId("kanban-view");
+    await user.click(screen.getByRole("button", { name: "View settings" }));
     await user.click(screen.getByRole("combobox", { name: "Group by" }));
     await user.click(screen.getByRole("option", { name: "Priority" }));
     await waitFor(() =>
@@ -652,6 +800,8 @@ describe("the header menu", () => {
     const panel = screen.getByTestId("sharing-panel");
     expect(panel).toHaveAttribute("data-resource", "table:t1");
     expect(panel).toHaveAttribute("data-can-manage", "true");
+    // Fork: row-level access rules sit with sharing in the same dialog.
+    expect(screen.getByRole("heading", { name: "Row access rules" })).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
     await waitFor(() => expect(vi.mocked(apiClient.get).mock.calls.length).toBeGreaterThan(before));
@@ -903,7 +1053,8 @@ describe("the saved-view picker", () => {
     const user = userEvent.setup();
     renderDetail();
     await screen.findByTestId("grid-view");
-    await user.click(screen.getByRole("button", { name: "Save as a new view" }));
+    await user.click(screen.getByRole("button", { name: "Views" }));
+    await user.click(screen.getByRole("menuitem", { name: "Save as a new view" }));
     await user.type(screen.getByRole("textbox", { name: "View name" }), "All records");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
@@ -924,9 +1075,9 @@ describe("the saved-view picker", () => {
     const user = userEvent.setup();
     renderDetail();
     await screen.findByTestId("kanban-view");
-    // The view's own controls sit together beside its picker.
-    const viewControls = screen.getByRole("button", { name: "Private" }).parentElement!;
-    await user.click(within(viewControls).getByRole("button", { name: "Rename" }));
+    // The view's own controls are one menu beside its picker.
+    await user.click(screen.getByRole("button", { name: "Views" }));
+    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
     const name = within(screen.getByRole("dialog")).getByRole("textbox");
     await user.clear(name);
     await user.type(name, "By stage");
@@ -980,7 +1131,7 @@ describe("the saved-view picker", () => {
     });
   });
 
-  it("shares a private view with the team, and says so", async () => {
+  it("shares a private view with the team", async () => {
     serve();
     useAuthStore.setState({
       user: { id: "u1", email: "admin@example.com", role: "admin" } as never,
@@ -989,13 +1140,15 @@ describe("the saved-view picker", () => {
     const user = userEvent.setup();
     renderDetail();
     await screen.findByTestId("kanban-view");
-    await user.click(screen.getByRole("button", { name: "Private" }));
+    await user.click(screen.getByRole("button", { name: "Views" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Share with everyone who can open the table" }),
+    );
     await waitFor(() =>
       expect(apiClient.patch).toHaveBeenCalledWith("/tables/t1/views/v-kanban", {
         visibility: "shared",
       }),
     );
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("View shared"));
   });
 
   it("deletes a view, but keeps the one showing when the caller says no", async () => {
@@ -1007,11 +1160,12 @@ describe("the saved-view picker", () => {
     const user = userEvent.setup();
     renderDetail();
     await screen.findByTestId("kanban-view");
-    const viewControls = screen.getByRole("button", { name: "Private" }).parentElement!;
-    await user.click(within(viewControls).getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Views" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(apiClient.delete).not.toHaveBeenCalled();
-    await user.click(within(viewControls).getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Views" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(apiClient.delete).toHaveBeenCalledWith("/tables/t1/views/v-kanban"));
     await waitFor(() =>
@@ -1029,8 +1183,8 @@ describe("the saved-view picker", () => {
     const user = userEvent.setup();
     renderDetail();
     await screen.findByTestId("kanban-view");
-    const viewControls = screen.getByRole("button", { name: "Private" }).parentElement!;
-    await user.click(within(viewControls).getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Views" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("View is the default"));
     expect(new URLSearchParams(window.location.search).get("viewId")).toBe("v-kanban");
@@ -1392,12 +1546,16 @@ describe("records, sheets and dialogs", () => {
 
   it("keeps the header compact and the menu trimmed when embedded", async () => {
     serve();
+    arriveAt("viewId=v-kanban");
     renderDetail(true);
-    await screen.findByTestId("grid-view");
+    // Embedded is a project's board and nothing else: kanban, no own header.
+    await screen.findByTestId("kanban-view");
     expect(screen.queryByRole("heading", { name: "Orders" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "More actions" }));
-    expect(screen.queryByRole("menuitem", { name: "Rename" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Views" }));
+    // The table's actions ride in the view menu; its Rename is the view's.
+    expect(screen.getByRole("menuitem", { name: "Triggers" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Export" })).toBeInTheDocument();
   });
 });

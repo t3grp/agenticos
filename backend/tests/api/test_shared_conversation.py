@@ -30,6 +30,7 @@ def _share() -> MagicMock:
     share = MagicMock()
     share.id = uuid4()
     share.conversation_id = uuid4()
+    share.shared_by = uuid4()
     share.permission = "view"
     share.share_token = TOKEN
     return share
@@ -75,6 +76,7 @@ async def test_a_share_link_opens_the_conversation_without_echoing_its_token(
             f"{MODULE}.conversation_repo.has_imported_thread_context",
             AsyncMock(return_value=False),
         ),
+        patch(f"{MODULE}.member_repo.get_active", AsyncMock(return_value=MagicMock())),
         patch(f"{MODULE}.conversation_share_repo.get_by_token", AsyncMock(return_value=share)),
         patch(f"{MODULE}.conversation_repo.get_conversation_by_id", AsyncMock(return_value=conv)),
         patch(

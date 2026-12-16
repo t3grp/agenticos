@@ -14,7 +14,8 @@ class AssistantRead(BaseSchema):
     status: AssistantStatus = Field(
         description=(
             "`ready` to talk to; `needs_model` until the organization has a model "
-            "to run it on; `disabled` when an administrator switched it off; "
+            "to run it on; `disabled` when it is off - never switched on, the default "
+            "since 2026-12-10, or switched off by an administrator; "
             "`unavailable` when it could not be installed (the agent ceiling)"
         )
     )
@@ -43,8 +44,7 @@ class AssistantRead(BaseSchema):
     )
     can_use: bool = Field(
         description=(
-            "Whether the caller may talk to it - an authorized operator "
-            "holding `agents:run` (#359)"
+            "Whether the caller may talk to it - an authorized operator holding `agents:run` (#359)"
         )
     )
     can_configure: bool = Field(description="Whether the caller may change its settings")

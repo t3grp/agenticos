@@ -161,12 +161,13 @@ class Organization(Base, TimestampMixin):
     )
     # Whether that work happens at all. Off until an organization turns it on:
     # it spends money nobody asked for in the moment, so it is a decision, made
-    # with the model it runs on and when it runs beside it.
+    # with the model it runs on and when it runs beside it. (Upstream 1.121.0
+    # defaults it on for new organizations; the fork keeps it a decision.)
     proactive_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
-    # The model it runs on - chosen, never defaulted: turning it on without one
-    # is refused, and a profile deleted later switches it off in effect.
+    # The model it runs on - chosen, never defaulted: until there is one nothing
+    # that calls a model runs, and a profile deleted later switches it off.
     proactive_model_profile_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("model_profiles.id", ondelete="SET NULL"),
@@ -229,6 +230,8 @@ class Organization(Base, TimestampMixin):
     # Whether a routine's creator may let it follow its agent's future access
     # without a new review (`docs/design/routine-access.md`). Off by default:
     # it accepts changes nobody has seen yet, unlike a waiver of a named tool.
+    # (Upstream 1.121.0 defaults it on for new organizations; the fork keeps
+    # trust an operator's decision.)
     routines_may_trust_agent: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
@@ -474,6 +477,8 @@ class OrganizationMember(Base):
     onboarding_dismissed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    briefed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    """When the person's last morning briefing went out here; the next one covers what came after."""
     onboarding_completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

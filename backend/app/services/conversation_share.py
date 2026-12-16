@@ -125,6 +125,13 @@ class ConversationShareService:
         )
         return membership is not None
 
+    async def _require_active_member(self, organization_id: UUID, user_id: UUID) -> None:
+        membership = await member_repo.get_active(
+            self.db, organization_id=organization_id, user_id=user_id
+        )
+        if membership is None:
+            raise NotFoundError(message="Conversation not found")
+
     async def share_conversation(
         self,
         conversation_id: UUID,
@@ -154,6 +161,7 @@ class ConversationShareService:
         conv = await conversation_repo.get_conversation_by_id(self.db, conversation_id, fresh=True)
         if conv is None or conv.user_id != shared_by:
             raise NotFoundError(message="Conversation not found")
+        await self._require_active_member(conv.organization_id, shared_by)
         await require_organization_session(self.db, conv.organization_id, verified=mfa_verified)
         # Who reads a project's chat is the project's to say. A share - a public
         # link above all - would outlive its starter's place in the project and
@@ -253,6 +261,7 @@ class ConversationShareService:
             raise NotFoundError(message="Conversation not found")
         if conv.user_id != user_id:
             raise AuthorizationError(message="Only the conversation owner can view shares")
+        await self._require_active_member(conv.organization_id, user_id)
         await require_organization_session(self.db, conv.organization_id, verified=mfa_verified)
 
         return await conversation_share_repo.get_shares_for_conversation(
@@ -293,6 +302,7 @@ class ConversationShareService:
             )
         if conv.user_id != user_id:
             raise AuthorizationError(message="Only the conversation owner can change a share")
+        await self._require_active_member(organization_id, user_id)
         if share.share_token is not None:
             raise BadRequestError(
                 message="A share link is view-only", details={"share_id": share_id}
@@ -328,6 +338,7 @@ class ConversationShareService:
         )
         if conversation is None:
             raise NotFoundError(message="Conversation not found")
+        await self._require_active_member(conversation.organization_id, user_id)
         await require_organization_session(
             self.db, conversation.organization_id, verified=mfa_verified
         )
@@ -427,6 +438,8 @@ class ConversationShareService:
         # refused, opens nothing: the project decides who reads it.
         if not conv or conv.project_id is not None:
             raise NotFoundError(message="Conversation not found")
+        # A bearer link cannot outlive the publisher's current tenant authority.
+        await self._require_active_member(conv.organization_id, share.shared_by)
         if await conversation_repo.has_imported_thread_context(self.db, conv.id):
             raise NotFoundError(message="Conversation not found")
         org = await organization_repo.get_by_id(self.db, conv.organization_id)

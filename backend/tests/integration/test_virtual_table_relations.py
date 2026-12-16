@@ -813,8 +813,14 @@ async def test_default_metadata_replays_legacy_table_receipts_without_changing_t
     # The service omits empty defaults when it fingerprints the request.
     legacy.pop("group_ids", None)
     legacy.pop("user_ids", None)
+    # Nor did a template or its companion, and a column carried no number
+    # prefix or agent fill: the service omits each unset, for the same reason.
+    legacy.pop("template", None)
+    legacy.pop("companion_name", None)
     for field in legacy["columns"]:
         field.pop("link_limit")
+        field.pop("prefix", None)
+        field.pop("fill", None)
     if icon_field:
         legacy["icon"] = None
     else:

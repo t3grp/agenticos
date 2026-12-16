@@ -31,5 +31,6 @@ export { ChatScope } from "./chat-scope";
 export { useInChatScope } from "./chat-scope-context";
 export { useAssistantPageContextStore } from "./assistant-page-context-store";
 export { useArchitectAskStore } from "./architect-ask-store";
+export { useAgenticOSAskStore } from "./agenticos-ask-store";
 export { useStepUpStore } from "./step-up-store";
 export type { StepUpMethod } from "./step-up-store";

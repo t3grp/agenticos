@@ -80,6 +80,18 @@ async def test_create_defaults_private_and_lists_with_its_parent(db: AsyncSessio
         connection_id=parent.id,
     )
     assert total == 1
+    # A see-all caller (an organization administrator, or the parent's
+    # manager) lists the private target with no scope or grant at all.
+    pairs, total = await repo.list_visible(
+        db,
+        organization_id=org.id,
+        user_id=stranger.id,
+        see_all=True,
+        owner_scope=False,
+        shared_scope=False,
+        visible_ids=[],
+    )
+    assert total == 1 and pairs[0][0].id == target.id
     assert await repo.list_visible(
         db,
         organization_id=org.id,

@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Button, Label } from "@/components/ui";
-import { COMPUTED_TYPES, type ColumnInput, type CellValue } from "@/types/tables";
+import { READ_ONLY_TYPES, type ColumnInput, type CellValue } from "@/types/tables";
 import { RecordCellEditor } from "./record-cell-editor";
 
 /** Uses the same typed control as a cell. New select defaults name labels until IDs exist. */
@@ -22,7 +22,7 @@ export function ColumnDefaultField({
     column.type === "rich_text" ||
     column.type === "link" ||
     column.type === "file" ||
-    COMPUTED_TYPES.has(column.type)
+    READ_ONLY_TYPES.has(column.type)
   )
     return null;
   return (
@@ -42,6 +42,8 @@ export function ColumnDefaultField({
           nullable: true,
           default: null,
           archived: false,
+          // A default is a person's value; the editor for one has no agent to show.
+          fill: null,
           options: (column.options ?? []).map((option) => ({
             ...option,
             id: option.id ?? option.label,

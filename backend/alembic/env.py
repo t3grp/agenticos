@@ -20,6 +20,7 @@ from app.db.table_rls import sync_postgres_url
 from app.db.models.user import User  # noqa: F401
 from app.db.models.conversation import Conversation, Message, ToolCall  # noqa: F401
 from app.db.models.message_rating import MessageRating  # noqa: F401
+from app.db.models.message_reaction import MessageReaction  # noqa: F401
 from app.db.models.session import Session  # noqa: F401
 from app.db.models.chat_file import ChatFile  # noqa: F401
 from app.db.models.rag_document import RAGDocument  # noqa: F401

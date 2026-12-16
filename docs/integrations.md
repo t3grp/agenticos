@@ -65,7 +65,7 @@ Google products: Gmail (search/read, labels, draft/send), Calendar (events and f
 
 Microsoft products: Outlook mail, Calendar, OneDrive/SharePoint files, Excel and Word documents, and Teams chats/channels. Slack offers search, my mentions, history/threads, channels/users, lookup, posting/replies, DMs and reactions. IMAP offers search and message reads without marking them seen.
 
-Choose **personal** to use the accounts of the person talking to the agent. The capability does not ask its author for user account names. Existing name filters in saved specs remain visible and can be explicitly removed. Personal tools require a private conversation and current organization membership; the agent never borrows another member’s or its publisher’s account.
+Choose **personal** to use the accounts of the person talking to the agent. The capability does not ask its author for user account names. Existing name filters in saved specs remain visible and can be explicitly removed. Personal tools require a private conversation nobody else reads and current organization membership: a room, a project chat, a chat shared for editing, an answer to a record comment and an agent filling a table column never reach them; the agent never borrows another member’s or its publisher’s account.
 
 Choose **organization** and select the accounts the agent may use. Existing specs with one `connection_id` remain valid; `connection_ids` admits several accounts. Publication checks every selected account and its enabled operations. Each operation rechecks the binding author's current access.
 
@@ -148,7 +148,9 @@ API with no redeploy: tenant, environment and company; the client secret
 enablement; and `settings` — request timeout, read retries (writes are never
 resent; they resume by external key), response and attachment byte caps,
 lines and dimensions per draft, reference row counts, and per-operation
-reference fields (which may only narrow the built-in allowlist). Edit them
+reference fields (which may only narrow the built-in allowlist).
+
+Edit them
 without re-entering the secret:
 `PATCH /api/v1/connected-accounts/{id}/business-central` with any of
 `write`, `is_enabled`, `label`, `settings`. That opt-in, plus human approval
@@ -163,7 +165,9 @@ vendor-write operation exists. Creation is idempotent on a deterministic
 external key (max 35 characters, stored as `vendorInvoiceNumber` because the
 standard API has no external-document field): a retry finds the existing
 draft and appends only missing lines, dimensions or attachment, then reads
-the draft back and compares it before reporting success. Persist the returned
+the draft back and compares it before reporting success.
+
+Persist the returned
 `state` in the workflow's tables between attempts; a mismatch, duplicate or
 non-Draft document returns an exception state for review instead of retrying
 silently. `dry_run: true` renders the exact calls and performs no request.

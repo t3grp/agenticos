@@ -776,6 +776,26 @@ is posted into the thread, never as a quoted reply. An empty `thread_id` posts t
 channel itself. A channel or thread id with a `:` in it, or a Telegram thread that is
 not a number, fails with `CHANNEL_TARGET_INVALID` before anything is sent.
 
+A Teams bot has two steps of its own and nothing to listen with: a workflow can post
+as a Teams bot but not be started by one. **Send a message** (`teams.message.send`) posts
+`text` as Markdown to a team channel and hands on the `message_id` Teams gave it,
+with the channel's `conversation_id` and the `thread_id` it answered in, if any.
+**Update a message** (`teams.message.update`) takes those three ids and replaces the
+message's text; setting the same text twice leaves the same message, so it is
+retried.
+
+The channel is the id `GET /channels/teams-conversations` lists, a team
+channel the step's bot is in: another bot's channel, a group chat, or a channel Teams
+says the bot left fails with `CHANNEL_NOT_IN_CONVERSATION`. `reply_to` answers in the
+thread of a channel post, given that post's `message_id`; a message id Teams does not
+know fails with `CHANNEL_MESSAGE_NOT_FOUND`. Bots cannot add emoji reactions in Teams,
+so there is no reaction step.
+
+A send is never retried, because a second try posts a second message. When Teams
+posts the message but returns no id for it, the step fails with
+`CHANNEL_SENT_WITHOUT_ID`; when Teams stops answering after the message was sent, it
+fails with `CHANNEL_SEND_UNCERTAIN`. Check the channel before you run either again.
+
 ::: app.workflows.nodes._channels.ChannelBotConfig
 
 ::: app.workflows.nodes.channel_read._handler.ChannelReadConfig
@@ -787,6 +807,34 @@ not a number, fails with `CHANNEL_TARGET_INVALID` before anything is sent.
 ::: app.workflows.nodes.channel_members._handler.ChannelMembersOutput
 
 ::: app.workflows.nodes.channel_find._handler.ChannelFindOutput
+
+## memory.observe { #memory-observe }
+
+Record a verified Gmail or signed webhook delivery in organization memory.
+This write step needs a published workflow and organization-wide `context:edit`
+at publish and run time. Its configuration sets the object type, display name,
+external business key and property. Draft runs return `preview`.
+
+For [Gmail](#trigger-gmail), use the full sender address in the trigger and
+configure `deadline`. The handler reads one exact `Deadline: YYYY-MM-DD` or
+`Deadline: cancelled` line from the admitted message. It checks the original
+mailbox authorization before writing.
+
+For [Webhook](#trigger-webhook), the signed JSON body has `record_key`,
+`object_key`, `subject`, `value`, `quote` and `effective_at`. The object
+key and subject must match the step configuration. Use a string, integer,
+boolean or null for the value and an ISO timestamp with an offset.
+
+The output provides `claim_id`, `status` and `changed`. Branch on
+`changed` and use [Notify members](#notification-send) when you want to
+announce a revision. Duplicate, disputed and late observations report
+their own status. The existing workflow delivery and node retry rules apply.
+
+For multiple objects of the same type and property, enable **Allow a signed
+webhook namespace** and configure a prefix such as `crm:deals/`. The signed
+body then needs `object_name` and an `object_key` such as `crm:deals/42`.
+Without the option, the key and the display name stay fixed in the workflow.
+Gmail uses a fixed key.
 
 ## agent.run { #agent-run }
 
@@ -1076,6 +1124,51 @@ the Entra app registration and mailbox access policy, is in
 ::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentInput
 
 ::: app.workflows.nodes.graph_mailbox._handler.FetchAttachmentOutput
+
+## outlook.message.mark { #outlook-message-mark }
+
+**Mark a message** gives a message in the organization's Outlook mailbox a status
+people can see and filter on in Outlook. It adds `categories`, optionally marks the
+message read, and optionally moves it into `move_to_folder`. Bind `message_id` and
+`mailbox` to the output of [trigger.outlook](#trigger-outlook). The folder is written
+as the trigger's folder: a well-known name or a path of display names.
+
+The step reads the message's categories first and adds only the missing ones, case
+ignored. A category that somebody set by hand stays, and a retry adds nothing twice.
+The change names the version of the message it was merged into, so a category that
+another run or a person adds at the same moment is read again and kept.
+
+The folder is looked up before anything changes, so a missing folder changes nothing. The
+categories and the read state change next, and the move comes last. The step
+hands on the id that Graph returns for the moved message, so later steps bind to
+this step's `message_id`. A move into a folder that another Outlook trigger watches
+can start that trigger, if the move comes within a few minutes of the message's
+arrival.
+
+The step does not create Outlook's master categories or set their colours: that
+needs `MailboxSettings.ReadWrite`, which the connection does not ask for. Create each
+category once in Outlook, with its colour. A category that Outlook does not know is
+still added, without a colour.
+
+Changing mail needs the delegated `Mail.ReadWrite` and `Mail.ReadWrite.Shared`
+permissions, which the Outlook connection asks for beside its read permissions. A
+connection made before it asked for them keeps polling, and its triggers keep
+working. Only this step fails, with `OUTLOOK_WRITE_NOT_GRANTED`, until somebody with
+`mcp:manage` reconnects the mailbox from the step's panel and accepts the new
+permission.
+
+The run's principal must also hold `mcp:manage`, or the step fails with
+`OUTLOOK_MARK_NOT_ALLOWED`. A deleted or moved message fails with
+`OUTLOOK_MESSAGE_NOT_FOUND`, and a folder the mailbox does not have fails with
+`OUTLOOK_FOLDER_NOT_FOUND`. If Graph cannot be reached, throttles the step or fails
+with a 5xx status, the step fails with `OUTLOOK_UNREACHABLE` and is retried. A
+failure carries Graph's status and error codes, never its error text. When the move
+fails after the categories or the read state changed, the failure's `applied` names
+those changes (`categories`, `read`).
+
+::: app.workflows.nodes.outlook_message_mark._handler.OutlookMessageMarkInput
+
+::: app.workflows.nodes.outlook_message_mark._handler.OutlookMessageMarkOutput
 
 ## human.approval { #human-approval }
 
@@ -1368,6 +1461,13 @@ leave by exactly one port, and a `logic.merge` can join the branches again.
 
 `table.record.exists` and `table.record.query` accept select option labels as well as IDs in saved filters. They resolve labels against the current table before querying; unknown or ambiguous labels remain validation errors.
 
+A filter can take its value from an earlier step. Select the column and operator,
+then choose **Data** next to **Value**. For example, to read one email thread,
+use `eq` on the thread ID column. In the graph, bind `filters/0/value` to the
+manual trigger's `out` port with `field_path` set to `["payload", "thread_id"]`.
+The first row has index 0. A missing value stops the step before the query.
+Text in the configuration is literal. Filters inside a Python action stay fixed.
+
 ::: app.workflows.nodes.table_list._handler.TableListOutput
 
 ::: app.workflows.nodes.table_describe._handler.TableDescribeOutput
@@ -1510,13 +1610,17 @@ limits - step config may only tighten them. The endpoint must sit inside
 the deployment operator's `OUTBOUND_PRIVATE_ALLOWLIST` ceiling: it is
 checked on save and again at scan time, resolved and pinned with every
 answer checked, and loopback, link-local and cloud-metadata addresses stay
-refused whatever the list says. Only an explicit clean verdict leaves by
+refused whatever the list says.
+
+Only an explicit clean verdict leaves by
 the `clean` port, bound to the scanned bytes by SHA-256 with the scanner
 version and signature age. Infected files and every unscannable outcome -
 scanning off, endpoint refused, scanner down, timeout, error, stale or
 unknown signatures, oversized, a disallowed sniffed type, an encrypted
 PDF/ZIP - leave by `quarantine` with a distinct `reason`, to route to a
-human exception queue. Nothing treats "unknown" as clean. Nested-archive
+human exception queue.
+
+Nothing treats "unknown" as clean. Nested-archive
 limits (`MaxRecursion`, `MaxScanSize`, ...) stay in `clamd.conf` on the
 scanner host; the protocol cannot set them per scan.
 
@@ -1560,7 +1664,9 @@ If you saved **Compare texts** as `compare`, `compare(a=args["expected"], b=args
 
 If you saved an MCP tool binding as `lookup`, call `lookup(arguments={"hostname": "leaf-01"})` and read its `structured` or `text` field. An action failure follows the Python step's workflow error policy, not a Python `except` clause. Use a normal result, such as an approval decision, for branches you expect.
 
-Calls run in order, up to 100 per script. The interpreter saves its place before each call (up to 512 KiB of interpreter state). An approval belongs to that call, not the entire script. A write whose outcome is unknown follows the action's own recovery rules. Retrying a failed run reuses completed calls with matching arguments; it does not silently repeat an unconfirmed write. Triggers, graph routing and both Finish steps stay on the canvas.
+Calls run in order, up to 100 per script. The interpreter saves its place before each call. The interpreter compresses states larger than 512 KiB. It accepts up to 4 MiB before compression and stores up to 512 KiB. In a pagination loop, clear the previous page and loop variables before fetching the next page.
+
+An approval belongs to that call, not the entire script. A write whose outcome is unknown follows the action's own recovery rules. Retrying a failed run reuses completed calls with matching arguments; it does not silently repeat an unconfirmed write. Triggers, graph routing and both Finish steps stay on the canvas.
 
 Replaying a stored result reserves no budget. If a pure action or an HTTP GET receives different arguments on retry, the same bound action runs again with the new values. A failed write can run in a new retry if every prior attempt recorded that it stopped before sending. A timeout after sending, or an older attempt without that evidence, is not safe to repeat automatically.
 
@@ -1576,7 +1682,7 @@ A paused **Python with actions** step can only resume with the Monty version tha
 | Several calls are awaited at once | `PYTHON_ACTION_ASYNC` |
 | The script makes a 101st call | `PYTHON_ACTION_LIMIT` |
 | The call arguments exceed the inline byte limit | `PYTHON_ACTION_INPUT_TOO_LARGE` |
-| The interpreter state at a call exceeds 512 KiB | `PYTHON_CHECKPOINT_TOO_LARGE` |
+| The state exceeds 4 MiB or still exceeds 512 KiB after compression | `PYTHON_CHECKPOINT_TOO_LARGE` |
 | The interpreter cannot restore a saved checkpoint | `PYTHON_CHECKPOINT_INVALID`, never bypassed |
 | A bound action or its resources are no longer available to the run | `SCRIPT_ACTION_UNAVAILABLE`, the run ends |
 | A retry cannot prove an earlier write was not sent | `SCRIPT_ACTION_RETRY_UNSAFE`, the run ends |

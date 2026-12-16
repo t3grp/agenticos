@@ -125,13 +125,24 @@ function plainTextAnswer(message: ChatMessage): boolean {
 }
 
 /** Replayed partial receipts retain choices by invocation id, never by question wording. */
-function retainQuestionReceipts(saved: ChatMessage, previous: ChatMessage): ChatMessage {
+function retainToolOutcomes(saved: ChatMessage, previous: ChatMessage): ChatMessage {
   const known = new Map((previous.toolCalls ?? []).map((call) => [call.id, call]));
   const retain = (call: ToolCall): ToolCall => {
     const before = known.get(call.id);
-    return before && toolLookupName(call) === "ask_user_question"
-      ? { ...call, result: retainQuestionAnswerResult(call.args, before.result, call.result) }
-      : call;
+    if (!before || before.name !== call.name) return call;
+    // A partial transcript must not undo an observed result. Keep only the
+    // status here: output omitted from history may no longer be visible.
+    const status =
+      call.status === "unfinished" && (before.status === "completed" || before.status === "error")
+        ? before.status
+        : call.status;
+    if (toolLookupName(call) === "ask_user_question")
+      return {
+        ...call,
+        status,
+        result: retainQuestionAnswerResult(call.args, before.result, call.result),
+      };
+    return status === call.status ? call : { ...call, status };
   };
   return {
     ...saved,
@@ -223,6 +234,9 @@ function reconcileTranscript(
   // The run of the question each dropped bubble answers: its own when it has
   // one, the saved question's before it otherwise - wherever another turn's
   // answer has landed between them since.
+  const failedRuns = new Map(
+    history.filter((m) => m.role === "user" && m.runFailed && m.runId).map((m) => [m.runId, m]),
+  );
   const droppedRuns = new Map<string, string | undefined>();
   let questionRun: string | undefined;
   for (const message of local) {
@@ -261,7 +275,7 @@ function reconcileTranscript(
           ? { ...message, persistedId: id }
           : {
               ...retainNextSteps(
-                retainQuestionReceipts(
+                retainToolOutcomes(
                   persisted.isPinned === undefined && message.isPinned !== undefined
                     ? { ...persisted, isPinned: message.isPinned }
                     : persisted,
@@ -285,7 +299,22 @@ function reconcileTranscript(
       index > anchor
     ) {
       const group = before.get(nextPersisted) ?? [];
-      group.push(message);
+      // A worker can die before saving a reply. Keep the local partial
+      // bubble and surface the outcome of that exact run below it.
+      const failure = message.socketDropped
+        ? failedRuns.get(droppedRuns.get(message.id))
+        : undefined;
+      group.push(
+        failure
+          ? {
+              ...message,
+              runId: failure.runId,
+              runFailed: true,
+              runError: failure.runError,
+              isStreaming: false,
+            }
+          : message,
+      );
       before.set(nextPersisted, group);
     }
   }

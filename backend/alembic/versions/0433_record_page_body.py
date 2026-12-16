@@ -18,6 +18,7 @@ Create Date: 2026-12-12
 from collections.abc import Sequence
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = "0433_record_page_body"
@@ -49,7 +50,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_constraint(
-        op.f("virtual_table_records_body_markdown_length_check"), "virtual_table_records", type_="check"
+        op.f("virtual_table_records_body_markdown_length_check"),
+        "virtual_table_records",
+        type_="check",
     )
     op.drop_constraint(
         op.f("virtual_table_records_body_revision_check"), "virtual_table_records", type_="check"

@@ -34,11 +34,14 @@ test("sidebars yield in order before a workspace can cover the conversation", as
     await expect(panel).toBeVisible();
     const nav = page.locator("[data-app-sidebar]");
     const list = page.locator("[data-conversation-sidebar]:visible");
-    // Both sidebars start on rails in chat. Widen them where they fit so the
-    // resize exercises their automatic collapse and their remembered choices.
+    // Both sidebars start on rails in chat (the conversation list's folded
+    // default is the fork's, kept in the 1.122.0 merge). Widen them where they
+    // fit so the resize exercises their automatic collapse and their
+    // remembered choices.
     await nav.getByRole("button", { name: "Expand the sidebar", exact: true }).click();
     await expect(nav).not.toHaveAttribute("data-collapsed");
     await page.getByRole("button", { name: "Expand conversations sidebar", exact: true }).click();
+    await expect(list).not.toHaveAttribute("data-conversation-sidebar", "collapsed");
     for (const [width, navigationCollapsed, listCollapsed] of [
       [1600, false, false],
       [1340, false, true],

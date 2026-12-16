@@ -1,3 +1,4 @@
+import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -325,6 +326,12 @@ function loadTranscript(
 // It lengthens only the wait before a real failure is reported; nothing asserted
 // changes. Set once for the file, which vitest runs in modules of its own.
 const SETTLE = { timeout: 5000 };
+
+/** Open the "⋯" menu of the transcript's last message, once it has one. */
+async function openLastMenu() {
+  const menus = await screen.findAllByRole("button", { name: "More actions" }, SETTLE);
+  await userEvent.click(menus.at(-1)!);
+}
 beforeAll(() => configure({ asyncUtilTimeout: SETTLE.timeout }));
 
 beforeEach(() => {
@@ -499,6 +506,11 @@ describe("the chat container - answering a durable question", () => {
       false,
     );
     expect(messageOf(editor)).toBe("");
+    const [guard] = Object.values(useUnsavedChangesStore.getState().sources);
+    expect(guard).toBeDefined();
+    act(() => guard!.discard());
+    expect(screen.queryByText("My unsent draft")).toBeNull();
+    expect(Object.keys(useUnsavedChangesStore.getState().sources)).toHaveLength(0);
   });
 
   describe("the chat header's model selection reaches the next request", () => {
@@ -2567,6 +2579,29 @@ describe("the chat container - an answer still being written after its person le
     });
   });
 
+  it("checks an unsaved answer by following its running turn and re-reading the transcript", async () => {
+    useConversationStore.getState().setCurrentConversationId(LEFT);
+    loadTranscript([
+      {
+        id: "m-1",
+        conversation_id: LEFT,
+        role: "user",
+        content: "Write me a rollout plan",
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    mount();
+    const check = await screen.findByRole("button", { name: "Check for it" });
+    socket.send.mockClear();
+    await userEvent.click(check);
+    expect(socket.send).toHaveBeenCalledWith({ type: "attach", conversation_id: LEFT });
+    expect(await screen.findByText("Checked the saved conversation.")).toBeVisible();
+    unsaved = 0;
+    await userEvent.click(check);
+    expect(await screen.findByText("Here is the rollout plan")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Check for it" })).toBeNull();
+  });
+
   it("uses the persisted run start for a resumed stream and its sidebar clock", async () => {
     useConversationStore.getState().setCurrentConversationId(LEFT);
     const started = running!;
@@ -3505,9 +3540,8 @@ describe("the chat container - forking a conversation (#2762)", () => {
     vi.mocked(apiClient.post).mockResolvedValue({ id: "c-fork", title: "Pricing" });
     mount();
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Fork into a new conversation" }, SETTLE),
-    );
+    await openLastMenu();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Fork into a new conversation" }));
 
     await waitFor(() =>
       expect(apiClient.post).toHaveBeenCalledWith("/conversations/c-mine/fork", {
@@ -3535,16 +3569,12 @@ describe("the chat container - forking a conversation (#2762)", () => {
     let finish: (value: unknown) => void = () => undefined;
     vi.mocked(apiClient.post).mockReturnValue(new Promise((resolve) => (finish = resolve)));
     mount();
-    const fork = await screen.findByRole(
-      "button",
-      { name: "Fork into a new conversation" },
-      SETTLE,
-    );
-
-    await userEvent.click(fork);
-    expect(fork).toBeDisabled();
-    expect(fork).toHaveAttribute("aria-busy", "true");
-    await userEvent.click(fork);
+    await openLastMenu();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Fork into a new conversation" }));
+    await openLastMenu();
+    const forking = screen.getByRole("menuitem", { name: "Forking conversation…" });
+    expect(forking).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(forking);
     finish({ id: "c-fork", title: "Pricing" });
 
     await waitFor(() =>
@@ -3560,7 +3590,8 @@ describe("the chat container - forking a conversation (#2762)", () => {
     mount();
 
     await screen.findByText("Start at 10.", undefined, SETTLE);
-    expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
+    await openLastMenu();
+    expect(screen.queryByRole("menuitem", { name: "Fork into a new conversation" })).toBeNull();
   });
 
   it("creates a side thread in its own scope without switching the main transcript or URL", async () => {
@@ -3726,7 +3757,10 @@ describe("the chat container - a conversation shared with the reader", () => {
       ],
       review_configs: [],
     });
-    expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled();
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    expect(approve).toBeDisabled();
+    expect(approve.closest("[data-chat-approval-overlay]")).toHaveClass("absolute", "bottom-full");
+    expect(approve.closest("[data-chat-composer-region]")).toBeNull();
     expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
   });
 
@@ -3885,12 +3919,16 @@ describe("the chat container - a conversation shared with the reader", () => {
     const { container } = mount(id, undefined, undefined, undefined, true, <ConversationSidebar />);
 
     expect(await screen.findByText("Here is the plan for the older chat.")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Fork into a new conversation" })).toBeNull();
+    await openLastMenu();
+    expect(screen.queryByRole("menuitem", { name: "Fork into a new conversation" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
     await act(async () => pendingMetadata.resolve(metadata));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Fork into a new conversation" })).toBeVisible();
       expect(screen.getByRole("button", { name: "Earlier plan" })).toBeVisible();
     }, SETTLE);
+    await openLastMenu();
+    expect(screen.getByRole("menuitem", { name: "Fork into a new conversation" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
     const menu = openChatMenu(container);
     await waitFor(() => {
       expect(menu.getByRole("heading", { name: "Their plan" })).toBeVisible();

@@ -32,7 +32,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = REPO_ROOT / ".github" / "workflows-disabled" / "codeql.yml"
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "codeql.yml"
 
 # The distinct languages GitHub's default setup was configured with, after
 # resolving its aliases. Recorded here so dropping one is a failing test rather
@@ -69,6 +69,12 @@ def analyze(workflow: dict[str, Any]) -> dict[str, Any]:
 
 def test_the_analysis_runs_on_a_pull_request(triggers: dict[str, Any]) -> None:
     assert "pull_request" in triggers
+
+
+def test_the_analysis_covers_t3_and_protected_merge_groups(triggers: dict[str, Any]) -> None:
+    assert triggers["push"]["branches"] == ["t3"]
+    assert "merge_group" in triggers
+    assert "workflow_dispatch" in triggers
 
 
 def test_the_analysis_still_runs_weekly(triggers: dict[str, Any]) -> None:

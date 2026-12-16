@@ -30,7 +30,7 @@ rename.
 | Knowledge base | Documents an agent searches and cites | `collection` |
 | Knowledge gap | A topic of questions a knowledge base could not answer, grouped by meaning; Improve counts them as **Missing from the knowledge base** | `knowledge_gap_topic` |
 | App | A page an agent publishes, such as a report or a small dashboard | `artifact` |
-| Architect | The assistant in the corner of every page, which can build agents with you | `platform-assistant` |
+| Architect | The optional assistant in the corner of every page, off by default, which can build agents with you | `platform-assistant` |
 | System agent | An agent the platform runs itself, such as a judge, the gap drafter or the gap classifier; listed apart under **System agents** | `kind` other than `agent` |
 | Authoring assistant | Suggests changes to an agent, a skill or a context file from rated-down answers; a person decides each | `authoring` |
 | Suggestion | One proposed change to a draft, accepted, edited or dismissed on its own | `spec_proposal_hunk` |
@@ -137,6 +137,7 @@ in [Capabilities](https://os.t3.group/help/reference/capabilities/).
 | Odoo Invoicing | `odoo_accounting` |
 | Odoo Inventory | `odoo_inventory` |
 | Odoo Projects | `odoo_projects` |
+| Business Central | `business_central` |
 | Slack | `slack` |
 | Teams | `teams` |
 | Excel | `excel` |
@@ -198,3 +199,4 @@ in [Capabilities](https://os.t3.group/help/reference/capabilities/).
 | Web search | `web_research` |
 | Tables | AgenticOS MCP: `list_virtual_tables`, `query_virtual_table` |
 | Workflows | `workflows` |
+| Network targets | `network_targets` |

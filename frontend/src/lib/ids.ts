@@ -23,10 +23,15 @@ export function clientId(): string {
 
 /** Mint a UUID for API fields that require one, including on a plain-HTTP LAN. */
 export function clientUuid(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+    return crypto.randomUUID();
 
   // getRandomValues, unlike randomUUID, is available outside secure contexts.
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  // Where there is no crypto at all, Math.random still mints a shaped id.
+  const bytes =
+    typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function"
+      ? crypto.getRandomValues(new Uint8Array(16))
+      : Uint8Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
   const view = new DataView(bytes.buffer);
   view.setUint8(6, (view.getUint8(6) & 0x0f) | 0x40);
   view.setUint8(8, (view.getUint8(8) & 0x3f) | 0x80);

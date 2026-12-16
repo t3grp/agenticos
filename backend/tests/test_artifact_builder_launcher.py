@@ -41,9 +41,7 @@ class _FakePrctl:
             program = launcher._SockFprog.from_address(arg3)
             filter_array = launcher._SockFilter * program.len
             filters = ctypes.cast(program.filter, ctypes.POINTER(filter_array)).contents
-            self.instructions = tuple(
-                (item.code, item.jt, item.jf, item.k) for item in filters
-            )
+            self.instructions = tuple((item.code, item.jt, item.jf, item.k) for item in filters)
         return 0
 
 
@@ -177,9 +175,7 @@ def test_filter_builds_architecture_specific_seccomp_policy(
             (launcher._BPF_RET_K, 0, 0, launcher._SECCOMP_RET_ERRNO | errno.EPERM),
         )
         cursor += 2
-    assert instructions[cursor:] == (
-        (launcher._BPF_RET_K, 0, 0, launcher._SECCOMP_RET_ALLOW),
-    )
+    assert instructions[cursor:] == ((launcher._BPF_RET_K, 0, 0, launcher._SECCOMP_RET_ALLOW),)
 
 
 @pytest.mark.parametrize("fail_call", [1, 2])
@@ -298,7 +294,9 @@ def test_main_execs_the_fixed_argv_without_a_shell(monkeypatch: pytest.MonkeyPat
     assert exec_calls[0][:2] == ("/bin/tool", ["/bin/tool", "arg"])
 
 
-def test_main_reports_exec_failure(monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
+def test_main_reports_exec_failure(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
     def fail_exec(_file: str, _argv: list[str], _env: Mapping[str, str]) -> None:
         raise OSError(errno.ENOENT, "tool unavailable")
 

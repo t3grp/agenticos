@@ -4,7 +4,12 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 
-import { useKBDetail, useKnowledgeBaseFor, useKnowledgeBases } from "./use-knowledge-bases";
+import {
+  useKBDetail,
+  useKnowledgeBaseFor,
+  useKnowledgeBases,
+  useParseDocuments,
+} from "./use-knowledge-bases";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { parseErrorMessage } from "@/lib/api-error";
 import { qk } from "@/lib/query-keys";
@@ -164,6 +169,45 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("parsing a selection", () => {
+  it("refreshes only queued originals and continues after one refusal", async () => {
+    const first = qk.kb.documentParsed("kb-1", "first");
+    const refused = qk.kb.documentParsed("kb-1", "refused");
+    const page = [...qk.kb.documents("kb-1"), 1];
+    const other = [...qk.kb.documents("kb-2"), 1];
+    for (const key of [first, refused, page, other]) client.setQueryData(key, "cached");
+    vi.mocked(apiClient.post).mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("busy"));
+    const { result } = renderHook(() => useParseDocuments("kb-1"), { wrapper });
+    expect(await result.current(["first", "refused", "last"])).toEqual(["first", "last"]);
+    expect(toast.error).toHaveBeenCalledOnce();
+    expect(client.getQueryData(first)).toBeUndefined();
+    expect(client.getQueryData(refused)).toBe("cached");
+    expect(client.getQueryState(page)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+  });
+
+  it.each(["success", "failure"])(
+    "stops the queue on a tenant switch during %s",
+    async (outcome) => {
+      useOrgStore.setState({ activeOrgId: "org-a" });
+      const first = Promise.withResolvers<unknown>();
+      vi.mocked(apiClient.post).mockImplementationOnce(() => first.promise);
+      const { result } = renderHook(() => useParseDocuments("kb-1"), { wrapper });
+      const parse = result.current;
+      const queued = parse(["first", "second"]);
+      await act(async () => {
+        useOrgStore.setState({ activeOrgId: "org-b" });
+      });
+      if (outcome === "success") first.resolve({});
+      else first.reject(new Error("access changed"));
+      expect(await queued).toEqual([]);
+      expect(await parse(["third"])).toEqual([]);
+      expect(apiClient.post).toHaveBeenCalledOnce();
+      expect(toast.error).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("the base a citation's collection belongs to", () => {
@@ -478,88 +522,167 @@ describe("one collection's page", () => {
     expect(result.current.hasMoreDocuments).toBe(true);
   });
 
-  it("appends the next page rather than replacing the list", async () => {
-    serveDetail({ documents: [document("d-1")], documentsTotal: 3 });
+  it("shows the next page in place of this one", async () => {
+    serveDetail({ documents: [document("d-1")], documentsTotal: 30 });
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
     await waitFor(() => expect(result.current.documents).toHaveLength(1));
 
-    serveDetail({ documents: [document("d-2")], documentsTotal: 3 });
+    serveDetail({ documents: [document("d-2")], documentsTotal: 30 });
     await act(async () => {
-      await result.current.loadMoreDocuments();
+      await result.current.goToDocumentsPage(1);
     });
 
-    await waitFor(() =>
-      expect(result.current.documents.map((doc) => doc.id)).toEqual(["d-1", "d-2"]),
-    );
-    expect(apiClient.get).toHaveBeenCalledWith("/kb/kb-1/documents?skip=1&limit=20");
+    await waitFor(() => expect(result.current.documents.map((doc) => doc.id)).toEqual(["d-2"]));
+    expect(result.current.documentsPage).toBe(1);
+    expect(apiClient.get).toHaveBeenCalledWith("/kb/kb-1/documents?skip=20&limit=20");
   });
 
-  it("does not list a document twice when a poll raced the append", async () => {
-    serveDetail({ documents: [document("d-1")], documentsTotal: 2 });
-    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
-    await waitFor(() => expect(result.current.documents).toHaveLength(1));
-
-    // The next page comes back holding the same document a poll had already
-    // re-read into the first - two pages, one id, and de-duplication is what
-    // keeps it a list of one rather than the same row twice.
-    await act(async () => {
-      await result.current.loadMoreDocuments();
+  it("ends on the page asked for last when an earlier one answers after it", async () => {
+    let answerSlow!: () => void;
+    const slow = new Promise<void>((resolve) => {
+      answerSlow = resolve;
     });
-
-    expect(result.current.documents.map((doc) => doc.id)).toEqual(["d-1"]);
-  });
-
-  it("re-reads every loaded page on refresh rather than collapsing the list", async () => {
-    // A refresh that dropped an expanded list back to its first page would lose
-    // the rest every time a poll fired. Each loaded page is re-read at its own
-    // skip instead, so the expansion survives.
     vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
-      if (path.includes("skip=0")) return { items: [document("d-0")], total: 300 };
-      if (path.includes("skip=1")) return { items: [document("d-1")], total: 300 };
-      if (path.includes("/documents")) return { items: [], total: 300 };
+      if (path.includes("skip=0")) return { items: [document("d-0")], total: 60 };
+      if (path.includes("skip=20")) {
+        await slow;
+        return { items: [document("d-20")], total: 60 };
+      }
+      if (path.includes("skip=40")) return { items: [document("d-40")], total: 60 };
+      if (path.endsWith("/sync-sources")) return { items: [], total: 0 };
+      return { id: "kb-1", name: "Handbook", ingestion_config: DEFAULT_INGESTION_CONFIG };
+    });
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.documents).toHaveLength(1));
+
+    let first!: Promise<void>;
+    await act(async () => {
+      first = result.current.goToDocumentsPage(1);
+      await result.current.goToDocumentsPage(2);
+    });
+    await act(async () => {
+      answerSlow();
+      await first;
+    });
+
+    expect(result.current.documentsPage).toBe(2);
+    expect(result.current.documents.map((doc) => doc.id)).toEqual(["d-40"]);
+  });
+
+  it("re-reads the page on screen on refresh rather than going back to the first", async () => {
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+      if (path.includes("skip=0")) return { items: [document("d-0")], total: 30 };
+      if (path.includes("skip=20")) return { items: [document("d-20")], total: 30 };
       if (path.endsWith("/sync-sources")) return { items: [], total: 0 };
       return { id: "kb-1", name: "Handbook", ingestion_config: DEFAULT_INGESTION_CONFIG };
     });
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
     await waitFor(() => expect(result.current.documents).toHaveLength(1));
     await act(async () => {
-      await result.current.loadMoreDocuments();
+      await result.current.goToDocumentsPage(1);
     });
-    await waitFor(() => expect(result.current.documents).toHaveLength(2));
+    await waitFor(() => expect(result.current.documents.map((doc) => doc.id)).toEqual(["d-20"]));
 
     vi.mocked(apiClient.get).mockClear();
     await act(async () => {
       await result.current.refresh();
     });
 
-    expect(apiClient.get).toHaveBeenCalledWith("/kb/kb-1/documents?skip=0&limit=20");
-    expect(apiClient.get).toHaveBeenCalledWith("/kb/kb-1/documents?skip=1&limit=20");
-    expect(result.current.documents.map((doc) => doc.id)).toEqual(["d-0", "d-1"]);
+    expect(apiClient.get).toHaveBeenCalledWith("/kb/kb-1/documents?skip=20&limit=20");
+    expect(result.current.documents.map((doc) => doc.id)).toEqual(["d-20"]);
   });
 
-  it("reports a refused next page without emptying the list", async () => {
-    serveDetail({ documents: [document("d-1")], documentsTotal: 3 });
+  it("steps back a page when a deletion empties the last one", async () => {
+    let total = 21;
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+      if (path.includes("skip=0")) return { items: [document("d-0")], total };
+      if (path.includes("skip=20")) return { items: total > 20 ? [document("d-20")] : [], total };
+      if (path.endsWith("/sync-sources")) return { items: [], total: 0 };
+      return { id: "kb-1", name: "Handbook", ingestion_config: DEFAULT_INGESTION_CONFIG };
+    });
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.documents).toHaveLength(1));
+    await act(async () => {
+      await result.current.goToDocumentsPage(1);
+    });
+    await waitFor(() => expect(result.current.documentsPage).toBe(1));
+
+    total = 20;
+    await act(async () => {
+      await result.current.deleteDocument("d-20");
+    });
+
+    await waitFor(() => expect(result.current.documentsPage).toBe(0));
+  });
+
+  it("goes back to the last page with documents when another session emptied this one", async () => {
+    let total = 21;
+    vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+      if (path.includes("skip=0")) return { items: [document("d-0")], total };
+      if (path.includes("skip=20")) return { items: total > 20 ? [document("d-20")] : [], total };
+      if (path.endsWith("/sync-sources")) return { items: [], total: 0 };
+      return { id: "kb-1", name: "Handbook", ingestion_config: DEFAULT_INGESTION_CONFIG };
+    });
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.documents).toHaveLength(1));
+    await act(async () => {
+      await result.current.goToDocumentsPage(1);
+    });
+    await waitFor(() => expect(result.current.documents.map((doc) => doc.id)).toEqual(["d-20"]));
+
+    total = 20;
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    await waitFor(() => expect(result.current.documentsPage).toBe(0));
+    await waitFor(() => expect(result.current.documents.map((doc) => doc.id)).toEqual(["d-0"]));
+  });
+
+  it("deletes past a document's cached file and parse, which share the list's prefix", async () => {
+    serveDetail({ documents: [document("d-1"), document("d-2")], documentsTotal: 2 });
+    const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
+    await waitFor(() => expect(result.current.documents).toHaveLength(2));
+    // What an opened and closed viewer leaves behind: no `items` to filter.
+    client.setQueryData(qk.kb.documentText("kb-1", "d-1"), "the original");
+    client.setQueryData(qk.kb.documentParsed("kb-1", "d-1"), { pages: [] });
+    vi.mocked(apiClient.delete).mockResolvedValue(undefined);
+    vi.mocked(apiClient.get).mockClear();
+
+    await act(async () => {
+      await result.current.deleteDocument("d-1");
+    });
+
+    expect(toast.success).toHaveBeenCalledWith("Document removed");
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(client.getQueryData(qk.kb.documentText("kb-1", "d-1"))).toBe("the original");
+    // The re-reads after the removal ran: the counts are not left stale.
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledWith("/kb/kb-1/ingestion"));
+  });
+
+  it("reports a refused page and keeps the one on screen", async () => {
+    serveDetail({ documents: [document("d-1")], documentsTotal: 30 });
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
     await waitFor(() => expect(result.current.documents).toHaveLength(1));
 
     vi.mocked(apiClient.get).mockRejectedValue(new Error("Gone"));
     await act(async () => {
-      await result.current.loadMoreDocuments();
+      await result.current.goToDocumentsPage(1);
     });
 
     expect(toast.error).toHaveBeenCalledWith("Gone");
     expect(result.current.documents).toHaveLength(1);
-    expect(result.current.isLoadingMoreDocs).toBe(false);
+    expect(result.current.documentsPage).toBe(0);
   });
 
-  it("falls back to its own sentence for a next page that failed without one", async () => {
-    serveDetail({ documents: [document("d-1")], documentsTotal: 3 });
+  it("falls back to its own sentence for a page that failed without one", async () => {
+    serveDetail({ documents: [document("d-1")], documentsTotal: 30 });
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
     await waitFor(() => expect(result.current.documents).toHaveLength(1));
 
     vi.mocked(apiClient.get).mockRejectedValue("boom");
     await act(async () => {
-      await result.current.loadMoreDocuments();
+      await result.current.goToDocumentsPage(1);
     });
 
     expect(toast.error).toHaveBeenCalledWith("Failed to load more documents");
@@ -570,10 +693,8 @@ describe("one collection's page", () => {
     // and no sentence, and `parseErrorMessage` humanizes it so that a reader
     // showing `.message` says something rather than a sentinel - "Backend
     // unavailable". The catalog says "Backend **service** unavailable", and it
-    // is the catalog that is translated. The difference is visible in English
-    // only for a code whose copy is not its own name; under `pl` it is every
-    // one of them.
-    serveDetail({ documents: [document("d-1")], documentsTotal: 3 });
+    // is the catalog that is translated.
+    serveDetail({ documents: [document("d-1")], documentsTotal: 30 });
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
     await waitFor(() => expect(result.current.documents).toHaveLength(1));
 
@@ -582,18 +703,18 @@ describe("one collection's page", () => {
       new ApiError(503, parseErrorMessage(refusal), refusal),
     );
     await act(async () => {
-      await result.current.loadMoreDocuments();
+      await result.current.goToDocumentsPage(1);
     });
 
     expect(toast.error).toHaveBeenCalledWith("Backend service unavailable");
     expect(toast.error).not.toHaveBeenCalledWith("Backend unavailable");
   });
 
-  it("loads no more documents when nothing is open", async () => {
+  it("loads no page of documents when nothing is open", async () => {
     const { result } = renderHook(() => useKBDetail(null), { wrapper });
 
     await act(async () => {
-      await result.current.loadMoreDocuments();
+      await result.current.goToDocumentsPage(1);
     });
 
     expect(apiClient.get).not.toHaveBeenCalled();
@@ -641,6 +762,7 @@ describe("one collection's page", () => {
     const { result } = renderHook(() => useKBDetail("kb-1"), { wrapper });
     await waitFor(() => expect(result.current.documents).toHaveLength(2));
 
+    serveDetail({ documents: [document("d-1")], documentsTotal: 1 });
     await act(async () => {
       await result.current.deleteDocument("d-2");
     });

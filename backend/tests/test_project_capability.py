@@ -4,12 +4,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from pydantic_ai.workspaces import WorkspaceUnavailableError
 
 from app.agents.capabilities import CapabilityBinding, build, get, load_builtins
 from app.agents.capabilities.projects._capability import build_projects
 from app.agents.capabilities.projects._toolset import PROJECT_CONTEXT_RESOURCE, project_tools
+from app.agents.tool_errors import ToolErrorEnvelope
 from app.core.exceptions import AuthorizationError, BadRequestError
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
@@ -22,6 +24,7 @@ def port() -> SimpleNamespace:
         select=AsyncMock(return_value="selected"),
         files=AsyncMock(return_value="files"),
         read_file=AsyncMock(return_value="text"),
+        csv_header=AsyncMock(return_value="header"),
         write_file=AsyncMock(return_value="saved"),
         transfer_file=AsyncMock(return_value="receipt"),
     )
@@ -34,6 +37,7 @@ def port() -> SimpleNamespace:
         ("select_project_context", (uuid4(),), "select"),
         ("list_project_files", ("notes",), "files"),
         ("read_project_file", ("notes/a.md",), "read_file"),
+        ("inspect_current_project_csv", ("mail.csv", ";"), "csv_header"),
         ("write_project_file", ("notes/a.md", "agreed"), "write_file"),
         ("transfer_project_file", ("to_agent", "input.bin", "input.bin", None), "transfer_file"),
     ],
@@ -47,6 +51,22 @@ async def test_tools_keep_the_admitted_port_and_sequential_barrier(
     call = getattr(port, method)
     assert answer == call.return_value
     call.assert_awaited_once_with(*args)
+
+
+async def test_listing_failure_reports_status_without_exposing_provider_details(
+    port: SimpleNamespace,
+) -> None:
+    port.files.side_effect = httpx.HTTPStatusError(
+        "private diagnostic",
+        request=httpx.Request("GET", "https://example.invalid/private"),
+        response=httpx.Response(502, text="private response"),
+    )
+    answer = await project_tools(port).tools["list_project_files"].function()
+    error = ToolErrorEnvelope.model_validate_json(answer).error
+    assert error.tool == "list_project_files" and error.recovery == "stop"
+    assert "HTTP 502" in error.message and "contents are unknown" in error.message
+    assert "private" not in answer
+    port.files.assert_awaited_once_with(".")
 
 
 async def test_no_port_is_an_explicit_refusal_and_no_external_work() -> None:

@@ -66,11 +66,12 @@ Two ways in:
   default agent already chosen.
 - The composer's **+** menu offers **Work in a project** before the first
   message, and so does `@`: picking a project there starts the chat in it
-  instead of writing its name into the message. The chip beside the agent picker shows the project; its **×** starts
-  the chat outside it instead.
+  instead of writing its name into the message. Once chosen, the **+** carries a
+  dot and its menu names the project; picking it again changes the project or
+  starts the chat outside it.
 
-A chat stays in the project it was started in. The chip on an existing chat
-links back to the project.
+A chat stays in the project it was started in. In an existing chat the **+**
+menu names the project and opens it.
 
 The **Projects** capability lets an agent search accessible projects, select a
 returned ID and read or write their files. AgenticOS and Architect include it.
@@ -130,11 +131,10 @@ A restarted exporter invalidates its NFS handles: execution stops until the sand
 filesystem is explicitly recovered, preserving its own workspace rather than
 silently replacing it with an empty one.
 
-For a conversation-retained Computer use desktop on a mount-enabled private Docker
-conversation workspace, the GUI receives a separate immutable environment path from its
-first use. Its first actual Project file or execute tool can prepare the desktop; merely
-viewing chat or starting a model does not. `PROJECT_DIR` then names the same environment
-path before any shell-launched GUI app opens.
+The agent can list, read and write shared project files without starting its desktop.
+On a private Docker workspace with project mounts and a desktop kept between turns,
+the first command in the agent workspace can prepare the desktop. The shell and GUI
+then use the same fixed project path in `PROJECT_DIR`.
 
 Ending the agent run revokes its separate run lease, while an editor already open in the
 live desktop can still save through the environment path. Every filesystem request
@@ -153,7 +153,7 @@ desktop provider journal remains. Reopen the desktop after an upgrade or rollbac
 than reviving its old path.
 
 `transfer_project_file` remains an optional explicit byte copy for a separate result
-or another supported storage target. It accepts binary files up to 8 MiB and returns
+or another supported storage target. It accepts binary files up to 100 MiB and returns
 paths, size and a SHA-256 receipt. An existing destination requires its current
 `expected_sha256`. Unlike live mounted access, this copy does not propagate later
 edits; the digest check does not transactionally lock ordinary shell writes.
@@ -179,10 +179,11 @@ records file origins. New file/command operations are refused after root cleanup
 Already admitted remote operations retain the existing cancellation-grace and
 provider lifetime limits; cleanup does not promise they have stopped.
 
-New projects default to **Stored files only**: shared files and instructions need
-no running container, even when the organization has an available sandbox. Under
-**Project sandbox**, explicitly choose a registered connection or automatic selection
-when the project needs its own execution environment.
+New projects start with **Container → Automatic**. Choose a specific active connection to use a particular sandbox host, or **Files** to store files without a shell. **Computer** is for a personal folder in the desktop app. Shared projects keep their existing storage until an editor moves them.
+
+To upload a multi-gigabyte file, select a sandboxd connection with sufficient disk space. [Upload limits](file-processing.md#size-limits) apply to the shared project. A different execution target does not move its files. The browser can continue uploading as you work in the tab.
+
+In a project chat, use `ensure_task_board` with `scope` set to `project`. AgenticOS supplies the active project ID when omitted. If that fails, resolve access or ask the user before choosing a private board.
 
 Automatic selection pins the connection chosen at creation; if none is available, it uses stored files.
 Choosing a named connection requires `connections:view` and an active connection
@@ -197,7 +198,7 @@ queued or running. Existing files remain readable. A failed transfer keeps the
 source selected. Progress appears in the project's settings. Only a verified
 activation retires the source, with durable cleanup of its remote container.
 
-Transfers support 10,000 entries, 64 MiB per file and 1 GiB total; remove symbolic
+Transfers support 10,000 entries, 100 MiB per file; remove symbolic
 links first. Installed packages and running processes are not copied. Moving to
 stored files also has to fit the platform's stored-workspace size limit.
 
@@ -228,6 +229,9 @@ that opens Markdown, PDFs, images, spreadsheets and code in place.
 - Use the **…** menu on a file or folder to rename, move or delete it. Drag an
   entry onto a folder to move it, or onto **Project files** to move it to the root.
   An existing destination is never overwritten.
+- Select **Project files** to list the top folder beside the tree. Open a folder
+  there to see what it holds, a file to read it, and use the path above the
+  listing to go back up.
 - **Edit file** opens a complete UTF-8 text file up to 1 MiB. Save your changes or
   confirm discarding them before closing. Saving refuses a revision that changed
   since the editor opened; reopen the file to review the newer version.
@@ -370,6 +374,11 @@ latest faces, with every name on hover; whoever has it open right now comes
 first, with a green dot. A chat
 outside any project starts private. Its owner can explicitly add people or agents
 and turn the existing conversation into a shared room without losing its history.
+
+When you continue a chat in the console, the agent can use earlier tool arguments
+and results from its transcript. It can reuse a tool that succeeded earlier if
+that tool is still available. New calls use the current participant's access and
+the current approval rules.
 
 A project's chat is not shared on its own, by link or with a person: it is read
 through the project, so share the project instead.

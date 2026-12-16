@@ -242,9 +242,23 @@ async def test_live_receipt_commits_and_responds_without_waiting_for_sample_cach
             with pytest.raises(RuntimeError, match="commit failed"):
                 await client.post(path, json={"x": 1})
         else:
-            with anyio.fail_after(2):
-                assert (await client.post(path, json={"x": 1})).status_code == 202
-                await capture_started.wait()
+            responses = []
+
+            async def post() -> None:
+                responses.append(await client.post(path, json={"x": 1}))
+
+            # The capture stays blocked on release_capture until the finally
+            # below, so the response completing at all proves it did not wait
+            # for the sample cache; waiting for capture_started first proves
+            # the capture was already in flight while it did. The deadline is
+            # only a hang guard for that regression, not a latency assertion:
+            # a 2s one reddened in CI when a loaded worker took longer than
+            # that to produce the response start.
+            with anyio.fail_after(30):
+                async with anyio.create_task_group() as group:
+                    group.start_soon(post)
+                    await capture_started.wait()
+            assert responses[0].status_code == 202
             mock_db_session.commit.assert_awaited_once()
             assert sum(call.args == (sample_key,) for call in mock_redis.get.await_args_list) == 1
     finally:

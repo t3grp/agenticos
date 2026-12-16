@@ -563,13 +563,12 @@ stating exactly what a visitor can put where.
 
 **They can store a file**, and only if the operator ticked the switch. The bytes
 go through the same path a member's upload does — the MIME allowlist,
-`CHAT_MAX_UPLOAD_SIZE_MB` (10MB by default — the chat surface's own ceiling,
-not the knowledge base's larger `MAX_UPLOAD_SIZE_MB`), the parser, the storage
+`CHAT_MAX_UPLOAD_SIZE_MB` (100 MiB), the parser, the storage
 backend, a `ChatFile` row — with three narrowings in front of it:
 
 | | |
 |---|---|
-| **A cap of this surface's own** | `EMBED_MAX_UPLOAD_SIZE_MB`, 5MB by default. A member uploading a fifty-megabyte export is somebody the organization employs; the same allowance on a public link is a way to fill a disk from an address nobody knows. It is a ceiling *on top of* `CHAT_MAX_UPLOAD_SIZE_MB`, never a way past it |
+| **A cap of this surface's own** | `EMBED_MAX_UPLOAD_SIZE_MB`. Hosted pages accept files up to 5 MiB by default, subject to the chat limit. Each page can have up to 100 pending files and 100 MiB of pending uploads across all visitors. An hourly job queues deletion of files that remain unattached for more than 24 hours. |
 | **A limit per address and per visitor** | `RATE_LIMIT_EMBED_UPLOAD_PER_MINUTE`, in the shared Redis, and **both** have to allow it. Counting only the continuity key bounds nothing: the browser mints it and any 32 hex characters is a valid one, so a script varies it per file. Counting only the address lets one browser on a shared one spend everybody's |
 | **Three files to a message** | Which bounds how much of one turn's prompt is somebody else's document |
 
@@ -1176,7 +1175,7 @@ seen before is ignored, so a relay's retry runs the agent once.
 
 Inbound attachments share a live cache limit of 64 MiB of encoded data and 1,024 files per bot. Each delivery is stored atomically; exhaustion returns 429 with Retry-After before any file or thread is cached. Reading or discarding files releases their capacity immediately. Unread files expire after 15 minutes, and the next cache operation reclaims their capacity. Processing failures also discard unused attachments. Replies and prompts retain the thread of their own inbound message even when another message arrives meanwhile.
 
-The webhook commits a `process-email-delivery` job before returning 200. The job retains the validated message body, including attachments, so an API restart or an expired cache cannot erase accepted work. Message-ID deduplication commits with that job; a rolled-back request remains retriable. Workers recheck the bot and organization, serialize deliveries to the same correspondent, and record failed attempts in Admin → Background jobs. Finished job payloads follow `BACKGROUND_JOB_RETENTION_DAYS`; deployment administrators can inspect them.
+The webhook commits a `process-email-delivery` job before returning 200. The job retains the validated message body, including attachments, so an API restart or an expired cache cannot erase accepted work. Message-ID deduplication commits with that job; a rolled-back request remains retriable. Workers recheck the bot and organization, serialize deliveries to the same correspondent, and record failed attempts in Admin → System → Background jobs. Finished job payloads follow `BACKGROUND_JOB_RETENTION_DAYS`; deployment administrators can inspect them.
 
 SMS and iMessage webhooks commit a `process-channel-delivery` job before acknowledging a valid message. The payload and Message-ID receipt share one database transaction, so rollback permits retry and API restarts preserve accepted work. Workers recheck the bot’s organization, platform and active state, then resolve numbered replies against current prompts; expired SMS identities cannot approve old requests. Delivery payloads follow the background-job retention policy and are visible to deployment administrators.
 
@@ -2484,7 +2483,7 @@ The bot, chat session and access policy are checked again before sending. A
 revoked destination receives nothing. Platforms without send idempotency can
 show a duplicate if a send succeeded but its acknowledgement was lost; this is
 at-least-once delivery, not a promise of exactly-once messages. Exhausted attempts
-are visible in **Admin → Background jobs** (`deliver-channel-handback`).
+are visible in **Admin → System → Background jobs** (`deliver-channel-handback`).
 
 ### Routine answers in a private chat { #routine-answers-in-a-private-chat }
 
@@ -3031,11 +3030,16 @@ Which tools count as that kind is `opensOnSight` in `lib/tool-catalog.ts`, the s
 row the step reads to decide whether to open itself, so the rail and the step cannot
 disagree. Nothing marks a step that simply worked, so a marker means what it says.
 
-Once the turn has answered, **the work above the answer folds into one line** —
-*Worked for 12s · 3 steps* — with the thinking, the calls and the short narration
-between them behind it, one click away. The length is the run's, from its start to its
-end, so it includes any wait for an approval. While the turn is still working, the
-same place reads *Working for 5s…* with a light passing over it.
+Once the turn has answered, **the work above the answer folds into one line**, with
+the thinking, the calls and the short narration between them behind it, one click
+away. The line says what the work left behind: *Published Bill splitter in 35s · 4
+steps* for an App, *Wrote notes.md* for a file, *Made an image* for a picture. Work
+that left nothing says how long it took: *Worked for 12s · 3 steps*. The length is
+the run's, from its start to its end, so it includes any wait for an approval.
+
+While the turn is still working, the same place is one live line: the step happening
+now in plain words, such as *Reading notes.md*, with a light passing over it and the
+seconds beside it. It changes at each step instead of growing a list.
 
 What is never folded stays on the page: the three kinds of run above, a question the agent asked,
 what the person added mid-turn, and a passage long enough to be an answer of its own.

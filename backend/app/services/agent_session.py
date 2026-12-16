@@ -93,6 +93,7 @@ from app.services.agent_chat import (
     requested_mentions,
     requested_model_profile_id,
     requested_page_context,
+    requested_page_note,
     requested_project_execution_target,
     requested_testing,
     requested_time_zone,
@@ -1751,6 +1752,7 @@ class AgentSession:
         try:
             page_context = requested_page_context(data)
             mention_refs = requested_mentions(data)
+            page_note = requested_page_note(data)
             people_refs = [ref for ref in mention_refs if ref.kind == "member"]
             named_ids = list(
                 dict.fromkeys(
@@ -1918,6 +1920,8 @@ class AgentSession:
             model_input = f"{model_input}\n\n{mention_note}"
         if page_context is not None:
             model_input = f"{model_input}\n\n{page_context_note(page_context)}"
+        if page_note is not None:
+            model_input = f"{model_input}\n\n{page_note}"
         answered = await self._answer(
             data,
             agent_id=agent_id,
@@ -2045,10 +2049,13 @@ class AgentSession:
         self._steering = steering
         visual_reports = VisualReports(send_images=self._visual_images)
         self._visual_reports = visual_reports
-        # The run row, as soon as `prepare` opens one. A list because the
-        # callback is `list.append` and a turn opens at most one run - it is
-        # empty when the run was refused before it existed.
         opened: list[OpenedRun] = []
+
+        def remember_run(run: OpenedRun) -> None:
+            opened.append(run)
+            if self._live_turn is not None:
+                self._live_turn.run_id = run.run_id
+
         self._turn_agent_id = agent_id
         self._turn_runs = opened
         # Whether the assistant turn reached the database. Read by the `finally`,
@@ -2177,7 +2184,7 @@ class AgentSession:
                     ask_questions=self._ask_questions,
                     runtime_questions=self._runtime_questions,
                     stream=frames.drive,
-                    on_run_open=opened.append,
+                    on_run_open=remember_run,
                     subagent_events=self._subagent_event,
                     on_compaction=self._compaction_event,
                     browser_events=self._browser_event,
@@ -2918,6 +2925,7 @@ class AgentSession:
             limit=HISTORY_MESSAGES,
             exclude_message_id=prompt_message_id,
             answering_agent_id=agent_id,
+            include_transcript_tools=True,
         )
 
     async def _attached_files(

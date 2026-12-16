@@ -128,6 +128,43 @@ describe("useSharedNetworkTargets", () => {
     await expect(result.current.probe(target.id)).rejects.toMatchObject({ name: "AbortError" });
     expect(probeNetworkTarget).not.toHaveBeenCalled();
   });
+
+  it("refuses a result that lands after the organization changed", async () => {
+    let land!: (value: { reachable: boolean; status: number; truncated: boolean }) => void;
+    vi.mocked(listSharedNetworkTargets).mockResolvedValue({ items: [target], total: 1 });
+    vi.mocked(probeNetworkTarget).mockReturnValue(
+      new Promise((resolve) => {
+        land = resolve;
+      }),
+    );
+    const { result } = renderHook(() => useSharedNetworkTargets(true), {
+      wrapper: wrapper(makeClient()),
+    });
+    await waitFor(() => expect(result.current.targets).toEqual([target]));
+
+    const probing = result.current.probe(target.id);
+    // The request must be in flight before the scope moves, or the refusal
+    // is the pre-flight check and the landing result is never judged.
+    await waitFor(() => expect(probeNetworkTarget).toHaveBeenCalledWith(target.id));
+    act(() => useOrgStore.setState({ activeOrgId: "org-2" }));
+    land({ reachable: true, status: 200, truncated: false });
+
+    await expect(probing).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("with nobody signed in and no organization, fetches nothing and refuses to probe", async () => {
+    act(() => useAuthStore.setState({ user: null }));
+    act(() => useOrgStore.setState({ activeOrgId: null }));
+    const { result } = renderHook(() => useSharedNetworkTargets(true), {
+      wrapper: wrapper(makeClient()),
+    });
+
+    expect(result.current.targets).toEqual([]);
+    expect(result.current.total).toBe(0);
+    expect(listSharedNetworkTargets).not.toHaveBeenCalled();
+    await expect(result.current.probe(target.id)).rejects.toMatchObject({ name: "AbortError" });
+    expect(probeNetworkTarget).not.toHaveBeenCalled();
+  });
 });
 
 describe("useConnectionNetworkTargets", () => {
@@ -172,6 +209,39 @@ describe("useConnectionNetworkTargets", () => {
     });
   });
 
+  it("refuses a create that lands after the organization changed", async () => {
+    let land!: (value: NetworkTarget) => void;
+    vi.mocked(listConnectionNetworkTargets).mockResolvedValue({ items: [target], total: 1 });
+    vi.mocked(createNetworkTarget).mockReturnValue(
+      new Promise((resolve) => {
+        land = resolve;
+      }),
+    );
+    const client = makeClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined);
+    const { result } = renderHook(() => useConnectionNetworkTargets("conn-1", true), {
+      wrapper: wrapper(client),
+    });
+    await waitFor(() => expect(result.current.targets).toEqual([target]));
+
+    const creating = result.current.create({
+      peer_id: "peer-1",
+      hostname: "nas",
+      dns_name: null,
+      service_type: "https",
+      port: 443,
+      path_prefix: null,
+      allowed_actions: ["probe"],
+      label: "NAS API",
+    });
+    await waitFor(() => expect(createNetworkTarget).toHaveBeenCalled());
+    act(() => useOrgStore.setState({ activeOrgId: "org-2" }));
+    land(target);
+
+    await expect(creating).rejects.toMatchObject({ name: "AbortError" });
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it("refuses writes and skips invalidation once the scope is gone", async () => {
     vi.mocked(createNetworkTarget).mockResolvedValue(target);
     const client = makeClient();
@@ -194,6 +264,56 @@ describe("useConnectionNetworkTargets", () => {
       }),
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(createNetworkTarget).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it("with nobody signed in and no organization, fetches nothing and refuses writes", async () => {
+    act(() => useAuthStore.setState({ user: null }));
+    act(() => useOrgStore.setState({ activeOrgId: null }));
+    const { result } = renderHook(() => useConnectionNetworkTargets("conn-1", true), {
+      wrapper: wrapper(makeClient()),
+    });
+
+    expect(result.current.targets).toEqual([]);
+    expect(result.current.total).toBe(0);
+    expect(listConnectionNetworkTargets).not.toHaveBeenCalled();
+    await expect(result.current.remove(target.id)).rejects.toMatchObject({ name: "AbortError" });
+    expect(deleteNetworkTarget).not.toHaveBeenCalled();
+  });
+
+  it("skips invalidation when the scope changes after the write lands but before it runs", async () => {
+    vi.mocked(listConnectionNetworkTargets).mockResolvedValue({ items: [target], total: 1 });
+    // The organization switch lands in the one window the guarded write
+    // cannot judge: after its own post-write scope check has passed, before
+    // the success handler invalidates. Two queued microtasks place it there
+    // deterministically - the first runs ahead of that check, the second
+    // behind it and ahead of the success handler.
+    vi.mocked(createNetworkTarget).mockImplementation(async () => {
+      queueMicrotask(() => queueMicrotask(() => useOrgStore.setState({ activeOrgId: "org-2" })));
+      return target;
+    });
+    const client = makeClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined);
+    const { result } = renderHook(() => useConnectionNetworkTargets("conn-1", true), {
+      wrapper: wrapper(client),
+    });
+    await waitFor(() => expect(result.current.targets).toEqual([target]));
+
+    await act(async () => {
+      await expect(
+        result.current.create({
+          peer_id: "peer-1",
+          hostname: "nas",
+          dns_name: null,
+          service_type: "https",
+          port: 443,
+          path_prefix: null,
+          allowed_actions: ["probe"],
+          label: "NAS API",
+        }),
+      ).resolves.toEqual(target);
+    });
+
     expect(invalidate).not.toHaveBeenCalled();
   });
 });

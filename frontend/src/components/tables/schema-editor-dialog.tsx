@@ -1,5 +1,6 @@
 "use client";
 
+import { clientUuid } from "@/lib/ids";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Archive, ArchiveRestore, Plus, Trash2 } from "lucide-react";
@@ -26,12 +27,23 @@ import { OptionColorPicker } from "./option-color-picker";
 import { DocumentTemplateField } from "./document-template-field";
 import { ColumnTypeIcon } from "./column-type-icon";
 import { FormulaField } from "./formula-field";
+import { NumberPrefixField, prefixReady } from "./number-prefix-field";
 import { useFormulaProblem } from "./formula-problem";
 import { DIALOG_BODY, DIALOG_COLUMN, DIALOG_FORM } from "@/lib/dialog-sizes";
 import { fieldProblems, getErrorMessage, schemaDependents } from "@/lib/api-error";
 import { SchemaDependents } from "./schema-dependents";
-import { COLUMN_CONVERSIONS, COLUMN_TYPES, COMPUTED_TYPES, REFERENCE_TYPES } from "@/types/tables";
-import type { ColumnInput, ColumnTypeName, TableRead } from "@/types/tables";
+import {
+  COLUMN_CONVERSIONS,
+  COLUMN_TYPES,
+  FILLABLE_COLUMN_TYPES,
+  READ_ONLY_TYPES,
+  REFERENCE_TYPES,
+} from "@/types/tables";
+import type { ColumnInput, ColumnTypeName, SchemaUpdate, TableRead } from "@/types/tables";
+import { useSchemaPreview } from "@/hooks/use-schema-preview";
+import { readerTimeZone } from "@/lib/calendar-dates";
+import { fillInput, retypedColumns } from "./column-inputs";
+import { type ClearConsent, TypeChangeSummary, blockedBy, clearing } from "./type-change-summary";
 import { Label } from "@/components/ui/label";
 
 /** An option row, `archived` narrowed to required - see `Row` below. */
@@ -85,6 +97,8 @@ function toRows(table: TableRead): Row[] {
     file_retention_days: column.file_retention_days ?? null,
     file_allowed_extensions: column.file_allowed_extensions ?? null,
     fileAllowedText: (column.file_allowed_extensions ?? []).join(", "),
+    prefix: column.prefix ?? null,
+    fill: column.fill ? fillInput(column.fill) : null,
   }));
 }
 
@@ -100,7 +114,7 @@ function typesFor(row: Row): ColumnTypeName[] {
 
 function blankRow(): Row {
   return {
-    key: crypto.randomUUID(),
+    key: clientUuid(),
     label: "",
     type: "text",
     nullable: true,
@@ -111,6 +125,8 @@ function blankRow(): Row {
     file_retention_days: null,
     file_allowed_extensions: null,
     fileAllowedText: "",
+    prefix: null,
+    fill: null,
   };
 }
 
@@ -124,11 +140,12 @@ function parseExtensions(text: string): string[] | null {
 }
 
 /**
- * Add, rename, retype (new columns only), archive/restore and reorder-free
+ * Add, rename, retype, archive/restore and reorder-free
  * edit of a table's columns, submitted as one `SchemaUpdate`.
  *
  * Mirrors what the service actually enforces rather than re-deriving it: a
- * column with an `id` keeps it and cannot change `type`; a column removed from
+ * column with an `id` keeps it and changes `type` only to one its values read
+ * as, with a preview of what the change does to them; a column removed from
  * the submission is archived, never deleted, and the same is true of an option
  * left off a `single_select`/`multi_select` column's list. Both directions
  * hold - `archived: false` on a row already archived on the server is a
@@ -147,7 +164,10 @@ export function SchemaEditorDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   table: TableRead;
-  onSave: (columns: ColumnInput[]) => void;
+  onSave: (
+    columns: ColumnInput[],
+    retyping: Pick<SchemaUpdate, "clear_unconvertible" | "expected_losses" | "time_zone">,
+  ) => void;
   isSaving: boolean;
   error: unknown;
 }) {
@@ -162,10 +182,42 @@ export function SchemaEditorDialog({
   // before the effect ran.
   const [seededAt, setSeededAt] = useState<string | null>(null);
   const openKey = open ? `${table.id}:${table.schema_version}` : null;
+  const [cleared, setCleared] = useState<ClearConsent>(new Map());
   if (openKey !== null && openKey !== seededAt) {
     setSeededAt(openKey);
     setRows(toRows(table));
+    setCleared(new Map());
   }
+
+  // Previewed against the saved columns with only the type changes, so a label
+  // being typed neither re-reads every value nor makes the preview invalid.
+  const retypes = new Map(
+    rows.flatMap((row) =>
+      row.id !== undefined &&
+      !row.archived &&
+      row.savedType !== undefined &&
+      row.type !== row.savedType
+        ? [[row.id, row.type] as const]
+        : [],
+    ),
+  );
+  // The query key is compared by value, so rebuilding this each render refetches
+  // only when a type, the table or its version changes.
+  const change: SchemaUpdate | null =
+    retypes.size === 0
+      ? null
+      : {
+          expected_version: table.schema_version,
+          columns: retypedColumns(table.columns, retypes),
+          time_zone: readerTimeZone(),
+        };
+  const preview = useSchemaPreview(table.id, change, error);
+  // Only a preview of this very change counts: while another is read, or after one
+  // failed, there is none, and a save sends no agreement to empty anything.
+  const previews =
+    change === null || preview.isFetching || preview.isError ? [] : (preview.data?.columns ?? []);
+  // A preview that failed does not hold the save back: the save's own refusal says why.
+  const retypeWaiting = change !== null && (preview.isFetching || blockedBy(previews, cleared));
 
   const problems = fieldProblems(error);
   const formulaProblem = useFormulaProblem()(error);
@@ -250,9 +302,18 @@ export function SchemaEditorDialog({
     );
   }
 
+  function setClearedFor(columnId: string, losses: string | null) {
+    setCleared((current) => {
+      const next = new Map(current);
+      if (losses !== null) next.set(columnId, losses);
+      else next.delete(columnId);
+      return next;
+    });
+  }
+
   function submit() {
     onSave(
-      rows.map(({ key: _key, savedType, fileAllowedText, ...column }) => {
+      rows.map(({ key: _key, savedType, fileAllowedText, fill, ...column }) => {
         const retyped = savedType !== undefined && column.type !== savedType;
         return {
           ...column,
@@ -267,12 +328,20 @@ export function SchemaEditorDialog({
           // an explicit null, which clears the cap server-side.
           file_limit: column.type === "file" ? (column.file_limit ?? null) : null,
           file_max_bytes: column.type === "file" ? (column.file_max_bytes ?? null) : null,
-          file_retention_days:
-            column.type === "file" ? (column.file_retention_days ?? null) : null,
-          file_allowed_extensions:
-            column.type === "file" ? parseExtensions(fileAllowedText) : null,
+          file_retention_days: column.type === "file" ? (column.file_retention_days ?? null) : null,
+          file_allowed_extensions: column.type === "file" ? parseExtensions(fileAllowedText) : null,
+          prefix: column.type === "autonumber" && column.prefix ? column.prefix : null,
+          // Left out, the column is filled by nobody: so for one now of a type no agent fills.
+          ...(fill && FILLABLE_COLUMN_TYPES.has(column.type) ? { fill } : {}),
         };
       }),
+      {
+        ...clearing(
+          previews.filter((item) => retypes.has(item.column_id)),
+          cleared,
+        ),
+        time_zone: readerTimeZone(),
+      },
     );
   }
 
@@ -322,7 +391,7 @@ export function SchemaEditorDialog({
                     </SelectContent>
                   </Select>
                   {/* Worked out from others: nothing to require of a record. */}
-                  {!COMPUTED_TYPES.has(row.type) && row.type !== "file" && (
+                  {!READ_ONLY_TYPES.has(row.type) && row.type !== "file" && (
                     <div className="flex items-center gap-1.5 text-xs whitespace-nowrap">
                       <Switch
                         id={`${row.key}-required`}
@@ -373,6 +442,18 @@ export function SchemaEditorDialog({
                     )}
                   </p>
                 )}
+                {previews
+                  .filter((item) => item.column_id === row.id)
+                  .map((item) => (
+                    <TypeChangeSummary
+                      key={item.column_id}
+                      preview={item}
+                      cleared={cleared.get(item.column_id) === item.losses}
+                      onClearedChange={(clear) =>
+                        setClearedFor(item.column_id, clear ? item.losses : null)
+                      }
+                    />
+                  ))}
                 {problemFor(index, "type") && (
                   <p className="text-destructive text-xs">{problemFor(index, "type")}</p>
                 )}
@@ -421,9 +502,7 @@ export function SchemaEditorDialog({
                         placeholder="10"
                         onChange={(event) =>
                           updateRow(row.key, {
-                            file_limit: event.target.value
-                              ? Number(event.target.value)
-                              : null,
+                            file_limit: event.target.value ? Number(event.target.value) : null,
                           })
                         }
                         aria-invalid={problemFor(index, "file_limit") ? true : undefined}
@@ -437,9 +516,7 @@ export function SchemaEditorDialog({
                         min={1}
                         max={50}
                         value={
-                          row.file_max_bytes
-                            ? Math.round(row.file_max_bytes / (1024 * 1024))
-                            : ""
+                          row.file_max_bytes ? Math.round(row.file_max_bytes / (1024 * 1024)) : ""
                         }
                         placeholder="50"
                         onChange={(event) =>
@@ -453,9 +530,7 @@ export function SchemaEditorDialog({
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label htmlFor={`${row.key}-file-retention`}>
-                        {t("fileRetentionDays")}
-                      </Label>
+                      <Label htmlFor={`${row.key}-file-retention`}>{t("fileRetentionDays")}</Label>
                       <Input
                         id={`${row.key}-file-retention`}
                         type="number"
@@ -469,13 +544,12 @@ export function SchemaEditorDialog({
                               : null,
                           })
                         }
-                        aria-invalid={
-                          problemFor(index, "file_retention_days") ? true : undefined
-                        }
+                        aria-invalid={problemFor(index, "file_retention_days") ? true : undefined}
                       />
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor={`${row.key}-file-types`}>{t("fileTypes")}</Label>
+                      {/* i18n-exempt: file extension examples, the same in every language */}
                       <Input
                         id={`${row.key}-file-types`}
                         value={row.fileAllowedText}
@@ -494,6 +568,13 @@ export function SchemaEditorDialog({
                       </p>
                     )}
                   </div>
+                )}
+                {row.type === "autonumber" && (
+                  <NumberPrefixField
+                    id={`${row.key}-prefix`}
+                    value={row.prefix ?? ""}
+                    onChange={(prefix) => updateRow(row.key, { prefix })}
+                  />
                 )}
                 {(row.type === "single_select" || row.type === "multi_select") && (
                   <MoreOptions
@@ -626,7 +707,15 @@ export function SchemaEditorDialog({
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {t("cancel")}
           </Button>
-          <Button type="button" onClick={submit} disabled={isSaving}>
+          <Button
+            type="button"
+            onClick={submit}
+            disabled={
+              isSaving ||
+              retypeWaiting ||
+              rows.some((row) => row.type === "autonumber" && !prefixReady(row.prefix ?? ""))
+            }
+          >
             {t("save")}
           </Button>
         </DialogFooter>

@@ -196,6 +196,7 @@ def pending(room, **values):
         ordinal=1,
         client_message_id="client-1",
         fingerprint=module.fingerprint(request(agent_id=values.get("agent_id"))),
+        dispatch="explicit",
         intent="message",
         agent_id=uuid4(),
         version_id=uuid4(),

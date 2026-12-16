@@ -3,8 +3,8 @@
 Three nodes over one organization application account: poll a folder by
 delta cursor, read one message, fetch one attachment as a run file. The
 account must be an Entra application account bound to this organization with
-the ``Mail.Read`` application permission and a target mailbox; a delegated
-or personal account, and a broader role without ``Mail.Read``, are refused.
+the `Mail.Read` application permission and a target mailbox; a delegated
+or personal account, and a broader role without `Mail.Read`, are refused.
 No node here can modify the mailbox - the service allowlists three reads.
 
 The poll cursor is the workflow's to persist, after it has registered the

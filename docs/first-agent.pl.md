@@ -1,5 +1,5 @@
 ---
-source_sha: "9a37905fc1e3"
+source_sha: "1bd6bd19e27e"
 ---
 
 # Twój pierwszy agent { #your-first-agent }
@@ -320,8 +320,8 @@ Cztery rzeczy, których ludzie szukają i nie znajdują sami:
 - **Udostępnij go jak dokument** - **Share** w nagłówku Buildera dodaje osobę lub
   grupę i ustawia, kto jeszcze go znajdzie. Zobacz [Uprawnienia](permissions.md).
 
-**Architekt**, w rogu każdej strony, odpowiada na te same pytania i linkuje do
-właściwej kontrolki.
+**AgenticOS** w **Czacie** odpowiada na te same pytania i linkuje do właściwej
+kontrolki.
 
 ## Dalej { #next }
 

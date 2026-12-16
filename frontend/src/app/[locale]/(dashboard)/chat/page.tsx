@@ -20,6 +20,7 @@ import { startGoal } from "@/lib/onboarding-api";
 import { cn, setUrlParam } from "@/lib/utils";
 import { usePathname, useRouter } from "@/lib/locale-navigation";
 import { useConversationStore } from "@/stores";
+import { useAgenticOSAskStore } from "@/stores/agenticos-ask-store";
 
 export default function ChatPage() {
   const params = useSearchParams();
@@ -31,9 +32,15 @@ export default function ChatPage() {
     validDiscuss && !suggested.isLoading && !suggested.error
       ? suggested.suggestions.find((suggestion) => suggestion.id === discuss)
       : undefined;
+  // An ask from elsewhere in the console - "Make an agent of this" - waits in the
+  // store until written into the message box of the new AgenticOS chat it opened.
+  const asked = useAgenticOSAskStore((state) => state.request);
+  const answered = useAgenticOSAskStore((state) => state.answered);
   const composerDraft = item
     ? { text: suggestionChatPrompt(item, t), consume: () => setUrlParam("discuss", null) }
-    : undefined;
+    : asked?.text
+      ? { text: asked.text, consume: () => answered(asked.id) }
+      : undefined;
   const example = startGoal(params.get("example"));
   const requestedConversationId = params.get("id");
   const [questionConversationId, questionRunId] = params.get("question")?.split(":") ?? [];

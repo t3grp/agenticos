@@ -276,7 +276,8 @@ describe("agent settings beside the chat", () => {
     mount();
     await screen.findByRole("textbox", { name: "Name" });
     await userEvent.click(screen.getByText("Default model", { selector: "summary" }));
-    await userEvent.click(await screen.findByRole("radio", { name: "Model b" }));
+    await userEvent.click(await screen.findByRole("combobox", { name: "Model" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Model b/ }));
     await userEvent.click(screen.getByText("Tools and capabilities", { selector: "summary" }));
     await userEvent.click(screen.getByRole("switch", { name: "Web browser" }));
     await userEvent.click(screen.getByRole("button", { name: "Save draft" }));

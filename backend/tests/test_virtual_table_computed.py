@@ -305,3 +305,110 @@ async def test_linked_table_access_returns_none_when_the_reader_may_not_see_it(m
     ctx = _AuthContext(user_id=_MEMBER, organization_id=_ORG, role="member")
 
     assert await _computed.linked_table_access(MagicMock(), ctx, _OTHER_TABLE) is None
+
+
+# -- file columns' metadata on a read -----------------------------------------
+#
+# The caller has already decided these records are the reader's to see;
+# metadata follows that decision, in cell order, and an id naming no live row
+# of this record's column is omitted rather than echoed.
+
+_FILES = UUID("00000000-0000-4000-8000-0000000000b1")
+_OTHER_FILES = UUID("00000000-0000-4000-8000-0000000000b2")
+_FILES_COL = ColumnDef(id=_FILES, label="Source", type="file")
+_OTHER_FILES_COL = ColumnDef(id=_OTHER_FILES, label="Receipts", type="file")
+
+
+def _file_metadata_row(record_id, column_id, *, expires_at=None, filename="invoice.pdf"):
+    return SimpleNamespace(
+        id=_uuid.uuid4(),
+        organization_id=_ORG,
+        table_id=_uuid.uuid4(),
+        record_id=record_id,
+        column_id=column_id,
+        filename=filename,
+        mime_type="application/pdf",
+        size=12,
+        sha256="0" * 64,
+        storage_path="table-attachments/secret/invoice.pdf",
+        expires_at=expires_at,
+        created_by=_MEMBER,
+        created_at=datetime.now(UTC),
+    )
+
+
+def _record_with_files(table_id, values):
+    return _RecordRead(
+        id=_uuid.uuid4(),
+        table_id=table_id,
+        external_id=None,
+        schema_version=1,
+        values=values,
+        revision=1,
+        created_at=datetime.now(UTC),
+    )
+
+
+async def test_file_metadata_follows_the_cell_and_omits_what_is_not_live(monkeypatch):
+    from datetime import timedelta
+
+    table_id = _uuid.uuid4()
+    live = _file_metadata_row(None, _FILES)
+    second = _file_metadata_row(None, _FILES, filename="receipt.pdf")
+    expired = _file_metadata_row(None, _FILES, expires_at=datetime.now(UTC) - timedelta(seconds=1))
+    stranger = _file_metadata_row(None, _OTHER_FILES)
+    with_files = _record_with_files(
+        table_id,
+        {
+            str(_FILES): [str(second.id), str(expired.id), str(_uuid.uuid4()), str(live.id)],
+            str(_OTHER_FILES): "not-a-list",
+        },
+    )
+    without = _record_with_files(table_id, {str(_FILES): [str(stranger.id)]})
+    for row in (live, second, expired):
+        row.record_id, row.table_id = with_files.id, table_id
+    stranger.record_id, stranger.table_id = without.id, table_id
+    read_files = AsyncMock(return_value=[live, second, expired, stranger])
+    monkeypatch.setattr(_virtual_table_repo, "record_files_for_records", read_files)
+    ctx = _AuthContext(user_id=_MEMBER, organization_id=_ORG, role="member")
+
+    read = await _read_through(
+        MagicMock(),
+        ctx,
+        [_FILES_COL, _OTHER_FILES_COL],
+        [with_files, without],
+    )
+
+    # Cell order, the expired file and the id naming no row left out, and no
+    # storage detail in what the reader is handed.
+    assert [item.filename for item in read[0].files[str(_FILES)]] == [
+        "receipt.pdf",
+        "invoice.pdf",
+    ]
+    assert str(_OTHER_FILES) not in read[0].files
+    assert "table-attachments/secret" not in read[0].model_dump_json()
+    assert (
+        read[0]
+        .files[str(_FILES)][0]
+        .url.startswith(f"/api/tables/{table_id}/records/{with_files.id}/files/{_FILES}/")
+    )
+    # A cell naming a file of another column proves nothing: no metadata.
+    assert read[1].files == {}
+    assert read_files.await_args.kwargs == {
+        "organization_id": _ORG,
+        "table_id": table_id,
+        "record_ids": [with_files.id, without.id],
+        "column_ids": [_FILES, _OTHER_FILES],
+    }
+
+
+async def test_a_read_with_no_file_rows_keeps_its_records_as_they_were(monkeypatch):
+    table_id = _uuid.uuid4()
+    record = _record_with_files(table_id, {str(_FILES): [str(_uuid.uuid4())]})
+    monkeypatch.setattr(_virtual_table_repo, "record_files_for_records", AsyncMock(return_value=[]))
+    ctx = _AuthContext(user_id=_MEMBER, organization_id=_ORG, role="member")
+
+    read = await _read_through(MagicMock(), ctx, [_FILES_COL], [record])
+
+    assert read[0].files == {}
+    assert read[0].values == record.values

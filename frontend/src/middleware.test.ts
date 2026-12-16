@@ -126,7 +126,6 @@ describe("the content security policy", () => {
   });
 });
 
-
 describe("help bypasses only application locale and nonce routing", () => {
   it.each(["/help", "/help/channels", "/help/search/search_index.json", "/help/LICENSE"])(
     "serves %s without rewriting it or setting a locale cookie",

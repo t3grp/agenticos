@@ -41,7 +41,13 @@ def valid_receipt() -> dict:  # hand-recorded JSON shape
                     "status": "available",
                     "source": "native_runtime",
                     "reason_code": None,
-                    "fields_observed": ["status", "observed_at", "valid_until", "source", "windows"],
+                    "fields_observed": [
+                        "status",
+                        "observed_at",
+                        "valid_until",
+                        "source",
+                        "windows",
+                    ],
                     "windows": [
                         {
                             "name": "primary",
@@ -103,7 +109,9 @@ def test_the_blank_template_is_not_itself_a_receipt() -> None:
         (lambda r: r.update(environment="https://example.invalid"), "environment"),
     ],
 )
-def test_unbounded_or_incomplete_receipts_are_refused(mutate: Callable[[dict], object], fragment: str) -> None:
+def test_unbounded_or_incomplete_receipts_are_refused(
+    mutate: Callable[[dict], object], fragment: str
+) -> None:
     receipt = valid_receipt()
     mutate(receipt)
 
@@ -123,7 +131,9 @@ def test_secret_like_values_are_refused_without_being_echoed() -> None:
     assert all("example.invalid" not in error and "sk-" not in error for error in errors)
 
 
-def test_cli_renders_markdown_and_refuses_invalid_input(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_renders_markdown_and_refuses_invalid_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     path = tmp_path / "receipt.json"
     path.write_text(json.dumps(valid_receipt()))
 

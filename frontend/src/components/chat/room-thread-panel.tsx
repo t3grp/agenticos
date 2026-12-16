@@ -17,7 +17,7 @@ import { Button } from "@/components/ui";
 import { useRoomThread } from "@/hooks/use-room-thread";
 import { useRoomThreadActions } from "@/hooks/use-room-thread-actions";
 import { useMessageJump } from "@/hooks/use-message-jump";
-import { useRoomDraft } from "@/hooks/use-room-draft";
+import { useRoomDraft, useRoomDraftReply } from "@/hooks/use-room-draft";
 import { useTenantId } from "@/hooks/use-organizations";
 import { useAgents } from "@/hooks/use-agents";
 import { conversationMessageToChatMessage } from "@/lib/conversation-to-chat";
@@ -84,7 +84,11 @@ export function RoomThreadPanel({
   const { agents } = useAgents({ includeArchived: true });
   const query = useRoomThread(conversationId, rootId);
   const threadActions = useRoomThreadActions(conversationId, rootId);
-  const draft = useRoomDraft(conversationId, rootId);
+  // Not useRoomDraft: that subscribes this panel to the draft, so every
+  // keystroke re-rendered the whole thread - transcript, routing, context -
+  // where the main room re-renders only its composer. The draft lives in
+  // ThreadRoomComposer below; the panel only sets the reply target.
+  const setReply = useRoomDraftReply(conversationId, rootId);
   const accountId = useAuthStore((state) => state.user?.id ?? null);
   const tenantId = useTenantId();
   const selectionVersion = useConversationStore((state) => state.selectionVersion);
@@ -456,7 +460,7 @@ export function RoomThreadPanel({
                       canReactToRoomMessages={canPost}
                       threadRootPreview
                       allowReply={canPost}
-                      onReply={draft.setReply}
+                      onReply={setReply}
                       onTogglePin={messagePinActions?.togglePin}
                       pinPending={messagePinActions?.pendingMessageId === preview.id}
                       agent={agents.find((agent) => agent.id === preview.agentId)}
@@ -502,7 +506,7 @@ export function RoomThreadPanel({
                   messages={messages}
                   roomReactionsEnabled={reactionsEnabled}
                   canReactToRoomMessages={canPost}
-                  onReply={draft.setReply}
+                  onReply={setReply}
                   allowReply={canPost}
                   messagePinActions={messagePinActions}
                 />
@@ -514,13 +518,11 @@ export function RoomThreadPanel({
                 {actions?.(!canPost)}
                 <PlanStrip plan={plan} live={isProcessing} />
                 {isRoom && canPost ? (
-                  <RoomComposer
+                  <ThreadRoomComposer
                     conversationId={conversationId}
                     allowLead={projectId !== null}
-                    readOnly={false}
+                    rootId={rootId}
                     onTyping={onTyping}
-                    draft={draft}
-                    threadRootMessageId={rootId}
                   />
                 ) : (
                   <p className="text-muted-foreground p-3 text-center text-xs">{t("readOnly")}</p>
@@ -531,5 +533,33 @@ export function RoomThreadPanel({
         </aside>
       </DialogPrimitive.Content>
     </DialogPrimitive.Root>
+  );
+}
+
+/**
+ * The thread draft's owner, mirroring TeamRoomComposer in the main room:
+ * a keystroke re-renders this leaf (queue and form) and nothing above it.
+ */
+function ThreadRoomComposer({
+  conversationId,
+  allowLead,
+  rootId,
+  onTyping,
+}: {
+  conversationId: string;
+  allowLead: boolean;
+  rootId: string;
+  onTyping: () => void;
+}) {
+  const draft = useRoomDraft(conversationId, rootId);
+  return (
+    <RoomComposer
+      conversationId={conversationId}
+      allowLead={allowLead}
+      readOnly={false}
+      onTyping={onTyping}
+      draft={draft}
+      threadRootMessageId={rootId}
+    />
   );
 }

@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/api-client";
+import { clientUuid } from "@/lib/ids";
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
 import type { MentionRef } from "@/types/mention";
 
@@ -42,11 +43,7 @@ export interface AcceptedQueueTask {
 }
 
 export function newQueueClientId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (part) => {
-    const value = Math.floor(Math.random() * 16);
-    return (part === "x" ? value : (value & 0x3) | 0x8).toString(16);
-  });
+  return clientUuid();
 }
 
 const base = (conversationId: string) =>

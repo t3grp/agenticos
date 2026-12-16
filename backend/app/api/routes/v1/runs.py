@@ -17,8 +17,10 @@ from app.api.deps import (
     ChatCostVisibilitySvc,
     ConversationSvc,
     EvalRunSvc,
+    KnowledgeBaseSvc,
     ParkedRunSvc,
     RunExportSvc,
+    RunOutcomeSvc,
     SkillSvc,
     require,
 )
@@ -36,6 +38,7 @@ from app.db.models.agent_run import (
     RunStatus,
     RunSurface,
 )
+from app.db.models.rag_model_call import RagOperation
 from app.repositories.agent_run import ApprovalFilters, RunFilters
 from app.schemas.agent import (
     AgentRunResult,
@@ -62,7 +65,9 @@ from app.schemas.agent_run import (
     ToolConsentRead,
 )
 from app.schemas.conversation import MessageList, MessageRead
+from app.schemas.rag_activity import RagCallDetail, RagCallList
 from app.schemas.run_manifest import RunManifestRead
+from app.schemas.run_outcome import RunOutcomeCreate, RunOutcomeList, RunOutcomeRead
 from app.services.approval_authority import may_decide_approval
 from app.services.approvals import withhold
 from app.services.channels.handback import continues_in_chat
@@ -310,9 +315,46 @@ async def export_runs(
     return csv_response(result)
 
 
+@router.get(
+    "/runs/rag",
+    response_model=RagCallList,
+    openapi_extra=INTERNAL,
+    dependencies=[Depends(require(Perm.RUNS_VIEW))],
+)
+async def list_rag_calls(
+    service: KnowledgeBaseSvc,
+    ctx: Auth,
+    started_from: datetime | None = None,
+    started_to: datetime | None = None,
+    operation: RagOperation | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+) -> Any:
+    """List RAG model calls in Activity without loading prompts, pictures or vectors."""
+    return await service.list_model_calls(
+        ctx, since=started_from, until=started_to, operation=operation, skip=skip, limit=limit
+    )
+
+
+@router.get(
+    "/runs/rag/{call_id}",
+    response_model=RagCallDetail,
+    openapi_extra=INTERNAL,
+    dependencies=[Depends(require(Perm.RUNS_VIEW))],
+)
+async def get_rag_call(call_id: UUID, service: KnowledgeBaseSvc, ctx: Auth) -> Any:
+    """Read the recorded exchange under current organization and collection access."""
+    return await service.model_call(ctx, call_id)
+
+
 @router.get("/runs/{run_id}", response_model=AgentRunRead)
 async def get_run(
-    run_id: UUID, service: AgentRunnerSvc, evals: EvalRunSvc, skills: SkillSvc, ctx: Auth
+    run_id: UUID,
+    service: AgentRunnerSvc,
+    evals: EvalRunSvc,
+    skills: SkillSvc,
+    outcomes: RunOutcomeSvc,
+    ctx: Auth,
 ) -> Any:
     """One run, its trace link, and its neighbours in its conversation.
 
@@ -323,7 +365,8 @@ async def get_run(
     walks to its neighbours, a list already is the neighbours. `eval_case` names
     the eval run and the case an eval run's answer belongs to, which is where its
     answer and grade are read - such a run keeps no conversation. `skills_used`
-    names the skills it opened or read, at the version each was served.
+    names the skills it opened or read, at the version each was served, and
+    `outcomes` what was reported of it after it ended.
 
     No `require(...)` gate, on purpose: `runs:view` opens any run, and the person
     who started a run opens that one without it - the link in an expired-approval
@@ -354,9 +397,47 @@ async def get_run(
             "eval_case": eval_case,
             "origin": origin,
             "skills_used": await skills.used_in_run(ctx, run.id),
+            "outcomes": [
+                RunOutcomeRead.model_validate(outcome)
+                for outcome in await outcomes.list_for_run(ctx, run.id)
+            ],
             "continues_in_chat": continues_in_chat(run, ctx),
             **waiting_update(run),
         }
+    )
+
+
+@router.post(
+    "/runs/{run_id}/outcomes",
+    response_model=RunOutcomeRead,
+    dependencies=[Depends(require(Perm.RUNS_VIEW, Perm.AGENTS_RUN))],
+)
+async def report_run_outcome(
+    run_id: UUID, data: RunOutcomeCreate, service: RunOutcomeSvc, ctx: Auth
+) -> Any:
+    """Report what came of a run after it ended: a reply, a sale, a complaint.
+
+    One outcome per run and `label`: reporting the label again replaces it, so a
+    system that retries does not count twice. `bad` counts against the run as a
+    down-rating does - Improve reads it as evidence, with the label and the note
+    as its comment, and a case kept from the answer takes that as its note -
+    and `good` counts for it. Needs `agents:run` beside `runs:view`, so a
+    read-only key cannot write evidence. 400 for a run that has not ended, or
+    for a new label on a run that already holds `MAX_OUTCOMES_PER_RUN` (20).
+    """
+    return await service.report(ctx, run_id, data)
+
+
+@router.get(
+    "/runs/{run_id}/outcomes",
+    response_model=RunOutcomeList,
+    dependencies=[Depends(require(Perm.RUNS_VIEW))],
+)
+async def list_run_outcomes(run_id: UUID, service: RunOutcomeSvc, ctx: Auth) -> Any:
+    """The outcomes reported for a run, the latest observed first."""
+    items = await service.list_for_run(ctx, run_id)
+    return RunOutcomeList(
+        items=[RunOutcomeRead.model_validate(item) for item in items], total=len(items)
     )
 
 

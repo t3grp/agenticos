@@ -204,13 +204,16 @@ def page_contract(*, react_builder_enabled: bool) -> str:
     # Flag on, the HTML skeleton would be paid on every request for a
     # fallback path: the guide carries it, and the contract keeps only
     # the rules that must hold even when the guide is not loaded.
-    return _REACT_LEAD + f"""
+    return (
+        _REACT_LEAD
+        + f"""
 HTML fallback rules: build from kit classes only (`lib/agenticos-4.css`,
 `main.ao-page`, semantic sections, `table.ao-table` in
 `div.ao-table-wrap`), no `<style>` block or class of your own and no
 look-setting inline style, unless the person supplied a brand. Load the
 `{PAGES_GUIDE}` guide before your first artifact either way.
 """
+    )
 
 
 PAGE_CONTRACT = page_contract(react_builder_enabled=False)
@@ -407,7 +410,8 @@ def build_artifacts_toolset(
         (`window.mermaid`) for diagrams; three.js as ES modules through an import map
         (`"three": "./lib/three-0.186.0/three.module.js"`, with
         `lib/three-0.186.0/three.core.js` beside it and
-        `lib/three-0.186.0/addons/controls/OrbitControls.js` under `three/addons/`);
+        `lib/three-0.186.0/addons/controls/OrbitControls.js` under `three/addons/`, the
+        only addon served);
         a map through `lib/leaflet-1.9.4/leaflet.css`, `lib/leaflet-1.9.4/leaflet.js`
         and `lib/agenticos-map-2.js` (`AOMap.itinerary`: numbered pins in order, on the
         deployment's map tiles or as an outline without them - its own layout, so no
@@ -571,7 +575,7 @@ def build_artifacts_toolset(
             if media_type == ArtifactMediaType.REACT:
                 try:
                     project_files = artifact_react.parse_project(edited)
-                except ValueError as invalid:
+                except (ValueError, TypeError) as invalid:
                     return steer(ctx, str(invalid))
             else:
                 data = edited.encode("utf-8")
@@ -656,7 +660,7 @@ def build_artifacts_toolset(
                     "New artifacts are React apps by default on this deployment. "
                     f"Rebuild this as a `project` file map from the `{PAGES_GUIDE}` "
                     "guide's React template and publish again under the same name. "
-                    "HTML is the explicit fallback: pass `format=\"html\"` only "
+                    'HTML is the explicit fallback: pass `format="html"` only '
                     "when the person asked for an HTML page."
                 )
                 if not ctx.last_attempt:

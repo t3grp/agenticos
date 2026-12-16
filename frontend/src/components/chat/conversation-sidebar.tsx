@@ -1528,53 +1528,63 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
       </button>
     </p>
   ) : null;
+  // Folded to its rail, the list keeps only a new chat: search, rooms and the
+  // board are a click away once it is opened, and icons over the faces crowded them.
   const toolbar = (afterNewChat?: () => void, column = false) => (
     <div className={cn("flex shrink-0 items-center gap-0.5", column && "flex-col")}>
+      {!column && (
+        <IconButton
+          size="icon"
+          aria-label={tr("button")}
+          title={tr("button")}
+          onClick={() => {
+            setRoomDirectoryOpen(true);
+            afterNewChat?.();
+          }}
+          className={HEADER_ICON}
+        >
+          <DoorOpen />
+        </IconButton>
+      )}
+      {!column && (
+        <IconButton
+          size="icon"
+          aria-label={ts("searchLabel")}
+          data-tour="chat-message-search"
+          title={ts("searchLabel")}
+          onClick={() => setSearchOpen(true)}
+          className={HEADER_ICON}
+        >
+          <Search />
+        </IconButton>
+      )}
+      {!column && filters()}
+      {!column && (
+        <IconButton
+          asChild
+          size="icon"
+          aria-label={ts("board")}
+          title={ts("board")}
+          className={HEADER_ICON}
+        >
+          <Link href={ROUTES.CHAT_BOARD}>
+            <SquareKanban />
+          </Link>
+        </IconButton>
+      )}
       <IconButton
         size="icon"
-        aria-label={ts("searchLabel")}
-        data-tour="chat-message-search"
-        title={ts("searchLabel")}
-        onClick={() => setSearchOpen(true)}
-        className={HEADER_ICON}
-      >
-        <Search />
-      </IconButton>
-      <IconButton
-        size="icon"
-        aria-label={tr("button")}
-        title={tr("button")}
+        data-tour={column ? undefined : "chat-start"}
+        aria-label={ts("newChat")}
+        title={ts("newChat")}
         onClick={() => {
-          setRoomDirectoryOpen(true);
+          startNewChat();
           afterNewChat?.();
         }}
         className={HEADER_ICON}
       >
-        <DoorOpen />
+        <SquarePen />
       </IconButton>
-      <IconButton
-        asChild
-        size="icon"
-        aria-label={ts("board")}
-        title={ts("board")}
-        className={HEADER_ICON}
-      >
-        <Link href={ROUTES.CHAT_BOARD}>
-          <SquareKanban />
-        </Link>
-      </IconButton>
-      {!column && (
-        <IconButton
-          size="icon"
-          data-tour="chat-start"
-          aria-label={ts("newChat")}
-          title={ts("newChat")}
-          onClick={() => startNewChat()}
-          className={HEADER_ICON}
-        >
-          <SquarePen />
-        </IconButton>
-      )}
       {column && sharedState.failed && (
         <IconButton
           size="icon"
@@ -1664,8 +1674,7 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
               <ChevronLeft />
             </IconButton>
           </div>
-          <div className="shrink-0 px-3 pt-2">{listModeToggle}</div>
-          <div className="shrink-0 px-3 py-2">{filters()}</div>
+          <div className="shrink-0 px-3 pt-2 pb-2">{listModeToggle}</div>
           {sharedNotice}
           <ConversationList {...listProps} />
         </aside>
@@ -1751,8 +1760,7 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
             </div>
           </SheetHeader>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <div className="shrink-0 px-3 pt-2">{listModeToggle}</div>
-            <div className="shrink-0 px-3 py-2">{filters()}</div>
+            <div className="shrink-0 px-3 pt-2 pb-2">{listModeToggle}</div>
             {sharedNotice}
             <ConversationSheetContext.Provider value={true}>
               <ConversationList {...listProps} onNavigate={close} />

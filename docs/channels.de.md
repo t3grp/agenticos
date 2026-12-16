@@ -1,5 +1,5 @@
 ---
-source_sha: "05752e158371"
+source_sha: "11e8756911f8"
 ---
 
 # Einen Agent dorthin bringen, wo die Menschen schon sind { #putting-an-agent-where-people-already-are }
@@ -611,14 +611,12 @@ lohnt es sich, genau zu sagen, was ein Besucher wohin legen kann.
 
 **Er kann eine Datei speichern**, und nur, wenn der Betreiber den Schalter
 gesetzt hat. Die Bytes gehen denselben Weg wie der Upload eines Mitglieds — die
-MIME-Allow-Liste, `CHAT_MAX_UPLOAD_SIZE_MB` (standardmäßig 10 MB — die eigene
-Obergrenze der Chat-Oberfläche, nicht das größere `MAX_UPLOAD_SIZE_MB` der
-Knowledge Base), der Parser, das Storage-Backend, eine `ChatFile`-Zeile — mit
+MIME-Allow-Liste, `CHAT_MAX_UPLOAD_SIZE_MB` (100 MiB), der Parser, das Storage-Backend, eine `ChatFile`-Zeile — mit
 drei Verengungen davor:
 
 | | |
 |---|---|
-| **Eine eigene Obergrenze dieser Oberfläche** | `EMBED_MAX_UPLOAD_SIZE_MB`, standardmäßig 5 MB. Ein Mitglied, das einen fünfzig Megabyte großen Export hochlädt, ist jemand, den die Organisation beschäftigt; dieselbe Erlaubnis auf einem öffentlichen Link ist ein Weg, eine Festplatte von einer Adresse aus zu füllen, die niemand kennt. Es ist eine Obergrenze *zusätzlich zu* `CHAT_MAX_UPLOAD_SIZE_MB`, nie ein Weg daran vorbei |
+| **Eine eigene Obergrenze dieser Oberfläche** | `EMBED_MAX_UPLOAD_SIZE_MB`. Auf einer öffentlichen Seite gilt standardmäßig ein Limit von 5 MiB pro Datei. Das Chatlimit gilt ebenfalls. Alle Besucher einer Seite zusammen können bis zu 100 ausstehende Dateien mit insgesamt höchstens 100 MiB hochladen. Ein stündlicher Auftrag veranlasst die Löschung von Dateien, die nach 24 Stunden noch keiner Nachricht zugeordnet sind. |
 | **Ein Limit pro Adresse und pro Besucher** | `RATE_LIMIT_EMBED_UPLOAD_PER_MINUTE`, im gemeinsamen Redis, und **beide** müssen es erlauben. Nur den Kontinuitätsschlüssel zu zählen begrenzt nichts: der Browser prägt ihn, und beliebige 32 Hex-Zeichen sind ein gültiger, sodass ein Skript ihn pro Datei variiert. Nur die Adresse zu zählen lässt einen Browser auf einer geteilten Adresse das Kontingent aller verbrauchen |
 | **Drei Dateien pro Nachricht** | Was begrenzt, wie viel vom Prompt einer Runde das Dokument eines anderen ist |
 
@@ -1284,7 +1282,7 @@ Versuch des Relays den Agenten nur einmal startet.
 
 Eingehende Anhänge teilen ein Cache-Limit von 64 MiB kodierter Daten und 1.024 Dateien pro Bot. Jede Zustellung wird atomar gespeichert; bei Erschöpfung folgt 429 mit Retry-After, bevor Dateien oder Verlauf gespeichert werden. Lesen oder Verwerfen gibt die Kapazität sofort frei. Ungelesene Dateien verfallen nach 15 Minuten; die nächste Cache-Operation gewinnt ihre Kapazität zurück. Verarbeitungsfehler entfernen ebenfalls ungenutzte Anhänge. Antworten und Rückfragen bleiben im Verlauf ihrer eigenen Eingangsnachricht, auch wenn inzwischen eine weitere eintrifft.
 
-Der Webhook speichert einen Job `process-email-delivery`, bevor er 200 zurückgibt. Der Job behält den validierten Nachrichteninhalt einschließlich Anhängen; ein API-Neustart oder abgelaufener Cache verliert dadurch keine angenommene Arbeit. Die Message-ID-Deduplizierung wird mit dem Job bestätigt; nach einem Rollback kann die Anfrage wiederholt werden. Worker prüfen Bot und Organisation erneut, serialisieren Zustellungen an denselben Gesprächspartner und zeigen fehlgeschlagene Versuche unter Admin → Background jobs. Beendete Job-Payloads unterliegen `BACKGROUND_JOB_RETENTION_DAYS`; Deployment-Administratoren können sie einsehen.
+Der Webhook speichert einen Job `process-email-delivery`, bevor er 200 zurückgibt. Der Job behält den validierten Nachrichteninhalt einschließlich Anhängen; ein API-Neustart oder abgelaufener Cache verliert dadurch keine angenommene Arbeit. Die Message-ID-Deduplizierung wird mit dem Job bestätigt; nach einem Rollback kann die Anfrage wiederholt werden. Worker prüfen Bot und Organisation erneut, serialisieren Zustellungen an denselben Gesprächspartner und zeigen fehlgeschlagene Versuche unter Admin → System → Background jobs. Beendete Job-Payloads unterliegen `BACKGROUND_JOB_RETENTION_DAYS`; Deployment-Administratoren können sie einsehen.
 
 SMS- und iMessage-Webhooks speichern einen Job `process-channel-delivery`, bevor eine gültige Nachricht bestätigt wird. Payload und Message-ID-Beleg gehören zu einer Datenbanktransaktion; ein Rollback erlaubt Wiederholung und API-Neustarts erhalten angenommene Arbeit. Worker prüfen Organisation, Plattform und Aktivität des Bots erneut und ordnen Zahlenantworten aktuellen Rückfragen zu; abgelaufene SMS-Identitäten können alte Anfragen nicht genehmigen. Zustellungspayloads unterliegen der Aufbewahrung für Hintergrundjobs und sind für Deployment-Administratoren sichtbar.
 
@@ -2749,7 +2747,7 @@ ausgeführt. Bot, Chat-Sitzung und Zugriffsrichtlinie werden vor dem Senden erne
 geprüft. Ein Ziel mit widerrufenem Zugriff erhält nichts. Plattformen ohne
 idempotentes Senden können ein Duplikat anzeigen, wenn die Nachricht ankam, aber
 ihre Bestätigung verloren ging. Ausgeschöpfte Versuche stehen unter
-**Admin → Background jobs** (`deliver-channel-handback`).
+**Admin → System → Background jobs** (`deliver-channel-handback`).
 
 ### Routine-Antworten in einem privaten Chat { #routine-answers-in-a-private-chat }
 
@@ -3364,11 +3362,17 @@ markiert einen Schritt, der einfach funktioniert hat, also bedeutet eine Markier
 das, was sie sagt.
 
 Sobald die Runde geantwortet hat, **faltet sich die Arbeit über der Antwort in eine
-Zeile** — *Worked for 12s · 3 steps* —, hinter der das Nachdenken, die Aufrufe und
-die kurze Erzählung dazwischen liegen, einen Klick entfernt. Die Dauer ist die des
-Runs, von seinem Start bis zu seinem Ende, sie schließt also das Warten auf eine
-Freigabe ein. Solange die Runde noch arbeitet, steht an derselben Stelle *Working
-for 5s…*, über das ein Licht wandert.
+Zeile**, hinter der das Nachdenken, die Aufrufe und die kurze Erzählung dazwischen
+liegen, einen Klick entfernt. Die Zeile sagt, was die Arbeit hinterlassen hat:
+*Published Bill splitter in 35s · 4 steps* für eine App, *Wrote notes.md* für eine
+Datei, *Made an image* für ein Bild. Arbeit, die nichts hinterlassen hat, sagt, wie
+lange sie gedauert hat: *Worked for 12s · 3 steps*. Die Dauer ist die des Runs, von
+seinem Start bis zu seinem Ende, sie schließt also das Warten auf eine Freigabe ein.
+
+Solange die Runde noch arbeitet, steht an derselben Stelle eine einzige lebendige
+Zeile: der Schritt, der gerade läuft, in einfachen Worten, etwa *Reading notes.md*,
+mit einem wandernden Licht und den Sekunden daneben. Sie wechselt mit jedem Schritt,
+statt zu einer Liste anzuwachsen.
 
 Was nie gefaltet wird, bleibt auf der Seite:
 die drei Arten von Läufen oben, eine Frage, die der Agent gestellt hat, was die

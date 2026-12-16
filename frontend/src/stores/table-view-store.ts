@@ -15,6 +15,8 @@ export interface RecordConflict {
   pendingLinkChanges?: Record<string, RecordLinkChange>;
   /** Which field to show the banner beside, for a single-cell edit. `null` for a whole-row conflict. */
   fieldId: string | null;
+  /** The agent run that drafted the refused value, kept so its retry is credited to it too. */
+  draftedByRunId?: string;
 }
 
 /** The inner map's key for a whole-row conflict (`fieldId: null`) - never a real column id. */

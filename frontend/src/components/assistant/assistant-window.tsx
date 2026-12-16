@@ -60,7 +60,7 @@ export function AssistantWindow({
   agentId,
   open,
   prompt,
-  draft = null,
+  draft,
   page,
   getPageContext,
   tipsOff,
@@ -103,7 +103,7 @@ export function AssistantWindow({
   const [incoming, setIncoming] = useState<IncomingFiles | null>(null);
   const [includePage, setIncludePage] = useState(true);
   const [wroteDraft, setWroteDraft] = useState<number | null>(null);
-  if (draft !== null && wroteDraft !== draft.id) {
+  if (draft != null && wroteDraft !== draft.id) {
     setWroteDraft(draft.id);
     setIncoming((last) => ({ id: (last?.id ?? 0) + 1, files: [], text: draft.text }));
   }
@@ -247,6 +247,7 @@ export function AssistantWindow({
               agentFixed
               sendDisabled={!canSend}
               pageContext={pageContext}
+              page={includePage ? page.path : null}
               incomingFiles={incoming}
               emptyState={
                 isMainAgent

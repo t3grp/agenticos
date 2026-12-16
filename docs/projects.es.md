@@ -2,7 +2,7 @@
 title: Proyectos
 seo_title: Proyectos - archivos e instrucciones compartidos
 description: Un proyecto da al trabajo en curso un contenedor de archivos y unas instrucciones que comparte cada chat iniciado en él, responda el agent que responda.
-source_sha: "277298eb36f1"
+source_sha: "76e3c655a748"
 ---
 
 # Proyectos { #projects }
@@ -70,11 +70,12 @@ Dos formas de entrar:
   predeterminado ya elegidos.
 - El menú **+** del campo de mensaje ofrece **Trabajar en un proyecto** antes del
   primer mensaje, y también `@`: un proyecto elegido ahí empieza el chat en él en
-  lugar de escribir su nombre en el mensaje. La etiqueta junto al selector de agent muestra el proyecto; su
-  **×** empieza el chat fuera de él.
+  lugar de escribir su nombre en el mensaje. Una vez elegido, el **+** lleva un
+  punto y su menú nombra el proyecto; elegirlo de nuevo cambia el proyecto o
+  empieza el chat fuera de él.
 
-Un chat se queda en el proyecto en el que empezó. La etiqueta de un chat existente
-lleva de vuelta al proyecto.
+Un chat se queda en el proyecto en el que empezó. En un chat existente, el menú
+**+** nombra el proyecto y lo abre.
 
 La capability **Projects** busca proyectos accesibles, selecciona un ID devuelto y
 lee o escribe sus archivos. AgenticOS y Architect la incluyen. En una conversación
@@ -138,11 +139,11 @@ propietario. Reiniciar el exportador invalida los handles NFS: la ejecución se 
 hasta recuperar explícitamente el sistema de archivos del sandbox, conservando su
 workspace propio sin sustituirlo silenciosamente por uno vacío.
 
-Para un escritorio de Computer use conservado por conversación en un workspace Docker
-privado con montaje, la interfaz recibe una ruta de entorno independiente e inmutable
-desde el primer uso. La primera herramienta real de archivos o ejecución del proyecto
-puede preparar el escritorio; ver el chat o iniciar un modelo no lo hace. `PROJECT_DIR`
-indica esa misma ruta antes de abrir una aplicación gráfica desde la shell.
+El agente puede listar, leer y escribir archivos compartidos del proyecto sin iniciar
+su escritorio. En un espacio privado de Docker que monta los archivos del proyecto
+y conserva el escritorio entre turnos, el primer comando en el espacio del agente
+puede preparar el escritorio. La terminal y las aplicaciones gráficas usan la misma
+ruta fija del proyecto en `PROJECT_DIR`.
 
 Terminar la ejecución revoca su concesión independiente, mientras un editor abierto en
 el escritorio activo puede seguir guardando mediante la ruta del entorno. Cada solicitud
@@ -162,7 +163,7 @@ Vuelve a abrir el escritorio después de actualizar o revertir, en vez de reacti
 ruta anterior.
 
 `transfer_project_file` sigue disponible como copia explícita opcional de bytes para
-un resultado separado u otro destino compatible. Admite binarios de hasta 8 MiB y
+un resultado separado u otro destino compatible. Admite binarios de hasta 100 MiB y
 devuelve rutas, tamaño y recibo SHA-256. Un destino existente necesita su
 `expected_sha256` actual. A diferencia del montaje en vivo, esta copia no propaga
 cambios posteriores; el hash no bloquea transaccionalmente escrituras shell normales.
@@ -190,11 +191,11 @@ Tras la limpieza se rechazan nuevas operaciones de archivos y comandos. Las oper
 remotas ya admitidas conservan los plazos de cancelación y vida útil del proveedor;
 la limpieza no garantiza que hayan terminado.
 
-Los proyectos nuevos usan **Solo almacenar archivos** por defecto: los archivos
-compartidos y las instrucciones no necesitan un contenedor en ejecución, aunque la
-organización tenga un sandbox disponible. Si el proyecto necesita su propio entorno
-de ejecución, elige explícitamente una conexión registrada o la selección automática
-en **Sandbox del proyecto**.
+Los proyectos nuevos empiezan con **Contenedor → Automático**. Elige una conexión activa para usar un host concreto o **Archivos** para guardar archivos sin shell. **Ordenador** usa una carpeta personal en la aplicación de escritorio. Los proyectos existentes conservan su almacenamiento hasta que se trasladen.
+
+Para subir archivos de varios gigabytes, elige una conexión sandboxd con espacio suficiente. Los [límites de subida](file-processing.md#size-limits) se aplican al proyecto compartido. Cambiar el destino de ejecución no mueve los archivos. Puedes seguir trabajando en la pestaña durante la subida.
+
+En el chat del proyecto, usa `ensure_task_board` con `scope` igual a `project`. AgenticOS añade el ID del proyecto actual si se omite. Si falla, revisa el acceso o pregunta al usuario antes de elegir un tablero privado.
 
 La selección automática conserva la conexión elegida al crear el proyecto; si no hay ninguna, almacena archivos. Elegir una conexión requiere `connections:view` y una conexión
 activa de tu organización. Los ajustes muestran su nombre y entorno de ejecución.
@@ -209,7 +210,7 @@ del proyecto; los archivos existentes siguen disponibles para lectura. Un fallo
 mantiene seleccionado el origen. Los ajustes muestran el progreso. Solo una
 activación verificada retira el origen; la limpieza del contenedor remoto es duradera.
 
-Límites: 10 000 entradas, 64 MiB por archivo y 1 GiB total; elimina antes los enlaces
+Límites: 10 000 entradas, 100 MiB por archivo; elimina antes los enlaces
 simbólicos. No se copian paquetes instalados ni procesos en ejecución. El destino de
 archivos almacenados también debe respetar el límite de tamaño de la plataforma.
 
@@ -242,6 +243,9 @@ el sitio.
 - El menú **…** de un archivo o carpeta permite cambiar el nombre, mover o
   eliminar. Arrastra un elemento a una carpeta o a **Archivos del proyecto** para
   moverlo a la raíz. Nunca se sobrescribe un destino existente.
+- Selecciona **Archivos del proyecto** para ver la carpeta raíz junto al árbol.
+  Abre allí una carpeta para ver su contenido o un archivo para leerlo; la ruta
+  sobre la lista lleva de vuelta hacia arriba.
 - **Editar archivo** abre archivos de texto UTF-8 completos de hasta 1 MiB.
   Guarda los cambios o confirma que quieres descartarlos antes de cerrar. Si el
   archivo cambió desde que lo abriste, se rechaza el guardado; vuelve a abrirlo.
@@ -395,6 +399,11 @@ los nombres al pasar el ratón; quien lo tiene abierto ahora mismo va primero, c
 un punto verde. Un chat fuera de un proyecto empieza como privado. Su propietario
 puede añadir expresamente personas o agents y convertir la conversación existente
 en una sala compartida sin perder su historial.
+
+Al continuar un chat en la consola, el agente puede usar los argumentos y
+resultados anteriores del historial. Puede volver a usar una herramienta que
+funcionó antes y sigue disponible. Las llamadas nuevas se rigen por el acceso
+del participante actual y las reglas de aprobación vigentes.
 
 Un chat de un proyecto no se comparte por separado, ni por enlace ni con una
 persona: se lee a través del proyecto, así que comparte el proyecto.

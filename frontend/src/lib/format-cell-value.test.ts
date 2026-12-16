@@ -20,6 +20,14 @@ function column(overrides: Partial<ColumnDef>): ColumnDef {
 }
 
 describe("formatCellValue", () => {
+  it("shows an automatic number after its prefix, or alone", () => {
+    expect(formatCellValue(column({ type: "autonumber", prefix: "AOS" }), 431, boolLabel)).toBe(
+      "AOS-431",
+    );
+    expect(formatCellValue(column({ type: "autonumber" }), 7, boolLabel)).toBe("7");
+    expect(formatCellValue(column({ type: "autonumber" }), "7", boolLabel)).toBe("");
+  });
+
   it("shows a rich-text body instead of its frontmatter in compact views", () => {
     const col = column({ type: "rich_text" });
     expect(formatCellValue(col, "---\ntitle: Hidden\n---\n# Body\n", boolLabel)).toBe("# Body");
@@ -206,6 +214,17 @@ describe("recordCellText", () => {
         boolLabel,
       ),
     ).toBe("");
+  });
+
+  it("names a file cell by its files, and an unloaded one as empty", () => {
+    const withFiles = {
+      ...record,
+      files: { c1: [{ filename: "a.pdf" }, { filename: "b.png" }] },
+    } as unknown as RecordRead;
+    expect(recordCellText(column({ id: "c1", type: "file" }), withFiles, boolLabel)).toBe(
+      "a.pdf, b.png",
+    );
+    expect(recordCellText(column({ id: "c1", type: "file" }), record, boolLabel)).toBe("");
   });
 });
 

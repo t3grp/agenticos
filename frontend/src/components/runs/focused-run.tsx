@@ -49,7 +49,7 @@ import { ROUTES } from "@/lib/constants";
 import { modelShortName } from "@/lib/model-profiles";
 import { cn, formatDateTime, formatRunDuration, timeAgo, timeUntil } from "@/lib/utils";
 import { Perm } from "@/types/permissions";
-import type { AgentRun, EvalCaseLink, RunSkillUse, RunStatus } from "@/types/runs";
+import type { AgentRun, EvalCaseLink, RunOutcome, RunSkillUse, RunStatus } from "@/types/runs";
 import { RunTable } from "./run-table";
 
 /** What `undelivered_reason` says; a reason this build does not know reads `undeliveredOther`. */
@@ -443,6 +443,7 @@ export function FocusedRun({
               )}
             </section>
           )}
+        {run.outcomes && run.outcomes.length > 0 && <RunOutcomes outcomes={run.outcomes} />}
 
         {!!run.tool_args_repaired && (
           <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
@@ -634,6 +635,38 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
       <dt className="text-muted-foreground text-xs">{label}</dt>
       <dd className="text-foreground truncate text-sm font-medium tabular-nums">{children}</dd>
     </div>
+  );
+}
+
+const VERDICT_TONE: Record<RunOutcome["verdict"], string> = {
+  good: "text-success",
+  bad: "text-destructive",
+  neutral: "text-muted-foreground",
+};
+
+/** What came of the run, as reported after it ended. */
+function RunOutcomes({ outcomes }: { outcomes: RunOutcome[] }) {
+  const t = useTranslations("pages.runs");
+  const locale = useLocale();
+  return (
+    <section aria-label={t("outcomes")} className="space-y-1.5">
+      <h3 className="text-muted-foreground text-xs">{t("outcomes")}</h3>
+      <ul className="space-y-1 text-sm">
+        {outcomes.map((outcome) => (
+          <li key={outcome.id} className="flex flex-wrap items-baseline gap-x-2">
+            <span className="font-mono">{outcome.label}</span>
+            <span className={cn("text-xs font-medium", VERDICT_TONE[outcome.verdict])}>
+              {t("outcomeVerdict", { verdict: outcome.verdict })}
+            </span>
+            {outcome.value !== null && <span className="tabular-nums">{outcome.value}</span>}
+            {outcome.note && <span className="text-muted-foreground">{outcome.note}</span>}
+            <span className="text-muted-foreground text-xs">
+              {formatDateTime(outcome.observed_at, locale)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -14,6 +14,7 @@ from app.repositories import conversation as conversation_repo
 from app.repositories import conversation_message_pin as pin_repo
 from app.repositories import message_rating as message_rating_repo
 from app.repositories import room_thread as room_thread_repo
+from app.services import conversation as conversation_service_module
 from app.services.conversation import ConversationService
 from app.services.conversation_message_pin import ConversationMessagePinService
 from app.services.message_history import REFUSED_TURN
@@ -278,6 +279,9 @@ def _mock_transcript_reads(
         message_rating_repo, "get_rating_counts_for_messages", AsyncMock(return_value={})
     )
     monkeypatch.setattr(room_thread_repo, "summaries_for_roots", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        conversation_service_module, "reactions_by_message", AsyncMock(return_value={})
+    )
     monkeypatch.setattr(service, "_attach_senders", AsyncMock())
     monkeypatch.setattr(service, "_attach_replies", AsyncMock())
     monkeypatch.setattr(service, "_cost", AsyncMock(return_value=None))

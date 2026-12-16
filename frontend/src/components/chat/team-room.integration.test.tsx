@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api-client";
+import { DEFAULT_PUBLIC_CONFIG } from "@/lib/public-config";
 import { ApiError } from "@/lib/api-error";
 import { announceRoomChange } from "@/lib/room-events";
 import { useRoomDraft } from "@/hooks/use-room-draft";
@@ -828,7 +829,9 @@ function ActionsRoom({ actionsSlot }: { actionsSlot: ReactNode }) {
 describe("the room composer edges", () => {
   function bigFile(name: string) {
     const file = new File(["x"], name, { type: "text/plain" });
-    Object.defineProperty(file, "size", { value: 11 * 1024 * 1024 });
+    Object.defineProperty(file, "size", {
+      value: (DEFAULT_PUBLIC_CONFIG.chatMaxUploadSizeMb + 1) * 1024 * 1024,
+    });
     return file;
   }
   function pickable(changes: Partial<RoomParticipantRead> = {}) {
@@ -912,7 +915,9 @@ describe("the room composer edges", () => {
     toastError.mockClear();
 
     fireEvent.change(picker, { target: { files: [bigFile("huge.bin")] } });
-    expect(toastError).toHaveBeenCalledWith("huge.bin: File too large. Maximum 10MB.");
+    expect(toastError).toHaveBeenCalledWith(
+      `huge.bin: File too large. Maximum ${DEFAULT_PUBLIC_CONFIG.chatMaxUploadSizeMb}MB.`,
+    );
     expect(apiClient.upload).toHaveBeenCalledTimes(10);
     toastError.mockRestore();
   });
