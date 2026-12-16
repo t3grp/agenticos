@@ -1094,10 +1094,8 @@ export function ChatContainer({
         held.current = [content, fileIds, files, mentions, submission, retryOf];
         return;
       }
-      if (selectedWorkflow && !named && !retryOf)
-        void workflowChat.send(selectedWorkflow, content);
-      else if (holdSending)
-        held.current = [content, fileIds, files, mentions, submission, retryOf];
+      if (selectedWorkflow && !named && !retryOf) void workflowChat.send(selectedWorkflow, content);
+      else if (holdSending) held.current = [content, fileIds, files, mentions, submission, retryOf];
       else sendMessage(content, fileIds, files, mentions, submission, retryOf);
     },
     [

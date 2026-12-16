@@ -420,7 +420,7 @@ it.each([null, "removed-agent"])(
   "keeps a draft without a valid agent (%s)",
   async (selectedAgentId) => {
     useAgentSelectionStore.setState({ selectedAgentId });
-    mount(undefined, true);
+    mount(undefined, undefined, undefined, undefined, true);
     const editor = await screen.findByRole("textbox", { name: /^Message / });
     await userEvent.type(editor, "Keep this{Enter}");
     expect(messageOf(editor)).toBe("Keep this");

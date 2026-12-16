@@ -42,6 +42,7 @@ from typing import Any, Literal, cast
 from pydantic import BaseModel, Field, field_validator
 from pydantic_ai.capabilities import (
     AbstractCapability,
+    CompactionModelRequest,
     CompactionRequest,
     CompactionResult,
     WrapperCapability,
@@ -711,10 +712,28 @@ class MeteredCompaction(WrapperCapability[AgentDepsT]):
             return None
         if not isinstance(summarizer, NotifyingSummarizingCompaction):
             return None
+        if not isinstance(ctx.model, Model):
+            # A realtime run is left alone, as in `compact_history`.
+            return None
 
         before = usage_counts(ctx.usage)
         try:
-            compacted = await summarizer.compact(messages, ctx)
+            result = await summarizer.compact_history(
+                ctx,
+                CompactionRequest(
+                    reason="threshold",
+                    messages=list(messages),
+                    conversation_request=CompactionModelRequest(
+                        model=ctx.model,
+                        settings=run_model_settings(ctx),
+                        parameters=ModelRequestParameters(),
+                    ),
+                ),
+            )
+            # The old `compact` returned the history unchanged when it
+            # declined; `compact_history` answers None. Keep the contract
+            # callers and the gauge rely on.
+            compacted = list(messages) if result is None else result.messages
         finally:
             spent = usage_delta(before, ctx.usage)
             if spent is not None:

@@ -696,8 +696,8 @@ describe("useChat - attributing the answer", () => {
     useAgentSelectionStore.getState().select("agent-legal");
     const { result } = renderHook(() => useChat({ conversationId: "c-1" }), { wrapper });
     act(() => {
-      result.current.sendMessage("review", ["file-1"], undefined, undefined, "prompt-id");
-      result.current.sendMessage("review", ["file-1"], undefined, undefined, "prompt-id");
+      result.current.sendMessage("review", ["file-1"], undefined, undefined, undefined, "prompt-id");
+      result.current.sendMessage("review", ["file-1"], undefined, undefined, undefined, "prompt-id");
     });
     expect(frame()).toMatchObject({
       retry_of: "prompt-id",

@@ -419,7 +419,7 @@ class ModelProfileService:
     async def _native_connected(ctx: AuthContext) -> bool:
         try:
             state = await ClaudeSubscriptionService().status(ctx)
-        except (ConfigurationError, ExternalServiceError):
+        except ConfigurationError, ExternalServiceError:
             # An unavailable optional runtime disables only its own picker rows.
             return False
         return state.available and state.connected
@@ -1359,7 +1359,7 @@ class ModelProfileService:
                             dict(fallback.params),
                         )
                     )
-                except (BadRequestError, AuthorizationError):
+                except BadRequestError, AuthorizationError:
                     logger.warning(
                         "Fallback profile %s is not usable; skipping", fallback.id, exc_info=True
                     )

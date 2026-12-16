@@ -1390,7 +1390,7 @@ def turned_pages(path: Path, max_pages: int) -> list[tuple[int, int]]:
                 for number in range(min(doc.page_count, max_pages))
                 if (rotation := doc[number].rotation)
             ]
-    except (RuntimeError, ValueError):
+    except RuntimeError, ValueError:
         return []
 
 

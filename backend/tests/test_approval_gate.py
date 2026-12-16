@@ -971,7 +971,12 @@ class TestWhoMayWaive:
         assert mode is ApprovalMode.APPROVE_ALL
 
     @pytest.mark.anyio
-    async def test_the_organization_switch_still_refuses_a_member(self):
+    @pytest.mark.parametrize(
+        "requested", [ApprovalMode.APPROVE_ALL, ApprovalMode.APPROVE_EVERYTHING]
+    )
+    async def test_the_organization_switch_still_refuses_a_member(
+        self, requested: ApprovalMode
+    ) -> None:
         service = self._service()
         organization = MagicMock(chat_may_waive_approvals=False)
 

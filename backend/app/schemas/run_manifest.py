@@ -406,6 +406,8 @@ class ManifestProofScenario(BaseSchema):
     command: str = ""
     covers: list[str] = Field(default_factory=list)
     attempts: list[ManifestProofAttempt] = Field(default_factory=list)
+
+
 class ManifestRelaxedKeyword(BaseSchema):
     """A keyword of the agent's answer schema this run could not enforce.
 

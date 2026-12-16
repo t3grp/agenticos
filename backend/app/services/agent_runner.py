@@ -548,7 +548,6 @@ from app.services.spend import (
     organization_budget_usage_since,
     organization_monthly_spend,
     organization_spend_breakdown,
-    organization_spend_since,
 )
 from app.services.text_to_speech_settings import TextToSpeechSettingsService
 from app.services.transcript import (
@@ -7793,7 +7792,7 @@ class AgentRunnerService:
         """One profile of `_model_catalog`, resolved - or `None`, logged, if it does not."""
         try:
             return await self.models.resolve(ctx, profile_id=profile.id)
-        except (BadRequestError, NotFoundError, AuthorizationError):
+        except BadRequestError, NotFoundError, AuthorizationError:
             logger.warning(
                 "model_profile_not_usable_for_dynamic_specialists",
                 extra={"profile_id": str(profile.id), "label": profile.label},

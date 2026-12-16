@@ -5,7 +5,15 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
+from pydantic_ai.capabilities import CompactionRequest, CompactionResult
+from pydantic_ai.messages import (
+    CompactionPart,
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.tools import RunContext
@@ -88,8 +96,8 @@ async def test_forced_summary_runs_below_the_automatic_trigger_and_books_usage(
     "wrapped",
     [
         build_strategy(CompactionConfig(strategy="sliding_window")),
-        SummarizingCompaction(max_messages=10),
-        TieredCompaction(tiers=[SummarizingCompaction(max_messages=10)], target_tokens=100),
+        SummarizingCompaction(keep_messages=10),
+        TieredCompaction(tiers=[SummarizingCompaction(keep_messages=10)], target_tokens=100),
     ],
 )
 async def test_a_strategy_without_a_notifying_summary_leaves_manual_history_untouched(
@@ -115,14 +123,15 @@ async def test_manual_summary_books_spend_before_raising_or_returning(
 ) -> None:
     # The summary boundary can spend tokens and then fail after the provider answered.
     async def summary(
-        self: object, messages: list[ModelMessage], ctx: RunContext[None]
-    ) -> list[ModelMessage]:
+        self: object, ctx: RunContext[None], request: CompactionRequest
+    ) -> CompactionResult:
         ctx.usage.incr(RequestUsage(input_tokens=12, output_tokens=3))
         if fails:
             raise RuntimeError("summary failed after spending")
-        return messages[:1]
+        part = CompactionPart(content="summary")
+        return CompactionResult(messages=request.messages[:1], part=part, handler="summarizing")
 
-    monkeypatch.setattr(NotifyingSummarizingCompaction, "compact", summary)
+    monkeypatch.setattr(NotifyingSummarizingCompaction, "compact_history", summary)
     capability = MeteredCompaction(wrapped=build_strategy(CompactionConfig()))
     ledger = SpendLedger()
     ctx = RunContext(deps=None, model=TestModel(model_name=""), usage=RunUsage())
@@ -143,14 +152,15 @@ async def test_a_forced_summary_rechecks_budget_after_booking_its_bill(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def summary(
-        self: object, messages: list[ModelMessage], ctx: RunContext[None]
-    ) -> list[ModelMessage]:
+        self: object, ctx: RunContext[None], request: CompactionRequest
+    ) -> CompactionResult:
         ctx.usage.incr(
             RequestUsage(input_tokens=12, cost=Decimal("0.5"), provider_reported_requests=1)
         )
-        return messages[:1]
+        part = CompactionPart(content="summary")
+        return CompactionResult(messages=request.messages[:1], part=part, handler="summarizing")
 
-    monkeypatch.setattr(NotifyingSummarizingCompaction, "compact", summary)
+    monkeypatch.setattr(NotifyingSummarizingCompaction, "compact_history", summary)
     ledger = SpendLedger()
     guard = BudgetGuard(
         ledger=ledger, limits=[SpendLimit(scope=BudgetScope.RUN, limit_usd=Decimal("0.4"))]
