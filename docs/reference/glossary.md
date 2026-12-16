@@ -172,7 +172,6 @@ in [Capabilities](capabilities.md).
 | Memory | `memory_files` |
 | Mirage (virtual terminal) | `mirage` |
 | Planning | `planning` |
-| Projects | `projects` |
 | Work while tools run | `background_tools` |
 | Background topics | `background_tasks` |
 | Agent messages | `agent_messages` |

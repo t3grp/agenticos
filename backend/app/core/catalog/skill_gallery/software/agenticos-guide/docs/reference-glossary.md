@@ -172,7 +172,6 @@ in [Capabilities](https://os.t3.group/help/reference/capabilities/).
 | Memory | `memory_files` |
 | Mirage (virtual terminal) | `mirage` |
 | Planning | `planning` |
-| Projects | `projects` |
 | Work while tools run | `background_tools` |
 | Background topics | `background_tasks` |
 | Agent messages | `agent_messages` |

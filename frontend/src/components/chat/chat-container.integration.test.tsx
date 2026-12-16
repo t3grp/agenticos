@@ -15,6 +15,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 
+import type { RawMessage } from "@/lib/conversation-to-chat";
 import { announceChange } from "@/lib/live-updates";
 import type { ChangeEvent } from "@/types/change-events";
 import { messageOf } from "./composer-editor";
@@ -402,6 +403,32 @@ beforeEach(() => {
   voiceCall.call = initialCall;
 });
 
+function chooseAgent(id = "a-1") {
+  const base = get.getMockImplementation()!;
+  get.mockImplementation((url: string) =>
+    url === "/agents"
+      ? Promise.resolve({
+          items: [{ id, name: "AgenticOS", status: "published", slug: "agenticos", can_run: true }],
+          total: 1,
+        })
+      : base(url),
+  );
+  useAgentSelectionStore.setState({ selectedAgentId: id });
+}
+
+it.each([null, "removed-agent"])(
+  "keeps a draft without a valid agent (%s)",
+  async (selectedAgentId) => {
+    useAgentSelectionStore.setState({ selectedAgentId });
+    mount(undefined, undefined, undefined, undefined, true);
+    const editor = await screen.findByRole("textbox", { name: /^Message / });
+    await userEvent.type(editor, "Keep this{Enter}");
+    expect(messageOf(editor)).toBe("Keep this");
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(socket.send).not.toHaveBeenCalledWith(expect.objectContaining({ message: "Keep this" }));
+  },
+);
+
 const composerLayouts = [
   { layout: "standard", mainChat: false },
   { layout: "minimal", mainChat: true },
@@ -411,6 +438,7 @@ it.each(composerLayouts)(
   "keeps Stop keyboard-accessible after activating Send ($layout)",
   async ({ mainChat }) => {
     const user = userEvent.setup();
+    chooseAgent();
     mount(undefined, undefined, undefined, undefined, mainChat);
     const editor = await screen.findByRole("textbox", { name: /^Message / });
     await user.type(editor, "First prompt");
@@ -429,6 +457,7 @@ it.each(composerLayouts)(
   "keeps the draft if the turn completes mid-click on Stop ($layout)",
   async ({ mainChat }) => {
     const user = userEvent.setup();
+    chooseAgent();
     mount(undefined, undefined, undefined, undefined, mainChat);
     const editor = await screen.findByRole("textbox", { name: /^Message / });
     await user.type(editor, "First prompt{Enter}");
@@ -482,6 +511,7 @@ describe("the chat container - answering a durable question", () => {
       content: "Ask about format",
       timestamp: new Date(),
     });
+    chooseAgent();
     mount(undefined, undefined, undefined, undefined, true);
     const editor = await screen.findByRole("textbox", { name: /^Message / });
     await userEvent.type(editor, "My unsent draft");
@@ -2868,6 +2898,95 @@ describe("the chat container - an answer still being written after its person le
 });
 
 describe("the chat container - @-mentions (#2189)", () => {
+  it.each(["own", "other-text", "other-file"])(
+    "retries the failed participant respecting prompt ownership (%s)",
+    async (source) => {
+      useAgentSelectionStore.setState({ selectedAgentId: "a-first" });
+      useConversationStore.getState().setCurrentConversationId("c-handoff");
+      const common = { conversation_id: "c-handoff", created_at: "2026-10-01T12:00:00Z" };
+      const history = [
+        {
+          ...common,
+          id: "question",
+          role: "user",
+          content: "Review @First",
+          sender: {
+            user_id: source === "own" ? SIGNED_IN.id : "other",
+            name: "Sender",
+            has_avatar: false,
+            avatar_color: null,
+          },
+          parts: [
+            {
+              type: "mention",
+              mention_kind: "participant",
+              mention_id: "a-first",
+              text: "First",
+            },
+          ],
+          files:
+            source === "other-text"
+              ? []
+              : [
+                  {
+                    id: "file-1",
+                    filename: "paste.txt",
+                    mime_type: "text/plain",
+                    file_type: "text",
+                  },
+                ],
+        },
+        {
+          ...common,
+          id: "answer",
+          role: "assistant",
+          agent_id: "a-first",
+          content: "Passing it on",
+        },
+        {
+          ...common,
+          id: "failure",
+          role: "assistant",
+          agent_id: "a-second",
+          content: "",
+          run_status: "failed",
+          run_error: "Model not found",
+        },
+      ] satisfies RawMessage[];
+      // loadTranscript, not a bare setCurrentMessages: the fork only copies the
+      // conversation store's messages into the chat when the loadedTranscript
+      // identity matches, and a bare seed leaves it null.
+      loadTranscript(history as never);
+      mount();
+      if (source === "other-file") {
+        await screen.findByText("Model not found");
+        expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+        return;
+      }
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      act(() => useAgentSelectionStore.getState().select("a-first"));
+      await userEvent.click(retry);
+      await waitFor(() =>
+        expect(socket.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            ...(source === "own" ? { retry_of: "question", file_ids: ["file-1"] } : {}),
+            agent_id: "a-second",
+            message: "Review @First",
+          }),
+        ),
+      );
+      const sent = socket.send.mock.calls
+        .map(([frame]) => frame as Record<string, unknown>)
+        .find((frame) => frame.message === "Review @First");
+      if (source === "other-text") {
+        expect(sent).not.toHaveProperty("retry_of");
+        return;
+      }
+      expect(sent).not.toHaveProperty("mentions");
+      expect(useChatStore.getState().messages.filter((m) => m.role === "user")).toHaveLength(1);
+    },
+  );
+
   it("sends what was picked with the message and draws it on the question", async () => {
     // Found live: the composer held the chip, and the container's send dropped it.
     const base = get.getMockImplementation()!;
@@ -2879,7 +2998,7 @@ describe("the chat container - @-mentions (#2189)", () => {
           })
         : base(url),
     );
-    useAgentSelectionStore.setState({ selectedAgentId: "a-chief" });
+    chooseAgent("a-chief");
     socket.send.mockClear();
     mount();
 
@@ -3494,6 +3613,7 @@ describe("routine answers arriving in the open source conversation", () => {
 });
 
 it("keeps the draft focused when tapping dock buttons while leaving keyboard focus available", async () => {
+  chooseAgent();
   mount();
   const editor = await screen.findByRole("textbox", { name: /^Message / });
   await userEvent.type(editor, "An unsent phone draft");

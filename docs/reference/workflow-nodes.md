@@ -373,6 +373,12 @@ browser-policy headers.
 
 ## data.map { #data-map }
 
+Workflow expressions support numeric `+`, `-`, `*`, `/` and `%` and list slices such as
+`source[1:]`. Map exposes `source`, If and Switch expose `value`, and Filter and Edit fields
+expose `item` and `index`. In these steps a top-level `@` means the wrapper. To check for
+results, use `length(value) > 0`. In a node output binding, `expression` applies to the
+selected value after `field_path`.
+
 Builds a small typed record from earlier outputs. Each mapping reads one value
 with a JMESPath expression and converts it to `string`, `number`, `integer`,
 `boolean`, `json`, `file_ref` or `table_ref`. A value that cannot be converted
@@ -796,6 +802,10 @@ posts the message but returns no id for it, the step fails with
 `CHANNEL_SENT_WITHOUT_ID`; when Teams stops answering after the message was sent, it
 fails with `CHANNEL_SEND_UNCERTAIN`. Check the channel before you run either again.
 
+In **Send a message** for Teams, Slack, Telegram or WhatsApp, add up to three **Buttons**. A link opens an HTTPS address. A reply pauses this step until the first person in the chat picks an option. Bind `choice` in the next step to read the value, or the label if you left the value blank. Anyone in the chat can answer. Use an approval step for authorization.
+
+Links alone continue immediately. Waiting 24 hours without a reply fails with `CHANNEL_CHOICE_TIMEOUT`. In `whatsapp.message.send`, set `channel_id` to the customer’s business-scoped user ID and leave the thread empty. The bot needs an open 24-hour messaging window or the step fails with `CHANNEL_WINDOW_CLOSED`. Each link arrives separately.
+
 ::: app.workflows.nodes._channels.ChannelBotConfig
 
 ::: app.workflows.nodes.channel_read._handler.ChannelReadConfig
@@ -870,9 +880,14 @@ An agent with an answer format of its own hands its object on as `structured`.
 with that schema, and an answer that breaks it is sent back to the model to be
 fixed. The object is checked once more before anything downstream runs. An
 agent that never produces one that fits fails the step with `AGENT_RUN_FAILED`,
-and the error message names the rule the last answer broke, or says the model
-kept answering in another form. It never quotes the answer. An answer with no
-object where one was asked for fails the step with `STRUCTURED_OUTPUT_MISMATCH`.
+and the error message says the last answer did not match the schema, or that
+the model kept answering in another form. It never quotes the answer. An answer
+with no object where one was asked for fails the step with
+`STRUCTURED_OUTPUT_MISMATCH`.
+
+Publishing refuses a schema the validator cannot check, such as a pattern with a
+lookaround or a backreference. A step published before that refusal runs with
+that keyword left unchecked.
 
 A model that cannot be forced to call a tool while it thinks, such as Claude,
 which thinks by default from the 5 family, gets the schema through its

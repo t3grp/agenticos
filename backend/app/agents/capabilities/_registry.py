@@ -921,7 +921,6 @@ def _load_builtin_modules() -> None:
         outlook_mail,
         phone_calls,
         planning,
-        projects,
         proof_scenario,
         require_verification,
         run_limits,

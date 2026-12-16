@@ -389,6 +389,7 @@ export const KEYED_LISTINGS = [
   "martllm",
   "requesty",
   "atlara",
+  "straitly",
   ...KEYED_PLAN_ENDPOINTS,
 ];
 

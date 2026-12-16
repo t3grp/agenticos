@@ -1,5 +1,5 @@
 ---
-source_sha: "c1ecf26bcf78"
+source_sha: "11880ddf09eb"
 ---
 
 # API HTTP { #the-http-api }
@@ -911,6 +911,11 @@ Dwa endpointy WebSocket, dla dwóch odbiorców.
 Oba strumieniują tokeny w miarę ich napływania (agent z guardrailem na wyjściu
 streamuje krok po kroku, zobacz [Guardrails](reference/capabilities.md#guardrails))
 i oba tworzą zwyczajny run, z tymi samymi księgami co wszystko inne.
+
+Gdy późniejsza próba zastąpi odpowiedź, która właśnie płynie, oba wysyłają
+`response_replaced`: odrzuć to, co żądanie wysłało od `model_request_start`.
+Ramki są opisane w
+[ramkach socketu](channels.md#the-raw-websocket).
 
 Trzeci, **`/api/v1/ws/events`**, tylko nasłuchuje. Dzięki niemu otwarta konsola
 [nadąża za zmianami wprowadzonymi gdzie indziej](console.md#changes-made-elsewhere):

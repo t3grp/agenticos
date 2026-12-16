@@ -347,7 +347,7 @@ export function PendingMessages({
                             : t("runAsTask")}
                         </button>
                       )}
-                    {onSendNow && !paused && (
+                    {onSendNow && !paused && !message.retryOf && (
                       <button
                         type="button"
                         onClick={() => onSendNow(message.id)}

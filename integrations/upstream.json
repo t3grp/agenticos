@@ -2,8 +2,8 @@
   "schema_version": 1,
   "upstream": {
     "branch": "main",
-    "commit": "cb645a84bef8f4040add7e70aabd09873017b338",
-    "release": "v1.123.2",
+    "commit": "dd2992550d1624911f52e439667143f93fab12de",
+    "release": "v1.125.0",
     "repository": "https://github.com/vstorm-co/agenticos"
   },
   "fork": {
@@ -15,7 +15,7 @@
   "timezone": "Asia/Singapore",
   "compatibility": {
     "evidence": [],
-    "reason": "v1.123.2 sync candidate (includes v1.123.0 and v1.123.1); full current-source CI, migration rehearsal and downstream acceptance remain required.",
+    "reason": "v1.125.0 sync candidate (includes v1.124.0); full current-source CI, migration rehearsal and downstream acceptance remain required.",
     "status": "not_tested"
   }
 }

@@ -1,5 +1,5 @@
 ---
-source_sha: "e1d8c32454b9"
+source_sha: "f4e9665c6f35"
 ---
 
 # Przetwarzanie plików { #file-processing }
@@ -537,7 +537,9 @@ Model bazodanowy `ChatFile` śledzi wgrane pliki:
 
 ## Ingestia dokumentów RAG { #rag-document-ingestion }
 
-W widoku [Aktywność → RAG](console.md#activity) jedna paczka fragmentów wysłana do modelu embeddingów to jedno żądanie. Każdy opis obrazu i każda strona wysłana do parsera wizyjnego mają własny wpis. Odczyt zapisanego opisu nie wywołuje modelu. Aktywność pokazuje zużycie, jeśli dostawca je raportuje. Rozliczenia nadal korzystają z zapisów uruchomień i indeksowania.
+W zakładce **Dokumenty** otwórz menu nazwy, parsera lub statusu, aby filtrować lub sortować całą bazę wiedzy. Możesz połączyć fragment nazwy z parserem i statusem. Filtr **Brak opisów obrazów** pokazuje ukończone pliki z obrazami do ponownego opisania. Ponowne wybranie tego samego kierunku sortowania przywraca kolejność od najnowszego pliku.
+
+W widoku [Aktywność → Uruchomienia → RAG i podsumowania](console.md#activity) jedna paczka fragmentów wysłana do modelu embeddingów to jedno żądanie. Każdy opis obrazu i każda strona wysłana do parsera wizyjnego mają własny wpis. Odczyt zapisanego opisu nie wywołuje modelu. Aktywność pokazuje zużycie, jeśli dostawca je raportuje. Rozliczenia nadal korzystają z zapisów uruchomień i indeksowania.
 
 Kiedy dokumenty są wciągane do bazy wiedzy RAG (przez CLI albo API),
 parsowaniem, dzieleniem na chunki i embedowaniem zajmuje się inny pipeline.
@@ -2680,9 +2682,15 @@ więc ten sam obraz z innym tekstem alternatywnym jest opisywany od nowa.
 
 Ukończony dokument, którego obrazów nie udało się opisać w całości, pokazuje pod
 statusem na stronie bazy wiedzy **Nieopisane obrazy: 2 z 6**, a API dokumentów
-zwraca `ingestion_warnings.image_description` z polami `failed` i `total`. Ponowienie
-to czyści. Obraz, który parser wskazuje, ale nie zdołał go wyciągnąć, liczy się jako
-nieopisany.
+zwraca `ingestion_warnings.image_description` z polami `failed` i `total`. Do nieopisanych obrazów zaliczają się też te, których parser nie zdołał wyodrębnić.
+
+Jeśli możesz edytować dokument i baza przechowuje oryginał, wybierz pod ostrzeżeniem
+**Ponów brakujące opisy** lub wywołaj `POST /rag/documents/{id}/retry-pictures`.
+Worker czyta oryginał z zapisanymi ustawieniami i wykorzystuje zachowane opisy.
+Zmiana zestawu obrazów lub brak zapisanych opisów może zatrzymać próbę.
+Gdy pojawią się nowe opisy, worker ponownie indeksuje dokument i aktualizuje licznik.
+W przeciwnym razie dotychczasowy indeks i ostrzeżenie pozostają bez zmian.
+Dostawca może naliczyć opłaty za opisy i embeddingi.
 
 #### Minimalny i maksymalny rozmiar obrazu { #minimum-and-maximum-picture-size }
 
@@ -2716,8 +2724,10 @@ model go poda. Dokument, który zakończy się błędem później, albo zostanie
 lub zaindeksowany ponownie, opisuje tylko brakujące obrazy. Odpowiedź jest zapisana
 pod bajtami obrazu, modelem, endpointem, który go serwuje, oraz promptem
 i ustawieniami modelu, więc zmiana
-któregokolwiek z nich opisuje obrazy od nowa. Nieudane i puste odpowiedzi nigdy nie
-są przechowywane.
+któregokolwiek z nich opisuje obrazy od nowa. System nie zapisuje nieudanych odpowiedzi.
+Jeśli opisanie części obrazów się nie uda, system oznacza też poprawne puste
+odpowiedzi, żeby pominąć te obrazy przy ponowieniu. W razie błędu OCR przy
+ponowieniu poprzedni indeks pozostaje dostępny.
 
 Każdy opisany obraz jest też zapisywany w magazynie plików wdrożenia, pod id, które
 niesie jego znacznik. Narzędzie `view_picture` capability Knowledge otwiera obraz po
