@@ -84,6 +84,7 @@ from app.schemas.model_profile import (
 from app.schemas.token_pricing import TokenPricing
 from app.services.access import AGENT, SECRET, accessible_ids, resolve_access
 from app.services.bifrost_model import configured as bifrost_configured
+from app.services.bifrost_model import has_managed_shape
 from app.services.bifrost_model import is_managed as is_bifrost_managed
 from app.services.claude_subscription import ClaudeSubscriptionService, subscription_owner
 from app.services.currency import CurrencyService
@@ -477,6 +478,8 @@ class ModelProfileService:
                 by this name, so a duplicate is an agent nobody can point at
                 the model they meant.
         """
+        if params is not None and "deployment_managed" in params:
+            raise refused_field("params", "Deployment-managed identity is reserved")
         if custom_pricing is not None and not ctx.has(Perm.BUDGETS_MANAGE):
             raise AuthorizationError(
                 message="Changing model prices requires budgets:manage",
@@ -737,6 +740,8 @@ class ModelProfileService:
             raise AuthorizationError(
                 message="The Bifrost model is managed by the deployment and cannot be edited"
             )
+        if changes.params is not None and "deployment_managed" in changes.params:
+            raise refused_field("params", "Deployment-managed identity is reserved")
         if changes.custom_pricing is not None:
             await CurrencyService(self.db).validate_pricing(changes.custom_pricing)
         spec = get_provider(profile.provider)
@@ -1044,6 +1049,11 @@ class ModelProfileService:
                 raise ConfigurationError(
                     message="Bifrost is not configured on this deployment "
                     "(BIFROST_API_KEY / BIFROST_MODEL)"
+                )
+            if not has_managed_shape(profile) or profile.model != settings.BIFROST_MODEL:
+                raise AuthorizationError(
+                    message="Invalid deployment-managed model profile",
+                    details={"profile_id": str(profile.id)},
                 )
             return ResolvedCredential(
                 provider="bifrost",

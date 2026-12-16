@@ -47,25 +47,33 @@ def is_managed(profile: ModelProfile) -> bool:
     )
 
 
+def has_managed_shape(profile: ModelProfile) -> bool:
+    """Only the deployment-owned profile shape can use the shared credential."""
+    return (
+        is_managed(profile)
+        and profile.params == {"deployment_managed": MANAGED_MARKER}
+        and profile.secret_id is None
+        and profile.personal_owner_user_id is None
+        and profile.base_url is None
+        and profile.runs_without_key is False
+        and profile.api == "chat"
+        and profile.region is None
+        and not profile.fallback_profile_ids
+        and profile.custom_pricing is None
+    )
+
+
 async def _ensure_for_org(db: AsyncSession, organization_id: UUID) -> bool:
     profiles = (
         await db.scalars(
             select(ModelProfile).where(ModelProfile.organization_id == organization_id)
         )
     ).all()
-    managed = next((p for p in profiles if is_managed(p)), None)
+    managed = next((p for p in profiles if has_managed_shape(p)), None)
     model = settings.BIFROST_MODEL or ""
     if managed is not None:
-        changed = (
-            managed.model != model
-            or managed.secret_id is not None
-            or managed.base_url is not None
-            or managed.runs_without_key
-        )
+        changed = managed.model != model
         managed.model = model
-        managed.secret_id = None
-        managed.base_url = None
-        managed.runs_without_key = False
         return changed
     labels = {p.label for p in profiles}
     label = LABEL if LABEL not in labels else f"{LABEL} (deployment)"

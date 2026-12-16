@@ -15,7 +15,7 @@ from app.core.secret_kinds import ApiKeySecret, NoSecret
 from app.db.models.credential import ModelProfile
 from app.schemas.model_profile import ModelProfileUpdate
 from app.services import model_profile as mp
-from app.services.bifrost_model import is_managed
+from app.services.bifrost_model import _ensure_for_org, is_managed
 from app.services.model_profile import ModelProfileService, usable_for_agents
 
 
@@ -92,6 +92,8 @@ def _managed_profile(org_id: uuid.UUID) -> ModelProfile:
         provider="bifrost",
         model="some-model",
         api="chat",
+        runs_without_key=False,
+        fallback_profile_ids=[],
         params={"deployment_managed": "bifrost"},
     )
 
@@ -194,9 +196,85 @@ async def test_resolve_credential_managed_paths() -> None:
             ),
             patch.object(mp, "bifrost_configured", return_value=True),
             patch.object(mp.settings, "BIFROST_API_KEY", SecretStr("deployment-key")),
+            patch.object(mp.settings, "BIFROST_MODEL", "some-model"),
         ):
             resolved = await service.resolve_credential(org_id, managed)
     assert resolved.provider == "bifrost"
     assert resolved.profile_id == managed.id
     assert resolved.base_url == mp.settings.BIFROST_BASE_URL
     assert isinstance(resolved.secret, ApiKeySecret)
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+async def test_create_rejects_reserved_managed_identity() -> None:
+    service = ModelProfileService(MagicMock())
+    with pytest.raises(BadRequestError, match="Deployment-managed identity is reserved"):
+        await service.create_profile(
+            _ctx(uuid.uuid4()),
+            label="Tenant profile",
+            provider="bifrost",
+            model="some-model",
+            secret_id=uuid.uuid4(),
+            params={"deployment_managed": "bifrost"},
+        )
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+async def test_update_rejects_reserved_managed_identity() -> None:
+    org_id = uuid.uuid4()
+    profile = _managed_profile(org_id)
+    profile.params = {}
+    profile.secret_id = uuid.uuid4()
+    service = ModelProfileService(MagicMock())
+    with (
+        patch.object(mp.credential_repo, "get_profile", new=AsyncMock(return_value=profile)),
+        pytest.raises(BadRequestError, match="Deployment-managed identity is reserved"),
+    ):
+        await service.update_profile(
+            _ctx(org_id), profile.id, ModelProfileUpdate(params={"deployment_managed": "bifrost"})
+        )
+
+
+@pytest.mark.anyio
+@pytest.mark.security
+@pytest.mark.parametrize("invalid_field", ["params", "secret_id", "model", "fallback_profile_ids"])
+async def test_invalid_managed_profile_cannot_resolve_shared_credential(invalid_field: str) -> None:
+    org_id = uuid.uuid4()
+    profile = _managed_profile(org_id)
+    invalid_values: dict[str, object] = {
+        "params": {"deployment_managed": "bifrost", "temperature": 0.5},
+        "secret_id": uuid.uuid4(),
+        "model": "another-model",
+        "fallback_profile_ids": [str(uuid.uuid4())],
+    }
+    setattr(profile, invalid_field, invalid_values[invalid_field])
+    service = ModelProfileService(MagicMock())
+    with (
+        patch.object(mp.CurrencyService, "rates_for", new=AsyncMock(return_value={})),
+        patch.object(service, "_bifrost_enabled", new=AsyncMock(return_value=True)),
+        patch.object(mp, "bifrost_configured", return_value=True),
+        patch.object(mp.settings, "BIFROST_API_KEY", SecretStr("test-key")),
+        patch.object(mp.settings, "BIFROST_MODEL", "some-model"),
+        pytest.raises(AuthorizationError, match="Invalid deployment-managed model profile"),
+    ):
+        await service.resolve_credential(org_id, profile)
+
+
+@pytest.mark.anyio
+async def test_reconcile_does_not_adopt_invalid_managed_profile() -> None:
+    org_id = uuid.uuid4()
+    invalid = _managed_profile(org_id)
+    invalid.secret_id = uuid.uuid4()
+    original_secret_id = invalid.secret_id
+    db = MagicMock()
+    db.scalars = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[invalid])))
+    with patch.object(mp.settings, "BIFROST_MODEL", "some-model"):
+        assert await _ensure_for_org(db, org_id)
+    assert invalid.secret_id == original_secret_id
+    created = db.add.call_args.args[0]
+    assert created.id != invalid.id
+    assert created.label != invalid.label
+    assert created.secret_id is None
+    assert created.params == {"deployment_managed": "bifrost"}
