@@ -19,6 +19,24 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.123.2-t3.1] - 2026-12-16
+
+Upstream 1.123.0, 1.123.1 and 1.123.2 (below), plus the fork
+security fixes that landed after v1.122.0-t3.1 and were never
+released as the cut v1.122.0-t3.2.
+
+### Security
+
+- Require current organization membership for conversation sharing and access
+  through shared links (#516).
+- Authorize table record history and restore (#517).
+- Enforce current conversation write authority for workflows (#520).
+- Enforce human approval export authority (#522).
+- Upgrade Filelock to 4.4.2 (#514).
+- Upgrade Authlib to 1.9.11 and HTTPX2/HTTPCore2 to 2.18.0 (#515).
+- Patch the Vite development toolchain (#519).
+- Restore CodeQL for protected t3 releases (#521).
+
 ## [1.123.2] - 2026-12-15
 
 ### Fixed
@@ -104,15 +122,6 @@ Two things are versioned separately from this file and worth knowing about:
 - Apply `0464_rag_model_calls.py` before restarting the API and workers. New RAG activity can contain document text and images. Review the Runs retention period and database capacity. An exchange larger than 16 MiB is marked incomplete.
 - Apply `0463_file_storage_limits.py` before starting the API and workers. Existing projects keep their storage. Clients that need database storage for new projects should specify `backend: state`.
 - Review upload settings on public pages and reverse proxies. File uploads now default to 100 MiB, including table CSV imports (previously 5 GiB). The bundled Nginx template allows 105 MiB with framing. Compose sets `SANDBOXD_MAX_READ_BYTES` to 104857600. Check remote sandbox hosts separately. The encoded database workspace defaults to 160 MiB. Use a container for larger projects.
-
-## [1.122.0-t3.2] - 2026-12-15
-
-### Security
-
-- Require current organization membership for conversation sharing and access
-  through shared links (#516).
-- Upgrade Filelock to 4.4.2 (#514).
-- Upgrade Authlib to 1.9.11 and HTTPX2/HTTPCore2 to 2.18.0 (#515).
 
 ## [1.122.0] - 2026-12-14
 
@@ -25248,11 +25257,11 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.122.0-t3.2...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.123.2-t3.1...HEAD
+[1.123.2-t3.1]: https://github.com/t3grp/agenticos/compare/v1.122.0-t3.1...v1.123.2-t3.1
 [1.123.2]: https://github.com/vstorm-co/agenticos/compare/v1.123.1...v1.123.2
 [1.123.1]: https://github.com/vstorm-co/agenticos/compare/v1.123.0...v1.123.1
 [1.123.0]: https://github.com/vstorm-co/agenticos/compare/v1.122.0...v1.123.0
-[1.122.0-t3.2]: https://github.com/t3grp/agenticos/compare/v1.122.0-t3.1...v1.122.0-t3.2
 [1.122.0]: https://github.com/vstorm-co/agenticos/compare/v1.121.0...v1.122.0
 [1.121.0]: https://github.com/vstorm-co/agenticos/compare/v1.120.0...v1.121.0
 [1.120.0]: https://github.com/vstorm-co/agenticos/compare/v1.119.0...v1.120.0
