@@ -1,7 +1,9 @@
 import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { toast } from "sonner";
 import { FileDropZone } from "@/components/rag/file-drop-zone";
 import { FileExplorer, WorkspaceExplorer, treeOf } from "./workspace-explorer";
 import type { WorkspaceFile, WorkspaceFiles } from "@/lib/sandbox-workspaces-api";
@@ -629,6 +631,68 @@ it("keeps both file explorer panes while the listing loads", () => {
   expect(screen.getByRole("textbox")).toBeEnabled();
 });
 
+it("moves a selection by drag, ignores duplicate drops and leaves a refused move checked", async () => {
+  const first = Promise.withResolvers<void>();
+  const move = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockRejectedValueOnce(new Error("name conflict"))
+    .mockResolvedValue(undefined);
+  render(
+    <FileExplorer
+      source={{ kind: "project", id: "p-1" }}
+      files={listing([file("notes", { is_dir: true }), file("a.md"), file("b.md"), file("c.md")])}
+      isLoading={false}
+      error={null}
+      onMove={move}
+    />,
+  );
+  const header = screen.getByRole("group", { name: "Project files" });
+  expect(header).toContainElement(screen.getByRole("button", { name: "Project files" }));
+  expect(header).toHaveTextContent("3");
+  expect(header).not.toHaveTextContent("Select all");
+  const selectAll = screen.getByRole("checkbox", { name: "Select all" });
+  expect(header).toContainElement(selectAll);
+  await userEvent.click(selectAll);
+  expect(header).toHaveTextContent("Selected (3)");
+  expect(header).toContainElement(screen.getByRole("button", { name: "Move to folder" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Select c.md" }));
+  expect(screen.getByRole("checkbox", { name: "Select all" })).toBePartiallyChecked();
+  const target = screen.getByRole("button", { name: "notes" });
+  const dataTransfer = { types: ["application/x-agenticos-project-path"], getData: () => "a.md" };
+  fireEvent.drop(target, { dataTransfer });
+  fireEvent.drop(target, { dataTransfer });
+  expect(move.mock.calls).toEqual([
+    ["a.md", "notes/a.md"],
+    ["b.md", "notes/b.md"],
+  ]);
+  expect(screen.getByRole("checkbox", { name: "Select a.md" })).toBeDisabled();
+  await act(async () => first.resolve());
+  expect(screen.getByRole("checkbox", { name: "Select b.md" })).toBeChecked();
+  await userEvent.click(screen.getByRole("button", { name: "Move to folder" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "notes" }));
+  expect(move).toHaveBeenCalledTimes(3);
+  expect(screen.queryByRole("button", { name: "Move to folder" })).toBeNull();
+});
+
+it("selects search results and can move only those back to the root", async () => {
+  const move = vi.fn().mockResolvedValue(undefined);
+  render(
+    <FileExplorer
+      source={{ kind: "project", id: "p-1" }}
+      files={listing([file("notes/a.md"), file("notes/b.md")])}
+      isLoading={false}
+      error={null}
+      onMove={move}
+    />,
+  );
+  await userEvent.type(screen.getByRole("textbox", { name: "Search files by name" }), "a.md");
+  await userEvent.click(screen.getByRole("checkbox", { name: "Select notes/a.md" }));
+  await userEvent.click(screen.getByRole("button", { name: "Move to folder" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Project files" }));
+  expect(move).toHaveBeenCalledExactlyOnceWith("notes/a.md", "a.md");
+});
+
 it("moves a file into a folder and back to the project root through drag and drop", async () => {
   const move = vi.fn().mockResolvedValue(undefined);
   const files = listing([file("notes", { is_dir: true }), file("brief.md")]);
@@ -722,6 +786,46 @@ it("uploads into the hovered folder once and dismisses the outer drop hint", () 
   expect(upload).toHaveBeenCalledExactlyOnceWith([dragged], "notes");
   expect(rootUpload).not.toHaveBeenCalled();
   expect(screen.queryByTestId("project-file-drop-overlay")).not.toBeInTheDocument();
+});
+
+it("reports an unreadable folder without uploading anything to its target", async () => {
+  const error = vi.spyOn(toast, "error").mockReturnValue("failure");
+  onTestFinished(() => error.mockRestore());
+  const upload = vi.fn();
+  render(
+    <FileExplorer
+      source={{ kind: "project", id: "p-1" }}
+      files={listing([file("notes", { is_dir: true })])}
+      isLoading={false}
+      error={null}
+      onUpload={upload}
+    />,
+  );
+  fireEvent.drop(screen.getByRole("button", { name: "notes" }), {
+    dataTransfer: {
+      types: ["Files"],
+      files: [],
+      items: [
+        {
+          kind: "file",
+          webkitGetAsEntry: () => ({
+            isDirectory: true,
+            name: "denied",
+            createReader: () => ({
+              readEntries: (_read: unknown, reject: (error: Error) => void) =>
+                reject(new Error("denied")),
+            }),
+          }),
+        },
+      ],
+    },
+  });
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith(
+      "No files could be read from this folder. Try Upload folder.",
+    ),
+  );
+  expect(upload).not.toHaveBeenCalled();
 });
 
 it("opens a collapsed destination after hovering, and cancels a hover on leave", () => {
@@ -997,4 +1101,34 @@ it("lists a folder beside the tree once the top of the project's files is clicke
   if (!brief) throw new Error("Missing file tile");
   await userEvent.click(brief);
   expect(screen.queryByRole("button", { name: "Project files", current: "location" })).toBeNull();
+});
+
+it("keeps project uploads closed by default and respects folder choices across tab switches", async () => {
+  function Project({ filesTab }: { filesTab: boolean }) {
+    const folders = useState<Set<string> | null>(null);
+    return filesTab ? (
+      <FileExplorer
+        source={{ kind: "project", id: "p-1" }}
+        folders={folders}
+        files={listing([file("uploads/image.png"), file("docs/uploads/guide.md")])}
+        isLoading={false}
+        error={null}
+      />
+    ) : null;
+  }
+  const view = render(<Project filesTab />);
+  const switchTabs = () => {
+    view.rerender(<Project filesTab={false} />);
+    view.rerender(<Project filesTab />);
+  };
+  expect(screen.queryByText("image.png")).toBeNull();
+  expect(screen.getByText("guide.md")).toBeVisible();
+  await userEvent.click(screen.getAllByText("uploads").at(-1)!);
+  switchTabs();
+  expect(screen.getByText("image.png")).toBeVisible();
+  await userEvent.click(screen.getAllByText("uploads").at(-1)!);
+  await userEvent.click(screen.getByText("docs"));
+  switchTabs();
+  expect(screen.queryByText("image.png")).toBeNull();
+  expect(screen.queryByText("guide.md")).toBeNull();
 });

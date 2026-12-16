@@ -611,6 +611,7 @@ describe("OnboardingTour's light", () => {
                 Password sign-in setting
               </button>
             }
+            files={null}
             notices={null}
             services={null}
             operations={null}

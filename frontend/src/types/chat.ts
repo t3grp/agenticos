@@ -133,6 +133,7 @@ export interface ChatMessage {
   runFailed?: boolean;
   /** The run refused this turn; its displayed text must not be quoted onward. */
   guardrailRefused?: boolean;
+  runStepNames?: string[];
   /** Safe run failure explanation, shown separately from the assistant's words. */
   runError?: string;
   /** Group ID for related messages in a multi-agent chain. */

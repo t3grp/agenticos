@@ -792,15 +792,18 @@ mobile-check:
 # the whole of it; the script's own 0/1/75 is for callers that invoke it directly.
 AUDIT_ATTEMPTS ?= 3
 AUDIT_TIMEOUT ?= 30
-# No default advisory exclusions: the patched meteorjson compatibility package
-# replaces upstream orjson throughout the resolved dependency graph.
-AUDIT_IGNORE_VULNS ?=
+# The temporary Mirage exception (#4029) applies only to the reviewed pair of
+# locked releases. Set AUDIT_PY_IGNORE= to run without any exceptions. On this
+# fork it currently yields nothing: the patched meteorjson compatibility
+# package replaces upstream orjson throughout the resolved dependency graph,
+# so there are no default advisory exclusions.
+AUDIT_PY_IGNORE ?= $(shell python3 scripts/audit_dependencies.py --mirage-exceptions backend/uv.lock)
 
 audit:
 	cd backend && uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt
 	uv run --directory backend python3 ../scripts/audit_dependencies.py requirements-audit.txt \
 		--attempts $(AUDIT_ATTEMPTS) --timeout $(AUDIT_TIMEOUT) \
-		-- $(addprefix --ignore-vuln ,$(AUDIT_IGNORE_VULNS))
+		-- $(addprefix --ignore-vuln ,$(AUDIT_PY_IGNORE))
 
 # The frontend half of the same job. `make audit` reads `backend/uv.lock`; this
 # reads `frontend/bun.lock`, which nothing checked until #1415 - `bun audit` was

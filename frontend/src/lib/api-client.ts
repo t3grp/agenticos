@@ -32,6 +32,10 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
    * `XMLHttpRequest` rather than `fetch`, which reports none.
    */
   onProgress?: UploadProgress;
+  /** A progress event without a usable total. */
+  onIndeterminate?: () => void;
+  /** Keep a transfer in its original organization, including the server default. */
+  organizationId?: string | null;
   /**
    * Give up waiting for the session lock when this aborts. Unlike `signal`, it
    * never aborts a request that has gone out, so a step that changes the
@@ -93,6 +97,9 @@ export async function forceSignOut(): Promise<void> {
   await postLogout();
 }
 
+/** Distinguish a lost XHR from errors building or decoding the request. */
+export class UploadNetworkError extends TypeError {}
+
 /** Statuses whose response may not carry a body; `new Response` refuses one. */
 const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
 
@@ -114,6 +121,7 @@ export function sendWithProgress(
     method: string;
     headers: HeadersInit;
     body: XMLHttpRequestBodyInit | null;
+    onIndeterminate?: () => void;
     signal?: AbortSignal | null;
   },
   onProgress: UploadProgress,
@@ -133,6 +141,7 @@ export function sendWithProgress(
     new Headers(init.headers).forEach((value, name) => xhr.setRequestHeader(name, value));
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+      else init.onIndeterminate?.();
     };
     xhr.upload.onload = () => onProgress(1);
     xhr.onload = () => {
@@ -156,7 +165,7 @@ export function sendWithProgress(
     xhr.onerror = () => {
       settle();
       // i18n-exempt: what `fetch` rejects with, read by code as "offline"
-      reject(new TypeError("Failed to fetch"));
+      reject(new UploadNetworkError("Failed to fetch"));
     };
     xhr.onabort = () => {
       settle();
@@ -420,6 +429,8 @@ class ApiClient {
         body,
         onProgress,
         retryAfterRefresh = true,
+        onIndeterminate,
+        organizationId,
         lockWaitDeadline,
         ...fetchOptions
       } = options;
@@ -432,6 +443,7 @@ class ApiClient {
       }
 
       const activeOrgId = useOrgStore.getState().activeOrgId;
+      const requestOrgId = organizationId === undefined ? activeOrgId : organizationId;
       let stepUpGeneration = useStepUpStore.getState().cancellationGeneration;
 
       // A FormData body carries its own multipart content type, boundary and all,
@@ -451,7 +463,7 @@ class ApiClient {
         // endpoints resolve the same tenant the UI is showing. The server
         // verifies membership; an id the user does not belong to is refused,
         // and no header at all falls back to their personal org.
-        ...(activeOrgId ? { "X-Organization-Id": activeOrgId } : {}),
+        ...(requestOrgId ? { "X-Organization-Id": requestOrgId } : {}),
         [CONSOLE_TAB_HEADER]: CONSOLE_TAB,
         ...fetchOptions.headers,
       };
@@ -472,6 +484,7 @@ class ApiClient {
                 method: fetchOptions.method,
                 headers,
                 body: payload ?? null,
+                onIndeterminate,
                 signal: requestSignal,
               },
               onProgress,

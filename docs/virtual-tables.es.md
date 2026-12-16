@@ -1,5 +1,5 @@
 ---
-source_sha: "b30c84ab0396"
+source_sha: "21cd00e9f2b7"
 ---
 
 ---
@@ -32,7 +32,7 @@ Configura un **Default value** con su tipo en los ajustes o al añadir una colum
 
 La entrada rápida está justo después de las filas cargadas, en su área de desplazamiento. El CSV de la consola incluye las cuatro propiedades del registro. Las exportaciones API mantienen su formato salvo que se solicite `include_metadata: true`. Al crear una tabla desde un CSV exportado se omiten las propiedades del sistema; los registros importados reciben nuevos metadatos del sistema.
 
-En un documento Markdown, escribe `/` al principio de una línea para buscar un bloque: tarea, título, lista, cita, código, separador, tabla, imagen, vídeo o enlace. Las flechas y Enter eligen el bloque; Escape cierra el menú. Pega imágenes copiadas directamente en el editor. Las imágenes PNG, JPEG, GIF y WebP de hasta 5 MiB se guardan con la tabla, cuentan para su cuota y respetan sus permisos actuales. Siguen disponibles tras archivar la tabla, también mediante las referencias del historial de registros.
+En un documento Markdown, escribe `/` al principio de una línea para buscar un bloque: tarea, título, lista, cita, código, separador, tabla, imagen, vídeo o enlace. Las flechas y Enter eligen el bloque; Escape cierra el menú. Pega imágenes copiadas directamente en el editor. Las imágenes PNG, JPEG, GIF y WebP de hasta 100 MiB se guardan con la tabla, cuentan para su cuota y respetan sus permisos actuales. Siguen disponibles tras archivar la tabla, también mediante las referencias del historial de registros.
 
 Actualmente, leer imágenes de la tabla requiere acceso a todas sus filas. Los
 usuarios con acceso limitado a determinadas filas reciben 404, incluso para imágenes
@@ -868,7 +868,7 @@ no puede editar la tabla, la tabla se archiva o una fila no se puede leer como C
 `POST /tables/{id}/imports` inicia una con el nombre del archivo, su tamaño, el
 delimitador (`,`, `;` o un tabulador) y el destino de cada columna del archivo (un id de
 columna, `external_id` o `null`); se rechaza para la clave de un agente y por encima de
-`TABLES_MAX_IMPORT_BYTES` (5 GiB), y con `QUOTA_EXCEEDED` cuando las importaciones de la
+`TABLES_MAX_IMPORT_BYTES` (100 MiB), y con `QUOTA_EXCEEDED` cuando las importaciones de la
 organización guardarían a la vez más archivos que `TABLES_MAX_STAGED_IMPORT_BYTES_PER_ORGANIZATION` (10 GiB). Cada parte son los bytes en bruto de
 `PUT /tables/{id}/imports/{import_id}/parts/{index}`, en orden, del miembro y la clave
 que iniciaron la importación (o sin clave, si se inició así);
@@ -1323,7 +1323,7 @@ escritura lo superaría.
 |---|---|---|
 | `TABLES_MAX_PER_ORGANIZATION` | 200 | Tablas de una organización. Las archivadas cuentan, porque una tabla nunca se borra |
 | `TABLES_MAX_RECORDS_PER_TABLE` | 100.000 | Registros en una tabla. Actualizar un registro en una tabla llena está permitido |
-| `TABLES_MAX_IMPORT_BYTES` | 5 GiB | Un archivo CSV importado en segundo plano |
+| `TABLES_MAX_IMPORT_BYTES` | 100 MiB | Un archivo CSV importado en segundo plano |
 | `TABLES_MAX_STAGED_IMPORT_BYTES_PER_ORGANIZATION` | 10 GiB | Archivos que las importaciones en segundo plano de una organización guardan a la vez |
 | `TABLES_MAX_RECORD_BYTES` | 1.000.000 | Los valores serializados de un registro, en bytes |
 | `TABLES_MAX_STORAGE_BYTES_PER_ORGANIZATION` | 1,073,741,824 | Bytes JSONB almacenados en PostgreSQL por organización entre registros (sus valores y lo que un relleno del agente anotó de cada celda), historial, recibos, outbox y comentarios de registros, más bytes de imágenes y filas de definiciones de relaciones, enlaces y evidencia conservada; el espacio de tablas e índices se cuenta aparte |

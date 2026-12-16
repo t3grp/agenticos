@@ -1,3 +1,4 @@
+import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -505,6 +506,11 @@ describe("the chat container - answering a durable question", () => {
       false,
     );
     expect(messageOf(editor)).toBe("");
+    const [guard] = Object.values(useUnsavedChangesStore.getState().sources);
+    expect(guard).toBeDefined();
+    act(() => guard!.discard());
+    expect(screen.queryByText("My unsent draft")).toBeNull();
+    expect(Object.keys(useUnsavedChangesStore.getState().sources)).toHaveLength(0);
   });
 
   describe("the chat header's model selection reaches the next request", () => {
@@ -2573,6 +2579,29 @@ describe("the chat container - an answer still being written after its person le
     });
   });
 
+  it("checks an unsaved answer by following its running turn and re-reading the transcript", async () => {
+    useConversationStore.getState().setCurrentConversationId(LEFT);
+    loadTranscript([
+      {
+        id: "m-1",
+        conversation_id: LEFT,
+        role: "user",
+        content: "Write me a rollout plan",
+        created_at: new Date().toISOString(),
+      },
+    ]);
+    mount();
+    const check = await screen.findByRole("button", { name: "Check for it" });
+    socket.send.mockClear();
+    await userEvent.click(check);
+    expect(socket.send).toHaveBeenCalledWith({ type: "attach", conversation_id: LEFT });
+    expect(await screen.findByText("Checked the saved conversation.")).toBeVisible();
+    unsaved = 0;
+    await userEvent.click(check);
+    expect(await screen.findByText("Here is the rollout plan")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Check for it" })).toBeNull();
+  });
+
   it("uses the persisted run start for a resumed stream and its sidebar clock", async () => {
     useConversationStore.getState().setCurrentConversationId(LEFT);
     const started = running!;
@@ -3728,7 +3757,10 @@ describe("the chat container - a conversation shared with the reader", () => {
       ],
       review_configs: [],
     });
-    expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled();
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    expect(approve).toBeDisabled();
+    expect(approve.closest("[data-chat-approval-overlay]")).toHaveClass("absolute", "bottom-full");
+    expect(approve.closest("[data-chat-composer-region]")).toBeNull();
     expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
   });
 
