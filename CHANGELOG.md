@@ -19,6 +19,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- Marketplace installs with sample rows no longer fail when a seed row names
+  a select choice by label: the installer resolves labels to the created
+  options' ids, so Document Extraction's field definitions install (#545).
+
 ## [1.125.0-t3.1] - 2026-12-17
 
 Upstream 1.124.0 and 1.125.0 (below), plus the fork changes that landed
