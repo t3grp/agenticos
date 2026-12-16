@@ -441,7 +441,7 @@ async def test_attachment_list_has_one_byte_budget_even_for_repeated_refs(monkey
     loader = AsyncMock(side_effect=load)
     monkeypatch.setattr(files, "load", loader)
     ref = FileRef(file_id=uuid.uuid4(), content_type="image/png", byte_size=1)
-    result = await agent_node._images((ref, ref))
+    result = await agent_node._attachments((ref, ref))
     assert isinstance(result, Failed) and result.error.code == "FILE_TOO_LARGE"
     assert reads == [6]
     assert [call.kwargs["max_bytes"] for call in loader.call_args_list] == [6, 2]
