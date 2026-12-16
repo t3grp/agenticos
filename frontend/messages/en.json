@@ -25217,7 +25217,7 @@
           },
           "attachments": {
             "title": "Attachments",
-            "description": "Images from the run's files, shown to the agent as pictures."
+            "description": "Images shown to the agent as pictures, and PDFs read for it (text layer, scanned pages as pictures)."
           }
         }
       },
