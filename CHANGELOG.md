@@ -35,6 +35,9 @@ Two things are versioned separately from this file and worth knowing about:
   idempotent per chunk, so a scheduled-task refire cannot corrupt the
   backup gate.
 
+- Email sender display name defaults to Teresa instead of agenticos (#562).
+  Deployments overriding `EMAIL_FROM_NAME` must update that variable.
+
 - Document Extraction 1.3.0: JSON lines and whole field cards now link to
   their highlighted source span with a connector (both directions), and
   repeated source quotes match successive occurrences (#548).
