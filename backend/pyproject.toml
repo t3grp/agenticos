@@ -511,6 +511,14 @@ ignore = [
 # shells out to `git` by name with a literal argv it builds itself (S603, S607) -
 # the same partial-path invocation already accepted for `tests/test_migrations.py`.
 "../scripts/**" = ["T201", "S603", "S607"]
+# `deploy_coolify.py` names fixed paths under the API container's /tmp
+# (S108): the container is single-tenant, the secret upload is umask 077 with
+# a random part-file token, and every path is removed after use. Scoped to
+# this file so existing `# noqa: S108` directives elsewhere stay used.
+"../scripts/deploy_coolify.py" = ["S108"]
+# Its tests assert those same container paths; that is the behaviour under
+# test, scoped to the one file for the same noqa reason.
+"tests/test_deploy_coolify_backup.py" = ["S108"]
 # The load harness is a console tool with the same shape: it prints its progress
 # and its report to stdout (T201), because a load run is watched while it runs and
 # its output is redirected into a results file afterwards. It is not imported by
