@@ -13241,11 +13241,13 @@
     "attemptCount": "{count, plural, one {# attempt} other {# attempts}}",
     "attemptStatus": {
       "blocked": "Blocked",
-      "failed": "Failed"
+      "failed": "Failed",
+      "skipped": "Skipped"
     },
     "attemptStage": {
       "source_review": "Source review",
-      "preparation": "Preparing the agent"
+      "preparation": "Preparing the agent",
+      "check": "Check before running"
     },
     "attemptReason": {
       "platform_identity_required": "Turn on Run as me or remove the built-in platform MCP binding from the agent and its delegates.",
@@ -13253,7 +13255,23 @@
       "agent_unavailable": "Review the agent’s published version, configuration and access before enabling this routine again.",
       "agent_paused": "The agent is paused. This routine stays active and runs again once an operator resumes the agent.",
       "preparation_failed": "Preparation failed before an agent run was created. Ask an operator to inspect the worker logs for this time.",
-      "previous_run_active": "Skipped because a previous run is still running or waiting for a response. Open that run to continue it, or stop the waiting run here."
+      "previous_run_active": "Skipped because a previous run is still running or waiting for a response. Open that run to continue it, or stop the waiting run here.",
+      "skipped_by_check": "The check command exited non-zero, so this occurrence was skipped. The routine stays active.",
+      "check_timeout": "The check command timed out, so this occurrence was skipped. Repeated timeouts pause the routine.",
+      "check_error": "The check command could not run in the agent's sandbox workspace, so this occurrence was skipped. Repeated errors pause the routine."
+    },
+    "check": {
+      "label": "Check before running (optional)",
+      "hint": "A shell command run in the agent's sandbox workspace before each fire, with no secrets injected. Exit 0 runs the agent and its output joins the prompt; non-zero skips that occurrence. Needs a service sandbox with shell commands enabled.",
+      "placeholder": "test -f report.csv",
+      "timeoutLabel": "Check timeout (seconds)",
+      "lastCheck": "Last check: {status}",
+      "status": {
+        "passed": "passed",
+        "skipped_by_check": "skipped this occurrence",
+        "timeout": "timed out",
+        "error": "could not run"
+      }
     },
     "runAsMe": "Run as me",
     "runAsCreator": "Runs as the person who made it",
@@ -25284,7 +25302,7 @@
           },
           "attachments": {
             "title": "Attachments",
-            "description": "Images from the run's files, shown to the agent as pictures."
+            "description": "Images shown to the agent as pictures, and PDFs read for it (text layer, scanned pages as pictures)."
           }
         }
       },
