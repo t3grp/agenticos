@@ -187,6 +187,17 @@ export function TriggerRow({ trigger, showAgent = false, blockers: read }: Trigg
           <p className="text-muted-foreground/80 line-clamp-2 text-xs [overflow-wrap:anywhere]">
             {trigger.prompt}
           </p>
+          {trigger.last_check_status && (
+            <p className="text-muted-foreground/80 line-clamp-2 text-xs [overflow-wrap:anywhere]">
+              {t("check.lastCheck", {
+                status: t(`check.status.${trigger.last_check_status}`),
+              })}
+              {trigger.last_check_at
+                ? ` · ${new Date(trigger.last_check_at).toLocaleString()}`
+                : ""}
+              {trigger.last_check_output_excerpt ? ` · ${trigger.last_check_output_excerpt}` : ""}
+            </p>
+          )}
         </div>
       </button>
       {trigger.last_delivery_status === "pending" && (
