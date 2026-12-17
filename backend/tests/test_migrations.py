@@ -2481,7 +2481,7 @@ def test_published_thread_chain_preserves_saved_profiles_and_matches_models(prev
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0468_merge_t3_v11232"
+                "0469_routine_check_gate"
             ]
             row = connection.execute(
                 text(
@@ -2594,7 +2594,7 @@ class TestRoomThreadMigration:
             "0365_merge_t3_v1930",
             "0358_room_thread_context",
         )
-        assert script.get_heads() == ["0468_merge_t3_v11232"]
+        assert script.get_heads() == ["0469_routine_check_gate"]
 
     def test_existing_quotes_survive_roundtrip_and_models_match_head(self) -> None:
         reset = _alembic("downgrade", "base")
@@ -2622,7 +2622,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0468_merge_t3_v11232"]
+                ).all() == ["0469_routine_check_gate"]
                 rows = connection.execute(
                     text(
                         "SELECT id,reply_to_message_id,thread_root_message_id FROM messages "
@@ -2724,7 +2724,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0468_merge_t3_v11232"]
+                ).all() == ["0469_routine_check_gate"]
             check = _alembic("check")
             assert check.returncode == 0, check.stderr
         finally:
@@ -2927,7 +2927,7 @@ class TestRoomThreadMigration:
         assert resumed.returncode == 0, resumed.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0468_merge_t3_v11232"
+                "0469_routine_check_gate"
             ]
             assert connection.execute(
                 text("SELECT content, thread_root_message_id FROM messages WHERE id = :id"),
@@ -3905,7 +3905,7 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
         assert "personal_context_cache" in inspector.get_table_names()
         with engine.begin() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0468_merge_t3_v11232"
+                "0469_routine_check_gate"
             ]
             assert (
                 connection.scalar(
@@ -5859,7 +5859,9 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
             db.execute(_HISTORICAL_USER_INSERT, {"id": actor, "email": f"{actor}@example.test"})
             # The ORM model is at head: `Organization(...)` names columns,
             # such as `attachment_reader` (0429_document_parser_readers),
-            # that this revision does not have yet.
+            # that this revision does not have yet. The event rows are Core
+            # inserts for the same reason: `EventSource(...)` names
+            # `stopped_at` (0399_account_sessions), which 0389 does not have.
             db.execute(
                 _HISTORICAL_ORGANIZATION_INSERT,
                 {
@@ -5869,29 +5871,29 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
                     "owner": actor,
                 },
             )
-            db.add(
-                EventSourceCredential(
+            db.execute(
+                insert(EventSourceCredential.__table__).values(
                     id=secret,
                     organization_id=organization,
                     sealed_secret="opaque-test-envelope",
                     secret_key_version=1,
                 )
             )
-            db.flush()
-            db.add(
-                EventSource(
+            db.execute(
+                insert(EventSource.__table__).values(
                     id=source,
                     organization_id=organization,
                     owner_user_id=actor,
                     name="History",
                     provider="github",
                     auth={},
+                    visibility="private",
+                    is_active=True,
                     secret_id=secret,
                 )
             )
-            db.flush()
-            db.add(
-                EventDelivery(
+            db.execute(
+                insert(EventDelivery.__table__).values(
                     id=receipt,
                     organization_id=organization,
                     source_id=source,
@@ -5924,7 +5926,7 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         assert result.returncode == 0, result.stderr
         config = Config("alembic.ini")
         heads = ScriptDirectory.from_config(config).get_heads()
-        assert heads == ["0468_merge_t3_v11232"]
+        assert heads == ["0469_routine_check_gate"]
         with engine.connect() as db:
             assert (
                 db.execute(text("SELECT version_num FROM alembic_version")).scalars().all() == heads
@@ -5934,8 +5936,6 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
 
 
 def test_routine_payload_fields_keep_legacy_prompts_and_guard_downgrade() -> None:
-    from app.db.models.agent_trigger import AgentTrigger
-
     previous = "0418_retention_fk_indexes"
     head = "0419_routine_payload_fields"
     upgraded = _alembic("upgrade", "head")
@@ -5966,19 +5966,30 @@ def test_routine_payload_fields_keep_legacy_prompts_and_guard_downgrade() -> Non
             db.commit()
         upgraded = _alembic("upgrade", head)
         assert upgraded.returncode == 0, upgraded.stderr
-        with DatabaseSession(engine) as db:
-            row = db.get(AgentTrigger, routine)
-            assert row is not None and row.prompt == prompt and not row.event_prompt_template
-            row.event_prompt_template = True
-            db.commit()
+        # Raw SQL, not the ORM model: at 0419 the head model names columns
+        # added later (the routine check gate, 0469) that do not exist yet.
+        with engine.begin() as db:
+            row = db.execute(
+                text("SELECT prompt, event_prompt_template FROM agent_triggers WHERE id = :id"),
+                {"id": routine},
+            ).one()
+            assert row.prompt == prompt and not row.event_prompt_template
+            db.execute(
+                text("UPDATE agent_triggers SET event_prompt_template = true WHERE id = :id"),
+                {"id": routine},
+            )
         blocked = _alembic("downgrade", previous)
         assert blocked.returncode != 0
         assert "Disable every routine's event prompt template" in blocked.stderr
-        with DatabaseSession(engine) as db:
-            row = db.get(AgentTrigger, routine)
-            assert row is not None and row.event_prompt_template
-            row.event_prompt_template = False
-            db.commit()
+        with engine.begin() as db:
+            assert db.scalar(
+                text("SELECT event_prompt_template FROM agent_triggers WHERE id = :id"),
+                {"id": routine},
+            )
+            db.execute(
+                text("UPDATE agent_triggers SET event_prompt_template = false WHERE id = :id"),
+                {"id": routine},
+            )
         downgraded = _alembic("downgrade", previous)
         assert downgraded.returncode == 0, downgraded.stderr
         with engine.connect() as db:
