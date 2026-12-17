@@ -4,10 +4,14 @@
 file asks a different question about the same file: whether CI *runs at all*, and
 whether it is bounded when it does.
 
-  - Pull requests get required-check placeholders only (every job skips
-    before a runner starts), the merge queue runs the full gate on
-    merge_group, and authorized manual dispatches remain available for
-    pre-checks. Push and schedule triggers are deliberately absent.
+  - Pull requests run the real required checks, scoped by the `changes`
+    job to the suites their paths can affect; the merge queue runs the
+    full gate on merge_group, and authorized manual dispatches remain
+    available for pre-checks. Push and schedule triggers are deliberately
+    absent. A skipped required check counts as a pass, so no job may skip
+    by accident: an unset `changes` output means run, matrix shards fail
+    fast, and the aggregators refuse a failed shard before installing
+    anything (#572).
   - `changes` was the only job declaring `timeout-minutes`, so every other job
     inherited GitHub's default of 360 minutes, and a stalled required check would
     have been held for six hours with nothing in this repository ending it sooner
@@ -57,13 +61,13 @@ def triggers(workflow: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestWorkflowEvents:
-    """Fork posture: PR placeholders, merge-queue gate, manual dispatch."""
+    """Real scoped PR checks, merge-queue full gate, manual dispatch."""
 
     def test_trigger_set_and_pr_actions_are_exact(self, triggers: dict[str, Any]) -> None:
-        # The trigger set is the whole policy: pull_request attaches the
-        # required-check placeholders, merge_group runs the full gate, and
-        # workflow_dispatch is the authorized pre-check. Nothing else starts
-        # a run.
+        # The trigger set is the whole policy: pull_request runs the real
+        # required checks scoped by `changes`, merge_group runs the full
+        # gate, and workflow_dispatch is the authorized pre-check. Nothing
+        # else starts a run.
         assert set(triggers) == {"pull_request", "merge_group", "workflow_dispatch"}
         assert triggers["pull_request"]["types"] == [
             "opened",
@@ -72,16 +76,43 @@ class TestWorkflowEvents:
             "ready_for_review",
         ]
 
-    def test_every_job_skips_pr_events_before_starting_a_runner(
-        self, workflow: dict[str, Any]
-    ) -> None:
+    def test_no_required_job_skips_pull_request_events(self, workflow: dict[str, Any]) -> None:
+        """Required checks run on PRs; only scope may skip a suite (#572).
+
+        A placeholder gate (`github.event_name != 'pull_request'`) on a
+        required job posts a skipped check, which GitHub counts as a pass
+        with no suite run. The one job allowed an event condition is
+        `parsing-eval`, which is not required and only defers to
+        ready-for-review on pull requests.
+        """
         jobs = workflow["jobs"]
-        missing = sorted(name for name, job in jobs.items() if "if" not in job)
-        assert not missing, f"jobs without a PR skip condition: {missing}"
-        for name, job in jobs.items():
-            condition = job["if"]
-            assert "github.event_name != 'pull_request'" in condition, name
-            assert condition.count("github.event_name") == 1, name
+        required = (
+            "changes",
+            "test",
+            "test-frontend",
+            "e2e",
+            "lint",
+            "lint-frontend",
+            "docs",
+            "security",
+        )
+        for name in required:
+            assert "github.event_name" not in jobs[name].get("if", ""), name
+        event_gated = {
+            name for name, job in jobs.items() if "github.event_name" in job.get("if", "")
+        }
+        assert event_gated == {"parsing-eval"}
+
+    def test_matrix_shards_fail_fast(self, workflow: dict[str, Any]) -> None:
+        """A failed shard cancels its siblings instead of holding the queue."""
+        matrices = {
+            name: job["strategy"]
+            for name, job in workflow["jobs"].items()
+            if "matrix" in job.get("strategy", {})
+        }
+        assert set(matrices) == {"test-shard", "frontend-shards", "e2e-shards"}
+        for name, strategy in matrices.items():
+            assert strategy.get("fail-fast") is True, name
 
     def test_required_contexts_remain_named_jobs(self, workflow: dict[str, Any]) -> None:
         jobs = workflow["jobs"]
@@ -97,9 +128,18 @@ class TestWorkflowEvents:
         }
         assert not filtered, f"path filters appear on {sorted(filtered)}."
 
-    def test_queue_and_dispatch_keep_full_suite_outputs(self, workflow: dict[str, Any]) -> None:
-        """An unset scope output on active events means run, never skip."""
+    def test_unset_scope_outputs_mean_run_never_skip(self, workflow: dict[str, Any]) -> None:
+        """Queue/dispatch leave scope unset; unset means run, never skip."""
         assert workflow["jobs"]["changes"]["outputs"]["full"] == "true"
+        # The same rule for `full` itself: if `changes` fails before its
+        # outputs are set, `full` is unset, and a gated job comparing it
+        # with `== 'true'` would skip - a skipped required check counts
+        # as a pass with no suite run (#572).
+        for name, job in workflow["jobs"].items():
+            condition = job.get("if", "")
+            assert "needs.changes.outputs.full == 'true'" not in condition, name
+            if "needs.changes.outputs.full" in condition:
+                assert "needs.changes.outputs.full != 'false'" in condition, name
         for job, output in {
             "test-shard": "backend",
             "test": "backend",
@@ -111,6 +151,35 @@ class TestWorkflowEvents:
             "e2e": "e2e",
         }.items():
             assert f"needs.changes.outputs.{output} != 'false'" in workflow["jobs"][job]["if"]
+
+    def test_aggregators_refuse_failed_shards_before_installing(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        """A failed shard is refused before install time can mask it (#572).
+
+        Refusal must also end the aggregator: a later step carrying
+        `!cancelled()` would still install and run diagnostics after the
+        refusal, delaying the failed required check the queue ejects on.
+        """
+        for job_name in ("test", "test-frontend"):
+            steps = workflow["jobs"][job_name]["steps"]
+            names = [step.get("name", "") for step in steps]
+            refuse = min(i for i, name in enumerate(names) if name.startswith("Require every"))
+            install = min(
+                i
+                for i, name in enumerate(names)
+                if name.startswith(("Install", "Setup Bun", "Set up"))
+            )
+            assert refuse < install, f"{job_name} installs before refusing a failed shard"
+            guarded = [
+                step.get("name", "")
+                for step in steps[refuse:]
+                if "!cancelled()" in step.get("if", "")
+            ]
+            assert not guarded, f"{job_name} keeps running after refusal: {guarded}"
+        e2e_steps = workflow["jobs"]["e2e"]["steps"]
+        assert len(e2e_steps) == 1
+        assert e2e_steps[0]["name"].startswith("Require every")
 
     def test_no_step_classifies_a_push_to_t3(self, workflow: dict[str, Any]) -> None:
         """The workflow has no push trigger and never classifies a push to `t3`."""

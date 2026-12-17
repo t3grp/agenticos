@@ -41,6 +41,10 @@ Two things are versioned separately from this file and worth knowing about:
   capability's authority after an approval resume. Finish paused code
   executions before upgrading: saved checkpoints are rejected after a runtime
   change rather than replaying completed effects (#570).
+- CI runs the real required checks on pull requests again, scoped by the
+  `changes` job to the suites a diff can affect; the merge queue still runs
+  the full gate unscoped. Shard matrices fail fast and the aggregating checks
+  refuse a failed shard before installing anything (#572).
 
 ### Fixed
 
