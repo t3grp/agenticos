@@ -27,6 +27,12 @@ Two things are versioned separately from this file and worth knowing about:
   from install receipts, so existing installs show it with no reinstall
   (#555).
 
+- Scheduled routines can carry a deterministic check command that runs in
+  the agent's sandbox workspace before each fire, with no vault secrets
+  injected: exit 0 runs the agent with the check output in its prompt,
+  non-zero skips that occurrence, and a timeout or error skips it too and
+  counts toward auto-stop. The routines list shows the last check (#552).
+
 ### Fixed
 
 - Document Extraction 1.3.0: JSON lines and whole field cards now link to

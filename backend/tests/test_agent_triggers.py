@@ -222,6 +222,11 @@ def _trigger(**overrides: object) -> MagicMock:
         "ends_at": None,
         "monthly_budget_usd": None,
         "consecutive_failures": 0,
+        "check_command": None,
+        "check_timeout_seconds": 30,
+        "last_check_status": None,
+        "last_check_at": None,
+        "last_check_output_excerpt": None,
         "setup_required": False,
         "setup_issues": [],
     }
