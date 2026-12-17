@@ -30,6 +30,10 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- Document Extraction 1.3.0: JSON lines and whole field cards now link to
+  their highlighted source span with a connector (both directions), and
+  repeated source quotes match successive occurrences (#548).
+
 - Marketplace installs with sample rows no longer fail when a seed row names
   a select choice by label: the installer resolves labels to the created
   options' ids, so Document Extraction's field definitions install (#545).
