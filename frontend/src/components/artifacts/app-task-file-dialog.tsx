@@ -78,6 +78,7 @@ function FileDialogContent({
   const [picked, setPicked] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const limit = request.multiple ? MAX_FILES : 1;
 
@@ -161,11 +162,41 @@ function FileDialogContent({
               event.target.value = "";
             }}
           />
-          <Button variant="outline" onClick={() => input.current?.click()} disabled={busy}>
-            <Paperclip className="h-4 w-4" aria-hidden />
-            {request.multiple ? t("browseFiles") : t("browseFile")}
-          </Button>
-          <p className="text-muted-foreground text-xs">{t("acceptedTypes")}</p>
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={request.multiple ? t("browseFiles") : t("browseFile")}
+            onClick={() => !busy && input.current?.click()}
+            onKeyDown={(event) => {
+              if ((event.key === "Enter" || event.key === " ") && !busy) {
+                event.preventDefault();
+                input.current?.click();
+              }
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              if (busy) return;
+              const files = Array.from(event.dataTransfer.files);
+              setLocal((before) =>
+                (request.multiple ? [...before, ...files] : files).slice(0, limit),
+              );
+            }}
+            className={`flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-8 text-center transition-colors ${
+              dragging ? "border-primary bg-accent" : "border-border hover:bg-accent/50"
+            }`}
+          >
+            <Paperclip className="text-muted-foreground h-5 w-5" aria-hidden />
+            <span className="text-sm font-medium">
+              {request.multiple ? t("browseFiles") : t("browseFile")}
+            </span>
+            <span className="text-muted-foreground text-xs">{t("acceptedTypes")}</span>
+          </div>
           <ul className="space-y-1.5">
             {local.map((file, index) => (
               <li
