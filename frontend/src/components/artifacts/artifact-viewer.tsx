@@ -35,6 +35,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/states";
 import { Button, IconButton } from "@/components/ui";
 import { useOpenAppTask, useRefreshAppTask } from "@/hooks/use-app-tasks";
+import { useResolvedTheme } from "@/hooks/use-resolved-theme";
 import { useArtifactRequestActions, useArtifactRequests } from "@/hooks/use-artifact-requests";
 import { useArtifact, useToggleArtifactFavourite } from "@/hooks/use-artifacts";
 import { useUrlState } from "@/hooks/use-url-state";
@@ -80,7 +81,12 @@ export function ArtifactViewer({
   const tc = useTranslations("common");
   const router = useRouter();
   const pathname = usePathname();
-  const [theme, setTheme] = useState<ArtifactTheme>("light");
+  // The frame follows the console theme until the reader pins its own:
+  // defaulting to light made entering an app page flip the theme and
+  // leaving it flip back.
+  const consoleTheme = useResolvedTheme();
+  const [themeOverride, setThemeOverride] = useState<ArtifactTheme | null>(null);
+  const theme = themeOverride ?? consoleTheme;
   const [versionId, setVersionId] = useState(initialVersionId);
   const [sharing, setSharing] = useState(false);
   const [openingRequests, setOpeningRequests] = useState(openRequests);
@@ -315,7 +321,7 @@ export function ArtifactViewer({
         }}
         onRename={(title) => rename.mutateAsync(title)}
       >
-        <ArtifactThemeToggle theme={theme} onChange={setTheme} />
+        <ArtifactThemeToggle theme={theme} onChange={setThemeOverride} />
         {live && bridge !== null && (
           <LiveRefreshButton key={artifact.id} artifactId={artifact.id} bridge={bridge} />
         )}

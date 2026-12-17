@@ -1,5 +1,6 @@
 import { ViewerAssistantWidget } from "@/components/assistant/viewer-assistant-widget";
 import { DeploymentGate, DeploymentNotices } from "@/components/branding/deployment-gate";
+import { AccountAppearance } from "@/components/layout/account-appearance";
 import { ActiveOrgGuard } from "@/components/layout/active-org-guard";
 import { AuthGuard } from "@/components/layout/auth-guard";
 import { ImpersonationBanner } from "@/components/layout/impersonation-banner";
@@ -20,6 +21,7 @@ import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
 export default function ViewerLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard>
+      <AccountAppearance />
       <ActiveOrgGuard />
       <OnboardingTour />
       <div className="bg-background flex h-dvh flex-col">

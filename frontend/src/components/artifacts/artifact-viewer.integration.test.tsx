@@ -17,6 +17,7 @@ import type { AssistantPageDetails } from "@/lib/assistant-page-context";
 import { ApiError } from "@/lib/api-error";
 import { useOrgStore } from "@/stores";
 import { useAuthStore } from "@/stores/auth-store";
+import { useThemeStore } from "@/stores/theme-store";
 import type { User } from "@/types";
 import type {
   ArtifactConsent,
@@ -347,24 +348,27 @@ describe("ArtifactViewer", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("changes the app theme independently of the console without reloading its frame", async () => {
+  it("follows the console theme, then pins its own without reloading its frame", async () => {
     useArtifactMock.mockReturnValue(state(detail()));
     document.documentElement.classList.add("dark");
+    useThemeStore.setState({ theme: "dark" });
     try {
       render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
       const frame = screen.getByTitle("Weekly report");
-      expect(frame).toHaveStyle({ colorScheme: "light" });
-      await userEvent.click(screen.getByRole("button", { name: "Use dark page theme" }));
-      expect(screen.getByTitle("Weekly report")).toBe(frame);
+      // Entering the app page does not flip to light under a dark console.
       expect(frame).toHaveStyle({ colorScheme: "dark" });
-      expect(screen.queryByRole("button", { name: "Use dark page theme" })).toBeNull();
-      expect(screen.getByRole("button", { name: "Use light page theme" })).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Use light page theme" }));
+      expect(screen.getByTitle("Weekly report")).toBe(frame);
       expect(frame).toHaveStyle({ colorScheme: "light" });
+      expect(screen.queryByRole("button", { name: "Use light page theme" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Use dark page theme" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Use dark page theme" }));
+      expect(frame).toHaveStyle({ colorScheme: "dark" });
       expect(document.documentElement).toHaveClass("dark");
       expect(frame).toHaveAttribute("src", "https://api/c/t");
     } finally {
       document.documentElement.classList.remove("dark");
+      useThemeStore.setState({ theme: "system" });
     }
   });
 
