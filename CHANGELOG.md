@@ -21,6 +21,10 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- Document Extraction 1.5.0 redesigns the review workspace: original PDF
+  preview on a paper canvas, source-linked fields and JSON, confidence
+  pills, and empty, loading and error states (#568).
+
 - Scheduled routines can carry a deterministic check command that runs in
   the agent's sandbox workspace before each fire, with no vault secrets
   injected: exit 0 runs the agent with the check output in its prompt,
