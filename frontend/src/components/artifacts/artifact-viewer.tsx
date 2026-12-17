@@ -30,6 +30,7 @@ import type { ArtifactTheme } from "@/types/artifact";
 import { OtherOrganizations } from "@/components/artifacts/other-organizations";
 import { ArtifactShareDialog } from "@/components/artifacts/artifact-share-dialog";
 import { ArtifactViewerBar } from "@/components/artifacts/artifact-viewer-bar";
+import { AppLinkedObjects } from "@/components/marketplace/app-provenance";
 import { VersionPicker } from "@/components/artifacts/version-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/states";
@@ -342,6 +343,9 @@ export function ArtifactViewer({
         </IconButton>
         {!artifact.live && restore}
       </ArtifactViewerBar>
+      <div className="px-4 pt-3 empty:hidden">
+        <AppLinkedObjects appId={artifact.id} />
+      </div>
       {artifact.consent !== null && (
         <ConsentControls
           artifactId={artifact.id}

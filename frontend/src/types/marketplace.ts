@@ -119,3 +119,11 @@ export interface UninstallReceipt {
   rows_kept: number;
   notes: string[];
 }
+
+export interface AppProvenance {
+  package_id: string;
+  package_name: string;
+  app_id: string;
+  app_title: string;
+  resources: { key: string; kind: string; id: string; name: string }[];
+}

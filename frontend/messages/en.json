@@ -35738,7 +35738,16 @@
     "uninstall": "Uninstall",
     "confirmRows": "Archive tables with my rows",
     "uninstalled": "Uninstalled",
-    "reason": "Reason"
+    "reason": "Reason",
+    "supportsApp": "Supports: {app}",
+    "usedByApp": "Used by {app}",
+    "partOfApp": "Part of {app}",
+    "linkedObjects": "Linked",
+    "kindWorkflow": "Automation",
+    "kindTable": "Table",
+    "kindAgent": "Agent",
+    "kindSkill": "Skill",
+    "kindApp": "App"
   },
   "today": {
     "title": "Today",

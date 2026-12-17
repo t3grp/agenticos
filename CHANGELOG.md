@@ -21,6 +21,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- App provenance: automations show "Supports: <App>", tables show
+  "Used by <App>", agents and skills show "Part of <App>", and the app
+  page lists its linked automations, tables, agents and skills. Read
+  from install receipts, so existing installs show it with no reinstall
+  (#555).
+
 - Scheduled routines can carry a deterministic check command that runs in
   the agent's sandbox workspace before each fire, with no vault secrets
   injected: exit 0 runs the agent with the check output in its prompt,

@@ -66,3 +66,12 @@ async def update(
 async def delete(db: AsyncSession, row: SolutionInstallation) -> None:
     await db.delete(row)
     await db.flush()
+
+
+async def list_for_organization(
+    db: AsyncSession, *, organization_id: UUID
+) -> list[SolutionInstallation]:
+    rows = await db.scalars(
+        select(SolutionInstallation).where(SolutionInstallation.organization_id == organization_id)
+    )
+    return list(rows)

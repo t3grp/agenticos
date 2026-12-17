@@ -1,5 +1,6 @@
 import { apiClient } from "@/lib/api-client";
 import type {
+  AppProvenance,
   CatalogEntry,
   ExportPreview,
   InstallPlan,
@@ -13,6 +14,7 @@ import type {
 
 export const marketplaceApi = {
   list: () => apiClient.get<CatalogEntry[]>("/marketplace/packages"),
+  provenance: () => apiClient.get<AppProvenance[]>("/marketplace/provenance"),
   plan: (packageId: string) =>
     apiClient.get<InstallPlan>(`/marketplace/packages/${packageId}/plan`),
   install: (

@@ -19,12 +19,14 @@ beforeEach(() => {
 describe("marketplaceApi", () => {
   it("reads the catalog, a package's plans and the caller's listings", async () => {
     await marketplaceApi.list();
+    await marketplaceApi.provenance();
     await marketplaceApi.plan("pkg-1");
     await marketplaceApi.listings();
     await marketplaceApi.updatePlan("pkg-1");
 
     expect(get.mock.calls.map(([url]) => url)).toEqual([
       "/marketplace/packages",
+      "/marketplace/provenance",
       "/marketplace/packages/pkg-1/plan",
       "/marketplace/listings",
       "/marketplace/packages/pkg-1/update-plan",

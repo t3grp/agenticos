@@ -5,6 +5,7 @@ import { RESOURCE_CARD_TRIGGER } from "@/components/ui/resource-card";
 import { Tag } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Badge, BlankPeek, ResourceCard, DocPeek, TextPeek } from "@/components/ui";
+import { AppProvenanceBadge } from "@/components/marketplace/app-provenance";
 import { AddToAgent } from "@/components/agents/add-to-agent";
 import { UsedBy } from "@/components/agents/used-by";
 import { AudienceChip } from "@/components/sharing/audience-chip";
@@ -80,6 +81,7 @@ export function SkillCard({ skill, onOpen }: SkillCardProps) {
             </span>
           )}
           <AudienceChip visibility={skill.visibility} groups={skill.shared_groups} />{" "}
+          <AppProvenanceBadge resourceId={skill.id} relation="partOf" />
         </div>
         <AddToAgent
           resource={{ kind: "skill", id: skill.id }}

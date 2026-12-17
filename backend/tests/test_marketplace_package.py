@@ -289,3 +289,39 @@ def test_seed_cell_value_resolves_select_labels_to_option_ids() -> None:
 
     text = ColumnDef(id=uuid4(), label="Title", type="text")
     assert _seed_cell_value(text, "invoice") == "invoice"
+
+
+def test_provenance_maps_receipt_resources_to_their_app(monkeypatch) -> None:
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.core.permissions import AuthContext, OrgRoleName
+    from app.services.marketplace import install as install_module
+    from app.services.marketplace.install import receipt_key
+
+    manifest = catalog_packages()[0]
+    ids = {resource.key: uuid4() for resource in manifest.resources}
+    row = SimpleNamespace(
+        installation_key=receipt_key(manifest.package.id),
+        resources={
+            resource.key: {"kind": resource.kind, "id": str(ids[resource.key])}
+            for resource in manifest.resources
+        },
+    )
+    monkeypatch.setattr(
+        install_module,
+        "catalog_entries",
+        AsyncMock(return_value=[(manifest, "listed", None)]),
+    )
+    monkeypatch.setattr(
+        install_module.receipts,
+        "list_for_organization",
+        AsyncMock(return_value=[row, row]),
+    )
+    ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role=OrgRoleName.OWNER.value)
+    apps = asyncio.run(MarketplaceService(AsyncMock()).provenance(ctx))
+    assert len(apps) == 1
+    assert apps[0].package_name == manifest.package.name
+    kinds = {resource.kind for resource in apps[0].resources}
+    assert {"app", "table", "workflow", "agent", "skill"} <= kinds

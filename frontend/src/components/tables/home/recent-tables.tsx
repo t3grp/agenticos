@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { AppProvenanceBadge } from "@/components/marketplace/app-provenance";
 import { RecordSourceBadge } from "@/components/tables/record-source-badge";
 import { VIEW_KIND_ICON } from "@/components/tables/view-kind-icon";
 import { ResourceIcon } from "@/components/ui/resource-icon";
@@ -151,6 +152,9 @@ export function RecentTables({
                 <p className="text-muted-foreground pointer-events-none line-clamp-2 min-h-[2lh] text-sm wrap-anywhere">
                   {table.description}
                 </p>
+                <div className="pointer-events-auto relative">
+                  <AppProvenanceBadge resourceId={table.id} relation="usedBy" />
+                </div>
                 <div className="text-muted-foreground pointer-events-none mt-auto flex flex-wrap items-center gap-2 text-xs">
                   <span className="me-auto">{t("records", { count: table.record_count })}</span>
                   {table.archived_at && (
