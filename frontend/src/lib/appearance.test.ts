@@ -140,8 +140,8 @@ describe("the appearance bootstrap", () => {
     expect(root().style.getPropertyValue("--shell-inset-bottom")).toBe("24px");
 
     root().classList.remove("light", "dark");
-  root().style.removeProperty("color-scheme");
-  root().style.removeProperty("--shell-inset-top");
+    root().style.removeProperty("color-scheme");
+    root().style.removeProperty("--shell-inset-top");
     window.AgenticOSInsets = { top: () => 0, bottom: () => 0 };
     boot();
     expect(root().style.getPropertyValue("--shell-inset-top")).toBe("");
