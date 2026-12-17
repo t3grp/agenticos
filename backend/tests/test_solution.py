@@ -269,3 +269,29 @@ async def test_a_receipt_delete_removes_the_row_and_flushes() -> None:
 
     db.delete.assert_awaited_once_with(row)
     db.flush.assert_awaited_once()
+
+
+async def test_listing_receipts_returns_every_row_for_the_organization() -> None:
+    from unittest.mock import MagicMock
+
+    from app.db.models.solution_installation import SolutionInstallation
+    from app.repositories import solution_installation as receipts
+
+    organization_id = uuid4()
+    rows = [
+        SolutionInstallation(
+            organization_id=organization_id,
+            user_id=uuid4(),
+            installation_key=key,
+            manifest_hash="0" * 64,
+            resources={},
+        )
+        for key in ("one", "two")
+    ]
+    db = MagicMock()
+    db.scalars = AsyncMock(return_value=iter(rows))
+
+    listed = await receipts.list_for_organization(db, organization_id=organization_id)
+
+    assert listed == rows
+    db.scalars.assert_awaited_once()

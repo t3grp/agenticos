@@ -245,6 +245,24 @@ async def test_resolve_credential_managed_paths(monkeypatch) -> None:
             pytest.raises(BadRequestError),
         ):
             await service.resolve_credential(org_id, managed)
+        # Enabled but no model configured on this deployment: refused before
+        # any key is unsealed.
+        monkeypatch.setattr(mp.settings, "BIFROST_MODEL", None)
+        with (
+            patch.object(mp.organization_repo, "get_by_id", new=enabled),
+            pytest.raises(ConfigurationError, match="BIFROST_MODEL"),
+        ):
+            await service.resolve_credential(org_id, managed)
+        monkeypatch.setattr(mp.settings, "BIFROST_MODEL", "some-model")
+        # A bound row whose sealed payload is not an API key refuses too.
+        secret.purpose = "bifrost"
+        with (
+            patch.object(mp.organization_repo, "get_by_id", new=enabled),
+            patch.object(mp.organization_secret_repo, "get", new=AsyncMock(return_value=secret)),
+            patch.object(mp, "unseal_secret", return_value=NoSecret()),
+            pytest.raises(BadRequestError, match="not an API key"),
+        ):
+            await service.resolve_credential(org_id, managed)
     assert resolved.provider == "bifrost"
     assert resolved.profile_id == managed.id
     assert resolved.base_url == mp.settings.BIFROST_BASE_URL
