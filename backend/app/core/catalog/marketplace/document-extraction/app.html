@@ -196,6 +196,7 @@
   var chosen = null, records = [], documents = [], definitions = [];
   var current = null, fields = [], checked = {}, edited = {}, activeKey = null;
   var saving = false, seenIds = null, placedKeys = {}, zoom = 14, dirty = false, lowOnly = false, docView = 'preview';
+  var pending = null; /* extraction awaiting its record: {before:{}, name, timer} */
   var $ = function (id) { return document.getElementById(id); };
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -740,12 +741,12 @@
   var ACCEPTED = /\.(pdf|png|jpe?g|webp)$/i;
   function friendlyError(e) {
     var code = (e && e.message) || '';
-    if (code === 'no_task') return 'Open or create a task in the bar above this app first, then drop your document.';
+    if (code === 'no_task') return 'Could not open a task for this document. Try again.';
     if (code === 'cancelled') return '';
     if (code === 'read_only') return 'This task is read-only. Open a task you can continue.';
     return code || 'Something went wrong choosing the file.';
   }
-  function choose() {
+  function choose(retried) {
     AO.chooseFiles('documents', {multiple: false}).then(function (files) {
       var file = files && files[0];
       if (file && !ACCEPTED.test(file.name || '')) {
@@ -758,7 +759,16 @@
       $('dx-file').textContent = chosen ? chosen.name : '';
       $('dx-extract').disabled = !chosen;
       if (chosen) setStatus('Ready to extract.');
-    }).catch(function (e) { setStatus(friendlyError(e)); });
+    }).catch(function (e) {
+      /* The console opens a task on its own now; one retry covers a task
+         still loading when the dropzone was first touched. */
+      if (e && e.message === 'no_task' && !retried) {
+        setStatus('Opening a task…');
+        setTimeout(function () { choose(true); }, 900);
+        return;
+      }
+      setStatus(friendlyError(e));
+    });
   }
   var drop = $('dx-drop');
   drop.addEventListener('click', choose);
@@ -777,22 +787,45 @@
     setStatus('Choose that file in the dialog to upload it.');
     choose();
   });
+  function clearPending() {
+    if (pending && pending.timer) clearTimeout(pending.timer);
+    pending = null;
+    $('dx-scan').classList.remove('on');
+    $('dx-extract').disabled = !chosen;
+  }
   $('dx-extract').addEventListener('click', function () {
-    if (!chosen) return;
+    if (!chosen || pending) return;
+    var before = {};
+    records.forEach(function (r) { before[r.id] = true; });
+    pending = {before: before, name: chosen.name, type: $('dx-type').value, timer: null};
     setStatus('Extracting…'); $('pane-fields').innerHTML='<div class="dx-skel"></div><div class="dx-skel"></div><div class="dx-skel"></div><p class="dx-muted">Reading the document…</p>';
     $('dx-scan').classList.add('on');
     $('dx-extract').disabled = true;
     AO.run('Extract document', {
       documents: [chosen.id],
-      document_type: $('dx-type').value,
+      document_type: pending.type,
       source_name: chosen.name
     }).then(function (run) {
-      setStatus(run.status === 'succeeded' ? 'Extracted. Review it below.' : 'Status: ' + run.status);
-    }).catch(function (e) { setStatus(e.message); })
-      .finally(function () {
-        $('dx-scan').classList.remove('on');
-        $('dx-extract').disabled = !chosen;
-      });
+      if (run.status !== 'succeeded') {
+        clearPending();
+        setStatus('Extraction ' + run.status + '. Try again.');
+        if (current) selectRecord(current);
+        return;
+      }
+      /* The record is written; the console re-reads the bound tables and
+         pushes them here, and onData selects the new record. Only give up
+         waiting after a bounded poll window. */
+      setStatus('Extracted. Loading the result…');
+      pending.timer = setTimeout(function () {
+        clearPending();
+        setStatus('Extracted, but the result has not appeared yet. Press Refresh above.');
+        if (current) selectRecord(current);
+      }, 30000);
+    }).catch(function (e) {
+      clearPending();
+      setStatus(friendlyError(e));
+      if (current) selectRecord(current);
+    });
   });
 
   AO.onData(function (data) {
@@ -805,13 +838,32 @@
       return '<option value="' + esc(r.id) + '">' + esc(r.title || 'Document') +
         (r.status ? ' — ' + esc(r.status) : '') + '</option>';
     }).join('') : '<option value="">No extracted records yet</option>';
-    var fresh = seenIds ? records.filter(function (r) { return !seenIds[r.id]; })[0] : null;
+    var fresh = seenIds ? records.filter(function (r) { return !seenIds[r.id]; }) : [];
     seenIds = {};
     records.forEach(function (r) { seenIds[r.id] = true; });
     var keep = records.filter(function (r) { return r.id === keepId; })[0];
-    var next = fresh || keep || records[0] || null;
+    /* Auto-select only the record this extraction just made (or the first
+       record when nothing is under review): a record landing from elsewhere
+       must not steal the review in progress. Prefer a fresh record of the
+       extracted type whose document carries the uploaded name. */
+    var landed = null;
+    if (pending) {
+      var freshPending = records.filter(function (r) { return !pending.before[r.id]; });
+      landed = freshPending.filter(function (r) {
+        var doc = documents.filter(function (d) { return d.id === r.document_id; })[0];
+        return doc && doc.source_name === pending.name;
+      })[0] || freshPending.filter(function (r) {
+        return r.document_type === pending.type;
+      })[0] || freshPending[0] || null;
+      if (landed) {
+        clearPending();
+        setStatus('Extracted. Review it below.');
+      }
+    }
+    if (pending && !landed) return; /* still extracting: keep the skeleton */
+    var next = landed || keep || records[0] || null;
     if (next) picker.value = next.id;
-    if (fresh || !keep || !current) {
+    if (landed || !keep || !current) {
       selectRecord(next);
     } else if (!Object.keys(edited).length && !Object.keys(checked).length) {
       selectRecord(keep);

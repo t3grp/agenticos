@@ -425,6 +425,8 @@ interface ArtifactFrameProps {
   task?: OpenTask | null;
   /** A run of the task moved, so what the console shows of it is read again. */
   onTaskRun?: (taskId: string) => void;
+  /** Opens a task when the page needs one and none is open; see the hooks. */
+  ensureTask?: () => Promise<OpenTask | null>;
 }
 
 /** The fields the page's actions take files in: the only ones it may ask the person files for. */
@@ -467,6 +469,7 @@ export function ArtifactFrame({
   theme,
   task = null,
   onTaskRun,
+  ensureTask,
 }: ArtifactFrameProps) {
   const t = useTranslations("artifacts");
   const ts = useTranslations("states");
@@ -569,6 +572,20 @@ export function ArtifactFrame({
         : data.data?.bindings;
   const { subscribes, onLoad } = useDataBridge(frame, nonce, payload, data.dataUpdatedAt);
 
+  // A run the page started just finished: what it wrote may land in the bound
+  // tables a beat after the run settles, so read the bindings again now and
+  // a few more times, bounded, until the page can show its own result
+  // without the person pressing Refresh. The timers die with the frame.
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
+  const pollTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => pollTimers.current.forEach(clearTimeout), []);
+  const onRunFinished = useCallback(() => {
+    pollTimers.current.forEach(clearTimeout);
+    pollTimers.current = [0, 1500, 4000, 9000].map((wait) =>
+      setTimeout(() => void refreshRef.current(), wait),
+    );
+  }, []);
+
   const actions = view.data?.actions ?? NO_ACTIONS;
   const actionsEnabled = view.data?.actions_enabled === true;
   const run = useArtifactActions({
@@ -581,6 +598,8 @@ export function ArtifactFrame({
     asking,
     task,
     onTaskRun,
+    ensureTask,
+    onRunFinished,
   });
   const fileFields = useMemo(() => fileFieldsOf(actions), [actions]);
   const taskBridge = useAppTaskBridge({
@@ -590,6 +609,7 @@ export function ArtifactFrame({
     open: task,
     fileFields,
     asking,
+    ensureTask,
   });
   const { onLoad: onRunLoad } = run;
   const { onLoad: onTaskLoad } = taskBridge;
@@ -609,6 +629,13 @@ export function ArtifactFrame({
     if (live && (subscribes || !injected)) await refetchData();
     if (!subscribes) await refetchView();
   }, [live, injected, subscribes, refetchData, refetchView]);
+  useEffect(() => {
+    // Polling only re-reads bindings for a page that listens: a page that
+    // does not would be reminted and reloaded by `refresh`, losing its state.
+    refreshRef.current = async () => {
+      if (live && subscribes) await refetchData().catch(() => undefined);
+    };
+  }, [live, subscribes, refetchData]);
   const awaitingConsent = view.data?.awaiting_consent === true;
   const bindingCount = view.data?.bindings ?? 0;
   const status = useMemo<BridgeStatus>(

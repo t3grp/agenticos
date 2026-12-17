@@ -33,6 +33,10 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- Document Extraction 1.5.1: choosing a file with no App task open creates
+  one automatically instead of refusing, a finished extraction re-reads the
+  bound tables (bounded polling) and the app selects the new record itself
+  (#568).
 - Document Extraction 1.4.0: PDF uploads render through
   `convert.pdf_to_png` before the extraction agent; image uploads pass
   through via `error.handle` (#564). Deploy backup chunk uploads are

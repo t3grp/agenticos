@@ -42,6 +42,11 @@ interface Options {
   fileFields: ReadonlySet<string>;
   /** Shared with the link and run dialogs: one question to the person at a time. */
   asking: AskingGate;
+  /**
+   * Opens a task for the page when it asks for files (or saves answers) with
+   * none open, instead of refusing `no_task`. Null when it cannot.
+   */
+  ensureTask?: () => Promise<OpenTask | null>;
 }
 
 function pageFile(file: AppTaskFile): PageTaskFile & { field: string | null } {
@@ -69,16 +74,24 @@ function pageFile(file: AppTaskFile): PageTaskFile & { field: string | null } {
  * - Opening a file opens the console's own viewer, or downloads it.
  * - A reply to a page that loaded again since it asked is dropped: its ids restart.
  */
-export function useAppTaskBridge({ frame, nonce, enabled, open, fileFields, asking }: Options) {
+export function useAppTaskBridge({
+  frame,
+  nonce,
+  enabled,
+  open,
+  fileFields,
+  asking,
+  ensureTask,
+}: Options) {
   const queryClient = useQueryClient();
   const actions = useAppTaskActions();
   const [choosing, setChoosing] = useState<ChooseRequest | null>(null);
   const [opening, setOpening] = useState<AppTaskFile | null>(null);
   const load = useRef({ generation: 0, listening: false });
   const waiting = useRef<{ id: string; generation: number; choice: ChooseRequest } | null>(null);
-  const current = useRef({ open, nonce, actions, fileFields });
+  const current = useRef({ open, nonce, actions, fileFields, ensureTask });
   useEffect(() => {
-    current.current = { open, nonce, actions, fileFields };
+    current.current = { open, nonce, actions, fileFields, ensureTask };
   });
 
   const [post] = useState(
@@ -116,7 +129,17 @@ export function useAppTaskBridge({ frame, nonce, enabled, open, fileFields, aski
 
   const handle = useCallback(
     async (request: TaskRequest, generation: number) => {
-      const displayed = current.current.open?.task;
+      let displayed = current.current.open?.task;
+      if (!displayed && (request.op === "choose" || request.op === "save")) {
+        // No task open is the console's to fix, not the person's: open one
+        // and carry on with the request they already made.
+        try {
+          displayed = (await current.current.ensureTask?.())?.task;
+        } catch {
+          displayed = undefined;
+        }
+        if (load.current.generation !== generation) return;
+      }
       if (!displayed) return refuse(generation, request.id, "no_task");
       const task = queryClient.getQueryData<AppTask>(qk.appTasks.detail(displayed.id)) ?? displayed;
       if (request.op === "open") {
