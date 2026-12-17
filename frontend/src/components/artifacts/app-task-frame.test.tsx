@@ -489,6 +489,65 @@ describe("the App task beside a page", () => {
       expect(rejected(sent)).toEqual([expect.objectContaining({ reason: "no_task" })]);
     });
 
+    it("drops a file request whose page loaded again while its task opened", async () => {
+      const opening = Promise.withResolvers<OpenTask | null>();
+      const ensureTask = vi.fn(() => opening.promise);
+      const { frame, replies } = page(null, undefined, false, ensureTask);
+      say(frame, {
+        type: "agenticos:task-request",
+        n: "n1",
+        id: "q1",
+        op: "choose",
+        field: "contract",
+        multiple: false,
+      });
+      await settle();
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      fireEvent.load(frame);
+      opening.resolve(OPEN);
+      await settle();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(replies()).toEqual([]);
+    });
+
+    it("refuses a run whose page changed while its task opened", async () => {
+      const opening = Promise.withResolvers<OpenTask | null>();
+      const ensureTask = vi.fn(() => opening.promise);
+      const { frame, rerenderWith } = page(null, undefined, false, ensureTask);
+      say(frame, RUN);
+      await settle();
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      const view = viewOf();
+      useArtifactViewMock.mockReturnValue({ ...view, data: { ...view.data, nonce: "n2" } });
+      rerenderWith(null);
+      const nextFrame = screen.getByTitle("Q3 page") as HTMLIFrameElement;
+      const nextPost = vi
+        .spyOn(nextFrame.contentWindow!, "postMessage")
+        .mockImplementation(() => {});
+      fireEvent.load(nextFrame);
+      opening.resolve(OPEN);
+      await settle();
+      const refusals = nextPost.mock.calls
+        .map(([message]) => message as Record<string, unknown>)
+        .filter((message) => message.event === "rejected");
+      expect(refusals).toEqual([expect.objectContaining({ reason: "page_changed" })]);
+    });
+
+    it("refuses a run when another question took the person while its task opened", async () => {
+      const opening = Promise.withResolvers<OpenTask | null>();
+      const ensureTask = vi.fn(() => opening.promise);
+      const { frame, sent } = page(null, undefined, false, ensureTask);
+      say(frame, RUN);
+      await settle();
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      say(frame, { type: "agenticos:open-link", href: "https://docs.example.com/q3" });
+      await settle();
+      expect(screen.getByRole("dialog")).toHaveTextContent("https://docs.example.com/q3");
+      opening.resolve(OPEN);
+      await settle();
+      expect(rejected(sent)).toEqual([expect.objectContaining({ reason: "busy" })]);
+    });
+
     it("is refused when the file is not one of the task's current inputs", async () => {
       const { frame, sent } = page();
       say(frame, { ...RUN, input: { contract: "r1" } });
