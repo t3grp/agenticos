@@ -34,6 +34,13 @@ Two things are versioned separately from this file and worth knowing about:
   floating selection toolbar, autosave with a subtle Saved indicator, and
   paste or drag for images and MP4/WebM video. Storage is unchanged
   Markdown (#566).
+- The bundled agent framework moves to Pydantic AI 2.82 and harness 0.82.
+  Sequential tools inside `run_code` are now `async def` like the rest, so
+  scripts await them. A paused code execution's saved tool content keeps the
+  capability each piece came from, so it reaches the model with that
+  capability's authority after an approval resume. Finish paused code
+  executions before upgrading: saved checkpoints are rejected after a runtime
+  change rather than replaying completed effects (#570).
 
 ### Fixed
 

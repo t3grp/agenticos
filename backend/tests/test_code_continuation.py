@@ -592,6 +592,64 @@ def test_checkpoint_values_survive_json_without_confusing_user_data_with_tags() 
         _unpack(["unknown", "tag"])
 
 
+def test_checkpoint_tool_content_keeps_each_capability_it_came_from() -> None:
+    from pydantic_ai._tool_execution import NestedCallContent
+    from pydantic_ai.messages import BinaryContent, TextContent
+
+    from app.agents.durable_code import _dump_user_content, _load_user_content
+
+    edited = NestedCallContent([("inner", [TextContent("before")]), ("peer", ["note"])])
+    edited[:] = [TextContent("after")]
+    original = {
+        "plain": (
+            "charts",
+            [
+                TextContent("chart"),
+                BinaryContent(data=b"raw", media_type="application/octet-stream"),
+            ],
+        ),
+        "text": (None, "summary"),
+        "empty": (None, []),
+        "nested": (
+            "bridge",
+            NestedCallContent([("inner", [TextContent("hi")]), (None, "plain")]),
+        ),
+        "edited": ("bridge", edited),
+        "deep": (
+            "bridge",
+            NestedCallContent([("outer", NestedCallContent([("inner", ["deep"])]))]),
+        ),
+    }
+    restored = _load_user_content(json.loads(json.dumps(_dump_user_content(original))))
+    assert restored["plain"] == original["plain"]
+    assert restored["text"] == original["text"]
+    assert restored["empty"] == original["empty"]
+    for call_id in ("nested", "edited", "deep"):
+        capability_id, content = restored[call_id]
+        assert capability_id == "bridge"
+        assert isinstance(content, NestedCallContent)
+        _, original_content = original[call_id]
+        assert isinstance(original_content, NestedCallContent)
+        assert list(content.owned_segments()) == list(original_content.owned_segments())
+    assert _load_user_content({"call": ["bridge", {"nested": [[[], "text"]]}]}) == {
+        "call": ("bridge", NestedCallContent([(None, "text")]))
+    }
+    for damaged in (
+        {"call": "text"},
+        {"call": ["capability"]},
+        {"call": [3, "text"]},
+        {"call": ["capability", 3]},
+        {"call": ["capability", {"other": []}]},
+        {"call": ["capability", {"nested": "not-segments"}]},
+        {"call": ["capability", {"nested": ["not-a-segment"]}]},
+        {"call": ["capability", {"nested": [[["capability"]]]}]},
+        {"call": ["capability", {"nested": [["capability", "text"]]}]},
+        {"call": ["capability", {"nested": [[[3], "text"]]}]},
+    ):
+        with pytest.raises((TypeError, ValueError), match="Invalid persisted"):
+            _load_user_content(damaged)
+
+
 @pytest.mark.parametrize("limit", ["_MAX_SNAPSHOT", "_MAX_CHECKPOINT_BYTES"])
 async def test_checkpoint_size_limits_fail_without_executing_the_pending_write(
     monkeypatch: pytest.MonkeyPatch, limit: str
@@ -825,7 +883,7 @@ async def test_a_concurrent_quota_stop_outweighs_an_approval_pause(
 
 
 async def test_a_pending_async_call_is_drained_before_a_sequential_barrier() -> None:
-    script = _Script("pending = write(i=1)\nread(i=0)\nawait pending")
+    script = _Script("pending = write(i=1)\nawait read(i=0)\nawait pending")
     script.tools.tools["read"].sequential = True
     assert isinstance((await script.step()).output, DeferredToolRequests)
     assert not script.reads

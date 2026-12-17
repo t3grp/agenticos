@@ -11,6 +11,7 @@ import base64
 import hashlib
 import json
 import logging
+from collections.abc import Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from importlib.metadata import version
@@ -18,6 +19,7 @@ from importlib.metadata import version
 import anyio
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai import AbstractToolset, ApprovalRequired, RunContext, ToolDefinition
+from pydantic_ai._tool_execution import NestedCallContent
 from pydantic_ai.exceptions import ModelRetry, ToolFailed
 from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
@@ -68,8 +70,7 @@ from app.agents.mcp import NEEDS_APPROVAL, tool_origin
 
 active_code: ContextVar[str | None] = ContextVar("durable_code_active", default=None)
 _JSON_HISTORY = TypeAdapter(list[dict[str, JsonValue]])
-_CONTENT = TypeAdapter(dict[str, list[UserContent]])
-_JSON_CONTENT = TypeAdapter(dict[str, JsonValue])
+_CONTENT_ITEMS = TypeAdapter(list[UserContent])
 _HOST_ARGS = TypeAdapter(dict[str, object])
 _RUNTIME = f"harness/{version('pydantic-ai-harness')};monty/{version('pydantic-monty')}"
 _MAX_SNAPSHOT = 512_000
@@ -106,6 +107,86 @@ def _unpack(value: JsonValue) -> object:
             raise ValueError("Invalid persisted code tool result")
 
 
+def _dump_user_content(
+    user_content: dict[str, tuple[str | None, str | list[UserContent]]],
+) -> dict[str, JsonValue]:
+    """Each call's `ToolReturn.content` with the capability it came from.
+
+    The capability is the content's authority when it reaches the model, so a
+    checkpoint that dropped it would let a resumed script's earlier tool
+    content speak with the `run_code` tool's authority instead of its own.
+    Nested segments keep theirs too, as the list of capabilities each segment
+    passed through, innermost first.
+    """
+    return {
+        call_id: [capability_id, _dump_content(content)]
+        for call_id, (capability_id, content) in user_content.items()
+    }
+
+
+def _dump_content(content: str | Sequence[UserContent]) -> JsonValue:
+    if isinstance(content, NestedCallContent):
+        return {
+            "nested": [
+                [list(capability_ids), _dump_content(segment)]
+                for capability_ids, segment in content.owned_segments()
+            ]
+        }
+    if isinstance(content, str):
+        return content
+    dumped: JsonValue = _CONTENT_ITEMS.dump_python(list(content), mode="json")
+    return dumped
+
+
+def _load_user_content(
+    saved: dict[str, JsonValue],
+) -> dict[str, tuple[str | None, str | list[UserContent]]]:
+    loaded: dict[str, tuple[str | None, str | list[UserContent]]] = {}
+    for call_id, entry in saved.items():
+        if not isinstance(entry, list) or len(entry) != 2:
+            raise ValueError("Invalid persisted code tool content")
+        capability_id, content = entry
+        if capability_id is not None and not isinstance(capability_id, str):
+            raise ValueError("Invalid persisted code tool content")
+        loaded[call_id] = (capability_id, _load_content(content))
+    return loaded
+
+
+def _load_content(content: JsonValue) -> str | list[UserContent]:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return _CONTENT_ITEMS.validate_python(content)
+    if isinstance(content, dict) and set(content) == {"nested"}:
+        segments = content["nested"]
+        if not isinstance(segments, list):
+            raise ValueError("Invalid persisted code tool content")
+        return NestedCallContent([_load_segment(segment) for segment in segments])
+    raise ValueError("Invalid persisted code tool content")
+
+
+def _load_segment(segment: JsonValue) -> tuple[str | None, str | list[UserContent]]:
+    if not isinstance(segment, list) or len(segment) != 2:
+        raise ValueError("Invalid persisted code tool content")
+    raw_capability_ids, content = segment
+    if not isinstance(raw_capability_ids, list):
+        raise TypeError("Invalid persisted code tool content")
+    capability_ids: list[str | None] = []
+    for capability_id in raw_capability_ids:
+        if capability_id is not None and not isinstance(capability_id, str):
+            raise ValueError("Invalid persisted code tool content")
+        capability_ids.append(capability_id)
+    # Rebuild the nesting the capability list was flattened from, innermost
+    # first, so the content is held to each capability in the same order.
+    segment: tuple[str | None, str | list[UserContent]] = (
+        capability_ids[0] if capability_ids else None,
+        _load_content(content),
+    )
+    for capability_id in capability_ids[1:]:
+        segment = capability_id, NestedCallContent([segment])
+    return segment
+
+
 def code_owner() -> str | None:
     from app.agents.capabilities.subagents._journal import acting_delegate
 
@@ -137,7 +218,7 @@ class DurableCodeMode(CodeMode[AgentDeps]):
     ) -> AbstractToolset[AgentDeps]:
         return DurableCodeToolset(
             wrapped=toolset,
-            tool_selector=self.tools,
+            tools=self.tools,
             max_tool_calls=self.max_tool_calls,
             dynamic_catalog=self.dynamic_catalog,
             capability=self,
@@ -224,7 +305,11 @@ class DurableCodeToolset(CodeModeToolset[AgentDeps]):
         fresh = saved is None and not state.has_executed_feed and bool(tool.callable_defs)
         session = await state.get_session(
             type_check=fresh,
-            type_check_stubs=self._build_type_check_stubs(tool.callable_defs) if fresh else None,
+            type_check_stubs=(
+                self._build_type_check_stubs(tool.callable_defs, tool.inline_names)
+                if fresh
+                else None
+            ),
             limits=_resolve_resource_limits(self.resource_limits),
         )
         driver = _Feed(self, session, manager, tool, ctx, execution)
@@ -415,7 +500,7 @@ class _Feed:
             usage_calls=self.ctx.usage.tool_calls,
             calls=list(self.calls.values()),
             history=history,
-            content=_JSON_CONTENT.validate_json(_CONTENT.dump_json(execution.user_content)),
+            content=_dump_user_content(execution.user_content),
             printed=execution.capture.joined,
             slept_secs=self.slept_secs,
             manifest=current_code_record(),
@@ -509,7 +594,7 @@ class _Feed:
                 self.ctx.usage.tool_calls = max(self.ctx.usage.tool_calls, kept_usage)
                 self.slept_secs = saved.slept_secs
                 self._restore_history(saved.history)
-                self.execution.user_content = _CONTENT.validate_python(saved.content)
+                self.execution.user_content = _load_user_content(saved.content)
             except Exception as error:
                 logger.warning(
                     "Code checkpoint restore failed on run %s (%s)",
