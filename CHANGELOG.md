@@ -19,6 +19,13 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.126.0-t3.1] - 2026-12-18
+
+Upstream 1.126.0 (below), plus the fork changes that landed after
+v1.125.0-t3.1: the routine check gate (#552), the Teresa email sender
+default (#562), Document Extraction 1.3.0 (#548), and marketplace
+seed-label installs (#545).
+
 ### Added
 
 - Scheduled routines can carry a deterministic check command that runs in
@@ -25555,7 +25562,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.125.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.126.0-t3.1...HEAD
+[1.126.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.125.0-t3.1...v1.126.0-t3.1
 [1.126.0]: https://github.com/vstorm-co/agenticos/compare/v1.125.0...v1.126.0
 [1.125.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.123.2-t3.1...v1.125.0-t3.1
 [1.125.0]: https://github.com/vstorm-co/agenticos/compare/v1.124.0...v1.125.0
