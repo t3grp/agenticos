@@ -11,6 +11,7 @@ vi.mock("@/components/branding/deployment-gate", () => ({
   DeploymentGate: ({ children }: { children: ReactNode }) => <>{children}</>,
   DeploymentNotices: () => null,
 }));
+vi.mock("@/components/layout/account-appearance", () => ({ AccountAppearance: () => null }));
 vi.mock("@/components/layout/active-org-guard", () => ({ ActiveOrgGuard: () => null }));
 vi.mock("@/components/layout/auth-guard", () => ({
   AuthGuard: ({ children }: { children: ReactNode }) => <>{children}</>,
