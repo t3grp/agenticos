@@ -133,7 +133,11 @@ from app.schemas.notification import (
 )
 from app.schemas.notification_route import NotificationRouteUpdate
 from app.schemas.onboarding import OnboardingScopeUpdate, OnboardingUpdate
-from app.schemas.organization import OrganizationMemberUpdate, OrganizationUpdate
+from app.schemas.organization import (
+    BifrostKeyUpdate,
+    OrganizationMemberUpdate,
+    OrganizationUpdate,
+)
 from app.schemas.permissions import RoleNavigationUpdate
 from app.schemas.project import ProjectUpdate
 from app.schemas.project_resource import ProjectEntrypointUpdate
@@ -254,6 +258,9 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     NotificationPreferenceBatchUpdate: None,
     OrgMcpConnectionUpdate: McpConnection,
     OrganizationMemberUpdate: OrganizationMember,
+    # One required secret, sealed into the vault and bound to the managed
+    # profile; `api_key` is not a column and there is no partial patch.
+    BifrostKeyUpdate: None,
     # Renames goal and maps dismissed to a timestamp; repository tests pin explicit-null behaviour.
     OnboardingUpdate: OrganizationMember,
     # A scoped command maps completion to timestamps on deployment, organization,
@@ -425,6 +432,7 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "OrganizationDashboardUpdate",
             "RoleConsoleUpdate",
             "RoutineAccessUpdate",
+            "BifrostKeyUpdate",
         }
 
 
