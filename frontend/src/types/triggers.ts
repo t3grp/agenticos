@@ -133,6 +133,12 @@ export interface Trigger {
   event_prompt_template?: boolean;
   source_id?: string | null;
   prompt: string;
+  /** Optional shell check run in the sandbox workspace before each scheduled fire (#552). */
+  check_command?: string | null;
+  check_timeout_seconds?: number;
+  last_check_status?: "passed" | "skipped_by_check" | "timeout" | "error" | null;
+  last_check_at?: string | null;
+  last_check_output_excerpt?: string | null;
   /** Null on an event trigger, which has no scheduled next fire. */
   next_fire_at: string | null;
   last_fired_at: string | null;
@@ -190,6 +196,8 @@ export interface TriggerCreate {
   notification_channels?: RoutineNotificationChannel[] | null;
   source_id?: string | null;
   prompt: string;
+  check_command?: string | null;
+  check_timeout_seconds?: number;
   /** An optional title; omit to list the trigger by its agent's name. */
   name?: string | null;
   trigger_type: TriggerType;
@@ -258,6 +266,8 @@ export interface TriggerUpdate {
   notification_channels?: RoutineNotificationChannel[] | null;
   source_id?: string | null;
   prompt?: string;
+  check_command?: string | null;
+  check_timeout_seconds?: number;
   name?: string | null;
   schedule_kind?: ScheduleKind;
   interval_seconds?: number | null;
@@ -285,14 +295,17 @@ export interface TriggerUpdate {
 export interface TriggerAttempt {
   id: string;
   activation_id: string;
-  status: "blocked" | "failed";
-  stage: "source_review" | "preparation";
+  status: "blocked" | "failed" | "skipped";
+  stage: "source_review" | "preparation" | "check";
   reason:
     | "platform_identity_required"
     | "source_review_required"
     | "agent_unavailable"
     | "preparation_failed"
-    | "previous_run_active";
+    | "previous_run_active"
+    | "skipped_by_check"
+    | "check_timeout"
+    | "check_error";
   occurred_at: string;
 }
 

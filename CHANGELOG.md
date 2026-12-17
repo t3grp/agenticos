@@ -19,6 +19,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- Scheduled routines can carry a deterministic check command that runs in
+  the agent's sandbox workspace before each fire, with no vault secrets
+  injected: exit 0 runs the agent with the check output in its prompt,
+  non-zero skips that occurrence, and a timeout or error skips it too and
+  counts toward auto-stop. The routines list shows the last check (#552).
+
 ### Changed
 
 - The record page is now inline blocks instead of a boxed Markdown editor:
@@ -28,6 +36,9 @@ Two things are versioned separately from this file and worth knowing about:
   Markdown (#566).
 
 ### Fixed
+
+- Email sender display name defaults to Teresa instead of agenticos (#562).
+  Deployments overriding `EMAIL_FROM_NAME` must update that variable.
 
 - Document Extraction 1.3.0: JSON lines and whole field cards now link to
   their highlighted source span with a connector (both directions), and
