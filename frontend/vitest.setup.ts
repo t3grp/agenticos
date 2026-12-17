@@ -243,3 +243,18 @@ vi.mock("next-intl", async (importOriginal) => {
     },
   };
 });
+
+/**
+ * App provenance, stubbed empty for the whole suite.
+ *
+ * The badge naming the installed app an object supports sits on agent,
+ * skill, workflow and table cards, so without this every suite rendering
+ * one of those cards would need a query client and a provenance answer
+ * just to draw a card. Empty is the ordinary case (nothing installed owns
+ * the object), and a suite that wants the badge mocks the hook itself -
+ * its own mock wins, as with `next-intl` above. The hook's own spec
+ * reaches the real implementation with `vi.importActual`.
+ */
+vi.mock("@/hooks/use-app-provenance", () => ({
+  useAppProvenance: () => ({ apps: [], byResourceId: new Map() }),
+}));

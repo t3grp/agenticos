@@ -13,9 +13,15 @@ export function useAppProvenance() {
     retry: false,
     staleTime: 60_000,
   });
+  // The endpoint answers a list; anything else (a stubbed client answering
+  // `{}` for every route, as many component suites do) means no provenance
+  // to show, not a crash on every card that carries the badge.
+  const apps: AppProvenance[] = Array.isArray(query.data) ? query.data : [];
   const byResourceId = new Map<string, AppProvenance>();
-  for (const app of query.data ?? []) {
-    for (const resource of app.resources) byResourceId.set(resource.id, app);
+  for (const app of apps) {
+    for (const resource of Array.isArray(app.resources) ? app.resources : []) {
+      byResourceId.set(resource.id, app);
+    }
   }
-  return { apps: query.data ?? [], byResourceId };
+  return { apps, byResourceId };
 }
