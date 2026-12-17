@@ -157,7 +157,7 @@ function FileDialogContent({
             onChange={(event) => {
               const files = Array.from(event.target.files ?? []);
               setLocal((before) =>
-                (request.multiple ? [...before, ...files] : files).slice(0, limit),
+                request.multiple ? [...before, ...files].slice(0, limit) : files.slice(-1),
               );
               event.target.value = "";
             }}
@@ -184,7 +184,7 @@ function FileDialogContent({
               if (busy) return;
               const files = Array.from(event.dataTransfer.files);
               setLocal((before) =>
-                (request.multiple ? [...before, ...files] : files).slice(0, limit),
+                request.multiple ? [...before, ...files].slice(0, limit) : files.slice(-1),
               );
             }}
             className={`flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-8 text-center transition-colors ${

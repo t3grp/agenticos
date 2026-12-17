@@ -64,6 +64,7 @@ def test_bifrost_base_url_must_be_https_without_credentials() -> None:
         Settings(BIFROST_BASE_URL="https://user:pass@bifrost.example.com/v1")
 
 
+@pytest.mark.security
 def test_managed_bifrost_keyed_by_org_secret_or_deployment(monkeypatch) -> None:
     from app.agents.model_resolver import lacks_key
     from app.core.config import settings

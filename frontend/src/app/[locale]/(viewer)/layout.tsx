@@ -24,7 +24,11 @@ export default function ViewerLayout({ children }: { children: React.ReactNode }
       <AccountAppearance />
       <ActiveOrgGuard />
       <OnboardingTour />
-      <div className="bg-background flex h-dvh flex-col">
+      {/* Less the phone app's status bar, which `body` leaves room for
+          (`desktop.css`): a full-height box under that padding makes the
+          page scrollable by the inset, and a tap then smooth-scrolls the
+          floating controls up under it. Zero everywhere else. */}
+      <div className="bg-background flex h-[calc(var(--app-height,100dvh)-var(--shell-inset-top,0px))] flex-col">
         {/* This layout replaces the sidebar, including its native controls row.
             Keep the traffic lights above the viewer's back button and title. */}
         <div aria-hidden className="macos-window-controls" data-tauri-drag-region />
