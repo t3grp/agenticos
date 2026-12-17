@@ -54,6 +54,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from app.agents.failures import recorded_failure
 from app.core.audit import record_audit
 from app.core.exceptions import AuthorizationError
 from app.core.permissions import Perm, Scope
@@ -352,7 +353,7 @@ def _run_row(run: AgentRun) -> list[object]:
         run.cost_is_partial,
         run.started_at,
         run.ended_at,
-        run.error,
+        recorded_failure(run.status, run.error),
         run.partial_reason,
     ]
 

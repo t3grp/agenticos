@@ -596,3 +596,21 @@ describe("the floating assistant's picker", () => {
     expect(select).not.toHaveBeenCalled();
   });
 });
+
+it("searches descriptions and narrows agents by department without changing selection", async () => {
+  await open([
+    {
+      ...agent("a1", "Support", "published", "Answers customer questions."),
+      my_departments: ["Service"],
+    },
+    agent("a2", "Sales"),
+  ]);
+  const input = screen.getByPlaceholderText("Search agents");
+  await userEvent.type(input, "customer");
+  expect(screen.getAllByRole("radio")).toHaveLength(1);
+  expect(screen.getByRole("radio", { name: /Support/ })).toBeVisible();
+  await userEvent.clear(input);
+  await userEvent.selectOptions(screen.getByRole("combobox"), "Service");
+  expect(screen.getAllByRole("radio")).toHaveLength(1);
+  expect(select).not.toHaveBeenCalled();
+});

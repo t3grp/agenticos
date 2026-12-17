@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -20,6 +20,11 @@ import { ROUTES } from "@/lib/constants";
 import type { WorkflowRead } from "@/lib/workflows/types";
 import type { Agent } from "@/types/agents";
 import { Perm } from "@/types/permissions";
+
+import { SearchInput } from "@/components/ui/list-controls";
+import { NativeSelect } from "@/components/ui/native-select";
+import { choices, matchesSearch } from "@/lib/explore";
+import { quickRank, useQuickAccess } from "@/hooks/use-quick-access";
 
 /**
  * Whether an agent can be chatted with at all.
@@ -101,6 +106,18 @@ export function AgentPicker({
 
   const options = useRef<HTMLDivElement>(null);
   const runnable = agents.filter(isRunnable);
+  const shortcuts = useQuickAccess();
+  const discovery = useTranslations("explore");
+  const [query, search] = useState("");
+  const [department, setDepartment] = useState("");
+  const departments = choices(runnable.flatMap((a) => a.my_departments ?? []));
+  const visible = runnable
+    .filter(
+      (a) =>
+        matchesSearch(query, a.name, a.description) &&
+        (!department || a.my_departments?.includes(department)),
+    )
+    .sort((a, b) => quickRank(`agent:${a.id}`, shortcuts) - quickRank(`agent:${b.id}`, shortcuts));
   const selected =
     agents.find((agent) => agent.id === selectedAgentId && isRunnable(agent)) ?? null;
   const chattable = includeWorkflows ? workflows.filter(isChattable) : [];
@@ -165,7 +182,14 @@ export function AgentPicker({
   }, [followUrl, wanted, runnable, selectAgent]);
 
   return (
-    <Popover>
+    <Popover
+      onOpenChange={(open) => {
+        if (!open) {
+          search("");
+          setDepartment("");
+        }
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -235,6 +259,40 @@ export function AgentPicker({
         className="border-border bg-popover w-[min(300px,calc(100vw-1.5rem))] rounded-xl border p-1.5 shadow-md"
       >
         <div
+          className="space-y-1.5 p-1.5"
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" && event.target instanceof HTMLInputElement) {
+              event.preventDefault();
+              options.current?.querySelector<HTMLButtonElement>('[role="radio"]')?.focus();
+            }
+          }}
+        >
+          <SearchInput
+            className="w-full sm:w-full"
+            placeholder={discovery("searchAgents")}
+            value={query}
+            onChange={search}
+          />
+          {(departments.length > 0 || department) && (
+            <NativeSelect
+              className="h-(--field-height) w-full"
+              aria-label={discovery("department")}
+              value={department}
+              onChange={(event) => setDepartment(event.target.value)}
+            >
+              <option value="">{discovery("department")}</option>
+              {departments.map((d) => (
+                <option key={d}>{d}</option>
+              ))}
+            </NativeSelect>
+          )}
+          {runnable.length > 0 && !visible.length && (
+            <p role="status" className="text-muted-foreground px-2 py-1 text-sm">
+              {discovery("empty")}
+            </p>
+          )}
+        </div>
+        <div
           ref={options}
           tabIndex={-1}
           onKeyDown={(event) => {
@@ -264,13 +322,16 @@ export function AgentPicker({
           // organization with many agents does not run the menu off the screen.
           className="max-h-[min(60vh,26rem)] scrollbar-thin space-y-px overflow-y-auto outline-none"
         >
-          {runnable.map((agent) => (
+          {visible.map((agent) => (
             <AgentOption
               key={agent.id}
               agent={agent}
               selected={selectedWorkflow === null && selectedAgentId === agent.id}
               isDefault={allowDefault && defaultAgentId === agent.id}
-              onSelect={() => selectAgent(agent.id)}
+              onSelect={() => {
+                shortcuts.visit(`agent:${agent.id}`);
+                selectAgent(agent.id);
+              }}
               onToggleDefault={
                 allowDefault
                   ? () => setDefaultAgent(defaultAgentId === agent.id ? null : agent.id)

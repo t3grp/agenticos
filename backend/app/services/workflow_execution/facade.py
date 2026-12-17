@@ -346,6 +346,7 @@ class WorkflowExecutionService:
         app_task_id: UUID | None = None,
         staged_files: Sequence[StagedFile] = (),
         uploads: Sequence[Upload] = (),
+        public_origin: bool = False,
         notify_when_done: bool = False,
     ) -> WorkflowRunRead:
         """Admit a new run of `workflow_id`'s current published version (or,
@@ -524,6 +525,7 @@ class WorkflowExecutionService:
             reply_conversation_id=reply_conversation_id,
             source_conversation_id=reply_conversation_id,
             source_message_id=source_message_id,
+            public_origin=public_origin,
             source_artifact_id=source_artifact_id,
             source_version_number=source_version_number,
             impersonated=impersonated,

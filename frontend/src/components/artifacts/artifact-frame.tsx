@@ -427,6 +427,7 @@ interface ArtifactFrameProps {
   onTaskRun?: (taskId: string) => void;
   /** Opens a task when the page needs one and none is open; see the hooks. */
   ensureTask?: () => Promise<OpenTask | null>;
+  onAutomaticTask?: (taskId: string) => void;
 }
 
 /** The fields the page's actions take files in: the only ones it may ask the person files for. */
@@ -468,6 +469,7 @@ export function ArtifactFrame({
   fetchReasons = false,
   theme,
   task = null,
+  onAutomaticTask,
   onTaskRun,
   ensureTask,
 }: ArtifactFrameProps) {
@@ -623,6 +625,9 @@ export function ArtifactFrame({
     nonce,
     enabled: actionsEnabled,
     open: task,
+    automatic: onAutomaticTask
+      ? { artifactId, workflows: actions, select: onAutomaticTask }
+      : undefined,
     fileFields,
     asking,
     ensureTask,

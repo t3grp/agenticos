@@ -89,6 +89,7 @@ from app.schemas.agent_environment import EnvironmentUpdate
 from app.schemas.agent_exposure import ExposureUpdate
 from app.schemas.agent_presence import AgentPinUpdate
 from app.schemas.agent_trigger import TriggerUpdate
+from app.schemas.app_task import ProjectFilingUpdate
 from app.schemas.artifact import (
     ArtifactAutoConsentUpdate,
     ArtifactOwnerUpdate,
@@ -213,6 +214,8 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     # The organization's assistant row; the agent itself is edited in the Builder.
     AssistantUpdate: OrganizationAssistant,
     ArtifactUpdate: Artifact,
+    # Sets or removes a workflow key inside Artifact.task_destinations JSONB.
+    ProjectFilingUpdate: None,
     ChannelBotUpdate: ChannelBot,
     # Writes the account's McpConnection row (label, is_enabled); write and
     # settings land in its config document, checked by the service.
@@ -429,6 +432,7 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "WorkflowDraftUpdate",
             "WorkflowActiveUpdate",
             "ProjectEntrypointUpdate",
+            "ProjectFilingUpdate",
             "OrganizationDashboardUpdate",
             "RoleConsoleUpdate",
             "RoutineAccessUpdate",

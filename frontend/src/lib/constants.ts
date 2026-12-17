@@ -13,6 +13,7 @@ export const ROUTES = {
   CHAT: "/chat",
   CHAT_BOARD: "/chat/board",
   TODAY: "/today",
+  EXPLORE: "/explore",
   INBOX: "/inbox",
   AGENT_MESSAGES: "/agent-messages",
   PROFILE: "/profile",

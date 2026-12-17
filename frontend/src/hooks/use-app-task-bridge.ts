@@ -5,6 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import type { AskingGate, OpenTask } from "@/hooks/use-artifact-actions";
 import { useAppTaskActions } from "@/hooks/use-app-tasks";
+import { clientUuid } from "@/lib/ids";
+import type { ArtifactActionView, ProjectFiling } from "@/types/artifact";
 import { ApiError } from "@/lib/api-client";
 import {
   MAX_STATE_BYTES,
@@ -26,13 +28,26 @@ import { qk } from "@/lib/query-keys";
 import type { AppTask, AppTaskFile } from "@/types/app-task";
 
 /** The page asked the person for files for one field; the dialog answers it. */
-export interface ChooseRequest {
+export type ChooseRequest = {
   field: string;
   multiple: boolean;
-  task: AppTask;
-}
+} & (
+  | { task: AppTask }
+  | {
+      task: null;
+      destination: ProjectFiling;
+      projectName: string;
+      requestId: string;
+      start: () => Promise<AppTask | null>;
+    }
+);
 
 interface Options {
+  automatic?: {
+    artifactId: string;
+    workflows: readonly ArtifactActionView[];
+    select: (id: string) => void;
+  };
   frame: React.RefObject<HTMLIFrameElement | null>;
   nonce: string;
   /** Only the page viewer's own address talks about a task, as only it runs actions. */
@@ -82,6 +97,7 @@ export function useAppTaskBridge({
   fileFields,
   asking,
   ensureTask,
+  automatic,
 }: Options) {
   const queryClient = useQueryClient();
   const actions = useAppTaskActions();
@@ -89,9 +105,9 @@ export function useAppTaskBridge({
   const [opening, setOpening] = useState<AppTaskFile | null>(null);
   const load = useRef({ generation: 0, listening: false });
   const waiting = useRef<{ id: string; generation: number; choice: ChooseRequest } | null>(null);
-  const current = useRef({ open, nonce, actions, fileFields, ensureTask });
+  const current = useRef({ open, nonce, actions, fileFields, ensureTask, automatic });
   useEffect(() => {
-    current.current = { open, nonce, actions, fileFields, ensureTask };
+    current.current = { open, nonce, actions, fileFields, ensureTask, automatic };
   });
 
   const [post] = useState(
@@ -130,9 +146,51 @@ export function useAppTaskBridge({
   const handle = useCallback(
     async (request: TaskRequest, generation: number) => {
       let displayed = current.current.open?.task;
+      const config = current.current.automatic;
+      if (
+        config &&
+        request.op === "choose" &&
+        (!displayed || (displayed.automatic && displayed.run_count > 0))
+      ) {
+        const matches = config.workflows.filter((action) =>
+          action.fields.some(
+            (field) => field.name === request.field && ["file", "files"].includes(field.type),
+          ),
+        );
+        const match = matches.length === 1 ? matches[0] : undefined;
+        if (match?.workflow_id && match.destination && match.project_name) {
+          if (!asking.take("file")) return refuse(generation, request.id, "busy");
+          const workflowId = match.workflow_id;
+          const destination = match.destination;
+          const requestId = clientUuid();
+          const choice: ChooseRequest = {
+            field: request.field,
+            multiple: request.multiple,
+            task: null,
+            projectName: match.project_name,
+            destination,
+            requestId,
+            start: async () => {
+              const task = await current.current.actions.automatic.mutateAsync({
+                artifactId: config.artifactId,
+                requestId,
+                workflowId,
+                destination,
+              });
+              if (load.current.generation !== generation) return null;
+              config.select(task.id);
+              return task;
+            },
+          };
+          waiting.current = { id: request.id, generation, choice };
+          setChoosing(choice);
+          return;
+        }
+      }
       if (!displayed && (request.op === "choose" || request.op === "save")) {
         // No task open is the console's to fix, not the person's: open one
-        // and carry on with the request they already made.
+        // and carry on with the request they already made. A Project filing
+        // above takes precedence: it needs the person's confirmation first.
         try {
           displayed = (await current.current.ensureTask?.())?.task;
         } catch {
