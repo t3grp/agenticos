@@ -60,6 +60,8 @@
   .dx-error{font-size:12px;color:var(--ao-danger);margin:6px 0 0}
   .dx-field .acts{margin-top:6px}
   .dx-json{font:12px/1.6 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word;margin:0}
+  .dx-jline{display:block;border-radius:4px;padding:0 4px;cursor:pointer}
+  .dx-jline.active{background:var(--ao-muted);outline:1px solid var(--ao-border-strong)}
   .dx-footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-top:1px solid var(--ao-border);font-size:13px}
   .dx-footer .spacer{flex:1}
   #dx-connector{position:absolute;inset:0;pointer-events:none;overflow:visible}
@@ -144,7 +146,7 @@
       </div>
       <div class="dx-keys"><kbd>Enter</kbd> next field · <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>n</kbd> next to check · <kbd>c</kbd> looks right · <kbd>Ctrl</kbd>+<kbd>S</kbd> save · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> accept all</div>
     </section>
-    <svg id="dx-connector" aria-hidden="true"><path id="dx-path" fill="none" stroke-width="2" stroke-linecap="round" opacity="0"/></svg>
+    <svg id="dx-connector" aria-hidden="true"><path id="dx-path" fill="none" stroke-width="2" stroke-linecap="round" opacity="0"/><circle id="dx-dot-a" r="3.5" opacity="0"/><circle id="dx-dot-b" r="3.5" opacity="0"/></svg>
   </div>
 </main>
 <script src="lib/agenticos-4.js"></script>
@@ -267,12 +269,16 @@
       return;
     }
     /* Place spans longest-quote-first so short values cannot steal a match. */
-    var marks = [];
+    var marks = [], seenQuotes = {};
     fields.forEach(function (f, i) {
       var quote = f.source || f.value;
       if (!quote) return;
-      var at = text.indexOf(quote);
+      /* Repeated quotes take successive occurrences, not the first each time. */
+      var from = seenQuotes[quote] || 0;
+      var at = text.indexOf(quote, from);
+      if (at < 0 && from) at = text.indexOf(quote);
       if (at < 0) return;
+      seenQuotes[quote] = at + quote.length;
       marks.push({key: f.key, series: i % 4, start: at, end: at + quote.length});
     });
     marks.sort(function (a, b) { return (b.end - b.start) - (a.end - a.start); });
@@ -339,6 +345,9 @@
           esc(f.key) + '" type="button">Looks right</button></div>' : '') +
         '</div>';
     }).join('');
+    pane.querySelectorAll('.dx-field').forEach(function (card) {
+      card.addEventListener('mouseenter', function () { setActive(card.getAttribute('data-key')); });
+    });
     pane.querySelectorAll('input[data-key]').forEach(function (input) {
       var key = input.getAttribute('data-key');
       input.addEventListener('focus', function () { setActive(key); });
@@ -388,9 +397,23 @@
     renderSummary(record);
   }
   function renderJson(record) {
-    var out = {};
-    fields.forEach(function (f) { out[f.key] = typedValue(record, f); });
-    $('dx-json').textContent = JSON.stringify(out, null, 2);
+    var lines = fields.map(function (f, i) {
+      return '<span class="dx-jline" tabindex="0" role="button" data-key="' + esc(f.key) +
+        '" aria-label="Source for ' + esc(f.key) + '">' +
+        esc('  ' + JSON.stringify(f.key) + ': ' + JSON.stringify(typedValue(record, f)) +
+          (i < fields.length - 1 ? ',' : '')) + '</span>';
+    });
+    $('dx-json').innerHTML = fields.length ? '{\n' + lines.join('') + '\n}' : '{}';
+    $('dx-json').querySelectorAll('.dx-jline').forEach(function (el) {
+      var key = el.getAttribute('data-key');
+      el.addEventListener('mouseenter', function () { setActive(key); });
+      el.addEventListener('focus', function () { setActive(key); });
+      el.addEventListener('click', function () {
+        var span = document.querySelector('.dx-span[data-key="' + CSS.escape(key) + '"]');
+        if (span) span.scrollIntoView({block: 'nearest'});
+      });
+    });
+    if (activeKey) setActive(activeKey);
   }
   function renderSchema(record) {
     var defs = definitions.filter(function (d) { return d.document_type === record.document_type; });
@@ -421,34 +444,44 @@
     document.querySelectorAll('.dx-span').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-key') === key);
     });
+    document.querySelectorAll('.dx-jline').forEach(function (el) {
+      el.classList.toggle('active', el.getAttribute('data-key') === key);
+    });
     drawConnector();
   }
   function drawConnector() {
-    var path = $('dx-path');
-    if (!activeKey || window.innerWidth < 760) { path.setAttribute('opacity', '0'); return; }
+    var path = $('dx-path'), dotStart = $('dx-dot-a'), dotEnd = $('dx-dot-b');
+    function hide() { path.setAttribute('opacity', '0'); dotStart.setAttribute('opacity', '0'); dotEnd.setAttribute('opacity', '0'); }
+    if (!activeKey || window.innerWidth < 760) { hide(); return; }
     var span = document.querySelector('.dx-span[data-key="' + CSS.escape(activeKey) + '"]');
-    var field = document.querySelector('.dx-field[data-key="' + CSS.escape(activeKey) + '"]');
-    if (!span || !field || $('pane-fields').hidden) { path.setAttribute('opacity', '0'); return; }
+    var onJson = !$('pane-json').hidden;
+    var field = document.querySelector((onJson ? '.dx-jline' : '.dx-field') +
+      '[data-key="' + CSS.escape(activeKey) + '"]');
+    if (!span || !field) { hide(); return; }
     var canvas = $('dx-canvas').getBoundingClientRect();
-    var pane = $('pane-fields').getBoundingClientRect();
+    var pane = $(onJson ? 'pane-json' : 'pane-fields').getBoundingClientRect();
     var sr = span.getBoundingClientRect(), fr = field.getBoundingClientRect();
     if (sr.bottom < canvas.top || sr.top > canvas.bottom ||
-        fr.bottom < pane.top || fr.top > pane.bottom) {
-      path.setAttribute('opacity', '0'); return;
-    }
+        fr.bottom < pane.top || fr.top > pane.bottom) { hide(); return; }
     var split = $('dx-split').getBoundingClientRect();
     var a = span.getBoundingClientRect(), b = field.getBoundingClientRect();
     var x1 = a.right - split.left, y1 = a.top + a.height / 2 - split.top;
-    var x2 = b.left - split.left, y2 = b.top + 24 - split.top;
+    var x2 = b.left - split.left, y2 = b.top + Math.min(24, b.height / 2) - split.top;
     var mid = Math.max(24, (x2 - x1) / 2);
     var idx = fields.findIndex(function (f) { return f.key === activeKey; });
     path.setAttribute('d', 'M' + x1 + ' ' + y1 + ' C' + (x1 + mid) + ' ' + y1 + ',' +
       (x2 - mid) + ' ' + y2 + ',' + x2 + ' ' + y2);
     path.setAttribute('stroke', SERIES[Math.max(0, idx) % 4]);
     path.setAttribute('opacity', '0.85');
+    [dotStart, dotEnd].forEach(function (dot, n) {
+      dot.setAttribute('cx', n ? x2 : x1); dot.setAttribute('cy', n ? y2 : y1);
+      dot.setAttribute('fill', SERIES[Math.max(0, idx) % 4]);
+      dot.setAttribute('opacity', '1');
+    });
   }
   $('dx-canvas').addEventListener('scroll', drawConnector);
   $('pane-fields').addEventListener('scroll', drawConnector);
+  $('pane-json').addEventListener('scroll', drawConnector);
   window.addEventListener('resize', drawConnector);
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') setActive(null);
@@ -474,7 +507,7 @@
   function selectRecord(record) {
     current = record; checked = {}; edited = {}; dirty = false;
     fields = parseFields(record);
-    activeKey = null; $('dx-path').setAttribute('opacity', '0');
+    activeKey = null; $('dx-path').setAttribute('opacity', '0'); $('dx-dot-a').setAttribute('opacity', '0'); $('dx-dot-b').setAttribute('opacity', '0');
     $('dx-record-meta').textContent = record
       ? [record.vendor, record.reference, record.total, record.currency].filter(Boolean).join(' · ') : '';
     if (!record) {
