@@ -1,15 +1,15 @@
 name: CI
 
-# Pull requests get required-check placeholders only: every job skips before a
-# runner starts. The merge queue runs the full gate; authorized manual dispatches
-# remain available for pre-checks. Image publishing stays in `images.yml`.
+# Pull requests run the real required checks, scoped by the `changes` job to
+# the suites their paths can affect. The merge queue and authorized manual
+# dispatches run the full gate unscoped. Image publishing stays in `images.yml`.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
   workflow_dispatch:
 
-# Superseded PR placeholders may cancel by PR ref. Queue and dispatch runs are
+# Superseded PR runs may cancel by PR ref. Queue and dispatch runs are
 # isolated by commit and never cancel each other.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
@@ -46,10 +46,10 @@ env:
 # and that none is so generous it bounds nothing.
 jobs:
   changes:
-    # PR events stop here at the job condition, before a runner or step starts.
-    # Queue and dispatch runs retain the same full-suite outputs. Do not add a
-    # workflow-level path filter: required queue checks must always be present.
-    if: github.event_name != 'pull_request'
+    # On pull requests this classifies the diff and scopes the suites below;
+    # queue and dispatch runs leave the scope outputs unset, which every gated
+    # job reads as run-everything. Do not add a workflow-level path filter:
+    # required checks must always be present.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # A job-level block *replaces* the workflow-level one rather than adding to it,
@@ -64,8 +64,8 @@ jobs:
     outputs:
       # Gated jobs compare this with `!= 'false'`, like the scope outputs
       # below: if this job fails before its outputs are set, `full` is unset
-      # and unset must mean run, never skip - a skipped required check in
-      # the merge queue counts as a pass with no suite run.
+      # and unset must mean run, never skip - a skipped required check
+      # counts as a pass with no suite run.
       full: "true"
       backend: ${{ steps.reused.outputs.backend || steps.scope.outputs.backend }}
       frontend: ${{ steps.reused.outputs.frontend || steps.scope.outputs.frontend }}
@@ -94,8 +94,8 @@ jobs:
 
       - name: Work out which suites the changed paths require
         id: scope
-        # Retained classifier logic is unreachable on PR placeholders because
-        # the enclosing job skips; active queue and dispatch runs skip this step.
+        # Pull requests only: queue and dispatch runs skip this step, leaving
+        # the scope outputs unset so every suite runs.
         #
         # That covers a *skipped step*. It does not cover this *job* failing - a 502
         # from the API, a rate limit, `set -euo pipefail` catching anything - because
@@ -148,9 +148,7 @@ jobs:
           retention-days: 1
 
   lint:
-    # Runs on queue and authorized dispatch events. PR placeholder checks must
-    # not start a runner, even for this tree-wide lint job.
-    if: github.event_name != 'pull_request'
+    # Never gated: spelling and the pre-commit hooks read every tracked file.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # `ty check` exits 0 on a warning-level diagnostic by design - template-inherited
@@ -227,7 +225,7 @@ jobs:
   test-smb-broker:
     name: Test Tailscale broker and vendored SMB client
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.smb_broker != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.smb_broker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -247,7 +245,7 @@ jobs:
   smb-samba-integration:
     name: SMB Samba integration fixture
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.smb_broker != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.smb_broker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -263,14 +261,13 @@ jobs:
 
   test-shard:
     needs: changes
-    # The PR exclusion produces placeholders without runners. For active events,
     # `!= 'false'` means an unset scope output still runs the full suite;
     # `!cancelled()` makes a failed changes job run the shard's failure check.
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.backend != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         shard: [1, 2, 3]
     services:
@@ -475,12 +472,11 @@ jobs:
     # and the suite itself now runs in `test-shard`. This aggregate waits on every
     # suite it summarizes; `!cancelled()` keeps it active when a suite fails, and
     # the steps right after checkout refuse a failed shard or bridge suite before
-    # anything is installed, so an install failure cannot mask the shard result.
-    # The installs carry `!cancelled()` so the file-times and coverage
-    # diagnostics below still run after that refusal. The PR placeholder policy
-    # skips this job before a runner starts.
+    # anything is installed, so an install failure cannot mask the shard result
+    # or delay the refusal: no step below carries `!cancelled()`, so a refused
+    # shard ends this job at once instead of after installs and diagnostics.
     needs: [changes, test-shard, test-whatsapp-bridge]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.backend != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -499,18 +495,15 @@ jobs:
         run: make test-whatsapp-bridge-check
 
       - name: Install uv
-        if: ${{ !cancelled() }}
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           enable-cache: true
 
       - name: Set up Python
-        if: ${{ !cancelled() }}
         run: uv python install 3.15
 
       - name: Install dependencies
-        if: ${{ !cancelled() }}
         run: uv sync --directory backend --dev
 
       - name: Download all three shards' coverage data
@@ -524,8 +517,7 @@ jobs:
         run: make test-backend-reports-check
 
       - name: Download the shards' file lists and test times
-        # Also after a failed shard, so the next run's split has times (the job still fails).
-        if: ${{ !cancelled() }}
+        # The next run's shard split balances on these times.
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: backend-shard-[0-9]*
@@ -533,25 +525,21 @@ jobs:
           merge-multiple: true
 
       - name: Require the shards to have run every test file exactly once
-        if: ${{ !cancelled() }}
         run: make test-backend-partition-check
 
       - name: Get the recorded backend file times this run split on
         # Merged under the new record below, so a shard cancelled at its job
         # limit keeps its files' seconds instead of dropping them from the
         # record and unbalancing the next run's split.
-        if: ${{ !cancelled() }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: backend-shard-times
           path: backend/.shard-times
 
       - name: Record the seconds each backend test file took
-        if: ${{ !cancelled() }}
         run: make backend-file-times
 
       - name: Keep the file times for the next run's split
-        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-file-times
@@ -566,7 +554,6 @@ jobs:
         run: make test-backend-merge COV_REPORT=xml
 
       - name: Retain backend coverage diagnostics
-        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-coverage
@@ -577,7 +564,6 @@ jobs:
       - name: Report coverage of template-inherited code
         # Informational. Holding code we did not design to the platform bar
         # would mean mock-heavy tests that buy a number rather than confidence.
-        if: ${{ !cancelled() }}
         run: make coverage-all REUSE_COVERAGE=1
 
       - name: Upload coverage to Codecov
@@ -591,16 +577,14 @@ jobs:
         # target writes the count and the list to the job summary and to
         # `backend/security-tests.txt`, which the next step uploads, so a security
         # review can read which refusals the suite holds rather than take the
-        # claim on faith. A report, not a gate - it only lists, and `!cancelled()` so
-        # it still runs when a test above failed. `test_ci_parity.py` exempts it.
-        if: ${{ !cancelled() }}
+        # claim on faith. A report, not a gate - it only lists.
+        # `test_ci_parity.py` exempts it.
         run: make security-report
 
       - name: Upload the security refusal-test list
         # Downloadable per build, and the file a release attaches as its evidence
         # that the refusals are held - the repository cuts releases by hand, so
         # the attachment is a release-time step rather than an automated one.
-        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: security-tests
@@ -609,7 +593,7 @@ jobs:
 
   test-whatsapp-bridge:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -678,7 +662,7 @@ jobs:
 
   lint-frontend:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -722,11 +706,11 @@ jobs:
 
   frontend-shards:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         shard: [1, 2, 3, 4]
     steps:
@@ -780,7 +764,7 @@ jobs:
 
   build-frontend:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -844,7 +828,7 @@ jobs:
     # anything: this aggregate has no diagnostics to record after a refusal,
     # so it should end there instead of after a bun install.
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -904,11 +888,11 @@ jobs:
     needs: [changes, build-frontend]
     # Exempted from neither half: this job drives the frontend against the
     # backend, so it is only skippable for a change that touches neither.
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         shard: [1, 2, 3, 4]
     services:
@@ -1209,7 +1193,7 @@ jobs:
 
   e2e:
     needs: [changes, build-frontend, e2e-shards]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.e2e != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.e2e != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1221,7 +1205,6 @@ jobs:
 
   security:
     name: Security Scan
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1288,7 +1271,7 @@ jobs:
 
   docs:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1328,7 +1311,7 @@ jobs:
   checked-source:
     name: Record the checked source
     needs: [changes, test, test-frontend, e2e]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
+    if: ${{ !cancelled() && needs.changes.outputs.full != 'false' && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

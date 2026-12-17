@@ -19,6 +19,13 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Changed
+
+- CI runs the real required checks on pull requests again, scoped by the
+  `changes` job to the suites a diff can affect; the merge queue still runs
+  the full gate unscoped. Shard matrices fail fast and the aggregating checks
+  refuse a failed shard before installing anything (#572).
+
 ### Fixed
 
 - Email sender display name defaults to Teresa instead of agenticos (#562).
