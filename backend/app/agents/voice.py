@@ -234,7 +234,9 @@ def _deferred_owner(ctx: RunContext[AgentDeps], name: str) -> str | None:
         if capability.defer_loading is not True or capability_id in ctx.active_capability_ids:
             continue
         toolset = capability.get_toolset()
-        if toolset is not None and name in _function_tool_names(toolset):
+        # A callable toolset factory is not entered either: calling it is
+        # the setup the deferral exists to postpone.
+        if isinstance(toolset, AbstractToolset) and name in _function_tool_names(toolset):
             return capability_id
     return None
 

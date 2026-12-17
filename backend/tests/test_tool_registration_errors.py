@@ -11,7 +11,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCall
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import (
-    AbstractToolset,
+    AgentToolset,
     CombinedToolset,
     DynamicToolset,
     FunctionToolset,
@@ -198,9 +198,9 @@ async def test_a_capability_gated_tool_names_its_registered_loader_then_executes
 
 @dataclass
 class _ToolsetCapability(AbstractCapability[AgentDeps]):
-    toolset: AbstractToolset[AgentDeps] | None = None
+    toolset: AgentToolset[AgentDeps] | None = None
 
-    def get_toolset(self) -> AbstractToolset[AgentDeps] | None:
+    def get_toolset(self) -> AgentToolset[AgentDeps] | None:
         return self.toolset
 
 
@@ -271,6 +271,11 @@ def test_only_an_unloaded_deferred_capability_names_a_loader_route() -> None:
             id="dynamic",
             defer_loading=True,
             toolset=DynamicToolset(lambda ctx: _function("guarded")),
+        ),
+        "factory": _ToolsetCapability(
+            id="factory",
+            defer_loading=True,
+            toolset=lambda ctx: _function("guarded"),
         ),
     }
     tools._ctx.active_capability_ids = {"active"}
