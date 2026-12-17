@@ -505,6 +505,7 @@ describe("the navigation definition", () => {
     const open = new Set([
       "dashboard",
       "chat",
+      "explore",
       "inbox",
       "today",
       "backgroundWork",
@@ -576,6 +577,39 @@ describe("the connection-health badge", () => {
     connectionHealth.mockReturnValue({ total: 0 });
     render(<SidebarNav />);
     expect(screen.queryByLabelText("connectionHealthCount")).toBeNull();
+  });
+});
+
+// Upstream's daily-work order, through the fork's pin model: Explore sits
+// with the daily destinations, ahead of the automation entries.
+describe("daily-work navigation", () => {
+  it("keeps Explore with the daily destinations, ahead of automation", () => {
+    can.mockReturnValue(true);
+    currentPath.mockReturnValue("/chat");
+    pins.ids = [
+      "dashboard",
+      "today",
+      "chat",
+      "explore",
+      "inbox",
+      "agents",
+      "workflows",
+      "routines",
+      "eventSources",
+    ];
+    renderNav();
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(hrefs.slice(0, 9)).toEqual([
+      "/dashboard",
+      "/today",
+      "/chat",
+      "/explore",
+      "/inbox",
+      "/agents",
+      "/workflows",
+      "/routines",
+      "/event-sources",
+    ]);
   });
 });
 

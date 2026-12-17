@@ -35,6 +35,7 @@ import { BlockedFold } from "./blocked-fold";
 import { RunFailedNotice } from "./run-failed-notice";
 import { useChatStore, useFilePreviewStore, useWorkingStore } from "@/stores";
 import { useMcpToolServers } from "@/hooks";
+import { ASK_ALL_OWNER_LOST_CONFIGURATION } from "@/hooks/use-saved-chat-controls";
 import { useInChatScope } from "@/stores/chat-scope-context";
 import { useSourcesPanelStore } from "@/stores/sources-panel-store";
 import { AnswerContext } from "./answer-context";
@@ -635,6 +636,11 @@ export const MessageItem = memo(function MessageItem({
                 align={isUser ? "end" : "start"}
               />
             )}
+          {!isUser && endsTurn && message.runWaitingReason === ASK_ALL_OWNER_LOST_CONFIGURATION && (
+            <p role="status" className="text-muted-foreground max-w-2xl text-sm">
+              {t("controls.askAllStillWaiting")}
+            </p>
+          )}
 
           {!isUser && message.runFailed && endsTurn && (
             <RunFailedNotice

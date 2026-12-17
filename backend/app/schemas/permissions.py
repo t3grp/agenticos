@@ -14,6 +14,7 @@ NAVIGATION_ITEM_IDS = (
     "agentMessages",
     "allApps",
     "marketplace",
+    "explore",
     "agents",
     "workflows",
     "routines",

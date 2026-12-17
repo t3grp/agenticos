@@ -1,5 +1,6 @@
 import { BackgroundIcon } from "@/components/icons/product-icons";
 import {
+  Compass,
   FlaskConical,
   Activity,
   Bug,
@@ -96,6 +97,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { labelKey: "dashboard", href: ROUTES.DASHBOARD, icon: LayoutDashboard },
       { labelKey: "today", href: ROUTES.TODAY, icon: CalendarClock },
       { labelKey: "chat", href: ROUTES.CHAT, icon: MessageSquare },
+      { labelKey: "explore", href: ROUTES.EXPLORE, icon: Compass },
       {
         labelKey: "inbox",
         href: ROUTES.INBOX,

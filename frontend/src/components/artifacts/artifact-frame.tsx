@@ -425,6 +425,7 @@ interface ArtifactFrameProps {
   task?: OpenTask | null;
   /** A run of the task moved, so what the console shows of it is read again. */
   onTaskRun?: (taskId: string) => void;
+  onAutomaticTask?: (taskId: string) => void;
 }
 
 /** The fields the page's actions take files in: the only ones it may ask the person files for. */
@@ -466,6 +467,7 @@ export function ArtifactFrame({
   fetchReasons = false,
   theme,
   task = null,
+  onAutomaticTask,
   onTaskRun,
 }: ArtifactFrameProps) {
   const t = useTranslations("artifacts");
@@ -588,6 +590,9 @@ export function ArtifactFrame({
     nonce,
     enabled: actionsEnabled,
     open: task,
+    automatic: onAutomaticTask
+      ? { artifactId, workflows: actions, select: onAutomaticTask }
+      : undefined,
     fileFields,
     asking,
   });

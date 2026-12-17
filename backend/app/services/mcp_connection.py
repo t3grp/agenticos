@@ -33,6 +33,7 @@ assistant) or from the organization-scoped ones a published agent's spec names.
 import asyncio
 import base64
 import hashlib
+import json
 import logging
 import re
 import secrets
@@ -112,16 +113,21 @@ from app.repositories import (
     conversation_repo,
     mcp_connection_repo,
     mcp_registry_server_repo,
+    organization_repo,
     organization_secret_repo,
     resource_grant_repo,
 )
 from app.schemas.mcp_connection import (
     McpConnectionCreate,
     McpConnectionUpdate,
+    McpFieldTemplate,
+    McpFieldTemplateRead,
+    McpPersonalValues,
     McpSignInProbeResult,
     McpToolCallRead,
     OrgMcpConnectionCreate,
     OrgMcpConnectionUpdate,
+    StoredMcpTemplate,
 )
 from app.schemas.resource_grant import AudienceChoice
 from app.schemas.resource_usage import AgentUsage
@@ -133,7 +139,14 @@ from app.services.app_connections._managed import (
 )
 from app.services.impersonation import refuse_binding_while_impersonating
 from app.services.integrations import IntegrationSetup, slack_oauth
-from app.services.mcp_catalog import get_entry
+from app.services.mcp_catalog import (
+    CatalogEntry,
+    binding_name,
+    get_entry,
+    member_entry,
+    template_entry,
+    template_owner,
+)
 from app.services.notifications import NotificationService
 from app.services.organization_secret import OrganizationSecretService
 from app.services.portals import github_app, github_oauth, google_oauth, microsoft_oauth
@@ -1024,6 +1037,42 @@ async def _record_run_reachability(observed: list[tuple[UUID, bool]]) -> None:
                 await record_reachability(db, connection, reachable=reachable)
 
 
+def _personal_credentials(entry: CatalogEntry | None, url: str, data: McpPersonalValues) -> str:
+    """Only a reviewed, exact destination can receive personal fields."""
+    if (
+        not entry
+        or not entry.personal_fields
+        or entry.url != url
+        or entry.field_revision != data.field_revision
+    ):
+        raise refused_field(
+            "auth_fields", "Reload the server definition and authorize its fields again"
+        )
+    values = data.auth_fields or {}
+    if set(values).difference(field.name for field in entry.personal_fields):
+        raise refused_field("auth_fields", "Supply only the fields listed for this server")
+    headers: dict[str, str] = {}
+    for item in entry.personal_fields:
+        value = _revealed(values.get(item.name))
+        if not value and not item.required:
+            continue
+        if (
+            not value
+            or len(value) > 4096
+            or not value.isascii()
+            or not value.isprintable()
+            or value != value.strip()
+        ):
+            raise refused_field(
+                "auth_fields", "Check the required fields and use valid HTTP header values"
+            )
+        headers[item.header] = value
+    return json.dumps([entry.field_revision, headers])
+
+
+_HEADER_PAYLOAD = TypeAdapter(tuple[str, dict[str, str]])
+
+
 async def resolve_auth_headers(connection: McpConnection) -> dict[str, str] | None:
     """Auth headers to reach *connection*, or None if it can't be used right now
     (OAuth not authorized / expired, or an undecryptable bearer token)."""
@@ -1035,7 +1084,7 @@ async def resolve_auth_headers(connection: McpConnection) -> dict[str, str] | No
         token = await _oauth_access_token(connection)
         return {"Authorization": f"Bearer {token}"} if token else None
     if connection.auth_token is None:
-        return {}
+        return None if connection.auth_type == "fields" else {}
     if not connection.account_authorized:
         # The master key that sealed it is gone; `unseal` would fail below anyway,
         # and `account_authorized` is the same answer the rendered list reads (#1443).
@@ -1049,6 +1098,21 @@ async def resolve_auth_headers(connection: McpConnection) -> dict[str, str] | No
     except Exception:
         logger.warning("Cannot decrypt auth token for MCP connection %r", connection.name)
         return None
+    if connection.auth_type == "fields":
+        key = connection.catalog_key or ""
+        if connection.scope != "user" or not connection.user_id:
+            return None
+        if template_owner(key):
+            async with get_db_context() as db:
+                entry = await member_entry(db, key, connection.user_id)
+        else:
+            entry = get_entry(key)
+        if not entry or entry.url != connection.url:
+            return None
+        revision, headers = _HEADER_PAYLOAD.validate_json(token)
+        if revision != entry.field_revision:
+            return None
+        return headers
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -1197,7 +1261,11 @@ class McpConnectionService:
                 not audited.
         """
         _refuse_managed_app(data.catalog_key)
-        if data.catalog_key is not None and not await self._known_catalog_key(data.catalog_key):
+        key = data.catalog_key or ""
+        entry = await member_entry(self.db, key, user_id) if template_owner(key) else get_entry(key)
+        if data.catalog_key is not None and (
+            not entry if template_owner(key) else not await self._known_catalog_key(key)
+        ):
             raise BadRequestError(
                 message=f"Unknown catalog server: {data.catalog_key}",
                 details={"catalog_key": data.catalog_key},
@@ -1217,7 +1285,12 @@ class McpConnectionService:
                 name=data.name,
                 label=data.label,
             )
+        fields = bool(entry and entry.personal_fields)
         token = data.auth_token.strip() if data.auth_token else None
+        if fields or data.auth_fields is not None or data.field_revision is not None:
+            if token:
+                raise refused_field("auth_token", "Use the personal fields for this server")
+            token = _personal_credentials(entry, url, data)
         if token:
             refuse_binding_while_impersonating("Adding an integration token")
         sealed = seal(token, scope=VaultScope.user(user_id)) if token else None
@@ -1227,6 +1300,7 @@ class McpConnectionService:
                 user_id=user_id,
                 name=data.name,
                 url=url,
+                auth_type="fields" if fields else "bearer",
                 auth_token=sealed.ciphertext if sealed else None,
                 secret_key_version=sealed.key_version if sealed else current_key_version(),
                 allowed_tools=data.allowed_tools,
@@ -1262,8 +1336,21 @@ class McpConnectionService:
             user_id=user_id, connection_id=connection_id, for_update=True
         )
         update_data: dict[str, Any] = writable(
-            data, over=McpConnection, exclude={"clear_allowed_tools"}
+            data,
+            over=McpConnection,
+            exclude={"clear_allowed_tools", "auth_fields", "field_revision"},
         )
+        if db_connection.auth_type == "fields" and data.auth_token:
+            raise refused_field("auth_token", "Use the personal fields for this server")
+        if data.auth_fields is not None or data.field_revision is not None:
+            if db_connection.auth_type != "fields" or data.auth_token is not None:
+                raise refused_field("auth_fields", "This connection cannot use those fields")
+            entry = await member_entry(self.db, db_connection.catalog_key or "", user_id)
+            update_data["auth_token"] = _personal_credentials(
+                entry, data.url or db_connection.url, data
+            )
+        elif db_connection.auth_type == "fields" and data.url and data.url != db_connection.url:
+            raise refused_field("url", "Authorize this server again to change its address")
         edited_fields = set(update_data)
         if data.clear_allowed_tools:
             edited_fields.add("allowed_tools")
@@ -1535,6 +1622,9 @@ class McpConnectionService:
         """
         refuse_binding_while_impersonating("Connecting an integration")
         _refuse_managed_app(catalog_key)
+        entry = get_entry(catalog_key or "")
+        if (entry and entry.personal_fields) or template_owner(catalog_key or ""):
+            raise refused_field("catalog_key", "Each member must connect their own account")
         chosen = audience or AudienceChoice()
         existing = await mcp_connection_repo.get_org_scoped_by_name(
             self.db, organization_id=ctx.organization_id, name=name
@@ -1625,6 +1715,9 @@ class McpConnectionService:
                 message=f"Unknown catalog server: {catalog_key}",
                 details={"catalog_key": catalog_key},
             )
+        entry = get_entry(catalog_key or "")
+        if (entry and entry.personal_fields) or template_owner(catalog_key or ""):
+            raise refused_field("catalog_key", "Connect with your personal fields")
         if ctx is not None and ctx.user_id != user_id:
             raise AuthorizationError(
                 message="Connect using your own active organization", details={}
@@ -4182,6 +4275,62 @@ class McpConnectionService:
             return True
         return await mcp_registry_server_repo.get(self.db, catalog_key) is not None
 
+    async def publish_template(
+        self, ctx: AuthContext, slug: str, data: McpFieldTemplate | None, revision: str | None
+    ) -> McpFieldTemplateRead | None:
+        """Publish public field metadata or withdraw it. An edit always retires the old grant."""
+        key = f"org-{slug}-{ctx.organization_id.hex}"
+        if not ctx.has(Perm.MCP_MANAGE):
+            raise AuthorizationError(message="Only MCP managers can publish templates", details={})
+        if template_owner(key) != ctx.organization_id:
+            raise refused_field("slug", "Use up to 26 lowercase letters, digits and hyphens")
+        response = None
+        candidate = None
+        if data:
+            await _checked_url(data.url)
+            candidate = StoredMcpTemplate(**data.model_dump(), grant=uuid4())
+            try:
+                entry = template_entry(key, candidate)
+            except ValueError as exc:
+                raise refused_field("personal_fields", str(exc)) from exc
+            response = McpFieldTemplateRead.model_validate(
+                {**data.model_dump(), "key": key, "field_revision": entry.field_revision}
+            )
+        org = await organization_repo.lock_mcp_field_templates(self.db, ctx.organization_id)
+        if org is None:
+            raise NotFoundError(message="Organization not found", details={})
+        templates = dict(org.mcp_field_templates or {})
+        current = templates.get(key)
+        if current is None and (revision or not candidate):
+            raise NotFoundError(message="Server template not found", details={})
+        if (
+            current is not None
+            and template_entry(key, StoredMcpTemplate.model_validate(current)).field_revision
+            != revision
+        ):
+            raise AlreadyExistsError(
+                message="Reload the latest server definition before editing", details={}
+            )
+        if candidate:
+            if not current and len(templates) >= 64:
+                raise refused_field(
+                    "slug", "Each organization can publish up to 64 personal servers"
+                )
+            templates[key] = candidate.model_dump(mode="json")
+        else:
+            del templates[key]
+        await organization_repo.set_mcp_field_templates(self.db, org, templates)
+        await record_audit(
+            self.db,
+            actor_user_id=ctx.subject_id,
+            organization_id=ctx.organization_id,
+            action="mcp_template.published" if candidate else "mcp_template.removed",
+            target_type="mcp_template",
+            target_id=key,
+            details={"slug": slug},
+        )
+        return response
+
     async def create_for_org(self, ctx: AuthContext, data: OrgMcpConnectionCreate) -> McpConnection:
         """Seal a credential for this organization and store the connection.
 
@@ -4195,6 +4344,9 @@ class McpConnectionService:
                 one is two sets of tools nobody can tell apart.
         """
         _refuse_managed_app(data.catalog_key)
+        entry = get_entry(data.catalog_key or "")
+        if (entry and entry.personal_fields) or template_owner(data.catalog_key or ""):
+            raise refused_field("catalog_key", "Each member must connect their own account")
         if data.catalog_key is not None and not await self._known_catalog_key(data.catalog_key):
             raise BadRequestError(
                 message=f"Unknown catalog server: {data.catalog_key}",
@@ -5425,6 +5577,9 @@ async def _own_specs(
     An account whose credential no longer works is left out and the rest
     answer; only when none does is the gap `unauthorized`.
     """
+    owner = template_owner(ref.catalog_key)
+    if owner and owner != organization_id:
+        return "not_connected"
     owned = await mcp_connection_repo.list_user_scoped_by_catalog_key(
         db, user_id=user_id, catalog_key=ref.catalog_key
     )
@@ -5457,8 +5612,10 @@ async def _own_specs(
         # Managed accounts are resolved through an account-pinned session,
         # never by turning their metadata-only URL into a bearer <redacted>
         # (resolve_auth_headers returns None for them by design), so they
-        # must reach the managed branch below instead of this pre-check.
-        name = ref.catalog_key if account is primary else _extra_prefix(ref.catalog_key, account)
+        # must reach the managed branch below instead of a headers pre-check;
+        # non-managed accounts get that check below, before their name is taken.
+        prefix = binding_name(ref.catalog_key)
+        name = prefix if account is primary else _extra_prefix(prefix, account)
         reviewed_prefix = (
             None if approved_sources is None else approved_sources[account.id].tool_prefix
         )

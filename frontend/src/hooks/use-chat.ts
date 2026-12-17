@@ -16,7 +16,8 @@ import { announceRoomChange } from "@/lib/room-events";
 import type { Mentionable } from "@/types/mention";
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
 import type { ChatSubmissionContext } from "@/types/chat";
-import { useSavedChatControls } from "@/hooks/use-saved-chat-controls";
+import { ASK_ALL_NEEDS_CONFIGURATION, useSavedChatControls } from "@/hooks/use-saved-chat-controls";
+import { currentChatControlScope, useChatControlsStore } from "@/stores/chat-controls-store";
 import type { ApprovalMode } from "@/components/chat/chat-controls";
 
 import { useDesktopLiveTurn } from "./use-desktop-live-turn";
@@ -85,6 +86,7 @@ import type {
   ReviewConfig,
   SubagentFrame,
   ToolCall,
+  ToolUIVisibilityStamp,
   TurnUsage,
   TurnFileSource,
   WSEvent,
@@ -201,6 +203,8 @@ interface UseChatOptions {
   conversationId?: string | null;
   /** Owner-scoped accepted receipts back queued turns in personal conversations. */
   queueReceiptsEnabled?: boolean;
+  /** The selected agent hides calls this person may not see; see `locksAskAll`. */
+  askAllLocked?: boolean;
   requestedQuestionRunId?: string | null;
   onConversationCreated?: (conversationId: string) => void;
   /**
@@ -321,6 +325,7 @@ export function useChat(options: UseChatOptions = {}) {
   const {
     conversationId,
     queueReceiptsEnabled = false,
+    askAllLocked = false,
     requestedQuestionRunId,
     onConversationCreated,
     onConversationListable,
@@ -1827,13 +1832,15 @@ export function useChat(options: UseChatOptions = {}) {
           // a `write_file` carrying a whole report can take minutes to write them -
           // time the chat used to spend showing nothing but a cursor. So the step is
           // drawn now, as `pending`, and `tool_call` fills it in.
-          const { index, tool_name, tool_call_id, tool_id, presentation_kind } = wsEvent.data as {
-            tool_id?: string | null;
-            presentation_kind?: "draft" | "generic" | "platform" | null;
-            index: number;
-            tool_name?: string;
-            tool_call_id?: string;
-          };
+          const { index, tool_name, tool_call_id, tool_id, presentation_kind, ui_visibility } =
+            wsEvent.data as {
+              tool_id?: string | null;
+              presentation_kind?: "draft" | "generic" | "platform" | null;
+              ui_visibility?: ToolUIVisibilityStamp | null;
+              index: number;
+              tool_name?: string;
+              tool_call_id?: string;
+            };
           if (currentMessageIdRef.current && tool_name && tool_call_id) {
             streamingCallsRef.current.set(index, tool_call_id);
             if (isVisualTool(toolLookupName({ name: tool_name, tool_id, presentation_kind })))
@@ -1843,6 +1850,7 @@ export function useChat(options: UseChatOptions = {}) {
               name: tool_name,
               tool_id,
               presentation_kind,
+              ui_visibility,
               args: {},
               status: "pending",
             });
@@ -1924,30 +1932,37 @@ export function useChat(options: UseChatOptions = {}) {
             setWorkspaceActivity({ id: wire.tool_call_id, scope, panel, settled: false });
           }
           if (currentMessageIdRef.current) {
-            const { tool_name, args, tool_call_id, tool_id, presentation_kind } = wsEvent.data as {
-              tool_name: string;
-              tool_id?: string | null;
-              presentation_kind?: "draft" | "generic" | "platform" | null;
-              args: Record<string, unknown>;
-              tool_call_id: string;
-            };
+            const { tool_name, args, tool_call_id, tool_id, presentation_kind, ui_visibility } =
+              wsEvent.data as {
+                tool_name: string;
+                tool_id?: string | null;
+                presentation_kind?: "draft" | "generic" | "platform" | null;
+                ui_visibility?: ToolUIVisibilityStamp | null;
+                args: Record<string, unknown>;
+                tool_call_id: string;
+              };
             const toolCall: ToolCall = {
               id: tool_call_id,
               name: tool_name,
               tool_id,
               presentation_kind,
+              ui_visibility,
               args,
               status: "running",
             };
             if (visualCallsRef.current.delete(tool_call_id)) dropVisualArgs(tool_call_id);
-            const drawn = chatApi
-              .getState()
-              .messages.find((m) => m.id === currentMessageIdRef.current)
-              ?.toolCalls?.find((call) => call.id === tool_call_id);
+            const holds = (message: ChatMessage) =>
+              message.toolCalls?.some((call) => call.id === tool_call_id) === true;
+            const { messages } = chatApi.getState();
             // The step `part_start` drew while the arguments streamed, when there
-            // was one. Adding a second would draw the call twice.
-            if (drawn) {
-              updateToolCallPart(currentMessageIdRef.current, tool_call_id, {
+            // was one; or, for a call replayed after its approval, the segment that
+            // asked for it, which a later question may have pushed up the thread.
+            const owner =
+              messages.find((m) => m.id === currentMessageIdRef.current && holds(m)) ??
+              messages.find((m) => (m.conversationId ?? null) === activeConversationId && holds(m));
+            const drawn = owner?.toolCalls?.find((call) => call.id === tool_call_id);
+            if (owner && drawn) {
+              updateToolCallPart(owner.id, tool_call_id, {
                 ...toolCall,
                 status:
                   drawn.status === "awaiting_answer" || drawn.status === "awaiting_approval"
@@ -2183,7 +2198,11 @@ export function useChat(options: UseChatOptions = {}) {
         }
 
         case "error": {
-          const { message, code, accepted_queue_id } = wsEvent.data as {
+          const {
+            message: said,
+            code,
+            accepted_queue_id,
+          } = wsEvent.data as {
             message: string;
             code?: string;
             accepted_queue_id?: string;
@@ -2208,6 +2227,17 @@ export function useChat(options: UseChatOptions = {}) {
               void reconcileQueueReceiptRef.current?.(queued.id, "steer");
             }
           }
+          // A tool the agent hides only at run time is not in the agent list, so the
+          // refusal is the one signal; the saved mode goes back to the agent's.
+          const askAllRefused = code === ASK_ALL_NEEDS_CONFIGURATION;
+          if (askAllRefused) {
+            approvalModeRef.current = "follow_agent";
+            useChatControlsStore
+              .getState()
+              .update(currentChatControlScope(), { approvalMode: "follow_agent" });
+            void queryClient.invalidateQueries({ queryKey: qk.agents.all() });
+          }
+          const message = askAllRefused ? t("controls.askAllLocked") : said;
           if (
             code !== "message_save_failed" &&
             followingRef.current === null &&
@@ -4427,6 +4457,7 @@ export function useChat(options: UseChatOptions = {}) {
   const savedControls = useSavedChatControls(
     can(Perm.approvalsDecide) &&
       controlOrgs?.find((org) => org.id === activeOrgId)?.chat_may_waive_approvals === true,
+    askAllLocked,
   );
   useEffect(() => {
     modelProfileRef.current = savedControls.modelProfileId;
@@ -4788,6 +4819,7 @@ export function useChat(options: UseChatOptions = {}) {
           name: step.tool_name,
           tool_id: step.tool_id,
           presentation_kind: step.presentation_kind,
+          ui_visibility: step.ui_visibility ?? null,
           args: step.args,
           result: step.result ?? undefined,
           // A call with a pending approval against it has not run and never
