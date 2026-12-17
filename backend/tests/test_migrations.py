@@ -5847,7 +5847,7 @@ def test_desktop_install_snooze_round_trip_preserves_accounts_and_matches_models
 
 
 def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_models() -> None:
-    from app.db.models.event_source import EventDelivery, EventSource, EventSourceCredential
+    from app.db.models.event_source import EventDelivery
 
     previous = "0389_eval_arm_answer_prices"
     result = _alembic("upgrade", previous)
@@ -5869,36 +5869,49 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
                     "owner": actor,
                 },
             )
-            db.add(
-                EventSourceCredential(
-                    id=secret,
-                    organization_id=organization,
-                    sealed_secret="opaque-test-envelope",
-                    secret_key_version=1,
-                )
+            # Same reason for the event rows: the head `EventSource` mapping
+            # names `stopped_at` (0399_account_sessions), which the schema at
+            # `previous` does not have yet, so seed only the columns that
+            # revision knows. Whether this passed used to depend on whether
+            # an earlier test had left the shared migration database past
+            # 0399, because `upgrade previous` is then a no-op.
+            db.execute(
+                text(
+                    "INSERT INTO event_source_credentials"
+                    " (id, organization_id, sealed_secret, secret_key_version)"
+                    " VALUES (:id, :organization, 'sealed', 1)"
+                ),
+                {"id": secret, "organization": organization},
             )
-            db.flush()
-            db.add(
-                EventSource(
-                    id=source,
-                    organization_id=organization,
-                    owner_user_id=actor,
-                    name="History",
-                    provider="github",
-                    auth={},
-                    secret_id=secret,
-                )
+            db.execute(
+                text(
+                    "INSERT INTO event_sources"
+                    " (id, organization_id, owner_user_id, name, provider, auth,"
+                    " visibility, is_active, secret_id)"
+                    " VALUES (:id, :organization, :owner, 'History', 'github',"
+                    " CAST('{}' AS JSONB), 'private', true, :secret)"
+                ),
+                {
+                    "id": source,
+                    "organization": organization,
+                    "owner": actor,
+                    "secret": secret,
+                },
             )
-            db.flush()
-            db.add(
-                EventDelivery(
-                    id=receipt,
-                    organization_id=organization,
-                    source_id=source,
-                    external_id="original",
-                    body={"retained": True},
-                    headers={"x-github-event": "issues"},
-                )
+            db.execute(
+                text(
+                    "INSERT INTO event_deliveries"
+                    " (id, organization_id, source_id, external_id, body, headers)"
+                    " VALUES (:id, :organization, :source, 'original',"
+                    " CAST(:body AS JSONB), CAST(:headers AS JSONB))"
+                ),
+                {
+                    "id": receipt,
+                    "organization": organization,
+                    "source": source,
+                    "body": json.dumps({"retained": True}),
+                    "headers": json.dumps({"x-github-event": "issues"}),
+                },
             )
             db.commit()
         expected_columns = ["organization_id", "source_id", "created_at", "id"]
