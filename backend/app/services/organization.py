@@ -46,6 +46,8 @@ from app.schemas.organization import (
 )
 from app.services import skill_library, speech_to_text
 from app.services.attachment_reading import reader_kind
+from app.services.bifrost_model import KeySource as BifrostKeySource
+from app.services.bifrost_model import deployment_key, key_sources, key_status
 from app.services.currency import CurrencyService
 from app.services.deployment_settings import DeploymentSettingsService
 from app.services.file_storage import avatar_filename, get_file_storage
@@ -101,15 +103,24 @@ _SPEECH_FIELDS = frozenset(
 
 
 def _org_read(
-    org: Organization, member_count: int, role: str, *, is_default: bool = False
+    org: Organization,
+    member_count: int,
+    role: str,
+    *,
+    is_default: bool = False,
+    bifrost_key_source: BifrostKeySource | None = None,
 ) -> OrganizationRead:
     """One organization as a member of it sees it.
 
     `member_count` and `role` are not on the row - the first is a count over
     the membership table, the second is the caller's own membership - so every
     response has to carry them in alongside it. `is_default` is the deployment's
-    setting, which is not on the row either.
+    setting, which is not on the row either, and `bifrost_key_source` is
+    computed from the managed profile's binding (#550); a caller that has not
+    read the binding gets the deployment fallback answer.
     """
+    if bifrost_key_source is None:
+        bifrost_key_source = "deployment" if deployment_key() is not None else "none"
     stored_scan = MalwareScanSettings.from_stored(org.malware_scan)
     if not role_has(role, Perm.ORG_SETTINGS):
         # The scanner endpoint is internal topology: members who cannot
@@ -162,6 +173,7 @@ def _org_read(
         malware_scan=malware_scan,
         graph_mailbox_enabled=org.graph_mailbox_enabled,
         bifrost_model_enabled=org.bifrost_model_enabled,
+        bifrost_key_source=bifrost_key_source,
         tailscale_enabled=org.tailscale_enabled,
         text_to_speech=org.text_to_speech,
         speech_to_text_provider=org.speech_to_text_provider,
@@ -223,20 +235,27 @@ class OrganizationService:
         org, membership = await self.get_for_user(org_id, user_id)
         count = await organization_repo.count_members(self.db, org_id)
         default_id = await self._default_organization_id()
+        source = (await key_status(self.db, org.id)).source
         return _org_read(
-            org, member_count=count, role=membership.role, is_default=org.id == default_id
+            org,
+            member_count=count,
+            role=membership.role,
+            is_default=org.id == default_id,
+            bifrost_key_source=source,
         )
 
     async def list_readable_for_user(self, user_id: UUID) -> OrganizationList:
         """Every organization the caller belongs to, each with role and size."""
         rows = await self.list_for_user(user_id)
         default_id = await self._default_organization_id()
+        sources = await key_sources(self.db, [row["org"].id for row in rows])
         items = [
             _org_read(
                 row["org"],
                 row["member_count"],
                 row["role"],
                 is_default=row["org"].id == default_id,
+                bifrost_key_source=sources[row["org"].id],
             )
             for row in rows
         ]

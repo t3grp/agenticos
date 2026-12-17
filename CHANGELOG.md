@@ -45,6 +45,12 @@ Two things are versioned separately from this file and worth knowing about:
   `changes` job to the suites a diff can affect; the merge queue still runs
   the full gate unscoped. Shard matrices fail fast and the aggregating checks
   refuse a failed shard before installing anything (#572).
+- Per-organization Bifrost keys: an Owner or Admin can set, rotate or
+  remove their organization's own key for the managed Bifrost model in
+  organization settings, sealed in the vault and shown back only as a
+  hint. Without one, runs fall back to the deployment `BIFROST_API_KEY`;
+  provisioning now needs only `BIFROST_MODEL`, so an organization can
+  bring its own key on a deployment that carries none (#550).
 
 ### Fixed
 
