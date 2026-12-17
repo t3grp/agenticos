@@ -39,8 +39,9 @@ The `user` and `agent` column types reference one organization member or accessi
 **Document templates** in a Markdown field opens that column's reusable library. Save the current document, customize a starter, edit or delete named templates and choose a default. A selected default supplies new records automatically; editing it never rewrites existing documents. Each column holds up to 10 templates with at most 100,000 characters in total. Ordinary record properties stay above document bodies in the record panel.
 
 Every record also has a **page**: free-form Markdown below its fields, in
-every table, without adding a column. It uses the same editor, slash blocks
-and paste-image upload as a rich-text field, follows the record's own access
+every table, without adding a column. It edits as inline blocks - rendered
+until focused, with a hover + and drag handle, a slash menu, autosave, and
+paste or drag for images and MP4/WebM video - and follows the record's own access
 (including row grants), and keeps its own revision, so editing a page never
 moves the record's revision or fires its triggers. Pages are not part of
 list, search or export payloads; read and write one through
