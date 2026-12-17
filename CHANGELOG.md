@@ -26,6 +26,9 @@ Two things are versioned separately from this file and worth knowing about:
   page lists its linked automations, tables, agents and skills. Read
   from install receipts, so existing installs show it with no reinstall
   (#555).
+- Document Extraction 1.5.0 redesigns the review workspace: original PDF
+  preview on a paper canvas, source-linked fields and JSON, confidence
+  pills, and empty, loading and error states (#568).
 
 - Scheduled routines can carry a deterministic check command that runs in
   the agent's sandbox workspace before each fire, with no vault secrets
@@ -60,6 +63,10 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- Document Extraction 1.5.1: choosing a file with no App task open creates
+  one automatically instead of refusing, a finished extraction re-reads the
+  bound tables (bounded polling) and the app selects the new record itself
+  (#568).
 - Document Extraction 1.4.0: PDF uploads render through
   `convert.pdf_to_png` before the extraction agent; image uploads pass
   through via `error.handle` (#564). Deploy backup chunk uploads are

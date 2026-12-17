@@ -214,6 +214,13 @@ interface Options {
   task?: OpenTask | null;
   /** A run of the task moved: what the console shows of the task is read again. */
   onTaskRun?: (taskId: string) => void;
+  /**
+   * Opens a task for the page when it asks for files with none open, so the
+   * person is never sent to create one by hand first. Null when it cannot.
+   */
+  ensureTask?: () => Promise<OpenTask | null>;
+  /** A run the page started finished: its results may have landed in bound data. */
+  onRunFinished?: () => void;
 }
 
 /**
@@ -258,6 +265,8 @@ export function useArtifactActions({
   asking,
   task = null,
   onTaskRun,
+  ensureTask,
+  onRunFinished,
 }: Options) {
   const t = useTranslations("artifacts");
   const tErrors = useTranslations("errors");
@@ -272,9 +281,9 @@ export function useArtifactActions({
   // What a message needs to be decided on at the moment it arrives, kept out of
   // state so two requests in one tick cannot both find the dialog closed.
   const session = useRef({ open: false, cancels: 0, generation: 0, loadedFor: "" });
-  const current = useRef({ nonce, versionId, api, task, onTaskRun });
+  const current = useRef({ nonce, versionId, api, task, onTaskRun, ensureTask, onRunFinished });
   useEffect(() => {
-    current.current = { nonce, versionId, api, task, onTaskRun };
+    current.current = { nonce, versionId, api, task, onTaskRun, ensureTask, onRunFinished };
   });
 
   // One function for the life of the hook: it reads the frame when called, never while rendering.
@@ -390,7 +399,10 @@ export function useArtifactActions({
             }
           }
           // A task's run is followed until its files are saved, so the page hears of them.
-          if (!stillGoing(run)) return;
+          if (!stillGoing(run)) {
+            current.current.onRunFinished?.();
+            return;
+          }
         }
       } finally {
         if (kind === "agent") following.current.delete(runId);
@@ -407,7 +419,7 @@ export function useArtifactActions({
 
   useEffect(() => {
     if (!enabled) return;
-    const listen = (event: MessageEvent) => {
+    const listen = async (event: MessageEvent) => {
       const request = runRequestFrom(event, frame.current, nonce);
       if (request === null) return;
       if (session.current.loadedFor !== nonce) return refuse(request, "not_ready", nonce);
@@ -415,7 +427,26 @@ export function useArtifactActions({
       if (session.current.cancels >= MAX_CANCELS) return refuse(request, "too_many_cancels", nonce);
       const action = resolveAction(actions, request.action);
       if (action === null) return refuse(request, "unknown_action", nonce);
-      const displayed = current.current.task;
+      const asksForFiles = action.fields.some(
+        (field) =>
+          (field.type === "file" || field.type === "files") &&
+          request.input[field.name] !== undefined &&
+          request.input[field.name] !== null,
+      );
+      let displayed = current.current.task;
+      if (asksForFiles && displayed === null && current.current.ensureTask) {
+        // Creating the task takes a moment: hold the gate so a second request
+        // cannot create another or swap the input under the dialog.
+        session.current.open = true;
+        try {
+          displayed = await current.current.ensureTask();
+        } catch {
+          displayed = null;
+        }
+        session.current.open = false;
+        if (session.current.loadedFor !== nonce) return refuse(request, "page_changed", nonce);
+        if (asking.held() !== null) return refuse(request, "busy", nonce);
+      }
       const open =
         displayed === null
           ? null
@@ -425,12 +456,6 @@ export function useArtifactActions({
                 queryClient.getQueryData<AppTask>(qk.appTasks.detail(displayed.task.id)) ??
                 displayed.task,
             };
-      const asksForFiles = action.fields.some(
-        (field) =>
-          (field.type === "file" || field.type === "files") &&
-          request.input[field.name] !== undefined &&
-          request.input[field.name] !== null,
-      );
       if (asksForFiles && open === null) return refuse(request, "no_task", nonce);
       const problems = inputProblems(action.fields, request.input, open?.task ?? null);
       if (problems.length > 0) return refuse(request, "invalid_input", nonce, problems);

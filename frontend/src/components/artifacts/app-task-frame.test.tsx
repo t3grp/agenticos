@@ -99,7 +99,12 @@ function ObserveTask({ task }: { task: AppTask }) {
   return null;
 }
 
-function page(task: OpenTask | null = OPEN, onTaskRun?: (taskId: string) => void, observe = false) {
+function page(
+  task: OpenTask | null = OPEN,
+  onTaskRun?: (taskId: string) => void,
+  observe = false,
+  ensureTask?: () => Promise<OpenTask | null>,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (open: OpenTask | null) => (
     <QueryClientProvider client={client}>
@@ -110,6 +115,7 @@ function page(task: OpenTask | null = OPEN, onTaskRun?: (taskId: string) => void
         title="Q3 page"
         task={open}
         onTaskRun={onTaskRun}
+        ensureTask={ensureTask}
       />
     </QueryClientProvider>
   );
@@ -437,7 +443,27 @@ describe("the App task beside a page", () => {
     it("is refused with no task open to take the file from", async () => {
       const { frame, sent } = page(null);
       say(frame, RUN);
+      await settle();
       expect(rejected(sent)).toEqual([expect.objectContaining({ reason: "no_task" })]);
+    });
+
+    it("opens a task on its own when the page asks for files with none open", async () => {
+      const ensureTask = vi.fn(async () => OPEN);
+      const { frame, replies } = page(null, undefined, false, ensureTask);
+      await ask(frame, { op: "choose", field: "contract", multiple: false });
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("dialog", { name: "Choose a file" })).toBeInTheDocument();
+      expect(replies()).toEqual([]);
+    });
+
+    it("runs in a task it opened itself when none was open", async () => {
+      const ensureTask = vi.fn(async () => OPEN);
+      const { frame, sent } = page(null, undefined, false, ensureTask);
+      say(frame, RUN);
+      await settle();
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      expect(rejected(sent)).toEqual([]);
+      expect(screen.getByRole("dialog")).toHaveTextContent("contract.pdf");
     });
 
     it("is refused when the file is not one of the task's current inputs", async () => {
@@ -454,6 +480,7 @@ describe("the App task beside a page", () => {
     it("is refused in a task the person may only read", async () => {
       const { frame, sent } = page({ ...OPEN, task: { ...TASK, can_continue: false } });
       say(frame, RUN);
+      await settle();
       expect(rejected(sent)).toEqual([expect.objectContaining({ reason: "no_task" })]);
     });
 

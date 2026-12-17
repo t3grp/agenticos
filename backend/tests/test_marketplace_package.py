@@ -46,7 +46,7 @@ def _manifest(**overrides: object) -> PackageManifest:
 def test_curated_catalog_loads_and_exports_without_source_identity() -> None:
     packages = catalog_packages()
     assert [package.package.id for package in packages] == ["group.t3.document-extraction"]
-    assert packages[0].package.version == "1.4.0"
+    assert packages[0].package.version == "1.5.1"
     app = next(r for r in packages[0].resources if r.kind == "app")
     for marker in ("dx-split", "dx-progress", "nextToCheck", "Copy JSON", "Accept all", "dx-preview", "dx-view-text", "dx-box", "previewUrl"):
         assert marker in app.body
