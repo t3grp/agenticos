@@ -43,6 +43,8 @@ resources:
       - {key: source_name, label: Source name, type: text}
       - {key: summary, label: Summary, type: long_text}
       - {key: document_text, label: Document text, type: long_text}
+      - {key: preview_ref, label: Preview ref, type: text}
+      - {key: preview_kind, label: Preview kind, type: text}
   - kind: table
     key: table/extracted-records
     name: Extracted records
@@ -92,7 +94,7 @@ resources:
       fields_json is a JSON object string: {"fields": [{"key", "label",
       "type" (text|number|date), "value" as printed, "confidence" 0-1 for
       that field, "source" the exact quoted text the value came from,
-      "note" why, only when confidence is below 0.8}]}. Also return
+      "note" why, only when confidence is below 0.8, "bbox" [x,y,width,height] normalized 0-1 on page 1 when known}]}. Also return
       document_text: the document's full text as read, line breaks kept.
   - kind: workflow
     key: workflow/extract-document
@@ -284,6 +286,12 @@ resources:
         - target: save_document
           target_field: values/Summary
           source: {kind: node_output, node: merge, port: out, field_path: [value, structured, summary]}
+        - target: save_document
+          target_field: values/Preview ref
+          source: {kind: node_output, node: start, port: out, field_path: [payload, documents, '0', file_id]}
+        - target: save_document
+          target_field: values/Preview kind
+          source: {kind: literal, value: original}
         - target: save_record
           target_field: values/Title
           source: {kind: node_output, node: merge, port: out, field_path: [value, structured, title]}
@@ -413,7 +421,7 @@ resources:
     bindings:
       documents:
         table_key: table/documents
-        fields: {title: title, document_type: document_type, status: status, source_name: source_name, summary: summary, document_text: document_text}
+        fields: {title: title, document_type: document_type, status: status, source_name: source_name, summary: summary, document_text: document_text, preview_ref: preview_ref, preview_kind: preview_kind}
         limit: 100
       definitions:
         table_key: table/field-definitions

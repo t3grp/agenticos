@@ -24,6 +24,14 @@
   @media(max-width:759px){.dx-canvas{height:330px}}
   .dx-sheet{background:#fff;color:#18181b;border-radius:4px;box-shadow:0 1px 4px rgb(0 0 0/.18);padding:36px 40px;max-width:640px;margin:0 auto;font-size:14px;line-height:1.65;white-space:pre-wrap;word-break:break-word;min-height:480px}
   .dx-sheet .empty{color:#71717a}
+  .dx-preview{position:relative;max-width:640px;margin:0 auto;background:#fff;border-radius:4px;box-shadow:0 1px 4px rgb(0 0 0/.18);overflow:hidden}
+  .dx-preview img{display:block;width:100%}
+  .dx-preview iframe{display:block;width:100%;height:560px;border:0;background:#fff}
+  .dx-box{position:absolute;border:2px solid;border-radius:3px;cursor:pointer;background:rgb(255 255 255/.08)}
+  .dx-box.active{background:rgb(255 255 255/.35)}
+  .dx-viewtoggle{display:flex;gap:2px}
+  .dx-viewtoggle button{border:1px solid var(--ao-border-strong);background:transparent;color:inherit;border-radius:999px;padding:2px 10px;cursor:pointer;font-size:12px}
+  .dx-viewtoggle button[aria-pressed="true"]{background:var(--ao-primary);color:var(--ao-primary-fg)}
   .dx-span{border-radius:3px;padding:0 2px;cursor:pointer;transition:background .15s}
   .dx-span[data-series="0"]{background:color-mix(in oklch,var(--ao-series-1) 18%,transparent)}
   .dx-span[data-series="1"]{background:color-mix(in oklch,var(--ao-series-2) 22%,transparent)}
@@ -114,10 +122,12 @@
         <span class="name" id="dx-doc-name">No document</span>
         <span class="dx-badge" id="dx-doc-type" hidden></span>
         <span class="dx-badge" id="dx-doc-status" hidden></span>
+        <span class="dx-viewtoggle" role="group" aria-label="Document view"><button id="dx-view-preview" type="button" aria-pressed="true">Preview</button><button id="dx-view-text" type="button" aria-pressed="false">Text</button></span>
         <span class="dx-zoom"><button class="dx-btn secondary small" id="dx-zoom-out" type="button" aria-label="Zoom out">−</button><button class="dx-btn secondary small" id="dx-zoom-in" type="button" aria-label="Zoom in">+</button></span>
       </div>
       <div class="dx-canvas" id="dx-canvas" tabindex="0" aria-label="Document text">
         <div class="dx-scan" id="dx-scan"></div>
+        <div class="dx-preview" id="dx-preview" hidden></div>
         <div class="dx-sheet" id="dx-sheet"><span class="empty">Extract a document to review it here.</span></div>
       </div>
     </section>
@@ -156,7 +166,7 @@
   var SERIES = ['var(--ao-series-1)', 'var(--ao-series-2)', 'var(--ao-series-3)', 'var(--ao-series-4)'];
   var chosen = null, records = [], documents = [], definitions = [];
   var current = null, fields = [], checked = {}, edited = {}, activeKey = null;
-  var saving = false, seenIds = null, placedKeys = {}, zoom = 14, dirty = false, lowOnly = false;
+  var saving = false, seenIds = null, placedKeys = {}, zoom = 14, dirty = false, lowOnly = false, docView = 'preview';
   var $ = function (id) { return document.getElementById(id); };
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -186,7 +196,8 @@
             key: key, label: String(f.label || f.key || ''),
             type: String(f.type || 'text'), value: f.value == null ? '' : String(f.value),
             confidence: typeof f.confidence === 'number' ? f.confidence : null,
-            source: f.source ? String(f.source) : '', note: f.note ? String(f.note) : ''
+            source: f.source ? String(f.source) : '', note: f.note ? String(f.note) : '',
+            bbox: Array.isArray(f.bbox) && f.bbox.length === 4 ? f.bbox.map(Number) : null
           };
         });
     }
@@ -260,6 +271,7 @@
     typeEl.hidden = !record.document_type; typeEl.textContent = record.document_type || '';
     statusEl.hidden = !record.status; statusEl.textContent = record.status || '';
     var text = (doc && doc.document_text) || '';
+    renderPreview(doc, record, text);
     var sheet = $('dx-sheet');
     placedKeys = {};
     if (!text) {
@@ -312,6 +324,64 @@
       });
     });
   }
+
+  function previewUrl(doc) {
+    if (!doc || !doc.preview_ref) return '';
+    return '/api/v1/files/' + encodeURIComponent(doc.preview_ref);
+  }
+  function isImage(doc) {
+    return /\.(png|jpe?g|webp|gif)$/i.test((doc && doc.source_name) || '');
+  }
+  function boxFor(f, text) {
+    if (f.bbox && f.bbox.every(function (n) { return isFinite(n); })) {
+      return {x: f.bbox[0], y: f.bbox[1], w: f.bbox[2], h: f.bbox[3]};
+    }
+    var quote = f.source || f.value;
+    if (!quote || !text) return null;
+    var at = text.indexOf(quote);
+    if (at < 0) return null;
+    var lines = text.slice(0, at).split('\n').length - 1;
+    var total = Math.max(1, text.split('\n').length);
+    return {x: 0.06, y: Math.min(0.94, lines / total), w: 0.88, h: Math.max(0.025, 1.4 / total)};
+  }
+  function renderPreview(doc, record, text) {
+    var wrap = $('dx-preview'), sheet = $('dx-sheet'), url = previewUrl(doc);
+    var showPreview = docView === 'preview' && !!url;
+    wrap.hidden = !showPreview;
+    sheet.hidden = showPreview;
+    $('dx-view-preview').setAttribute('aria-pressed', docView === 'preview' ? 'true' : 'false');
+    $('dx-view-text').setAttribute('aria-pressed', docView === 'text' ? 'true' : 'false');
+    if (!showPreview) { wrap.innerHTML = ''; return; }
+    var media = isImage(doc)
+      ? '<img alt="Original document" src="' + esc(url) + '">'
+      : '<iframe title="Original document" src="' + esc(url) + '#toolbar=0"></iframe>';
+    var boxes = fields.map(function (f, i) {
+      var b = boxFor(f, text);
+      if (!b) return '';
+      placedKeys[f.key] = true;
+      return '<span class="dx-box" tabindex="0" role="button" data-key="' + esc(f.key) +
+        '" data-series="' + (i % 4) + '" aria-label="Source for ' + esc(f.key) + '" style="left:' +
+        (b.x * 100) + '%;top:' + (b.y * 100) + '%;width:' + (b.w * 100) + '%;height:' + (b.h * 100) +
+        '%;border-color:' + SERIES[i % 4] + '"></span>';
+    }).join('');
+    wrap.innerHTML = media + boxes;
+    wrap.querySelectorAll('.dx-box').forEach(function (el) {
+      var key = el.getAttribute('data-key');
+      el.addEventListener('mouseenter', function () { setActive(key); });
+      el.addEventListener('focus', function () { setActive(key); });
+      el.addEventListener('click', function () {
+        var input = document.querySelector('input[data-key="' + CSS.escape(key) + '"]');
+        if (input) { input.scrollIntoView({block: 'nearest'}); input.focus(); }
+      });
+    });
+    if (activeKey) setActive(activeKey);
+  }
+  $('dx-view-preview').addEventListener('click', function () {
+    docView = 'preview'; if (current) renderDocument(current); drawConnector();
+  });
+  $('dx-view-text').addEventListener('click', function () {
+    docView = 'text'; if (current) renderDocument(current); drawConnector();
+  });
 
   /* ---- fields pane ---- */
   function confHtml(f) {
@@ -441,7 +511,7 @@
     document.querySelectorAll('.dx-field').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-key') === key);
     });
-    document.querySelectorAll('.dx-span').forEach(function (el) {
+    document.querySelectorAll('.dx-span, .dx-box').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-key') === key);
     });
     document.querySelectorAll('.dx-jline').forEach(function (el) {
@@ -453,7 +523,7 @@
     var path = $('dx-path'), dotStart = $('dx-dot-a'), dotEnd = $('dx-dot-b');
     function hide() { path.setAttribute('opacity', '0'); dotStart.setAttribute('opacity', '0'); dotEnd.setAttribute('opacity', '0'); }
     if (!activeKey || window.innerWidth < 760) { hide(); return; }
-    var span = document.querySelector('.dx-span[data-key="' + CSS.escape(activeKey) + '"]');
+    var span = document.querySelector('.dx-box[data-key="' + CSS.escape(activeKey) + '"]') || document.querySelector('.dx-span[data-key="' + CSS.escape(activeKey) + '"]');
     var onJson = !$('pane-json').hidden;
     var field = document.querySelector((onJson ? '.dx-jline' : '.dx-field') +
       '[data-key="' + CSS.escape(activeKey) + '"]');
@@ -514,6 +584,7 @@
       $('dx-doc-name').textContent = 'No document';
       $('dx-doc-type').hidden = true; $('dx-doc-status').hidden = true;
       $('dx-save').disabled = true; $('dx-accept').disabled = true;
+      $('dx-preview').hidden = true; $('dx-sheet').hidden = false;
       $('dx-sheet').innerHTML = '<span class="empty">Extract a document to review it here.</span>';
       $('pane-fields').innerHTML = '<p class="dx-muted">No extracted records yet.</p>';
       $('dx-json').textContent = '{}'; $('dx-schema').textContent = '{}';
