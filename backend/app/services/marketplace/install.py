@@ -251,7 +251,7 @@ def _legacy_receipt_key(manifest: PackageManifest) -> str:
 
 @dataclass(frozen=True)
 class AppPageSources:
-    """What ``publish_with`` needs to (re)bind an app page to its clones."""
+    """What `publish_with` needs to (re)bind an app page to its clones."""
 
     bindings: dict[str, BindingRequest]
     table_grants: dict[UUID, frozenset[str]]
@@ -272,8 +272,8 @@ def app_page_sources(
     Field maps and sorts name columns by label, resolved from the target
     table definitions, so a republish after a schema change binds the new
     columns rather than carrying the previous version's queries forward.
-    ``action_keys`` narrows the declared actions (install skips unattended
-    workflows); ``None`` declares every action in the manifest.
+    `action_keys` narrows the declared actions (install skips unattended
+    workflows); `None` declares every action in the manifest.
     """
     bindings: dict[str, BindingRequest] = {}
     for name, binding in resource.bindings.items():
