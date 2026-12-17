@@ -21,6 +21,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- Scheduled routines can carry a deterministic check command that runs in
+  the agent's sandbox workspace before each fire, with no vault secrets
+  injected: exit 0 runs the agent with the check output in its prompt,
+  non-zero skips that occurrence, and a timeout or error skips it too and
+  counts toward auto-stop. The routines list shows the last check (#552).
+
 - Per-organization Bifrost keys: an Owner or Admin can set, rotate or
   remove their organization's own key for the managed Bifrost model in
   organization settings, sealed in the vault and shown back only as a
