@@ -821,6 +821,7 @@ include = [
     # panel and the exposure form's channel-lookups list both read it (#1473).
     "app/services/capability_contracts.py",
     "app/services/agent_trigger.py",
+    "app/services/routine_check.py",
     "app/services/trigger_events.py",
     "app/services/event_sources.py",
     "app/services/event_source_auth.py",
@@ -2114,6 +2115,7 @@ include = [
     # panel and the exposure form's channel-lookups list both read it (#1473).
     "app/services/capability_contracts.py",
     "app/services/agent_trigger.py",
+    "app/services/routine_check.py",
     "app/services/trigger_events.py",
     "app/services/event_sources.py",
     "app/services/event_source_auth.py",
