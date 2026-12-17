@@ -36,6 +36,7 @@ def test_chunk_write_truncates_own_part_file():
     assert ">>" not in command
 
 
+@pytest.mark.security
 def test_chunk_write_secret_uses_umask_and_escapes_quotes():
     command = deploy.chunk_write_command("a'b", "0123abcd", 0, secret=True)
     assert command.startswith("umask 077; printf %s 'a'\\''b' > /tmp/u0123abcd.p0000")
@@ -58,6 +59,7 @@ def test_assemble_command_orders_parts_and_drops_them():
     assert len(command) <= 255
 
 
+@pytest.mark.security
 def test_assemble_command_secret_recreates_target_under_umask():
     command = deploy.assemble_command("0123abcd", "/tmp/u", secret=True)
     assert command.startswith("umask 077; rm -f /tmp/u; cat /tmp/u0123abcd.p* > /tmp/u")

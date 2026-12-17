@@ -510,10 +510,15 @@ ignore = [
 # hook: printing to stdout is their whole purpose (T201), and `docs_drift.py`
 # shells out to `git` by name with a literal argv it builds itself (S603, S607) -
 # the same partial-path invocation already accepted for `tests/test_migrations.py`.
-# `deploy_coolify.py` also names fixed paths under the API container's /tmp
+"../scripts/**" = ["T201", "S603", "S607"]
+# `deploy_coolify.py` names fixed paths under the API container's /tmp
 # (S108): the container is single-tenant, the secret upload is umask 077 with
-# a random part-file token, and every path is removed after use.
-"../scripts/**" = ["T201", "S603", "S607", "S108"]
+# a random part-file token, and every path is removed after use. Scoped to
+# this file so existing `# noqa: S108` directives elsewhere stay used.
+"../scripts/deploy_coolify.py" = ["S108"]
+# Its tests assert those same container paths; that is the behaviour under
+# test, scoped to the one file for the same noqa reason.
+"tests/test_deploy_coolify_backup.py" = ["S108"]
 # The load harness is a console tool with the same shape: it prints its progress
 # and its report to stdout (T201), because a load run is watched while it runs and
 # its output is redirected into a results file afterwards. It is not imported by
@@ -558,9 +563,6 @@ ignore = [
     # tests/test_ssrf.py names 0.0.0.0 because refusing to reach it is the
     # behaviour under test.
     "S104",
-    # tests/test_deploy_coolify_backup.py names the container /tmp paths the
-    # deploy script writes to; asserting them is the behaviour under test.
-    "S108",
     "A002",
     "TRY300",
     "RET504",
