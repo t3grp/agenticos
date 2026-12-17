@@ -91,8 +91,26 @@ class RoutineHealthService:
             healthy=status is WatchAttemptStatus.COMPLETED and (run is None or _whole_answer(run)),
         )
 
-    async def _record(self, parent: AgentTrigger | Watch, *, at: datetime, healthy: bool) -> None:
-        if not parent.is_active or parent.max_failures is None:
+    async def check_failed(self, trigger: AgentTrigger, *, at: datetime) -> bool:
+        """Count a check-gate timeout/error toward auto-stop (#552).
+
+        Returns whether this failure stopped the routine. Unlike a run
+        result, the streak is counted even when the limit is disabled
+        (`max_failures` null): the count is what the routines list shows,
+        and only the stop is the limit's to decide.
+        """
+        await self._record(trigger, at=at, healthy=False, count_without_limit=True)
+        return trigger.auto_stopped_at is not None and not trigger.is_active
+
+    async def _record(
+        self,
+        parent: AgentTrigger | Watch,
+        *,
+        at: datetime,
+        healthy: bool,
+        count_without_limit: bool = False,
+    ) -> None:
+        if not parent.is_active or (parent.max_failures is None and not count_without_limit):
             return
         if parent.ends_at is not None and parent.ends_at <= datetime.now(UTC):
             return
@@ -112,7 +130,7 @@ class RoutineHealthService:
             healthy=healthy,
             reset_at=parent.health_reset_at,
         )
-        if parent.consecutive_failures >= parent.max_failures:
+        if parent.max_failures is not None and parent.consecutive_failures >= parent.max_failures:
             parent.is_active = False
             parent.auto_stopped_at = datetime.now(UTC)
         await self.db.flush()

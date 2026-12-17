@@ -509,6 +509,8 @@ async def create(
     conversation_mode: str = "continue",
     source_id: UUID | None = None,
     event_prompt_template: bool = False,
+    check_command: str | None = None,
+    check_timeout_seconds: int = 30,
 ) -> AgentTrigger:
     trigger = AgentTrigger(
         project_id=project_id,
@@ -551,6 +553,8 @@ async def create(
         else list(notification_channels),
         monthly_budget_usd=monthly_budget_usd,
         conversation_mode=conversation_mode,
+        check_command=check_command,
+        check_timeout_seconds=check_timeout_seconds,
     )
     db.add(trigger)
     await db.flush()
