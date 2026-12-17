@@ -12,7 +12,6 @@ const RESOURCE_HREF: Record<string, (id: string) => string> = {
   table: (id) => `/tables/${id}`,
   agent: (id) => `/agents/${id}`,
   skill: (id) => `/skills/${id}`,
-  app: (id) => `/apps/${id}`,
 };
 
 /** Badge naming the installed app this object supports, linking to it. */
