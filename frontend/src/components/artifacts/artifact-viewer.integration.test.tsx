@@ -114,9 +114,10 @@ vi.mock("./artifact-frame", async (importActual) => {
   };
 });
 // The App task bar and bridge have their own tests; here no task is open.
-const useOpenAppTaskMock = vi.fn<
-  () => { open: OpenTask | null; missing: boolean }
->(() => ({ open: null, missing: false }));
+const useOpenAppTaskMock = vi.fn<() => { open: OpenTask | null; missing: boolean }>(() => ({
+  open: null,
+  missing: false,
+}));
 const createTask = vi.fn();
 const saveTaskState = vi.fn();
 vi.mock("@/hooks/use-app-tasks", () => ({
