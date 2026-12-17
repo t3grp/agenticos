@@ -703,6 +703,7 @@ async def test_the_worker_returns_the_structured_answer_as_the_synchronous_call_
 
     with (
         patch.object(ApiRunService, "_context", new=AsyncMock(return_value=ctx)),
+        patch("app.services.api_runs.claim", _claim_with_lock(asyncio.Lock(), [])),
         patch(
             "app.services.api_runs.ConversationService.for_api_run",
             new=AsyncMock(return_value=(job.conversation_id, None)),

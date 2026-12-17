@@ -653,7 +653,11 @@ def _make_toolset(spec: McpServerSpec) -> Any:
     Repeats stay bounded by the run's step limit.
     """
     prefix = tool_prefix(spec.name)
-    if apps_served(spec) or (not spec.in_process and personal_headers(spec.headers)):
+    # A managed credential stays bound to its origin through the pinned
+    # factory below; the app client would carry it without that binding.
+    if spec.credential_origin is None and (
+        apps_served(spec) or (not spec.in_process and personal_headers(spec.headers))
+    ):
         # A client of our own: one that says it shows pages, and reads a page whole.
         server: Any = MCPToolset(
             app_client(
