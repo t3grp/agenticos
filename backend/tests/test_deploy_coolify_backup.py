@@ -150,3 +150,4 @@ def test_azure_blob_size_parses_content_length():
     done = subprocess.CompletedProcess([], 0, stdout="12345\n", stderr="")
     with mock.patch.object(deploy.subprocess, "run", return_value=done):
         assert deploy.azure_blob_size("acct", "cont", "blob") == 12345
+
