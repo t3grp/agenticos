@@ -64,7 +64,13 @@ async def test_office_descendants_and_profiles_do_not_survive_the_parse(
     libreoffice.write_text(command.read_text(encoding="utf-8"), encoding="utf-8")
     libreoffice.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
-    monkeypatch.setattr(parsing, "PARSE_TIMEOUT_SECONDS", 8.0)
+    # The converter only starts after the parser child has cold-imported the
+    # ingestion pipeline, which takes well over six seconds on a loaded CI
+    # shard (the cold app-import probe in the same shard took 34s). Size the
+    # budgets for that machine, not a quiet one: the timeout variant pays the
+    # full 45s, which is noise beside a half-hour shard, and a spawn that
+    # merely runs late no longer reads as a containment failure.
+    monkeypatch.setattr(parsing, "PARSE_TIMEOUT_SECONDS", 45.0)
     workspace = tmp_path / "workspace"
 
     def make_workspace(*, prefix: str) -> str:
@@ -77,7 +83,7 @@ async def test_office_descendants_and_profiles_do_not_survive_the_parse(
     # `soffice` is ever spawned.
     task = asyncio.create_task(parsing.analyze(_pptx(), "slides.pptx", parser="liteparse"))
     try:
-        async with asyncio.timeout(6):
+        async with asyncio.timeout(40):
             while not record.exists():
                 if task.done():
                     await task
@@ -92,7 +98,7 @@ async def test_office_descendants_and_profiles_do_not_survive_the_parse(
             await task
         assert not workspace.exists()
         for pid in (data["pid"], data["child"]):
-            for _ in range(50):
+            for _ in range(250):
                 if _process_exited(pid):
                     break
                 await asyncio.sleep(0.02)
