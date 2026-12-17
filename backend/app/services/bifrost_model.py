@@ -9,8 +9,8 @@ edit. An organization may opt out (`organizations.bifrost_model_enabled`); the
 profile is then hidden and runs on it are refused.
 
 The key is the organization's own when it has set one (#550): a vault secret
-with purpose ``bifrost``, organization visibility, bound as the managed
-profile's ``secret_id`` and managed only through the organization settings
+with purpose `bifrost`, organization visibility, bound as the managed
+profile's `secret_id` and managed only through the organization settings
 card. Without one, runs fall back to the deployment key
 (`BIFROST_API_KEY`), which lives only in the deployment secret store and is
 never returned to a browser. Either way the endpoint is the deployment's
