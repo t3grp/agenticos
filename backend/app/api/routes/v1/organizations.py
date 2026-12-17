@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 
 from app.api.deps import (
     CurrentUser,
+    DBSession,
     OrganizationSvc,
     OrganizationTeardownSvc,
     PathOrgAuth,
@@ -20,12 +21,15 @@ from app.api.routes.v1._stored_bytes import stored_image_response
 from app.core.permissions import Perm
 from app.schemas.currency import CurrencyContext
 from app.schemas.organization import (
+    BifrostKeyRead,
+    BifrostKeyUpdate,
     OrganizationCreate,
     OrganizationList,
     OrganizationRead,
     OrganizationUpdate,
 )
 from app.schemas.retention import RetentionRead, RetentionUpdate
+from app.services.bifrost_model import key_status, remove_org_key, set_org_key
 
 router = APIRouter()
 
@@ -131,6 +135,45 @@ async def set_organization_retention(
 ) -> Any:
     """Set what this organization keeps. Requires Admin or Owner role."""
     return await service.update(org_id, data, actor_user_id=ctx.subject_id)
+
+
+@router.get("/{org_id}/bifrost-key", response_model=BifrostKeyRead, dependencies=[_SETTINGS])
+async def get_bifrost_key(org_id: UUID, db: DBSession, ctx: PathOrgAuth) -> Any:
+    """Whose key the managed Bifrost model runs on here. Requires Admin or Owner.
+
+    The organization's own vault key (with its hint), the deployment
+    fallback, or none. Never a key value. Console-only, like the vault
+    routes: an organization API key has no business reading or rotating
+    this credential.
+    """
+    status = await key_status(db, org_id)
+    return BifrostKeyRead(key_source=status.source, hint=status.hint)
+
+
+@router.put("/{org_id}/bifrost-key", response_model=BifrostKeyRead, dependencies=[_SETTINGS])
+async def set_bifrost_key(
+    org_id: UUID, data: BifrostKeyUpdate, db: DBSession, ctx: PathOrgAuth
+) -> Any:
+    """Set or rotate this organization's own Bifrost key. Requires Admin or Owner.
+
+    Sealed into the vault and bound to the managed profile, which is
+    provisioned first when missing; runs then spend this key at the fixed
+    deployment endpoint instead of the deployment fallback.
+    """
+    status = await set_org_key(db, ctx, data.api_key)
+    return BifrostKeyRead(key_source=status.source, hint=status.hint)
+
+
+@router.delete("/{org_id}/bifrost-key", response_model=BifrostKeyRead, dependencies=[_SETTINGS])
+async def delete_bifrost_key(org_id: UUID, db: DBSession, ctx: PathOrgAuth) -> Any:
+    """Remove this organization's own Bifrost key. Requires Admin or Owner.
+
+    Unbinds and deletes the vault copy, so the deployment fallback resumes
+    (or runs refuse, when the deployment carries no key). Revoking the key
+    at the gateway is an external step; this only removes the stored copy.
+    """
+    status = await remove_org_key(db, ctx)
+    return BifrostKeyRead(key_source=status.source, hint=status.hint)
 
 
 @router.delete(

@@ -342,6 +342,7 @@ export const qk = {
     roleNavigation: (orgId: string) => ["organizations", orgId, "role-navigation"] as const,
     audit: (orgId: string) => ["organizations", orgId, "audit"] as const,
     retention: (orgId: string) => ["organizations", orgId, "retention"] as const,
+    bifrostKey: (orgId: string) => ["organizations", orgId, "bifrost-key"] as const,
     // One group's members sit beneath the list, so invalidating the list after a
     // change also refetches every member list - a member count moves with them.
     groups: (orgId: string) => ["organizations", orgId, "groups"] as const,
