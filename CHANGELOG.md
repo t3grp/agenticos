@@ -28,16 +28,66 @@ seed-label installs (#545).
 
 ### Added
 
+- App provenance: automations show "Supports: <App>", tables show
+  "Used by <App>", agents and skills show "Part of <App>", and the app
+  page lists its linked automations, tables, agents and skills. Read
+  from install receipts, so existing installs show it with no reinstall
+  (#555).
+- Document Extraction 1.5.0 redesigns the review workspace: original PDF
+  preview on a paper canvas, source-linked fields and JSON, confidence
+  pills, and empty, loading and error states (#568).
+
 - Scheduled routines can carry a deterministic check command that runs in
   the agent's sandbox workspace before each fire, with no vault secrets
   injected: exit 0 runs the agent with the check output in its prompt,
   non-zero skips that occurrence, and a timeout or error skips it too and
   counts toward auto-stop. The routines list shows the last check (#552).
 
+### Changed
+
+- The record page is now inline blocks instead of a boxed Markdown editor:
+  rendered until focused, hover + and drag handle per block, slash menu,
+  floating selection toolbar, autosave with a subtle Saved indicator, and
+  paste or drag for images and MP4/WebM video. Storage is unchanged
+  Markdown (#566).
+- The bundled agent framework moves to Pydantic AI 2.82 and harness 0.82.
+  Sequential tools inside `run_code` are now `async def` like the rest, so
+  scripts await them. A paused code execution's saved tool content keeps the
+  capability each piece came from, so it reaches the model with that
+  capability's authority after an approval resume. Finish paused code
+  executions before upgrading: saved checkpoints are rejected after a runtime
+  change rather than replaying completed effects (#570).
+- CI runs the real required checks on pull requests again, scoped by the
+  `changes` job to the suites a diff can affect; the merge queue still runs
+  the full gate unscoped. Shard matrices fail fast and the aggregating checks
+  refuse a failed shard before installing anything (#572).
+- Per-organization Bifrost keys: an Owner or Admin can set, rotate or
+  remove their organization's own key for the managed Bifrost model in
+  organization settings, sealed in the vault and shown back only as a
+  hint. Without one, runs fall back to the deployment `BIFROST_API_KEY`;
+  provisioning now needs only `BIFROST_MODEL`, so an organization can
+  bring its own key on a deployment that carries none (#550).
+
 ### Fixed
+
+- Document Extraction 1.5.1: choosing a file with no App task open creates
+  one automatically instead of refusing, a finished extraction re-reads the
+  bound tables (bounded polling) and the app selects the new record itself
+  (#568).
+- Document Extraction 1.4.0: PDF uploads render through
+  `convert.pdf_to_png` before the extraction agent; image uploads pass
+  through via `error.handle` (#564). Deploy backup chunk uploads are
+  idempotent per chunk, so a scheduled-task refire cannot corrupt the
+  backup gate.
 
 - Email sender display name defaults to Teresa instead of agenticos (#562).
   Deployments overriding `EMAIL_FROM_NAME` must update that variable.
+
+- The theme no longer flips when moving between tabs and app pages: the
+  pre-paint bootstrap sets the saved light/dark class, viewer app pages adopt
+  the account appearance, artifact frames follow the console theme until
+  pinned, and `dark:` utilities follow the explicit theme instead of the OS
+  (#554).
 
 - Document Extraction 1.3.0: JSON lines and whole field cards now link to
   their highlighted source span with a connector (both directions), and

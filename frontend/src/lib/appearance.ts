@@ -63,10 +63,17 @@ export function isDesktopSetupPath(path: string | null): boolean {
  */
 export const APPEARANCE_BOOTSTRAP_SCRIPT =
   "(function(){var d=document.documentElement,h=window.__AGENTICOS_SHELL__;" +
-  `var l=${JSON.stringify(DESKTOP_PLATFORMS)}.indexOf(h&&h.platform)>=0?"glass":"standard";try{` +
+  `var l=${JSON.stringify(DESKTOP_PLATFORMS)}.indexOf(h&&h.platform)>=0?"glass":"standard",t="system";try{` +
   `var s=JSON.parse(localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)})||"{}").state;` +
-  `if(s&&${JSON.stringify(LOOKS)}.indexOf(s.look)>=0)l=s.look` +
+  `if(s&&${JSON.stringify(LOOKS)}.indexOf(s.look)>=0)l=s.look;` +
+  'if(s&&(s.theme==="light"||s.theme==="dark"||s.theme==="system"))t=s.theme' +
   `}catch(e){}if(l!=="standard")d.setAttribute(${JSON.stringify(LOOK_ATTRIBUTE)},l);` +
+  // The resolved theme class too, not only the look: without it the first
+  // paint follows the OS media query and flips to the saved/account theme
+  // after hydration on every full load - moving between tabs and app pages
+  // read as the theme changing by itself.
+  'var r=t==="system"?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):t;' +
+  'd.classList.remove("light","dark");d.classList.add(r);d.style.colorScheme=r;' +
   'if(h&&typeof h.platform==="string"){' +
   `if(h.window==="main"&&${DESKTOP_SETUP_PATH}.test(window.location.pathname))d.setAttribute(${JSON.stringify(DESKTOP_SETUP_ATTRIBUTE)},"");` +
   `d.setAttribute(${JSON.stringify(SHELL_ATTRIBUTE)},h.platform);` +

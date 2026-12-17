@@ -30,6 +30,8 @@ afterEach(() => {
   root().removeAttribute(DESKTOP_SETUP_ATTRIBUTE);
   delete window.__AGENTICOS_SHELL__;
   delete window.AgenticOSInsets;
+  root().classList.remove("light", "dark");
+  root().style.removeProperty("color-scheme");
   root().style.removeProperty("--shell-inset-top");
   root().style.removeProperty("--shell-inset-bottom");
   for (const attribute of [
@@ -59,6 +61,26 @@ describe("the appearance bootstrap", () => {
     );
     boot();
     expect(root().getAttribute(LOOK_ATTRIBUTE)).toBe("midnight");
+  });
+
+  it("puts the saved theme class and color-scheme on <html> before first paint", () => {
+    localStorage.setItem(
+      THEME_STORAGE_KEY,
+      JSON.stringify({ state: { theme: "dark", look: "standard" } }),
+    );
+    boot();
+    expect(root()).toHaveClass("dark");
+    expect(root()).not.toHaveClass("light");
+    expect(root().style.colorScheme).toBe("dark");
+
+    localStorage.setItem(
+      THEME_STORAGE_KEY,
+      JSON.stringify({ state: { theme: "light", look: "standard" } }),
+    );
+    boot();
+    expect(root()).toHaveClass("light");
+    expect(root()).not.toHaveClass("dark");
+    expect(root().style.colorScheme).toBe("light");
   });
 
   it("leaves the standard look, an unknown one and an empty store as no attribute", () => {
@@ -117,6 +139,8 @@ describe("the appearance bootstrap", () => {
     expect(root().style.getPropertyValue("--shell-inset-top")).toBe("42px");
     expect(root().style.getPropertyValue("--shell-inset-bottom")).toBe("24px");
 
+    root().classList.remove("light", "dark");
+    root().style.removeProperty("color-scheme");
     root().style.removeProperty("--shell-inset-top");
     window.AgenticOSInsets = { top: () => 0, bottom: () => 0 };
     boot();

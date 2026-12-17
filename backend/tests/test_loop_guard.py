@@ -265,11 +265,15 @@ class TestALoopSeenOnAProviderResumeTurn:
             )
         suspended = [ModelResponse(parts=[TextPart("partial")])]
 
-        await guard.before_model_request(self._ctx(suspended), MagicMock(messages=suspended))
+        await guard.before_model_request(
+            self._ctx(suspended).attributed_to(guard), MagicMock(messages=suspended)
+        )
         assert queued == [] and guard.snapshot().warned is False
 
         real = [ModelRequest(parts=[])]
-        await guard.before_model_request(self._ctx(real), MagicMock(messages=real))
+        await guard.before_model_request(
+            self._ctx(real).attributed_to(guard), MagicMock(messages=real)
+        )
 
         assert len(queued) == 1 and guard.snapshot().warned is True
 

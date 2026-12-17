@@ -23,6 +23,7 @@ from app.db.models.organization import Organization, OrganizationMember, OrgRole
 from app.schemas.deployment_settings import DeploymentLimits
 from app.schemas.organization import OrganizationCreate, OrganizationRead, OrganizationUpdate
 from app.schemas.user import UserCreate
+from app.services.bifrost_model import BifrostKeyStatus
 from app.services.deployment_settings import DeploymentSettingsService, NewAccountPlacement
 from app.services.malware_scan import EndpointRefusedError, MalwareScanSettings
 from app.services.organization import OrganizationService, _org_read
@@ -1787,10 +1788,20 @@ class TestOrganizationResponses:
             {"org": company, "role": OrgRole.MEMBER.value, "member_count": 40},
         ]
 
-        with patch.object(OrganizationService, "list_for_user", new=AsyncMock(return_value=rows)):
+        with (
+            patch.object(OrganizationService, "list_for_user", new=AsyncMock(return_value=rows)),
+            patch(
+                "app.services.organization.key_sources",
+                new=AsyncMock(return_value={personal.id: "none", company.id: "organization"}),
+            ),
+        ):
             listing = await service.list_readable_for_user(uuid.uuid4())
 
         assert [item.is_default for item in listing.items] == [False, True]
+        assert [item.bifrost_key_source for item in listing.items] == [
+            "none",
+            "organization",
+        ]
 
     @pytest.mark.anyio
     async def test_a_single_organization_carries_the_callers_own_role(self, service):
@@ -1816,12 +1827,17 @@ class TestOrganizationResponses:
                 "app.services.organization.organization_repo.count_members",
                 new=AsyncMock(return_value=7),
             ),
+            patch(
+                "app.services.organization.key_status",
+                new=AsyncMock(return_value=BifrostKeyStatus(source="organization")),
+            ),
         ):
             read = await service.read_for_user(org.id, uuid.uuid4())
 
         assert read.name == "Vstorm"
         assert read.role == OrgRole.ADMIN.value
         assert read.member_count == 7
+        assert read.bifrost_key_source == "organization"
 
     @pytest.mark.anyio
     async def test_reading_an_organization_the_caller_is_not_in_is_refused(self, service):
@@ -1842,13 +1858,20 @@ class TestOrganizationResponses:
             {"org": second, "role": OrgRole.OWNER.value, "member_count": 1},
         ]
 
-        with patch.object(OrganizationService, "list_for_user", new=AsyncMock(return_value=rows)):
+        with (
+            patch.object(OrganizationService, "list_for_user", new=AsyncMock(return_value=rows)),
+            patch(
+                "app.services.organization.key_sources",
+                new=AsyncMock(return_value={first.id: "deployment", second.id: "none"}),
+            ),
+        ):
             listing = await service.list_readable_for_user(uuid.uuid4())
 
         assert listing.total == 2
         assert [item.name for item in listing.items] == ["Vstorm", "Personal"]
         assert [item.role for item in listing.items] == [OrgRole.MEMBER.value, OrgRole.OWNER.value]
         assert [item.member_count for item in listing.items] == [12, 1]
+        assert [item.bifrost_key_source for item in listing.items] == ["deployment", "none"]
 
     @pytest.mark.anyio
     async def test_belonging_to_nothing_is_an_empty_listing_not_an_error(self, service):

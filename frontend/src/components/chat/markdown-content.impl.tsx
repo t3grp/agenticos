@@ -344,7 +344,10 @@ export const MarkdownContent = memo(function MarkdownContent({
         if (
           documentMedia &&
           href &&
-          /^https?:\/\/[^\s]+\.(?:mp4|webm|ogg)(?:[?#].*)?$/i.test(href)
+          (/^https?:\/\/[^\s]+\.(?:mp4|webm|ogg)(?:[?#].*)?$/i.test(href) ||
+            // An uploaded table video: its media address has no extension, so
+            // the page editor marks the link it writes.
+            /^\/api\/tables\/[^\s]+\/media\/[^\s]+#t3-video$/.test(href))
         ) {
           return (
             <span className="my-4 block">

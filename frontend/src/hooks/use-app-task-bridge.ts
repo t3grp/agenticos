@@ -57,6 +57,11 @@ interface Options {
   fileFields: ReadonlySet<string>;
   /** Shared with the link and run dialogs: one question to the person at a time. */
   asking: AskingGate;
+  /**
+   * Opens a task for the page when it asks for files (or saves answers) with
+   * none open, instead of refusing `no_task`. Null when it cannot.
+   */
+  ensureTask?: () => Promise<OpenTask | null>;
 }
 
 function pageFile(file: AppTaskFile): PageTaskFile & { field: string | null } {
@@ -91,6 +96,7 @@ export function useAppTaskBridge({
   open,
   fileFields,
   asking,
+  ensureTask,
   automatic,
 }: Options) {
   const queryClient = useQueryClient();
@@ -99,9 +105,9 @@ export function useAppTaskBridge({
   const [opening, setOpening] = useState<AppTaskFile | null>(null);
   const load = useRef({ generation: 0, listening: false });
   const waiting = useRef<{ id: string; generation: number; choice: ChooseRequest } | null>(null);
-  const current = useRef({ open, nonce, actions, fileFields, automatic });
+  const current = useRef({ open, nonce, actions, fileFields, ensureTask, automatic });
   useEffect(() => {
-    current.current = { open, nonce, actions, fileFields, automatic };
+    current.current = { open, nonce, actions, fileFields, ensureTask, automatic };
   });
 
   const [post] = useState(
@@ -139,7 +145,7 @@ export function useAppTaskBridge({
 
   const handle = useCallback(
     async (request: TaskRequest, generation: number) => {
-      const displayed = current.current.open?.task;
+      let displayed = current.current.open?.task;
       const config = current.current.automatic;
       if (
         config &&
@@ -180,6 +186,17 @@ export function useAppTaskBridge({
           setChoosing(choice);
           return;
         }
+      }
+      if (!displayed && (request.op === "choose" || request.op === "save")) {
+        // No task open is the console's to fix, not the person's: open one
+        // and carry on with the request they already made. A Project filing
+        // above takes precedence: it needs the person's confirmation first.
+        try {
+          displayed = (await current.current.ensureTask?.())?.task;
+        } catch {
+          displayed = undefined;
+        }
+        if (load.current.generation !== generation) return;
       }
       if (!displayed) return refuse(generation, request.id, "no_task");
       const task = queryClient.getQueryData<AppTask>(qk.appTasks.detail(displayed.id)) ?? displayed;

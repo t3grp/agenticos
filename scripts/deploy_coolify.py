@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -472,15 +473,134 @@ def discover_db_host(compose: str) -> str:
     return "agenticos-db"
 
 
-def verify_append_size(output: str, expected: int, label: str) -> None:
-    """Chunk-append tasks report cumulative file size via wc -c."""
+class _UploadMismatch(Exception):
+    """A chunk upload landed wrong; the caller may retry it once."""
+
+
+def verify_part_size(output: str, expected: int, label: str, index: int) -> None:
+    """Chunk-write tasks report the part file size via wc -c."""
     sizes = re.findall(r"\b\d+\b", output)
     actual = int(sizes[-1]) if sizes else -1
     if actual != expected:
-        raise fail(
-            f"{label} chunk append size mismatch: expected {expected} "
-            f"bytes, container reports {actual}; refusing to continue"
+        raise _UploadMismatch(
+            f"{label} chunk {index} size mismatch: expected {expected} "
+            f"bytes, container reports {actual}"
         )
+
+
+def _verify_assembled(output: str, expected_sha: str, label: str) -> None:
+    if expected_sha not in output:
+        raise _UploadMismatch(f"{label} SHA-256 mismatch after chunk upload")
+
+
+def split_chunks(payload: str, budget: int = 180) -> list[str]:
+    """Split so each chunk's shell-escaped form fits the budget.
+
+    A single quote escapes to four characters, so chunking by raw
+    length could push a secret chunk command past the 255-char task
+    limit; chunking by escaped length cannot.
+    """
+    chunks: list[str] = []
+    current: list[str] = []
+    used = 0
+    for char in payload:
+        cost = 4 if char == "'" else 1
+        if current and used + cost > budget:
+            chunks.append("".join(current))
+            current, used = [], 0
+        current.append(char)
+        used += cost
+    if current:
+        chunks.append("".join(current))
+    return chunks
+
+
+def chunk_write_command(chunk: str, token: str, index: int, secret: bool = False) -> str:
+    """Write one chunk to its own part file, truncating, and report size.
+
+    Part files make every chunk write idempotent: a refired cron task
+    rewrites identical bytes instead of appending a duplicate or
+    wiping earlier chunks (the shared append file lost chunks when a
+    late `rm -f` refired mid-upload, staging deploy of v1.125.0-t3.4).
+    """
+    path = f"/tmp/u{token}.p{index:04d}"
+    escaped = chunk.replace("'", "'\\''")
+    umask = "umask 077; " if secret else ""
+    return f"{umask}printf %s '{escaped}' > {path}; wc -c <{path}"
+
+
+def assemble_command(token: str, target: str, secret: bool = False) -> str:
+    """Concatenate part files in name order, hash the result, drop parts."""
+    if secret:
+        # rm first so the assembled secret never inherits loose
+        # permissions from a file an earlier run left behind.
+        return (
+            f"umask 077; rm -f {target}; cat /tmp/u{token}.p* > {target} "
+            f"&& sha256sum {target} && rm -f /tmp/u{token}.p*"
+        )
+    return f"cat /tmp/u{token}.p* > {target} && sha256sum {target} && rm -f /tmp/u{token}.p*"
+
+
+def upload_payload(
+    coolify: Coolify,
+    prefix: str,
+    name: str,
+    container: str,
+    payload: str,
+    label: str,
+    target: str,
+    secret: bool = False,
+) -> None:
+    """Upload a payload into the container in small chunks.
+
+    Each attempt uses a fresh random token for its part files, so no
+    pre-upload cleanup task is needed and stale parts from an earlier
+    attempt or run can never be assembled by mistake. A size or hash
+    mismatch retries the whole upload once with a fresh token (covers
+    a container restart mid-upload); a second mismatch fails before
+    anything is switched, with the attempt's parts removed.
+    """
+    if not payload:
+        raise fail(f"{label} payload is empty; refusing to upload")
+    chunks = split_chunks(payload)
+    if len(chunks) > 9999:
+        raise fail(f"{label} payload needs {len(chunks)} chunks; refusing to upload")
+    expected_sha = hashlib.sha256(payload.encode()).hexdigest()
+    last_error: _UploadMismatch | None = None
+    for attempt in (1, 2):
+        token = secrets.token_hex(4)
+        try:
+            for index, chunk in enumerate(chunks):
+                output = coolify.run_task(
+                    f"{prefix}-{name}{attempt}-{index + 1}",
+                    container,
+                    chunk_write_command(chunk, token, index, secret),
+                    timeout=300,
+                )
+                verify_part_size(output, len(chunk), label, index + 1)
+            output = coolify.run_task(
+                f"{prefix}-{name}{attempt}-assemble",
+                container,
+                assemble_command(token, target, secret),
+                timeout=300,
+            )
+            _verify_assembled(output, expected_sha, label)
+        except _UploadMismatch as error:
+            last_error = error
+            try:
+                coolify.run_task(
+                    f"{prefix}-{name}{attempt}-discard",
+                    container,
+                    f"rm -f /tmp/u{token}.p* {target}",
+                    timeout=300,
+                )
+            except SystemExit:
+                log(f"WARNING: could not remove failed {label} upload parts in container")
+            if attempt == 1:
+                log(f"{error}; retrying {label} upload with fresh part names")
+        else:
+            return
+    raise fail(f"{last_error}; refusing to continue")
 
 
 def run_backup_attempts(attempt, max_attempts: int = 3) -> bool:
@@ -573,29 +693,19 @@ def backup_database(
     # The API container is on both networks and ships Python.
     log("ensuring pg_dump exists in API container (rootless fetch if missing)")
     # Upload the setup script in chunks (255-char task limit), same
-    # pattern as the SAS URL below, then run it.
+    # pattern as the SAS URL below, then run it. upload_payload
+    # verifies the assembled base64 by SHA-256 before this runs it.
     encoded = base64.b64encode(PG_DUMP_SETUP.encode()).decode()
-    coolify.run_task(f"{prefix}-pg0", api_container, "rm -f /tmp/pgsetup.b64", timeout=300)
-    for index in range(0, len(encoded), 180):
-        chunk = encoded[index : index + 180]
-        output = coolify.run_task(
-            f"{prefix}-pg{index // 180 + 1}",
-            api_container,
-            f"printf %s '{chunk}' >> /tmp/pgsetup.b64; wc -c </tmp/pgsetup.b64",
-            timeout=300,
-        )
-        verify_append_size(output, index + len(chunk), "pg_dump setup")
-    output = coolify.run_task(
+    upload_payload(
+        coolify, prefix, "pg", api_container, encoded, "pg_dump setup", "/tmp/pgsetup.b64"
+    )
+    coolify.run_task(
         f"{prefix}-preflight",
         api_container,
         "base64 -d /tmp/pgsetup.b64 > /tmp/pgsetup.sh && "
-        "sha256sum /tmp/pgsetup.sh && "
         "sh /tmp/pgsetup.sh && rm -f /tmp/pgsetup.b64 /tmp/pgsetup.sh",
         timeout=600,
     )
-    setup_sha = hashlib.sha256(PG_DUMP_SETUP.encode()).hexdigest()
-    if setup_sha not in output:
-        raise fail("pg_dump setup script SHA-256 mismatch after chunk upload; refusing")
     log("dumping database")
     output = coolify.run_task(
         f"{prefix}-dump",
@@ -622,22 +732,16 @@ def backup_database(
     expected_size = int(sizes[-1])
     log(f"dump complete: {expected_size} bytes sha256={expected_sha}")
     log("uploading backup to Azure Blob")
-    coolify.run_task(
-        f"{prefix}-url0", api_container, "umask 077; rm -f /tmp/u; touch /tmp/u", timeout=300
+    upload_payload(
+        coolify,
+        prefix,
+        "url",
+        api_container,
+        sas_url,
+        "backup SAS URL",
+        "/tmp/u",
+        secret=True,
     )
-    for index in range(0, len(sas_url), 180):
-        part = sas_url[index : index + 180]
-        escaped = part.replace("'", "'\\''")
-        output = coolify.run_task(
-            f"{prefix}-url{index // 180 + 1}",
-            api_container,
-            f"printf %s '{escaped}' >> /tmp/u; wc -c </tmp/u",
-            timeout=300,
-        )
-        verify_append_size(output, index + len(part), "backup SAS URL")
-    output = coolify.run_task(f"{prefix}-urlhash", api_container, "sha256sum /tmp/u", timeout=300)
-    if hashlib.sha256(sas_url.encode()).hexdigest() not in output:
-        raise fail("backup SAS URL SHA-256 mismatch after chunk upload; refusing")
 
     def attempt(index: int) -> bool:
         # Re-hash the dump in-container before each upload: a mutated

@@ -790,7 +790,13 @@ class ScreenedPrompt(InputGuardrail[object]):
         for target, content in zip(targets, screened, strict=True):
             if content is None:
                 continue
-            target.content = content
+            # A sub-agent's task part carries text alone, and screening text
+            # returns text, so only a user prompt can take a content list.
+            match target, content:
+                case UserPromptPart(), _:
+                    target.content = content
+                case _, str():
+                    target.content = content
             if content not in traced:
                 traced.append(content)
                 # The text alone: a picture's bytes are no redaction to record.

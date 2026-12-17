@@ -11,8 +11,8 @@ import { RecordBodySection } from "./record-body-section";
 vi.mock("@/lib/tables-api", () => ({ getRecordBody: vi.fn(), updateRecordBody: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 // The editor is tested on its own; here only the contract the section drives it by.
-vi.mock("./markdown-cell-editor", () => ({
-  MarkdownCellEditor: ({
+vi.mock("./record-page-editor", () => ({
+  RecordPageEditor: ({
     id,
     label,
     value,
@@ -35,6 +35,7 @@ vi.mock("./markdown-cell-editor", () => ({
         aria-label={label}
         value={value}
         disabled={disabled}
+        placeholder={value || disabled ? undefined : "Type / for commands"}
         onChange={(event) => onChange(event.target.value)}
       />
       <button type="button" onClick={onCommit}>
@@ -86,7 +87,7 @@ describe("RecordBodySection", () => {
     await renderSection();
     expect(screen.getByText("Loading page...")).toBeTruthy();
 
-    expect(await screen.findByText(/Write anything here/)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(/Type \/ for commands/)).toBeTruthy();
     expect(get).toHaveBeenCalledWith("t1", "r1");
     expect(editor()).toBeEnabled();
   });
@@ -96,7 +97,7 @@ describe("RecordBodySection", () => {
     await renderSection();
 
     await waitFor(() => expect(editor()).toBeDisabled());
-    expect(screen.queryByText(/Write anything here/)).toBeNull();
+    expect(screen.queryByPlaceholderText(/Type \/ for commands/)).toBeNull();
   });
 
   it("commits an edit on blur against the revision it read, and not an unchanged one", async () => {
@@ -116,6 +117,35 @@ describe("RecordBodySection", () => {
       }),
     );
     expect(editor()).toHaveValue("Hello world");
+  });
+
+  it("typing autosaves after a pause, saying saving then saved", async () => {
+    vi.useFakeTimers();
+    try {
+      await renderSection();
+      await act(async () => {});
+      expect(editor()).toHaveValue("Hello");
+
+      fireEvent.change(editor(), { target: { value: "Hello autosaved" } });
+      // A second edit inside the pause replaces the pending write.
+      fireEvent.change(editor(), { target: { value: "Hello autosaved twice" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(799);
+      });
+      expect(update).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith("t1", "r1", {
+        body_markdown: "Hello autosaved twice",
+        expected_revision: 2,
+      });
+      expect(screen.getByText("Saved")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a pasted value commits as itself; newer typing during the write is kept", async () => {

@@ -1,19 +1,16 @@
 """Workflow shape and classifier properties that could otherwise read green.
 
-The PR placeholder policy and the retained scope classifier fail quietly if they
-drift:
+The scoped-PR policy and the scope classifier fail quietly if they drift:
 
-  - **The PR placeholder gate.** Every job must skip before a runner starts, while
-    merge-queue and dispatch events still run their full suite.
-  - **The retained scope classifier.** `scripts/ci_changed_scope.py` remains
-    tested so it can only skip suites it proves irrelevant if its workflow use is
-    restored later.
-  - **The concurrency group.** PR placeholders may supersede one another, while
+  - **Real PR checks.** Required jobs run on pull requests, scoped by the
+    classifier; merge-queue and dispatch events run the full suite unscoped.
+  - **The scope classifier.** `scripts/ci_changed_scope.py` may only skip
+    suites it proves irrelevant to the changed paths.
+  - **The concurrency group.** PR runs may supersede one another, while
     merge-queue and dispatch runs stay isolated and are never cancelled.
 
-The classifier checks remain useful even while PR suites are placeholders; the
-workflow-shape checks make sure those placeholders do not consume runners and that
-active events keep their existing output gates.
+A skipped required check counts as a pass, so the workflow-shape checks pin
+the fail-closed spelling: unset outputs mean run, never skip.
 
 The same shape as `test_ci_parity.py` and `test_coverage_gate.py` - a gate whose
 failure mode is a green build needs something checking the checker.
@@ -277,8 +274,8 @@ class TestWhatMayBeSkipped:
         assert ci_changed_scope.scope(["backend/app/agents/NOTES.md"])["backend"] is True
 
 
-class TestTheRetainedClassifierContract:
-    """The retained classifier and rename handling stay covered if reused later."""
+class TestTheClassifierContract:
+    """The classifier, rename handling and gated-job conditions stay pinned."""
 
     def test_the_changes_job_runs_the_script(self, workflow: dict[str, Any]) -> None:
         commands = [step.get("run", "") for step in workflow["jobs"]["changes"]["steps"]]
@@ -305,15 +302,15 @@ class TestTheRetainedClassifierContract:
         definition = workflow["jobs"][job]
         assert "changes" in definition["needs"], f"`{job}` does not depend on `changes`"
         expected = (
-            "${{ github.event_name != 'pull_request' && !cancelled() && "
-            "needs.changes.outputs.full == 'true' && "
+            "${{ !cancelled() && needs.changes.outputs.full != 'false' && "
             f"needs.changes.outputs.{output} != 'false' }}}}"
         )
         assert definition["if"] == expected, (
-            f"`{job}` must gate on `{expected}`. The PR exclusion leaves placeholders "
-            "runner-free. On active events, `full` and the scope "
-            "half stays `!= 'false'`, because `== 'true'` would skip it whenever the "
-            "classifier does not run; and without `!cancelled()` a *failed* `changes` "
+            f"`{job}` must gate on `{expected}`. No event exclusion: pull "
+            "requests run the real check, scoped by the classifier. Both "
+            "halves stay `!= 'false'`, because `== 'true'` would skip it "
+            "whenever the classifier does not run or `changes` fails before "
+            "setting outputs; and without `!cancelled()` a *failed* `changes` "
             "job skips this suite without reading the condition at all, which a "
             "required status check accepts as a pass."
         )
@@ -324,8 +321,9 @@ class TestTheRetainedClassifierContract:
         # `full` is set by the workflow itself, not by the script (#120).
         assert declared == set(ci_changed_scope.JOBS) | {"full"}
 
-    def test_lint_skips_only_pr_placeholders(self, workflow: dict[str, Any]) -> None:
-        assert workflow["jobs"]["lint"]["if"] == "github.event_name != 'pull_request'"
+    def test_lint_is_never_gated(self, workflow: dict[str, Any]) -> None:
+        """Spelling and pre-commit read every tracked file, on every event."""
+        assert "if" not in workflow["jobs"]["lint"]
 
 
 class TestTheConcurrencyGroup:
@@ -339,9 +337,7 @@ class TestTheConcurrencyGroup:
         """A shared group would have one branch cancelling another's run."""
         assert "github.ref" in workflow["concurrency"]["group"]
 
-    def test_pr_placeholders_cancel_only_superseded_pr_events(
-        self, workflow: dict[str, Any]
-    ) -> None:
+    def test_pr_runs_cancel_only_superseded_pr_events(self, workflow: dict[str, Any]) -> None:
         """PR updates share a ref group; active runs retain a SHA-specific group."""
         assert workflow["concurrency"]["group"] == (
             "ci-${{ github.event_name }}-${{ github.ref }}-"

@@ -303,6 +303,69 @@ async def test_a_picture_under_pii_redaction_is_redacted_around_not_refused():
     assert seen == [["call me on [redacted:phone]", PICTURE]]
 
 
+async def test_a_delegated_task_is_redacted_beside_a_picture_prompt_on_resume():
+    """A prompt-less resume screens the delegating agent's task and the user's
+    prompt together; the task part carries text alone, so its redaction is
+    written back as text while the picture prompt is screened part by part."""
+    from unittest.mock import AsyncMock
+
+    from pydantic_ai_harness.sub_agents._parent_message import parent_message
+
+    task = parent_message(f"use key {SECRET}")
+    history: list[ModelMessage] = [
+        ModelRequest(parts=[UserPromptPart(content=["look", PICTURE])]),
+        ModelRequest(parts=[task]),
+    ]
+    detector = _edge_detector(
+        redact_secrets_on=True,
+        redact_pii_on=False,
+        phone_regions=(),
+        keywords=[],
+        edge="input",
+    )
+    assert detector is not None
+    ctx = MagicMock(run_step=1, prompt=None, messages=history)
+    handler = AsyncMock(return_value=ModelResponse(parts=[TextPart("ok")]))
+    await ScreenedPrompt(guard=detector).wrap_model_request(
+        ctx, request_context=MagicMock(messages=history), handler=handler
+    )
+    handler.assert_awaited_once()
+    assert task.content == "use key [redacted:anthropic_key]"
+
+
+async def test_a_task_part_with_list_content_is_screened_but_not_rewritten():
+    """Only a user prompt can take a content list back: a non-user part whose
+    screened content is a list keeps its original content (the redaction is
+    traced, not written over a part that cannot hold it)."""
+    from typing import Any, cast
+    from unittest.mock import AsyncMock
+
+    from pydantic_ai_harness.sub_agents._parent_message import parent_message
+
+    task = parent_message(f"use key {SECRET}")
+    original = [f"use key {SECRET}", PICTURE]
+    cast(Any, task).content = original
+    history: list[ModelMessage] = [
+        ModelRequest(parts=[UserPromptPart(content=["look", PICTURE])]),
+        ModelRequest(parts=[task]),
+    ]
+    detector = _edge_detector(
+        redact_secrets_on=True,
+        redact_pii_on=False,
+        phone_regions=(),
+        keywords=[],
+        edge="input",
+    )
+    assert detector is not None
+    ctx = MagicMock(run_step=1, prompt=None, messages=history)
+    handler = AsyncMock(return_value=ModelResponse(parts=[TextPart("ok")]))
+    await ScreenedPrompt(guard=detector).wrap_model_request(
+        ctx, request_context=MagicMock(messages=history), handler=handler
+    )
+    handler.assert_awaited_once()
+    assert task.content is original
+
+
 async def test_a_blocked_keyword_in_the_text_of_a_picture_prompt_still_blocks():
     agent = _agent(GuardrailsConfig(blocked_keywords_in="classified"), _answers("hi"))
     with pytest.raises(GuardrailBlocked) as exc:

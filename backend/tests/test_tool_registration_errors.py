@@ -10,7 +10,14 @@ from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.toolsets import FunctionToolset
+from pydantic_ai.toolsets import (
+    AgentToolset,
+    CombinedToolset,
+    DynamicToolset,
+    FunctionToolset,
+    PrefixedToolset,
+    WrapperToolset,
+)
 from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import SchemaValidator, core_schema
 
@@ -187,3 +194,136 @@ async def test_a_capability_gated_tool_names_its_registered_loader_then_executes
     assert "Load capability 'library' with `load_capability`" in failure.error.message
     assert failure.error.execution == "not_started"
     assert capability.invoked == 1
+
+
+@dataclass
+class _ToolsetCapability(AbstractCapability[AgentDeps]):
+    toolset: AgentToolset[AgentDeps] | None = None
+
+    def get_toolset(self) -> AgentToolset[AgentDeps] | None:
+        return self.toolset
+
+
+def _stand_in(
+    capabilities: dict[str, AbstractCapability[AgentDeps]],
+    *,
+    active: frozenset[str] = frozenset(),
+    loader: bool = True,
+    structured: bool = True,
+    tools: dict[str, ToolsetTool[AgentDeps]] | None = None,
+) -> _ToolsOrUnavailable:
+    ctx = MagicMock(spec=RunContext)
+    ctx.is_tool_available.return_value = True
+    ctx.active_capability_ids = set(active)
+    ctx.capabilities = capabilities
+    registered = dict(tools or {})
+    if loader:
+        registered["load_capability"] = ToolsetTool(
+            toolset=FunctionToolset(),
+            tool_def=ToolDefinition(name="load_capability"),
+            max_retries=1,
+            args_validator=SchemaValidator(core_schema.dict_schema()),
+        )
+    return _ToolsOrUnavailable(registered, FunctionToolset(), ctx, structured=structured)
+
+
+def _route(tools: _ToolsOrUnavailable, name: str) -> object:
+    return (tools.get(name).tool_def.metadata or {}).get("agenticos_unavailable_route")
+
+
+def _function(name: str) -> FunctionToolset[AgentDeps]:
+    def tool() -> str:
+        return name
+
+    tool.__name__ = name
+    return FunctionToolset(tools=[tool])
+
+
+def test_a_deferred_owner_is_found_through_combined_prefixed_and_wrapped_toolsets() -> None:
+    tools = _stand_in({})
+    capability = _ToolsetCapability(
+        id="library",
+        defer_loading=True,
+        toolset=CombinedToolset(
+            [
+                _function("guarded"),
+                PrefixedToolset(_function("other"), "x"),
+                WrapperToolset(_function("third")),
+            ]
+        ),
+    )
+    tools._ctx.capabilities = {"library": capability}
+
+    for name in ("guarded", "x_other", "third"):
+        assert _route(tools, name) == (
+            "Load capability 'library' with `load_capability`, then invoke the tool."
+        )
+    assert _route(tools, "absent") is None
+
+
+def test_only_an_unloaded_deferred_capability_names_a_loader_route() -> None:
+    tools = _stand_in({})
+    tools._ctx.capabilities = {
+        "plain": _ToolsetCapability(id="plain", toolset=_function("guarded")),
+        "active": _ToolsetCapability(id="active", defer_loading=True, toolset=_function("guarded")),
+        "toolless": _ToolsetCapability(id="toolless", defer_loading=True, toolset=None),
+        "dynamic": _ToolsetCapability(
+            id="dynamic",
+            defer_loading=True,
+            toolset=DynamicToolset(lambda ctx: _function("guarded")),
+        ),
+        "factory": _ToolsetCapability(
+            id="factory",
+            defer_loading=True,
+            toolset=lambda ctx: _function("guarded"),
+        ),
+    }
+    tools._ctx.active_capability_ids = {"active"}
+
+    assert _route(tools, "guarded") is None
+
+
+def test_no_loader_route_without_an_available_loader_or_a_structured_refusal() -> None:
+    capability = _ToolsetCapability(id="library", defer_loading=True, toolset=_function("guarded"))
+
+    without_loader = _stand_in({"library": capability}, loader=False)
+    assert _route(without_loader, "guarded") is None
+
+    unstructured = _stand_in({"library": capability}, structured=False)
+    assert _route(unstructured, "guarded") is None
+
+    unavailable_loader = _stand_in({"library": capability})
+    unavailable_loader._ctx.is_tool_available.return_value = False
+    assert _route(unavailable_loader, "guarded") is None
+
+
+def test_a_registered_gated_tool_still_names_its_loader_or_search_route() -> None:
+    def registered(capability_id: str) -> ToolsetTool[AgentDeps]:
+        return ToolsetTool(
+            toolset=FunctionToolset(),
+            tool_def=ToolDefinition(name="guarded", capability_id=capability_id),
+            max_retries=1,
+            args_validator=SchemaValidator(core_schema.dict_schema()),
+        )
+
+    gated = _stand_in({}, tools={"guarded": registered("library")})
+    gated._ctx.is_tool_available.side_effect = lambda tool_def: tool_def.name == "load_capability"
+    assert _route(gated, "guarded") == (
+        "Load capability 'library' with `load_capability`, then invoke the tool."
+    )
+
+    # Its capability already active: the name is hidden for another reason, and
+    # search is the route that is actually offered.
+    search = ToolsetTool(
+        toolset=FunctionToolset(),
+        tool_def=ToolDefinition(name="search_tools"),
+        max_retries=1,
+        args_validator=SchemaValidator(core_schema.dict_schema()),
+    )
+    active = _stand_in(
+        {},
+        active=frozenset({"library"}),
+        tools={"guarded": registered("library"), "search_tools": search},
+    )
+    active._ctx.is_tool_available.side_effect = lambda tool_def: tool_def.name == "search_tools"
+    assert _route(active, "guarded") == "Discover this tool with `search_tools` before invoking it."

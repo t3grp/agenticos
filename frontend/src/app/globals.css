@@ -16,6 +16,14 @@
  * hovers; a touchscreen laptop reports both and keeps the hover route. */
 @custom-variant touch (@media (hover: none));
 
+/* Dark is the explicit root class the theme provider (and, before first
+ * paint, the bootstrap script) sets - not the OS media query. Tailwind's
+ * built-in dark: reads prefers-color-scheme, so a reader who chose light
+ * on a dark OS got token surfaces in light and dark: components in dark,
+ * and the mix changed from page to page. Section pins keep working:
+ * .theme-dark opts a subtree in, .theme-light opts it back out. */
+@custom-variant dark (&:where(.dark, .dark *, .theme-dark, .theme-dark *):not(:where(.theme-light, .theme-light *)));
+
 /* Reduced motion is the person's Motion preference, not the operating system's
  * media query: `MotionProvider` (and, before the first paint, the root layout's
  * inline script) sets `data-motion="reduce"` on `<html>` when Reduce is chosen,

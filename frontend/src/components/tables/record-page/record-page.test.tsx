@@ -151,6 +151,13 @@ function answer(request: Record<string, unknown>, threadId = "k1") {
 function serve(url: string) {
   if (url === "/tables/t1") return Promise.resolve(table);
   if (url === "/tables/t1/records/r1") return Promise.resolve(record);
+  if (url === "/tables/t1/records/r1/body")
+    return Promise.resolve({
+      record_id: "r1",
+      body_markdown: "",
+      body_revision: 0,
+      access: "write",
+    });
   if (url.startsWith("/tables/t1/records/r1/revisions"))
     return Promise.resolve({ items: revisions, has_more: false });
   if (url === "/tables/t1/records/r1/comments/answers") return Promise.resolve({ items: answers });

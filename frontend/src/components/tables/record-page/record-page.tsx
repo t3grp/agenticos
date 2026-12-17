@@ -15,6 +15,7 @@ import { ROUTES } from "@/lib/constants";
 import { recordCellText } from "@/lib/format-cell-value";
 import type { RecordRead } from "@/types/tables";
 import { cardHeading } from "../kanban-card";
+import { RecordBodySection } from "../record-body-section";
 import { RecordFieldList, useRecordEditing } from "../record-fields";
 import { RecordActivity } from "./record-activity";
 import { RecordComments } from "./record-comments";
@@ -117,6 +118,12 @@ export function RecordPage({ tableId, recordId }: { tableId: string; recordId: s
             canEdit={table.can_edit}
             editing={editing}
             layout="properties"
+          />
+          <RecordBodySection
+            key={record.id}
+            tableId={tableId}
+            recordId={record.id}
+            canEdit={table.can_edit}
           />
         </div>
         <RecordComments tableId={tableId} recordId={record.id} />

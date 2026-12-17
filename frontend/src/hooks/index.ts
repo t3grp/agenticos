@@ -40,7 +40,12 @@ export { useConversationEnvironments } from "./use-conversation-environments";
 export { useConversationSearch, useConversations } from "./use-conversations";
 export { useWaitingChatQuestions } from "./use-waiting-chat-questions";
 export { useConversationShares } from "./use-conversation-shares";
-export { useOrganizations, useOrganizationList, preferredOrg } from "./use-organizations";
+export {
+  useOrganizations,
+  useOrganizationList,
+  useBifrostKey,
+  preferredOrg,
+} from "./use-organizations";
 export { useActiveOrganizationRecovery } from "./use-active-organization";
 export { useMembers } from "./use-members";
 export { useMounted } from "./use-mounted";

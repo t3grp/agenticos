@@ -4,11 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
-import { Button, Label } from "@/components/ui";
+import { Button } from "@/components/ui";
 import { isRevisionConflict } from "@/hooks/use-record-mutation";
 import { getErrorMessage } from "@/lib/api-error";
 import { getRecordBody, updateRecordBody } from "@/lib/tables-api";
-import { MarkdownCellEditor } from "./markdown-cell-editor";
+import { RecordPageEditor } from "./record-page-editor";
 
 /**
  * The record's page: free-form Markdown below its fields, on every table.
@@ -36,6 +36,8 @@ export function RecordBodySection({
   const [writable, setWritable] = useState(false);
   const [conflicted, setConflicted] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const autosave = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Writes queue behind each other so a blur commit and a paste-image commit
   // cannot race on the same expected revision.
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -70,6 +72,7 @@ export function RecordBodySection({
       queue.current = queue.current.then(async () => {
         const current = state.current;
         if (next === current.saved) return;
+        setSaveState("saving");
         try {
           const body = await updateRecordBody(tableId, recordId, {
             body_markdown: next,
@@ -77,12 +80,19 @@ export function RecordBodySection({
           });
           setSaved(body.body_markdown);
           setRevision(body.body_revision);
+          state.current = {
+            ...state.current,
+            saved: body.body_markdown,
+            revision: body.body_revision,
+          };
+          setSaveState(state.current.draft === body.body_markdown ? "saved" : "idle");
           setConflicted(false);
           setFailed(false);
           // The editor may hold newer text typed while this write flew; only
           // adopt the server's copy when it is still the draft on screen.
           if (state.current.draft === next) setDraft(body.body_markdown);
         } catch (error) {
+          setSaveState("idle");
           if (isRevisionConflict(error)) setConflicted(true);
           else {
             setFailed(true);
@@ -125,28 +135,37 @@ export function RecordBodySection({
   }, [tableId, recordId, tErrors]);
 
   const disabled = !canEdit || !writable;
+  const edit = (next: string) => {
+    setDraft(next);
+    setSaveState("idle");
+    if (autosave.current) clearTimeout(autosave.current);
+    autosave.current = setTimeout(() => void commit(next), 800);
+  };
   return (
-    <div className="space-y-2 border-t pt-6">
-      <Label htmlFor={`record-body-${recordId}`}>{t("body")}</Label>
+    <div className="border-t pt-4">
+      <div className="flex h-5 items-center justify-end pr-1" aria-live="polite">
+        {saveState !== "idle" && (
+          <span className="text-muted-foreground/70 text-xs">
+            {t(saveState === "saving" ? "bodySaving" : "bodySaved")}
+          </span>
+        )}
+      </div>
       {draft === null ? (
-        <p className="text-muted-foreground text-sm">{t("bodyLoading")}</p>
+        <p className="text-muted-foreground pl-12 text-sm">{t("bodyLoading")}</p>
       ) : (
         <>
-          {!draft.trim() && !disabled && (
-            <p className="text-muted-foreground text-sm">{t("bodyPrompt")}</p>
-          )}
-          <MarkdownCellEditor
+          <RecordPageEditor
             tableId={tableId}
-            showMetadata={false}
             id={`record-body-${recordId}`}
             label={t("body")}
             value={draft}
-            onChange={setDraft}
+            onChange={edit}
             onCommitValue={(next) => {
               setDraft(next);
               void commit(next);
             }}
             onCommit={() => {
+              if (autosave.current) clearTimeout(autosave.current);
               if (state.current.draft !== null) void commit(state.current.draft);
             }}
             disabled={disabled}

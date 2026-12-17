@@ -10,6 +10,7 @@ from app.core.exceptions import BadRequestError
 from app.core.permissions import Perm
 from app.schemas.marketplace import (
     AppExportRequest,
+    AppProvenance,
     CatalogEntry,
     ExportPreview,
     ExportRequest,
@@ -46,6 +47,16 @@ router = APIRouter()
 async def list_packages(service: MarketplaceSvc, ctx: Auth) -> Any:
     """Curated packages available to this organization."""
     return await service.catalog(ctx)
+
+
+@router.get(
+    "/provenance",
+    response_model=list[AppProvenance],
+    dependencies=[Depends(require(Perm.ARTIFACTS_VIEW))],
+)
+async def app_provenance(service: MarketplaceSvc, ctx: Auth) -> Any:
+    """Installed apps with their linked automations, tables, agents, skills."""
+    return await service.provenance(ctx)
 
 
 @router.get(

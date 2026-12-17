@@ -763,10 +763,11 @@ def lacks_key(
     keeps its endpoint when the key goes - which is why the intent is stored.
 
     One rule for every reader: the profile listing's `missing_key`, publish, and
-    the resolver that refuses the run. The deployment-managed Bifrost profile
-    (#509) carries no vault secret by design - its key is the deployment's -
-    so it counts as keyed exactly when that deployment key and model are
-    configured; an unmanaged `bifrost` profile still needs its own key.
+    the resolver that refuses the run. The managed Bifrost profile (#509,
+    #550) counts as keyed when a model is configured and either the
+    organization's own vault key is bound (`secret_id`) or the deployment
+    carries a fallback key; an unmanaged `bifrost` profile still needs its
+    own key.
     """
     if (
         provider == "bifrost"
@@ -775,11 +776,10 @@ def lacks_key(
     ):
         from app.core.config import settings
 
-        return not (
-            settings.BIFROST_API_KEY
-            and settings.BIFROST_API_KEY.get_secret_value()
-            and settings.BIFROST_MODEL
+        deployment_key = bool(
+            settings.BIFROST_API_KEY and settings.BIFROST_API_KEY.get_secret_value()
         )
+        return not (settings.BIFROST_MODEL and (secret_id is not None or deployment_key))
     if provider == CLAUDE_SUBSCRIPTION_PROVIDER:
         # This provider authenticates in its isolated native runtime, not with a
         # vault key or a tenant-selected endpoint. The read view adds live state.
@@ -948,7 +948,7 @@ def _build_provider(
         if credential.base_url is not None and credential.base_url != settings.BIFROST_BASE_URL:
             raise BadRequestError(message="Bifrost uses the fixed deployment endpoint")
         if not isinstance(secret, ApiKeySecret):
-            raise BadRequestError(message="Bifrost requires the deployment API key")
+            raise BadRequestError(message="Bifrost requires an API key")
         return _BifrostProvider(
             base_url=settings.BIFROST_BASE_URL,
             api_key=secret.api_key.get_secret_value(),

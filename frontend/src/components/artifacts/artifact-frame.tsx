@@ -425,6 +425,8 @@ interface ArtifactFrameProps {
   task?: OpenTask | null;
   /** A run of the task moved, so what the console shows of it is read again. */
   onTaskRun?: (taskId: string) => void;
+  /** Opens a task when the page needs one and none is open; see the hooks. */
+  ensureTask?: () => Promise<OpenTask | null>;
   onAutomaticTask?: (taskId: string) => void;
 }
 
@@ -469,6 +471,7 @@ export function ArtifactFrame({
   task = null,
   onAutomaticTask,
   onTaskRun,
+  ensureTask,
 }: ArtifactFrameProps) {
   const t = useTranslations("artifacts");
   const ts = useTranslations("states");
@@ -571,6 +574,36 @@ export function ArtifactFrame({
         : data.data?.bindings;
   const { subscribes, onLoad } = useDataBridge(frame, nonce, payload, data.dataUpdatedAt);
 
+  const { refetch: refetchData } = data;
+  const { refetch: refetchView } = view;
+  const refresh = useCallback(async () => {
+    // A page that does not listen is loaded again, and the new load carries the
+    // data itself: reading it here as well would be a second read for nothing.
+    if (live && (subscribes || !injected)) await refetchData();
+    if (!subscribes) await refetchView();
+  }, [live, injected, subscribes, refetchData, refetchView]);
+  // A run the page started just finished: what it wrote may land in the bound
+  // tables a beat after the run settles, so read the bindings again now and
+  // a few more times, bounded, until the page can show its own result
+  // without the person pressing Refresh. The timers die with the frame.
+  const refreshRef = useRef<() => Promise<void>>(refresh);
+  const pollTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => pollTimers.current.forEach(clearTimeout), []);
+  const onRunFinished = useCallback(() => {
+    pollTimers.current.forEach(clearTimeout);
+    pollTimers.current = [0, 1500, 4000, 9000].map((wait) =>
+      setTimeout(() => void refreshRef.current(), wait),
+    );
+  }, []);
+
+  useEffect(() => {
+    // Polling only re-reads bindings for a page that listens: a page that
+    // does not would be reminted and reloaded by `refresh`, losing its state.
+    refreshRef.current = async () => {
+      if (live && subscribes) await refetchData().catch(() => undefined);
+    };
+  }, [live, subscribes, refetchData]);
+
   const actions = view.data?.actions ?? NO_ACTIONS;
   const actionsEnabled = view.data?.actions_enabled === true;
   const run = useArtifactActions({
@@ -583,6 +616,8 @@ export function ArtifactFrame({
     asking,
     task,
     onTaskRun,
+    ensureTask,
+    onRunFinished,
   });
   const fileFields = useMemo(() => fileFieldsOf(actions), [actions]);
   const taskBridge = useAppTaskBridge({
@@ -595,6 +630,7 @@ export function ArtifactFrame({
       : undefined,
     fileFields,
     asking,
+    ensureTask,
   });
   const { onLoad: onRunLoad } = run;
   const { onLoad: onTaskLoad } = taskBridge;
@@ -606,14 +642,6 @@ export function ArtifactFrame({
     setLoadedNonce(nonce);
   }, [onLoad, onRunLoad, onAssistantLoad, onTaskLoad, nonce]);
 
-  const { refetch: refetchData } = data;
-  const { refetch: refetchView } = view;
-  const refresh = useCallback(async () => {
-    // A page that does not listen is loaded again, and the new load carries the
-    // data itself: reading it here as well would be a second read for nothing.
-    if (live && (subscribes || !injected)) await refetchData();
-    if (!subscribes) await refetchView();
-  }, [live, injected, subscribes, refetchData, refetchView]);
   const awaitingConsent = view.data?.awaiting_consent === true;
   const bindingCount = view.data?.bindings ?? 0;
   const status = useMemo<BridgeStatus>(

@@ -100,6 +100,15 @@ export interface TextToSpeechSettingsUpdate {
   text_to_speech: OrganizationTextToSpeech | null;
 }
 
+/** Whose key the managed Bifrost model runs on in an organization (#550). */
+export type BifrostKeySource = "organization" | "deployment" | "none";
+
+/** The organization Bifrost key's source, and its hint when it is their own. Never a value. */
+export interface BifrostKeyStatus {
+  key_source: BifrostKeySource;
+  hint: string | null;
+}
+
 export interface Organization {
   require_mfa?: boolean;
   console_role_defaults?: Partial<Record<OrgRole, ConsoleRoleDefaults>>;
@@ -178,6 +187,10 @@ export interface Organization {
   graph_mailbox_enabled?: boolean;
   /** Whether members here may enroll and use Tailscale network connections. Absent on older servers: off. */
   tailscale_enabled?: boolean;
+  /** Whether the managed Bifrost model is available here. Absent on older servers: on. */
+  bifrost_model_enabled?: boolean;
+  /** Whose key the managed Bifrost model runs on here. Absent on older servers: none. */
+  bifrost_key_source?: BifrostKeySource;
   /**
    * This organization's malware-scan parameters (#471). Absent on older
    * servers: off. The clamd host is null for members without `org:settings`.

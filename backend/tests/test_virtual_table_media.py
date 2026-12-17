@@ -223,3 +223,10 @@ class TestPlacingDocumentPictures:
         with pytest.raises(media.InvalidRecordError, match="At most 2 pictures"):
             await place({str(body.id): cell})
         assert readable.await_count == 2
+
+
+def test_sniff_media_header_recognises_video_by_magic_bytes():
+    assert media.sniff_media_header(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 8) == "video/mp4"
+    assert media.sniff_media_header(b"\x1a\x45\xdf\xa3" + b"\x00" * 8) == "video/webm"
+    assert media.sniff_media_header(PNG) == "image/png"
+    assert media.sniff_media_header(b"<html>not media</html>") is None

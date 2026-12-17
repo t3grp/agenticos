@@ -266,6 +266,14 @@ class InstallReceipt(BaseSchema):
     replayed: bool = False
 
 
+class AppProvenance(BaseSchema):
+    package_id: str
+    package_name: str
+    app_id: UUID
+    app_title: str
+    resources: list[InstalledResource]
+
+
 class ExportPreview(BaseSchema):
     package_id: str
     version: str

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuickAccess } from "@/hooks/use-quick-access";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Bell, BellOff, FileClock, FileX, GitPullRequest, History, Info } from "lucide-react";
 import { usePathname, useRouter } from "@/lib/locale-navigation";
 import { useTranslations } from "next-intl";
@@ -31,11 +31,14 @@ import type { ArtifactTheme } from "@/types/artifact";
 import { OtherOrganizations } from "@/components/artifacts/other-organizations";
 import { ArtifactShareDialog } from "@/components/artifacts/artifact-share-dialog";
 import { ArtifactViewerBar } from "@/components/artifacts/artifact-viewer-bar";
+import { AppLinkedObjects } from "@/components/marketplace/app-provenance";
 import { VersionPicker } from "@/components/artifacts/version-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/states";
 import { Button, IconButton } from "@/components/ui";
-import { useOpenAppTask, useRefreshAppTask } from "@/hooks/use-app-tasks";
+import { useAppTaskActions, useOpenAppTask, useRefreshAppTask } from "@/hooks/use-app-tasks";
+import type { OpenTask } from "@/hooks/use-artifact-actions";
+import { useResolvedTheme } from "@/hooks/use-resolved-theme";
 import { useArtifactRequestActions, useArtifactRequests } from "@/hooks/use-artifact-requests";
 import { useArtifact, useToggleArtifactFavourite } from "@/hooks/use-artifacts";
 import { useUrlState } from "@/hooks/use-url-state";
@@ -81,7 +84,12 @@ export function ArtifactViewer({
   const tc = useTranslations("common");
   const router = useRouter();
   const pathname = usePathname();
-  const [theme, setTheme] = useState<ArtifactTheme>("light");
+  // The frame follows the console theme until the reader pins its own:
+  // defaulting to light made entering an app page flip the theme and
+  // leaving it flip back.
+  const consoleTheme = useResolvedTheme();
+  const [themeOverride, setThemeOverride] = useState<ArtifactTheme | null>(null);
+  const theme = themeOverride ?? consoleTheme;
   const [versionId, setVersionId] = useState(initialVersionId);
   const [sharing, setSharing] = useState(false);
   const [openingRequests, setOpeningRequests] = useState(openRequests);
@@ -136,6 +144,39 @@ export function ArtifactViewer({
   const [taskId, setTaskId] = useUrlState("task");
   const { open: openTask, missing: taskMissing } = useOpenAppTask(artifactId, taskId);
   const refreshTask = useRefreshAppTask();
+  const { create: createTask } = useAppTaskActions();
+  const creatingTask = useRef<Promise<OpenTask | null> | null>(null);
+  const openTaskRef = useRef(openTask);
+  useEffect(() => {
+    openTaskRef.current = openTask;
+  }, [openTask]);
+  /**
+   * The page asked for files with no task open: make one instead of sending
+   * the person to the task bar first. Personal, so nothing is shared by
+   * surprise; the bar above still lets them move to a Project task. One
+   * creation at a time, and the address names it once it exists.
+   */
+  const ensureTask = useCallback(async (): Promise<OpenTask | null> => {
+    if (openTaskRef.current !== null) return openTaskRef.current;
+    // The address names a task still loading: wait for it, do not duplicate.
+    if (taskId !== null && !taskMissing) return null;
+    creatingTask.current ??= (async () => {
+      try {
+        const created = await createTask.mutateAsync({
+          artifactId,
+          title: artifact?.title ?? t("tasks.newTitle"),
+          destination: { kind: "personal" },
+        });
+        setTaskId(created.id);
+        return { task: created, projectName: null };
+      } catch {
+        return null;
+      } finally {
+        creatingTask.current = null;
+      }
+    })();
+    return creatingTask.current;
+  }, [artifactId, artifact?.title, createTask, setTaskId, t, taskId, taskMissing]);
 
   // A link to the version that is current - a chat card names the version its run
   // published - opens the current one, so the page follows what is published next
@@ -321,7 +362,7 @@ export function ArtifactViewer({
         }}
         onRename={(title) => rename.mutateAsync(title)}
       >
-        <ArtifactThemeToggle theme={theme} onChange={setTheme} />
+        <ArtifactThemeToggle theme={theme} onChange={setThemeOverride} />
         {live && bridge !== null && (
           <LiveRefreshButton key={artifact.id} artifactId={artifact.id} bridge={bridge} />
         )}
@@ -342,6 +383,9 @@ export function ArtifactViewer({
         </IconButton>
         {!artifact.live && restore}
       </ArtifactViewerBar>
+      <div className="px-4 pt-3 empty:hidden">
+        <AppLinkedObjects appId={artifact.id} />
+      </div>
       {artifact.consent !== null && (
         <ConsentControls
           artifactId={artifact.id}
@@ -445,6 +489,7 @@ export function ArtifactViewer({
           // Only the current version runs actions, so only it works in a task.
           task={current ? openTask : null}
           onTaskRun={refreshTask}
+          ensureTask={current ? ensureTask : undefined}
           onAutomaticTask={current && (!taskId || openTask) ? setTaskId : undefined}
         />
       </div>

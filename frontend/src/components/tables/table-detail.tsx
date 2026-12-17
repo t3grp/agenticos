@@ -27,6 +27,7 @@ import {
 import { TABLE_WORKSPACE, TABLE_TOOLBAR, TABLE_SEARCH } from "./table-layout";
 import { ResourceIcon, ResourceIconPicker } from "@/components/ui/resource-icon";
 import { PageHeader } from "@/components/dashboard/page-header";
+import { AppProvenanceBadge } from "@/components/marketplace/app-provenance";
 import { InlineRename } from "@/components/ui/inline-rename";
 import { getErrorMessage, schemaDependents } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
@@ -890,6 +891,7 @@ export function TableDetail({
               ? tTasks(`scope.${taskBoard.scope_kind}`)
               : t(`visibility.${table.visibility}`),
           }}
+          badges={<AppProvenanceBadge resourceId={table.id} relation="usedBy" />}
           secondaryActions={secondaryActions}
           actions={primaryAction}
         />

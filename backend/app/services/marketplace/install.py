@@ -34,6 +34,7 @@ from app.schemas.artifact import ActionRequest, BindingRequest
 from app.schemas.marketplace import (
     AgentContent,
     AppContent,
+    AppProvenance,
     CatalogEntry,
     InstalledResource,
     InstallPlan,
@@ -295,6 +296,52 @@ class MarketplaceService:
                 )
             )
         return entries
+
+    async def provenance(self, ctx: AuthContext) -> list[AppProvenance]:
+        """Installed apps in this org with the resources each one owns.
+
+        Receipts are the source of truth, so installs made before this
+        endpoint existed backfill with no reinstall.
+        """
+        manifests = {
+            receipt_key(manifest.package.id): manifest
+            for manifest, _state, _reason in await catalog_entries(self.db)
+        }
+        manifests.update(
+            {_legacy_receipt_key(manifest): manifest for manifest in manifests.values()}
+        )
+        apps: list[AppProvenance] = []
+        seen: set[UUID] = set()
+        for row in await receipts.list_for_organization(
+            self.db, organization_id=ctx.organization_id
+        ):
+            manifest = manifests.get(row.installation_key)
+            if manifest is None:
+                continue
+            resources = [
+                InstalledResource(
+                    key=resource.key,
+                    kind=resource.kind,
+                    id=UUID(row.resources[resource.key]["id"]),
+                    name=getattr(resource, "name", getattr(resource, "title", resource.key)),
+                )
+                for resource in manifest.resources
+                if resource.key in row.resources
+            ]
+            app = next((item for item in resources if item.kind == "app"), None)
+            if app is None or app.id in seen:
+                continue
+            seen.add(app.id)
+            apps.append(
+                AppProvenance(
+                    package_id=manifest.package.id,
+                    package_name=manifest.package.name,
+                    app_id=app.id,
+                    app_title=app.name,
+                    resources=resources,
+                )
+            )
+        return apps
 
     async def package_or_404(self, package_id: str, version: str | None = None) -> PackageManifest:
         manifest = await resolve_manifest(self.db, package_id, version)
@@ -581,6 +628,7 @@ class MarketplaceService:
                     "label": node.get("label"),
                     "layout": node.get("layout", {"x": 0, "y": 0}),
                     "disabled": bool(node.get("disabled", False)),
+                    **({"policy": node["policy"]} if isinstance(node.get("policy"), dict) else {}),
                 }
             )
         edges = [

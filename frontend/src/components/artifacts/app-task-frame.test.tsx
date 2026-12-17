@@ -22,6 +22,7 @@ import type { ArtifactActionView, ArtifactVersion } from "@/types/artifact";
  */
 
 const useArtifactViewMock = vi.fn();
+const refetchDataMock = vi.fn(async () => undefined);
 vi.mock("@/hooks/use-artifacts", () => ({
   useArtifactView: (...args: unknown[]) => useArtifactViewMock(...args),
   useArtifactData: () => ({
@@ -31,7 +32,7 @@ vi.mock("@/hooks/use-artifacts", () => ({
     isFetching: false,
     dataUpdatedAt: 0,
     errorUpdatedAt: 0,
-    refetch: vi.fn(),
+    refetch: refetchDataMock,
   }),
   useArtifactReasons: () => ({ data: undefined, refetch: vi.fn() }),
 }));
@@ -103,6 +104,7 @@ function page(
   task: OpenTask | null = OPEN,
   onTaskRun?: (taskId: string) => void,
   observe = false,
+  ensureTask?: () => Promise<OpenTask | null>,
   onAutomaticTask?: (id: string) => void,
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -115,6 +117,7 @@ function page(
         title="Q3 page"
         task={open}
         onTaskRun={onTaskRun}
+        ensureTask={ensureTask}
         onAutomaticTask={onAutomaticTask}
       />
     </QueryClientProvider>
@@ -185,7 +188,7 @@ describe("the App task beside a page", () => {
       const post = vi.spyOn(apiClient, "post").mockReturnValue(pending.promise);
       const upload = vi.spyOn(apiClient, "upload").mockResolvedValue(CONTRACT);
       const select = vi.fn();
-      const { frame, replies } = page(null, undefined, false, select);
+      const { frame, replies } = page(null, undefined, false, undefined, select);
       await ask(frame, { op: "choose", field: "contract", multiple: false });
       await ask(frame, { id: "another", op: "choose", field: "contract", multiple: false });
       expect(replies().at(-1)).toMatchObject({ id: "another", ok: false, reason: "busy" });
@@ -497,7 +500,108 @@ describe("the App task beside a page", () => {
     it("is refused with no task open to take the file from", async () => {
       const { frame, sent } = page(null);
       say(frame, RUN);
+      await settle();
       expect(rejected(sent)).toEqual([expect.objectContaining({ reason: "no_task" })]);
+    });
+
+    it("opens a task on its own when the page asks for files with none open", async () => {
+      const ensureTask = vi.fn(async () => OPEN);
+      const { frame, replies } = page(null, undefined, false, ensureTask);
+      await ask(frame, { op: "choose", field: "contract", multiple: false });
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("dialog", { name: "Choose a file" })).toBeInTheDocument();
+      expect(replies()).toEqual([]);
+    });
+
+    it("runs in a task it opened itself when none was open", async () => {
+      const ensureTask = vi.fn(async () => OPEN);
+      const { frame, sent } = page(null, undefined, false, ensureTask);
+      say(frame, RUN);
+      await settle();
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      expect(rejected(sent)).toEqual([]);
+      expect(screen.getByRole("dialog")).toHaveTextContent("contract.pdf");
+    });
+
+    it("refuses the file request when opening a task fails", async () => {
+      const ensureTask = vi.fn(async () => {
+        throw new Error("offline");
+      });
+      const { frame, replies } = page(null, undefined, false, ensureTask);
+      await ask(frame, { op: "choose", field: "contract", multiple: false });
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      expect(replies().at(-1)).toMatchObject({ ok: false, reason: "no_task" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("refuses the run when opening a task for its files fails", async () => {
+      const ensureTask = vi.fn(async () => {
+        throw new Error("offline");
+      });
+      const { frame, sent } = page(null, undefined, false, ensureTask);
+      say(frame, RUN);
+      await settle();
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      expect(rejected(sent)).toEqual([expect.objectContaining({ reason: "no_task" })]);
+    });
+
+    it("drops a file request whose page loaded again while its task opened", async () => {
+      const opening = Promise.withResolvers<OpenTask | null>();
+      const ensureTask = vi.fn(() => opening.promise);
+      const { frame, replies } = page(null, undefined, false, ensureTask);
+      say(frame, {
+        type: "agenticos:task-request",
+        n: "n1",
+        id: "q1",
+        op: "choose",
+        field: "contract",
+        multiple: false,
+      });
+      await settle();
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      fireEvent.load(frame);
+      opening.resolve(OPEN);
+      await settle();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(replies()).toEqual([]);
+    });
+
+    it("refuses a run whose page changed while its task opened", async () => {
+      const opening = Promise.withResolvers<OpenTask | null>();
+      const ensureTask = vi.fn(() => opening.promise);
+      const { frame, rerenderWith } = page(null, undefined, false, ensureTask);
+      say(frame, RUN);
+      await settle();
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      const view = viewOf();
+      useArtifactViewMock.mockReturnValue({ ...view, data: { ...view.data, nonce: "n2" } });
+      rerenderWith(null);
+      const nextFrame = screen.getByTitle("Q3 page") as HTMLIFrameElement;
+      const nextPost = vi
+        .spyOn(nextFrame.contentWindow!, "postMessage")
+        .mockImplementation(() => {});
+      fireEvent.load(nextFrame);
+      opening.resolve(OPEN);
+      await settle();
+      const refusals = nextPost.mock.calls
+        .map(([message]) => message as Record<string, unknown>)
+        .filter((message) => message.event === "rejected");
+      expect(refusals).toEqual([expect.objectContaining({ reason: "page_changed" })]);
+    });
+
+    it("refuses a run when another question took the person while its task opened", async () => {
+      const opening = Promise.withResolvers<OpenTask | null>();
+      const ensureTask = vi.fn(() => opening.promise);
+      const { frame, sent } = page(null, undefined, false, ensureTask);
+      say(frame, RUN);
+      await settle();
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      say(frame, { type: "agenticos:open-link", href: "https://docs.example.com/q3" });
+      await settle();
+      expect(screen.getByRole("dialog")).toHaveTextContent("https://docs.example.com/q3");
+      opening.resolve(OPEN);
+      await settle();
+      expect(rejected(sent)).toEqual([expect.objectContaining({ reason: "busy" })]);
     });
 
     it("is refused when the file is not one of the task's current inputs", async () => {
@@ -514,6 +618,7 @@ describe("the App task beside a page", () => {
     it("is refused in a task the person may only read", async () => {
       const { frame, sent } = page({ ...OPEN, task: { ...TASK, can_continue: false } });
       say(frame, RUN);
+      await settle();
       expect(rejected(sent)).toEqual([expect.objectContaining({ reason: "no_task" })]);
     });
 
@@ -543,6 +648,40 @@ describe("the App task beside a page", () => {
         await vi.advanceTimersByTimeAsync(5000);
       });
       expect(onTaskRun).toHaveBeenCalledWith("t1");
+    });
+
+    it("re-reads a listening live page's bindings after a run, even when a read fails", async () => {
+      const view = viewOf();
+      useArtifactViewMock.mockReturnValue({
+        ...view,
+        data: { ...view.data, live: true, injected: false },
+      });
+      refetchDataMock.mockRejectedValue(new Error("offline"));
+      vi.spyOn(apiClient, "post").mockResolvedValue({ run_id: "run1", status: "pending" });
+      vi.spyOn(apiClient, "get").mockResolvedValue({
+        status: "completed",
+        finished: true,
+        paused: false,
+        run_path: null,
+        output_text: "done",
+        output_structured: null,
+        error_message: null,
+        task_id: "t1",
+        files: [],
+        delivering: false,
+      });
+      const { frame } = page();
+      say(frame, { type: "agenticos:ready", n: "n1", subscribes: true });
+      say(frame, RUN);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run" })));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000);
+      });
+      // The bounded polls after the finish, each failure swallowed.
+      expect(refetchDataMock.mock.calls.length).toBeGreaterThanOrEqual(4);
     });
 
     it("says where its files go, and starts in the task under one key", async () => {
