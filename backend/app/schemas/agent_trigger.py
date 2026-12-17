@@ -50,7 +50,7 @@ TriggerPrompt = Annotated[
 
 
 def _clean_check_command(value: str | None) -> str | None:
-    """A blank check command is no gate, stored as null rather than ``""``."""
+    """A blank check command is no gate, stored as null rather than empty."""
     if value is None:
         return None
     cleaned = value.strip()
