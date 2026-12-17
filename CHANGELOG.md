@@ -21,6 +21,9 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- Email sender display name defaults to Teresa instead of agenticos (#562).
+  Deployments overriding `EMAIL_FROM_NAME` must update that variable.
+
 - The theme no longer flips when moving between tabs and app pages: the
   pre-paint bootstrap sets the saved light/dark class, viewer app pages adopt
   the account appearance, artifact frames follow the console theme until

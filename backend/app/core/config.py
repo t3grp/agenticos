@@ -1529,7 +1529,7 @@ class Settings(BaseSettings):
     # operator address, not a member's.
     FAILURE_LEARNING_DIGEST_RECIPIENT: str = ""
     EMAIL_FROM: str = "noreply@agenticos.com"
-    EMAIL_FROM_NAME: str = "agenticos"
+    EMAIL_FROM_NAME: str = "Teresa"
     EMAIL_REPLY_TO: str | None = None
     SMTP_HOST: str = "localhost"
     SMTP_PORT: int = 587
