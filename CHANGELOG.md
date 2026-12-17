@@ -27,6 +27,14 @@ Two things are versioned separately from this file and worth knowing about:
   non-zero skips that occurrence, and a timeout or error skips it too and
   counts toward auto-stop. The routines list shows the last check (#552).
 
+### Changed
+
+- The record page is now inline blocks instead of a boxed Markdown editor:
+  rendered until focused, hover + and drag handle per block, slash menu,
+  floating selection toolbar, autosave with a subtle Saved indicator, and
+  paste or drag for images and MP4/WebM video. Storage is unchanged
+  Markdown (#566).
+
 ### Fixed
 
 - Email sender display name defaults to Teresa instead of agenticos (#562).

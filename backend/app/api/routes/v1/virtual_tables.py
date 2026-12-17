@@ -1183,14 +1183,14 @@ async def revoke_record_group_grant(
     response_model=TableImageRead,
     responses={
         **_STORING_REFUSALS,
-        400: {"model": ErrorEnvelope, "description": "Unsupported or oversized image"},
+        400: {"model": ErrorEnvelope, "description": "Unsupported or oversized media"},
     },
     dependencies=[Depends(limit_table_write)],
 )
 async def upload_table_image(
     table_id: UUID, file: UploadFile, ctx: Auth, service: VirtualTableSvc
 ) -> Any:
-    """Paste a raster image (at most 100 MiB); reads require unrestricted table-row access."""
+    """Paste an image or MP4/WebM video (at most 100 MiB); reads require unrestricted table-row access."""
     try:
         data = await file.read(MAX_IMAGE_BYTES + 1)
     finally:
