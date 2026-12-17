@@ -58,7 +58,7 @@ describe("app provenance", () => {
     );
   });
 
-  it("renders nothing for an unlinked object", () => {
+  it("renders nothing for an object no app owns", () => {
     const { container } = renderWithIntl(
       <AppProvenanceBadge resourceId="other" relation="supports" />,
     );
