@@ -119,6 +119,35 @@ describe("RecordBodySection", () => {
     expect(editor()).toHaveValue("Hello world");
   });
 
+  it("typing autosaves after a pause, saying saving then saved", async () => {
+    vi.useFakeTimers();
+    try {
+      await renderSection();
+      await act(async () => {});
+      expect(editor()).toHaveValue("Hello");
+
+      fireEvent.change(editor(), { target: { value: "Hello autosaved" } });
+      // A second edit inside the pause replaces the pending write.
+      fireEvent.change(editor(), { target: { value: "Hello autosaved twice" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(799);
+      });
+      expect(update).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update).toHaveBeenCalledWith("t1", "r1", {
+        body_markdown: "Hello autosaved twice",
+        expected_revision: 2,
+      });
+      expect(screen.getByText("Saved")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a pasted value commits as itself; newer typing during the write is kept", async () => {
     let land!: (value: RecordBodyRead) => void;
     update.mockReturnValue(

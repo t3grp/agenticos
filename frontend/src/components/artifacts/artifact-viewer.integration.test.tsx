@@ -15,6 +15,7 @@ import { ArtifactViewer } from "./artifact-viewer";
 import { ArtifactFrame, assistantContextFrom } from "./artifact-frame";
 import type { AssistantPageDetails } from "@/lib/assistant-page-context";
 import { ApiError } from "@/lib/api-error";
+import { appTaskFixture } from "@/test-utils/app-task";
 import { useOrgStore } from "@/stores";
 import { useAuthStore } from "@/stores/auth-store";
 import { useThemeStore } from "@/stores/theme-store";
@@ -92,13 +93,43 @@ vi.mock("@/hooks/use-artifact-actions", async (importActual) => ({
   useAskingGate: (await importActual<typeof import("@/hooks/use-artifact-actions")>())
     .useAskingGate,
 }));
+// The frame itself is real; only what the viewer lends it is recorded, so a
+// test can ask for a task the way the page's bridge would.
+const frameProps =
+  vi.fn<
+    (props: {
+      ensureTask?: () => Promise<{ task: { id: string }; projectName: string | null } | null>;
+    }) => void
+  >();
+vi.mock("./artifact-frame", async (importActual) => {
+  const actual = await importActual<typeof import("./artifact-frame")>();
+  return {
+    ...actual,
+    ArtifactFrame: (props: Parameters<typeof actual.ArtifactFrame>[0]) => {
+      frameProps(props as Parameters<typeof frameProps>[0]);
+      const Actual = actual.ArtifactFrame;
+      return <Actual {...props} />;
+    },
+  };
+});
 // The App task bar and bridge have their own tests; here no task is open.
 const useOpenAppTaskMock = vi.fn(() => ({ open: null, missing: false }));
+const createTask = vi.fn();
+const saveTaskState = vi.fn();
 vi.mock("@/hooks/use-app-tasks", () => ({
   useOpenAppTask: () => useOpenAppTaskMock(),
   useRefreshAppTask: () => () => {},
   useAppTasks: () => ({ tasks: [], total: 0, isLoading: false, error: null }),
-  useAppTaskActions: () => ({}),
+  useAppTaskActions: () => ({
+    create: { mutate: vi.fn(), mutateAsync: createTask, isPending: false },
+    saveState: { mutate: vi.fn(), mutateAsync: saveTaskState, isPending: false },
+    upload: mutation(),
+    choose: mutation(),
+    removeInput: mutation(),
+    removeDeliverable: mutation(),
+    remove: mutation(),
+    redeliver: mutation(),
+  }),
 }));
 const requestsMock = vi.fn();
 const reviewMock = vi.fn();
@@ -298,8 +329,63 @@ describe("ArtifactViewer", () => {
     requestsMock.mockReturnValue({ requests: [], isLoading: false, error: null });
     reviewMock.mockReturnValue({ data: undefined, isLoading: true });
     requestAccess.isSuccess = false;
+    useOpenAppTaskMock.mockReturnValue({ open: null, missing: false });
     useOrgStore.setState({ activeOrgId: null });
     orgs.mockReturnValue([{ id: "o1", name: "Acme" }]);
+  });
+
+  it("opens a personal task once when the page asks for files with none open", async () => {
+    useArtifactMock.mockReturnValue(state(detail()));
+    const created = appTaskFixture({ id: "t9" });
+    createTask.mockResolvedValue(created);
+    const view = render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+
+    const ensureTask = frameProps.mock.calls.at(-1)?.[0].ensureTask;
+    expect(ensureTask).toBeTypeOf("function");
+    const [first, second] = await Promise.all([ensureTask!(), ensureTask!()]);
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(createTask).toHaveBeenCalledWith({
+      artifactId: "a1",
+      title: "Weekly report",
+      destination: { kind: "personal" },
+    });
+    expect(first).toEqual({ task: created, projectName: null });
+    expect(second).toEqual(first);
+
+    // The address now names the task while it loads: a further ask waits for
+    // that task instead of making another.
+    view.rerender(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    const ensureAgain = frameProps.mock.calls.at(-1)?.[0].ensureTask;
+    await expect(ensureAgain!()).resolves.toBeNull();
+    expect(createTask).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers no task when creating one fails, and may try again", async () => {
+    useArtifactMock.mockReturnValue(state(detail()));
+    createTask.mockRejectedValueOnce(new Error("offline"));
+    render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    const ensureTask = frameProps.mock.calls.at(-1)?.[0].ensureTask;
+
+    await expect(ensureTask!()).resolves.toBeNull();
+    const created = appTaskFixture({ id: "t9" });
+    createTask.mockResolvedValue(created);
+    await expect(ensureTask!()).resolves.toEqual({ task: created, projectName: null });
+    expect(createTask).toHaveBeenCalledTimes(2);
+  });
+
+  it("hands back the task already open, and lends none to an old version", async () => {
+    const open = { task: appTaskFixture(), projectName: "Legal" };
+    useOpenAppTaskMock.mockReturnValue({ open, missing: false });
+    useArtifactMock.mockReturnValue(state(detail()));
+    const view = render(<ArtifactViewer artifactId="a1" initialVersionId={null} />);
+    const ensureTask = frameProps.mock.calls.at(-1)?.[0].ensureTask;
+    await expect(ensureTask!()).resolves.toBe(open);
+    expect(createTask).not.toHaveBeenCalled();
+
+    view.unmount();
+    useArtifactViewMock.mockReturnValue(LIVE_VIEW);
+    render(<ArtifactViewer artifactId="a1" initialVersionId="v1" />);
+    expect(frameProps.mock.calls.at(-1)?.[0].ensureTask).toBeUndefined();
   });
 
   it("opens the page itself, with the console reduced to one strip", () => {

@@ -185,12 +185,13 @@ export function RecordPageEditor({
     (item) => item.key.includes(slashQuery) || item.label.toLowerCase().includes(slashQuery),
   );
 
-  const chooseSlash = (item: SlashItem) => {
-    if (active === null) return;
+  // The block the menu is open on, named by its callers: the menu only
+  // exists on the active block, so there is no absent case to guard.
+  const chooseSlash = (item: SlashItem, index: number) => {
     setSlashForced(null);
     setSlashIndex(0);
     if (item.media) {
-      mediaAt.current = active;
+      mediaAt.current = index;
       if (fileInput.current) {
         fileInput.current.accept = item.media === "image" ? "image/*" : "video/mp4,video/webm";
         fileInput.current.click();
@@ -199,14 +200,14 @@ export function RecordPageEditor({
     }
     const template = item.template ?? { text: "", caret: 0 };
     const next = [...blocks];
-    next[active] = template.text;
+    next[index] = template.text;
     if (template.thenNewBlock) {
-      next.splice(active + 1, 0, "");
+      next.splice(index + 1, 0, "");
       emit(next);
-      focusBlock(active + 1, 0);
+      focusBlock(index + 1, 0);
     } else {
       emit(next);
-      focusBlock(active, template.caret);
+      focusBlock(index, template.caret);
     }
   };
 
@@ -240,18 +241,24 @@ export function RecordPageEditor({
     }
   };
 
-  const wrapSelection = (before: string, after: string) => {
-    if (active === null || !selection) return;
-    const text = blocks[active] ?? "";
+  // The toolbar only stands over a selection in the active block, and hands
+  // both over, so there is no absent case to guard.
+  const wrapSelection = (
+    before: string,
+    after: string,
+    index: number,
+    selected: { start: number; end: number },
+  ) => {
+    const text = blocks[index] ?? "";
     const next = [...blocks];
-    next[active] =
-      text.slice(0, selection.start) +
+    next[index] =
+      text.slice(0, selected.start) +
       before +
-      text.slice(selection.start, selection.end) +
+      text.slice(selected.start, selected.end) +
       after +
-      text.slice(selection.end);
+      text.slice(selected.end);
     emit(next);
-    focusBlock(active, selection.end + before.length);
+    focusBlock(index, selected.end + before.length);
     setSelection(null);
   };
 
@@ -271,7 +278,7 @@ export function RecordPageEditor({
       }
       if (event.key === "Enter" && slashMatches[slashIndex]) {
         event.preventDefault();
-        chooseSlash(slashMatches[slashIndex]);
+        chooseSlash(slashMatches[slashIndex], index);
         return;
       }
       if (event.key === "Escape") {
@@ -506,7 +513,7 @@ export function RecordPageEditor({
                           title={key === "code" ? tm("blocks.code") : tm(key)}
                           className="hover:bg-accent rounded p-1.5"
                           onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => wrapSelection(before, after)}
+                          onClick={() => wrapSelection(before, after, index, selection)}
                         >
                           <Icon className="size-4" aria-hidden />
                         </button>
@@ -568,7 +575,7 @@ export function RecordPageEditor({
                           )}
                           onMouseDown={(event) => event.preventDefault()}
                           onMouseEnter={() => setSlashIndex(itemIndex)}
-                          onClick={() => chooseSlash(item)}
+                          onClick={() => chooseSlash(item, index)}
                         >
                           <item.icon
                             className="text-muted-foreground size-4 shrink-0"

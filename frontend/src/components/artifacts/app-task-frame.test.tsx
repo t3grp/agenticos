@@ -22,6 +22,7 @@ import type { ArtifactActionView, ArtifactVersion } from "@/types/artifact";
  */
 
 const useArtifactViewMock = vi.fn();
+const refetchDataMock = vi.fn(async () => undefined);
 vi.mock("@/hooks/use-artifacts", () => ({
   useArtifactView: (...args: unknown[]) => useArtifactViewMock(...args),
   useArtifactData: () => ({
@@ -31,7 +32,7 @@ vi.mock("@/hooks/use-artifacts", () => ({
     isFetching: false,
     dataUpdatedAt: 0,
     errorUpdatedAt: 0,
-    refetch: vi.fn(),
+    refetch: refetchDataMock,
   }),
   useArtifactReasons: () => ({ data: undefined, refetch: vi.fn() }),
 }));
@@ -466,6 +467,28 @@ describe("the App task beside a page", () => {
       expect(screen.getByRole("dialog")).toHaveTextContent("contract.pdf");
     });
 
+    it("refuses the file request when opening a task fails", async () => {
+      const ensureTask = vi.fn(async () => {
+        throw new Error("offline");
+      });
+      const { frame, replies } = page(null, undefined, false, ensureTask);
+      await ask(frame, { op: "choose", field: "contract", multiple: false });
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      expect(replies().at(-1)).toMatchObject({ ok: false, reason: "no_task" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("refuses the run when opening a task for its files fails", async () => {
+      const ensureTask = vi.fn(async () => {
+        throw new Error("offline");
+      });
+      const { frame, sent } = page(null, undefined, false, ensureTask);
+      say(frame, RUN);
+      await settle();
+      expect(ensureTask).toHaveBeenCalledTimes(1);
+      expect(rejected(sent)).toEqual([expect.objectContaining({ reason: "no_task" })]);
+    });
+
     it("is refused when the file is not one of the task's current inputs", async () => {
       const { frame, sent } = page();
       say(frame, { ...RUN, input: { contract: "r1" } });
@@ -510,6 +533,40 @@ describe("the App task beside a page", () => {
         await vi.advanceTimersByTimeAsync(5000);
       });
       expect(onTaskRun).toHaveBeenCalledWith("t1");
+    });
+
+    it("re-reads a listening live page's bindings after a run, even when a read fails", async () => {
+      const view = viewOf();
+      useArtifactViewMock.mockReturnValue({
+        ...view,
+        data: { ...view.data, live: true, injected: false },
+      });
+      refetchDataMock.mockRejectedValue(new Error("offline"));
+      vi.spyOn(apiClient, "post").mockResolvedValue({ run_id: "run1", status: "pending" });
+      vi.spyOn(apiClient, "get").mockResolvedValue({
+        status: "completed",
+        finished: true,
+        paused: false,
+        run_path: null,
+        output_text: "done",
+        output_structured: null,
+        error_message: null,
+        task_id: "t1",
+        files: [],
+        delivering: false,
+      });
+      const { frame } = page();
+      say(frame, { type: "agenticos:ready", n: "n1", subscribes: true });
+      say(frame, RUN);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run" })));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000);
+      });
+      // The bounded polls after the finish, each failure swallowed.
+      expect(refetchDataMock.mock.calls.length).toBeGreaterThanOrEqual(4);
     });
 
     it("says where its files go, and starts in the task under one key", async () => {

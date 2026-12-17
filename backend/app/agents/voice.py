@@ -29,7 +29,13 @@ from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.settings import ThinkingEffort
 from pydantic_ai.tools import DeferredToolRequests, DeferredToolResults, RunContext, ToolDefinition
-from pydantic_ai.toolsets import AbstractToolset, WrapperToolset
+from pydantic_ai.toolsets import (
+    AbstractToolset,
+    CombinedToolset,
+    FunctionToolset,
+    PrefixedToolset,
+    WrapperToolset,
+)
 from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import SchemaValidator, core_schema
 
@@ -194,6 +200,45 @@ _NO_ARGUMENTS = SchemaValidator(core_schema.dict_schema())
 """Never run: a stand-in is refused before its arguments are validated."""
 
 
+def _function_tool_names(toolset: AbstractToolset[AgentDeps]) -> set[str]:
+    """The names a toolset declares without entering it.
+
+    Only the shapes that carry their names in memory: entering a deferred
+    capability's toolset to list it would undo the deferral, so a toolset
+    that must connect or compute to answer (an MCP server, a dynamic one)
+    names nothing here and its tools get no loader route.
+    """
+    if isinstance(toolset, FunctionToolset):
+        return set(toolset.tools)
+    if isinstance(toolset, CombinedToolset):
+        names: set[str] = set()
+        for child in toolset.toolsets:
+            names |= _function_tool_names(child)
+        return names
+    if isinstance(toolset, PrefixedToolset):
+        return {f"{toolset.prefix}_{name}" for name in _function_tool_names(toolset.wrapped)}
+    if isinstance(toolset, WrapperToolset):
+        return _function_tool_names(toolset.wrapped)
+    return set()
+
+
+def _deferred_owner(ctx: RunContext[AgentDeps], name: str) -> str | None:
+    """The unloaded deferred capability that declares `name`, if one does.
+
+    Since pydantic-ai 2.82 a deferred capability's tools are absent from the
+    step's tool dict until it loads, so the stand-in for a gated name cannot
+    read its owner off a registered tool the way it could before; the
+    capability registry on the context is where the owner still stands.
+    """
+    for capability_id, capability in ctx.capabilities.items():
+        if capability.defer_loading is not True or capability_id in ctx.active_capability_ids:
+            continue
+        toolset = capability.get_toolset()
+        if toolset is not None and name in _function_tool_names(toolset):
+            return capability_id
+    return None
+
+
 class _ToolsOrUnavailable(dict[str, ToolsetTool[AgentDeps]]):
     """A session's tools that answer any other name with a stand-in that `AnswerUnknownTools` refuses.
 
@@ -225,23 +270,33 @@ class _ToolsOrUnavailable(dict[str, ToolsetTool[AgentDeps]]):
         ):
             return tool
         metadata: dict[str, bool | str] = {_UNAVAILABLE: True}
-        if tool is not None:
-            capability = tool.tool_def.capability_id
-            loader = super().get("load_capability")
-            search = super().get("search_tools")
-            if (
-                capability is not None
-                and capability not in self._ctx.active_capability_ids
-                and loader is not None
-                and self._ctx.is_tool_available(loader.tool_def)
-            ):
-                metadata[_UNAVAILABLE_ROUTE] = (
-                    f"Load capability {capability!r} with `load_capability`, then invoke the tool."
-                )
-            elif search is not None and self._ctx.is_tool_available(search.tool_def):
-                metadata[_UNAVAILABLE_ROUTE] = (
-                    "Discover this tool with `search_tools` before invoking it."
-                )
+        loader = super().get("load_capability")
+        search = super().get("search_tools")
+        capability = tool.tool_def.capability_id if tool is not None else None
+        if capability is not None and capability in self._ctx.active_capability_ids:
+            capability = None
+        if (
+            capability is None
+            and tool is None
+            and self._structured
+            and loader is not None
+            and self._ctx.is_tool_available(loader.tool_def)
+        ):
+            capability = _deferred_owner(self._ctx, str(key))
+        if (
+            capability is not None
+            and loader is not None
+            and self._ctx.is_tool_available(loader.tool_def)
+        ):
+            metadata[_UNAVAILABLE_ROUTE] = (
+                f"Load capability {capability!r} with `load_capability`, then invoke the tool."
+            )
+        elif (
+            tool is not None and search is not None and self._ctx.is_tool_available(search.tool_def)
+        ):
+            metadata[_UNAVAILABLE_ROUTE] = (
+                "Discover this tool with `search_tools` before invoking it."
+            )
         return ToolsetTool(
             toolset=self._toolset,
             tool_def=ToolDefinition(name=str(key), metadata=metadata),
