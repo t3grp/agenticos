@@ -166,8 +166,6 @@ async def test_check_timeout_and_error_fail_closed(monkeypatch) -> None:
 )
 async def test_check_without_a_shell_is_an_error(monkeypatch, overrides, config) -> None:
     gate, workspace = _gate(monkeypatch, config=config)
-    if config is None and not overrides:
-        monkeypatch.setattr(routine_check, "sandbox_config", lambda _spec: None)
     outcome = await gate.run(
         _ctx(),
         _check_trigger(**overrides),
@@ -176,6 +174,21 @@ async def test_check_without_a_shell_is_an_error(monkeypatch, overrides, config)
     )
     assert outcome.status == "error"
     workspace.run.assert_not_awaited()
+
+
+async def test_check_without_the_sandbox_capability_is_an_error(monkeypatch) -> None:
+    gate, workspace = _gate(monkeypatch)
+    monkeypatch.setattr(routine_check, "sandbox_config", lambda _spec: None)
+    outcome = await gate.run(
+        _ctx(),
+        _check_trigger(),
+        conversation_id=uuid.uuid4(),
+        activation_id=uuid.uuid4(),
+    )
+    assert outcome.status == "error"
+    assert "Sandbox capability" in (outcome.output_excerpt or "")
+    workspace.run.assert_not_awaited()
+    gate.workspaces.open.assert_not_awaited()
 
 
 async def test_check_uses_pinned_spec_and_project_workspace(monkeypatch) -> None:
@@ -324,6 +337,29 @@ async def test_fire_skips_when_check_does_not_pass(
         health.check_failed.assert_awaited_once()
 
 
+async def test_fire_fresh_check_keys_its_workspace_on_the_activation(monkeypatch) -> None:
+    """A fresh fire has no conversation yet, so the check workspace keys on
+    the activation - the same fresh shape the run would get - and no run
+    log is opened for a skipped occurrence."""
+    outcome = CheckOutcome(status="skipped_by_check", output_excerpt="nothing new")
+    service = _fire_service(monkeypatch, outcome)
+    claimed_at = datetime.now(UTC)
+    trigger = _check_trigger(
+        one_shot=False,
+        conversation_mode="fresh",
+        next_fire_at=claimed_at,
+        interval_seconds=300,
+    )
+    health = MagicMock()
+    health.check_failed = AsyncMock(return_value=False)
+    monkeypatch.setattr(module, "RoutineHealthService", lambda _db: health)
+    activation_id = uuid.uuid4()
+    await service._fire_loaded(trigger, activation_id=activation_id, claimed_at=claimed_at)
+    assert service.checks.run.await_args.kwargs["conversation_id"] == activation_id
+    service._run_log.assert_not_awaited()
+    assert trigger.last_check_status == "skipped_by_check"
+
+
 async def test_check_auto_stop_notifies_the_creator(monkeypatch) -> None:
     outcome = CheckOutcome(status="error", output_excerpt="host down")
     service = _fire_service(monkeypatch, outcome)
@@ -342,11 +378,12 @@ async def test_check_auto_stop_notifies_the_creator(monkeypatch) -> None:
     assert notice.await_args.kwargs["failures"] == 3
 
 
-async def test_update_refuses_check_on_event_and_one_shot(monkeypatch) -> None:
+async def test_update_refuses_check_on_event_one_shot_and_local(monkeypatch) -> None:
     service = _service()
     for trigger in (
         _trigger(trigger_type="event", event_source="webhook"),
         _trigger(one_shot=True),
+        _trigger(local_target={"folder": "/home/user/work"}),
     ):
         service._owned = AsyncMock(return_value=trigger)
         with pytest.raises(BadRequestError):

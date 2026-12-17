@@ -93,16 +93,22 @@ class RoutineCheckGate:
         timeout = max(1, min(int(timeout), MAX_CHECK_TIMEOUT_SECONDS))
         if trigger.local_target is not None:
             return _error("Check commands do not run on a routine that works on your computer.")
-        opened: OpenWorkspace | CheckOutcome | None = None
         try:
             opened = await self._open(ctx, trigger, conversation_id, activation_id)
             if isinstance(opened, CheckOutcome):
                 return opened
-            assert opened is not None
-            result = await asyncio.wait_for(
-                opened.workspace.run(command, shell=True, timeout=timeout, env={}),  # noqa: S604 - the author's own check command, in their sandbox
-                timeout=timeout + 10,
-            )
+            try:
+                result = await asyncio.wait_for(
+                    opened.workspace.run(command, shell=True, timeout=timeout, env={}),  # noqa: S604 - the author's own check command, in their sandbox
+                    timeout=timeout + 10,
+                )
+            finally:
+                failure = await self.workspaces.close(opened)
+                if failure is not None:
+                    logger.warning(
+                        "routine_check_workspace_close_failed",
+                        extra={"trigger_id": str(trigger.id)},
+                    )
         except TimeoutError:
             return CheckOutcome(
                 status=CheckStatus.TIMEOUT.value,
@@ -111,14 +117,6 @@ class RoutineCheckGate:
         except Exception:
             logger.exception("routine_check_failed", extra={"trigger_id": str(trigger.id)})
             return _error("Check command could not run in the agent's sandbox workspace.")
-        finally:
-            if opened is not None and not isinstance(opened, CheckOutcome):
-                failure = await self.workspaces.close(opened)
-                if failure is not None:
-                    logger.warning(
-                        "routine_check_workspace_close_failed",
-                        extra={"trigger_id": str(trigger.id)},
-                    )
         stdout = result.stdout or ""
         excerpt = _excerpt(stdout, result.stderr or "")
         if result.exit_code == 0:
