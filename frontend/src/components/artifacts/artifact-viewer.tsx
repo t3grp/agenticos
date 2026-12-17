@@ -24,6 +24,7 @@ import {
   liveHealth,
   LiveDataNotice,
   LiveRefreshButton,
+  PublishArtifactButton,
   ViewerNotice,
 } from "@/components/artifacts/live-data-controls";
 import { ArtifactThemeToggle } from "@/components/artifacts/artifact-theme-toggle";
@@ -111,6 +112,7 @@ export function ArtifactViewer({
     disablePublicLink,
     updatePublicLink,
     restoreVersion,
+    republish,
     archive,
     unarchive,
     follow,
@@ -366,6 +368,12 @@ export function ArtifactViewer({
         {live && bridge !== null && (
           <LiveRefreshButton key={artifact.id} artifactId={artifact.id} bridge={bridge} />
         )}
+        {artifact.can_edit && current && (
+          <PublishArtifactButton
+            onPublish={() => republish.mutate()}
+            publishing={republish.isPending}
+          />
+        )}
         <VersionPicker
           versions={versions}
           value={versionId}
@@ -448,7 +456,14 @@ export function ArtifactViewer({
           </ViewerNotice>
         )
       )}
-      {live && bridge !== null && <LiveDataNotice artifact={artifact} status={bridge.status} />}
+      {live && bridge !== null && (
+        <LiveDataNotice
+          artifact={artifact}
+          status={bridge.status}
+          onPublish={artifact.can_edit ? () => republish.mutate() : undefined}
+          publishing={republish.isPending}
+        />
+      )}
       {bridge !== null && <PausedRuns runs={bridge.paused} />}
       {bridge !== null && (
         <AgentRunCards

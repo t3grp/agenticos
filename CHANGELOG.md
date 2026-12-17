@@ -21,6 +21,15 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- Marketplace updates now rebind the installed app page to the new table
+  schema: resources apply in dependency order (tables first, app last) and
+  the page republishes with the target bindings, actions and table grants,
+  so sources no longer report "changed since it was published" after a
+  schema change. Pages already stale can be repaired with the new Publish
+  control in the page viewer, which republishes and re-resolves sources;
+  Architect can now list, read and publish marketplace-installed artifacts
+  the person behind the run owns or may edit (#581).
+
 - Marketplace updates for installs made from a superseded seed version
   (for example Document Extraction 1.2.0 updating to 1.5.1) now render
   the Apply update button: the update plan refreshes each resource when

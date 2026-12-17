@@ -125,6 +125,23 @@ async def get_for_update(
     return result.scalar_one_or_none()
 
 
+async def get_for_update_by_id(
+    db: AsyncSession, artifact_id: UUID, *, organization_id: UUID
+) -> Artifact | None:
+    """One artifact by id in one organization, locked until the transaction ends.
+
+    The publish-by-id counterpart of :func:`get_for_update`: the row itself is the
+    identity, so its agent and environment are preserved rather than looked up.
+    """
+    result = await db.execute(
+        select(Artifact)
+        .where(Artifact.id == artifact_id, Artifact.organization_id == organization_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
 async def get_by_public_key(db: AsyncSession, public_key: str) -> Artifact | None:
     result = await db.execute(select(Artifact).where(Artifact.public_key == public_key))
     return result.scalar_one_or_none()
@@ -348,6 +365,9 @@ async def list_for_agent(
     see_all: bool,
     shared_ids: list[UUID],
     limit: int,
+    editable_user_id: UUID | None = None,
+    editable_scope: Scope = Scope.NONE,
+    editable_grant_ids: list[UUID] | None = None,
 ) -> tuple[list[Artifact], int]:
     """One agent's pages in one environment that a run's reader may see, newest first.
 
@@ -360,12 +380,16 @@ async def list_for_agent(
             reader's private or team pages, nor one shared with the reader alone.
         see_all: The reader's role reaches every page. Ignored in a room.
         shared_ids: Pages explicitly shared with the reader. Ignored in a room.
+        editable_user_id: When set (a private run, never a room), pages anywhere in
+            the organization this member owns or may edit are listed beside the
+            agent's own - a marketplace-installed app belongs to its package agent,
+            and the member who may edit it still has to find it. `editable_scope`
+            and `editable_grant_ids` are that member's `artifacts:edit` reach, as
+            :func:`_editable` takes them; ownership counts whatever the scope.
 
     An archived page is never listed: to a run it is not there.
     """
-    where: list[Any] = [
-        Artifact.organization_id == organization_id,
-        Artifact.archived_at.is_(None),
+    identity: list[Any] = [
         Artifact.agent_id == agent_id,
         Artifact.environment_id.is_(None)
         if environment_id is None
@@ -374,12 +398,29 @@ async def list_for_agent(
     own = Artifact.owner_user_id == reader_id
     org_wide = Artifact.visibility == Visibility.ORG.value
     shared = Artifact.id.in_(shared_ids) if shared_ids else false()
+    visible: ColumnElement[bool] = true()
     if not member:
-        where.extend([own, org_wide] if room else [own])
+        visible = and_(own, org_wide) if room else own
     elif room:
-        where.append(org_wide)
+        visible = org_wide
     elif not see_all:
-        where.append(or_(own, org_wide, shared))
+        visible = or_(own, org_wide, shared)
+    where: list[Any] = [
+        Artifact.organization_id == organization_id,
+        Artifact.archived_at.is_(None),
+    ]
+    if editable_user_id is not None and not room:
+        editable = or_(
+            Artifact.owner_user_id == editable_user_id,
+            _editable(
+                user_id=editable_user_id,
+                scope=editable_scope,
+                grant_ids=editable_grant_ids or [],
+            ),
+        )
+        where.append(or_(and_(*identity, visible), editable))
+    else:
+        where.extend([*identity, visible])
     items = await db.execute(
         select(Artifact)
         .where(*where)

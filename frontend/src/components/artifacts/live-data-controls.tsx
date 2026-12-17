@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, ChevronDown, Clock, RefreshCw } from "lucide-react";
+import { AlertTriangle, ChevronDown, Clock, Loader2, RefreshCw, UploadCloud } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import type { BridgeStatus, DataBridge } from "@/components/artifacts/artifact-frame";
@@ -171,6 +171,32 @@ export function LiveRefreshButton({ artifactId, bridge }: LiveRefreshButtonProps
   );
 }
 
+interface PublishArtifactButtonProps {
+  onPublish: () => void;
+  publishing: boolean;
+}
+
+/**
+ * Publish the page again: rebind it to its sources as they are now. Drawn in
+ * the viewer's strip and, when a source changed since publishing, in the
+ * notice that says to publish again - the control that sentence used to lack.
+ * The caller gates it on `can_edit`; while the request runs it says so and
+ * takes no second press.
+ */
+export function PublishArtifactButton({ onPublish, publishing }: PublishArtifactButtonProps) {
+  const t = useTranslations("artifacts");
+  return (
+    <Button size="sm" variant="outline" disabled={publishing} onClick={onPublish}>
+      {publishing ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+      ) : (
+        <UploadCloud className="h-3.5 w-3.5" aria-hidden />
+      )}
+      <span className="sr-only sm:not-sr-only">{publishing ? t("publishing") : t("publish")}</span>
+    </Button>
+  );
+}
+
 const TONES = {
   warning: "border-warning/30 bg-warning/[0.06] [&>svg]:text-warning",
   info: "border-brand-line bg-brand-subtle [&>svg]:text-brand",
@@ -208,6 +234,9 @@ export function ViewerNotice({ tone, icon: Icon, children, tour }: ViewerNoticeP
 interface LiveDataNoticeProps {
   artifact: ArtifactDetail;
   status: BridgeStatus;
+  /** Publishes the page again; offered to an editor when a source changed. */
+  onPublish?: () => void;
+  publishing?: boolean;
 }
 
 /**
@@ -219,7 +248,12 @@ interface LiveDataNoticeProps {
  * to its audience: a caller served the latest version has the consent strip
  * (`ConsentNotice`) saying it, with what to do.
  */
-export function LiveDataNotice({ artifact, status }: LiveDataNoticeProps) {
+export function LiveDataNotice({
+  artifact,
+  status,
+  onPublish,
+  publishing = false,
+}: LiveDataNoticeProps) {
   const t = useTranslations("artifacts");
   if (refused(status) || busy(status)) {
     return (
@@ -276,6 +310,11 @@ export function LiveDataNotice({ artifact, status }: LiveDataNoticeProps) {
             </span>
           );
         })}
+      {artifact.can_edit &&
+        onPublish !== undefined &&
+        unavailable.some(([, binding]) => binding.reason === "source_changed") && (
+          <PublishArtifactButton onPublish={onPublish} publishing={publishing} />
+        )}
     </ViewerNotice>
   );
 }

@@ -319,6 +319,22 @@ describe("useArtifact", () => {
     expect(toastError).toHaveBeenCalled();
     expect(toastWarning).not.toHaveBeenCalled();
   });
+
+  it("publishes the page again and says so, or toasts the refusal", async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce(DETAIL);
+    const { result } = renderHook(() => useArtifact("a1"), { wrapper });
+    await waitFor(() => expect(result.current.artifact).not.toBeNull());
+
+    await act(() => result.current.republish.mutateAsync());
+    expect(apiClient.post).toHaveBeenCalledWith("/apps/a1/republish");
+    expect(toastSuccess).toHaveBeenCalledWith("Page published again");
+
+    vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("gone"));
+    await act(async () => {
+      await result.current.republish.mutateAsync().catch(() => undefined);
+    });
+    expect(toastError).toHaveBeenCalled();
+  });
 });
 
 describe("a page's consent", () => {

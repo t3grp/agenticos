@@ -9,6 +9,7 @@ reason the content route exists at all - the headers that isolate the page.
 These run the real service with the repository stubbed at the database edge.
 """
 
+import hashlib
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -787,6 +788,30 @@ class TestWhatAPageGained:
                 response = await http.post(_url(f"/{row.id}/versions/{kept.id}/restore"))
         assert response.status_code == 200
         assert append.await_args.kwargs["storage_path"] == kept.storage_path
+
+    async def test_republishing_answers_with_the_page(self, client: OpenClient) -> None:
+        row = _artifact()
+        body = b"<p>weekly</p>"
+        current = _version(row, number=2)
+        current.sha256 = hashlib.sha256(body).hexdigest()
+        current.size_bytes = len(body)
+        with (
+            patch(f"{PATH}.artifact_repo.get", new=AsyncMock(return_value=row)),
+            patch(f"{PATH}.artifact_repo.get_for_update_by_id", new=AsyncMock(return_value=row)),
+            patch(f"{PATH}.artifact_repo.latest_version", new=AsyncMock(return_value=current)),
+            patch(f"{PATH}._may", new=AsyncMock(return_value=True)),
+            patch(f"{PATH}.member_context", new=AsyncMock(return_value=MagicMock())),
+            patch(f"{PATH}.artifact_repo.update", new=AsyncMock(return_value=row)),
+            patch(
+                f"{PATH}.get_file_storage",
+                return_value=MagicMock(load=AsyncMock(return_value=body)),
+            ),
+        ):
+            async with client() as http:
+                response = await http.post(_url(f"/{row.id}/republish"))
+        assert response.status_code == 200
+        assert response.json()["id"] == str(row.id)
+        assert response.json()["current_version"]["number"] == 2
 
     async def test_the_public_link_settings_are_changed_and_read_back(
         self, client: OpenClient

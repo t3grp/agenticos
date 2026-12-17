@@ -768,6 +768,7 @@ READ_SOURCE = "app.services.artifact.read_source"
 
 def _source(text: str = "<h1>Old</h1><p>body</p>", **overrides: Any) -> ArtifactSource:
     values: dict[str, Any] = {
+        "artifact_id": uuid.uuid4(),
         "name": "weekly-report",
         "title": "Weekly report",
         "version_number": 3,
@@ -802,6 +803,8 @@ class TestEditing:
             "reader_user_id": uuid.UUID(deps.user_id),
             "run_id": deps.run_id,
             "name": "weekly-report",
+            "artifact_id": None,
+            "private_run": False,
         }
         kwargs = publish.await_args.kwargs
         assert kwargs["data"] == b"<h1>New</h1><p></p>"
@@ -884,6 +887,97 @@ class TestEditing:
             )
 
 
+class TestAnotherAgentsPageById:
+    """A marketplace-installed app: reached by `artifact_id`, in private only."""
+
+    def _private_deps(self, **overrides: Any) -> AgentDeps:
+        person = uuid.uuid4()
+        values: dict[str, Any] = {
+            "user_id": str(person),
+            "audience": RunAudience(user_id=person),
+            "run_person": person,
+        }
+        values.update(overrides)
+        return _deps(**values)
+
+    async def test_publishing_by_id_passes_the_id_and_the_private_run(self) -> None:
+        artifact_id = uuid.uuid4()
+        with patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish:
+            await _tool()(
+                _ctx(self._private_deps()),
+                name="installed-app",
+                content="<p>x</p>",
+                artifact_id=artifact_id,
+            )
+        kwargs = publish.await_args.kwargs
+        assert kwargs["artifact_id"] == artifact_id
+        assert kwargs["private_run"] is True
+
+    async def test_edits_by_id_read_and_publish_the_same_page(self) -> None:
+        artifact_id = uuid.uuid4()
+        with (
+            patch(READ_SOURCE, new=AsyncMock(return_value=_source())) as read,
+            patch(PUBLISH, new=AsyncMock(return_value=_published())) as publish,
+        ):
+            await _tool()(
+                _ctx(self._private_deps()),
+                name="installed-app",
+                edits=[ArtifactEdit(old="Old", new="New")],
+                artifact_id=artifact_id,
+            )
+        assert read.await_args.kwargs["artifact_id"] == artifact_id
+        assert read.await_args.kwargs["private_run"] is True
+        assert publish.await_args.kwargs["artifact_id"] == artifact_id
+        assert publish.await_args.kwargs["private_run"] is True
+        assert publish.await_args.kwargs["expected_version"] == 3
+
+    async def test_reading_by_id_passes_the_id_and_the_private_run(self) -> None:
+        artifact_id = uuid.uuid4()
+        with patch(READ_SOURCE, new=AsyncMock(return_value=_source())) as read:
+            await _reader()(
+                _ctx(self._private_deps()), name="installed-app", artifact_id=artifact_id
+            )
+        assert read.await_args.kwargs["artifact_id"] == artifact_id
+        assert read.await_args.kwargs["private_run"] is True
+        assert read.await_args.kwargs["room"] is False
+
+    @pytest.mark.security
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"audience": RunAudience(user_id=uuid.uuid4(), room_key="room:slack:C1")},
+            {"audience": RunAudience(user_id=uuid.uuid4(), shared_transcript=True)},
+            {"run_person": None},
+            {"run_person": uuid.uuid4()},
+        ],
+        ids=["room", "shared-transcript", "no-run-person", "another-run-person"],
+    )
+    async def test_only_the_member_alone_is_a_private_run(self, overrides: dict[str, Any]) -> None:
+        """The service refuses another agent's page without this; the tool derives it."""
+        person = uuid.uuid4()
+        audience = overrides.pop("audience", RunAudience(user_id=person))
+        if audience.user_id is not None and "run_person" not in overrides:
+            person = audience.user_id
+        deps = _deps(
+            user_id=str(person),
+            audience=audience,
+            run_person=overrides.get("run_person", person),
+        )
+        with patch(
+            LIST_FOR_RUN, new=AsyncMock(return_value=ArtifactListing(items=[], total=0))
+        ) as listed:
+            await _lister()(_ctx(deps))
+        assert listed.await_args.kwargs["private_run"] is False
+
+    async def test_listing_in_private_asks_for_the_editable_pages(self) -> None:
+        with patch(
+            LIST_FOR_RUN, new=AsyncMock(return_value=ArtifactListing(items=[], total=0))
+        ) as listed:
+            await _lister()(_ctx(self._private_deps()))
+        assert listed.await_args.kwargs["private_run"] is True
+        assert listed.await_args.kwargs["room"] is False
+
+
 class TestApplyEdits:
     def test_edits_apply_in_order_each_to_what_the_last_left(self) -> None:
         edits = [ArtifactEdit(old="a", new="bb"), ArtifactEdit(old="bbc", new="d")]
@@ -897,11 +991,15 @@ class TestApplyEdits:
 class TestReadingBack:
     async def test_the_page_comes_back_with_a_header_naming_its_version(self) -> None:
         deps = _deps()
-        with patch(READ_SOURCE, new=AsyncMock(return_value=_source("<p>hi</p>"))) as read:
+        source = _source("<p>hi</p>")
+        with patch(READ_SOURCE, new=AsyncMock(return_value=source)) as read:
             result = await _reader()(_ctx(deps), name="weekly-report")
         assert read.await_args.kwargs["reader_user_id"] == uuid.UUID(deps.user_id)
         header, body = result.split("\n\n", 1)
-        assert header == "`weekly-report` - 'Weekly report', version 3, HTML, 9 characters."
+        assert header == (
+            f"`weekly-report` - 'Weekly report', artifact_id {source.artifact_id}, "
+            "version 3, HTML, 9 characters."
+        )
         assert body == "<p>hi</p>"
 
     async def test_a_long_page_is_cut_and_says_so(self) -> None:
@@ -1025,6 +1123,7 @@ def _lister() -> Any:
 
 def _listed(**overrides: Any) -> ListedArtifact:
     values: dict[str, Any] = {
+        "artifact_id": uuid.uuid4(),
         "name": "weekly-report",
         "title": "Weekly report",
         "version_number": 4,
@@ -1062,6 +1161,7 @@ class TestListing:
             ["tickets"],
             True,
         )
+        assert first.artifact_id == listing.items[0].artifact_id
         assert first.url.endswith("/artifacts/abc?org=def")
         assert first.url.startswith("http")
         assert (second.format, second.live) == ("markdown", False)
@@ -1070,6 +1170,7 @@ class TestListing:
         assert kwargs["agent_id"] == deps.agent_id
         assert kwargs["run_id"] == deps.run_id
         assert kwargs["room"] is False
+        assert kwargs["private_run"] is False
 
     @pytest.mark.security
     async def test_the_reader_is_the_audience_and_the_editor_the_publishing_identity(

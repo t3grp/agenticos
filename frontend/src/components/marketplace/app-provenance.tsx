@@ -39,14 +39,17 @@ export function AppProvenanceBadge({
   );
 }
 
-/** Linked automations, tables, agents and skills for one installed app. */
+/**
+ * Where an installed app came from, and its linked automations, tables,
+ * agents and skills. The installed-from line stands even with nothing linked:
+ * it is the provenance state of the page itself.
+ */
 export function AppLinkedObjects({ appId }: { appId: string }) {
   const t = useTranslations("marketplace");
   const { apps } = useAppProvenance();
   const app: AppProvenance | undefined = apps.find((item) => item.app_id === appId);
   if (!app) return null;
   const linked = app.resources.filter((resource) => resource.kind !== "app");
-  if (linked.length === 0) return null;
   const kindLabel = (kind: string) =>
     kind === "workflow"
       ? t("kindWorkflow")
@@ -59,18 +62,25 @@ export function AppLinkedObjects({ appId }: { appId: string }) {
             : t("kindApp");
   return (
     <section aria-label={t("linkedObjects")} className="space-y-2">
-      <h2 className="text-sm font-medium">{t("linkedObjects")}</h2>
-      <ul className="flex flex-wrap gap-2">
-        {linked.map((resource) => (
-          <li key={resource.id}>
-            <Link href={RESOURCE_HREF[resource.kind]?.(resource.id) ?? "#"}>
-              <Badge variant="outline">
-                {kindLabel(resource.kind)}: {resource.name}
-              </Badge>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <p className="text-muted-foreground text-sm">
+        {t("installedFrom", { name: app.package_name })}
+      </p>
+      {linked.length > 0 && (
+        <>
+          <h2 className="text-sm font-medium">{t("linkedObjects")}</h2>
+          <ul className="flex flex-wrap gap-2">
+            {linked.map((resource) => (
+              <li key={resource.id}>
+                <Link href={RESOURCE_HREF[resource.kind]?.(resource.id) ?? "#"}>
+                  <Badge variant="outline">
+                    {kindLabel(resource.kind)}: {resource.name}
+                  </Badge>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

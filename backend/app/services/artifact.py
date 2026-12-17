@@ -126,6 +126,9 @@ from app.schemas.artifact import (
     ArtifactVersionRead,
     ArtifactView,
     BindingDisclosure,
+    BindingFilter,
+    BindingRequest,
+    BindingSort,
     PublicArtifactRead,
     PublicExecution,
     StoredBinding,
@@ -133,8 +136,10 @@ from app.schemas.artifact import (
     WorkflowLogBindingRead,
     WorkflowLogDisclosure,
     WorkflowLogParts,
+    WorkflowLogRequest,
     stored_binding,
 )
+from app.schemas.virtual_table import ColumnDef
 from app.services import app_agent_actions, artifact_actions, artifact_react, public_app, rate_limit
 from app.services.access import (
     ARTIFACT,
@@ -828,6 +833,7 @@ class PublishedArtifact:
 class ArtifactSource:
     """The current version of an artifact as the agent wrote it, for `read_artifact`."""
 
+    artifact_id: UUID
     name: str
     title: str
     version_number: int
@@ -933,7 +939,7 @@ async def _environment_of_run(
 async def publish(
     *,
     organization_id: UUID,
-    agent_id: UUID,
+    agent_id: UUID | None,
     owner_user_id: UUID | None,
     run_id: UUID | None,
     name: str,
@@ -948,6 +954,8 @@ async def publish(
     actions: Sequence[ActionRequest] | None = None,
     workflow_ids: Collection[UUID] = (),
     agent_ids: Collection[UUID] = (),
+    artifact_id: UUID | None = None,
+    private_run: bool = False,
 ) -> PublishedArtifact:
     """Publish from a run, on a short-lived session of its own. See :func:`publish_with`."""
     async with get_db_context() as db:
@@ -969,6 +977,8 @@ async def publish(
             actions=actions,
             workflow_ids=workflow_ids,
             agent_ids=agent_ids,
+            artifact_id=artifact_id,
+            private_run=private_run,
         )
 
 
@@ -976,7 +986,7 @@ async def publish_with(
     db: AsyncSession,
     *,
     organization_id: UUID,
-    agent_id: UUID,
+    agent_id: UUID | None,
     owner_user_id: UUID | None,
     run_id: UUID | None,
     name: str,
@@ -991,12 +1001,19 @@ async def publish_with(
     actions: Sequence[ActionRequest] | None = None,
     workflow_ids: Collection[UUID] = (),
     agent_ids: Collection[UUID] = (),
+    artifact_id: UUID | None = None,
+    private_run: bool = False,
+    rebind_stored: bool = False,
 ) -> PublishedArtifact:
     """Publish a page as a new version of the agent's artifact of this name.
 
     The name is looked up in the environment the run answered from: a run in a
     named environment publishes a page of its own, and the default environment's
-    page of the same name is never touched by it.
+    page of the same name is never touched by it. With `artifact_id` the row itself
+    is the identity instead - its agent and environment are preserved, never
+    rewritten to the running agent's - which is how a private run updates a
+    marketplace-installed app belonging to its package agent, and how the republish
+    route rebinds a page whose agent may be gone (`agent_id=None` then).
 
     Creates the artifact on the first publication, private to `owner_user_id`,
     titled with its name when no `title` is given; a republish without one keeps
@@ -1046,6 +1063,17 @@ async def publish_with(
             member.
         workflow_ids: The workflows the agent's spec binds.
         agent_ids: The subagents the agent's spec names: the agents an action may run.
+        artifact_id: Publish to this existing artifact, whose name must be `name`,
+            preserving its agent and environment. One belonging to another agent is
+            reached only by a `private_run` whose `run_person` owns it or may edit
+            it - never from a room, a widget, or for a mere viewer.
+        private_run: The run is one member alone with the agent (not a room, not a
+            shared transcript, nobody standing in for a visitor), as the tool
+            derived it from the audience. Only a cross-agent `artifact_id` asks.
+        rebind_stored: `bindings` were rebuilt from the artifact's own stored
+            bindings by the republish route, so no agent spec's `table_grants`
+            stand behind them; the caller and the page's owner reading every table
+            reached are the constraint. Only with `artifact_id`.
 
     Raises:
         AuthorizationError: The name belongs to an artifact this run's person
@@ -1065,19 +1093,35 @@ async def publish_with(
         problem = artifact_react.envelope_problem(data)
         if problem is not None:
             raise BadRequestError(message=problem, details={"name": name})
+    if rebind_stored and (artifact_id is None or bindings is None):
+        raise ValueError("rebind_stored needs artifact_id and rebuilt bindings")
+    if artifact_id is None and agent_id is None:
+        raise ValueError("publish_with() needs an agent_id or an artifact_id")
     sha256 = hashlib.sha256(data).hexdigest()
-    environment_id = await _environment_of_run(
-        db, run_id=run_id, organization_id=organization_id, agent_id=agent_id
-    )
-    artifact, created = await _locked_artifact(
-        db,
-        organization_id=organization_id,
-        agent_id=agent_id,
-        environment_id=environment_id,
-        owner_user_id=owner_user_id,
-        name=name,
-        title=title or name,
-    )
+    if artifact_id is not None:
+        locked = await artifact_repo.get_for_update_by_id(
+            db, artifact_id, organization_id=organization_id
+        )
+        if locked is None:
+            raise NotFoundError(
+                message=f"There is no app named {name!r} that this run may open.",
+                details={"name": name, "artifact_id": str(artifact_id)},
+            )
+        artifact, created = locked, False
+    else:
+        assert agent_id is not None  # checked above
+        environment_id = await _environment_of_run(
+            db, run_id=run_id, organization_id=organization_id, agent_id=agent_id
+        )
+        artifact, created = await _locked_artifact(
+            db,
+            organization_id=organization_id,
+            agent_id=agent_id,
+            environment_id=environment_id,
+            owner_user_id=owner_user_id,
+            name=name,
+            title=title or name,
+        )
     if not created and not await _may(db, artifact, owner_user_id, Perm.ARTIFACTS_EDIT):
         raise AuthorizationError(
             message=(
@@ -1085,6 +1129,34 @@ async def publish_with(
                 "one this run may change. Publish under a different name."
             ),
             details={"name": name},
+        )
+    if artifact_id is not None and artifact.agent_id != agent_id:
+        # Another agent's page - a marketplace install, say. The publishing
+        # identity above may be a publisher standing in for somebody; the member
+        # the run answers for must themselves own or edit it, alone with the agent.
+        if not private_run:
+            raise AuthorizationError(
+                message=(
+                    f"The app {name!r} belongs to another agent, so it can only be "
+                    "changed in a private conversation with its owner or an editor."
+                ),
+                details={"name": name, "artifact_id": str(artifact_id)},
+            )
+        if run_person is None or not await _may(db, artifact, run_person, Perm.ARTIFACTS_EDIT):
+            raise AuthorizationError(
+                message=(
+                    f"An app named {name!r} already exists, and it is not one this "
+                    "run may change. Publish under a different name."
+                ),
+                details={"name": name, "artifact_id": str(artifact_id)},
+            )
+    if artifact_id is not None and artifact.name != name:
+        raise BadRequestError(
+            message=(
+                f"That artifact_id is {artifact.name!r}, not {name!r}. Publish with "
+                "the name `list_artifacts` gave it."
+            ),
+            details={"name": name, "artifact_id": str(artifact_id)},
         )
     if artifact.archived_at is not None:
         raise AuthorizationError(message=_archived_page(name), details={"name": name})
@@ -1125,7 +1197,7 @@ async def publish_with(
         previous=previous,
         person=person,
         owner=await _owner(db, artifact, person) if person is not None and bindings else None,
-        grants=table_grants or {},
+        grants=None if rebind_stored else (table_grants or {}),
         workflow_ids=workflow_ids,
     )
     problems = list(dict.fromkeys(c.problem for c in checks if c.problem is not None))
@@ -1211,7 +1283,7 @@ async def publish_with(
         details={
             "name": name,
             "version": version.number,
-            "agent_id": str(agent_id),
+            "agent_id": str(artifact.agent_id) if artifact.agent_id is not None else None,
             "query_fingerprint": digest,
             "actions": [a["workflow_id"] for a in canonical_actions if "workflow_id" in a],
             **_agent_actions_audited(canonical_actions),
@@ -1461,6 +1533,8 @@ async def _open_current(
     run_id: UUID | None,
     name: str,
     room: bool = False,
+    artifact_id: UUID | None = None,
+    private_run: bool = False,
 ) -> tuple[Artifact, ArtifactVersion, bytes]:
     """This agent's artifact of this name, the version its reader is served and its bytes.
 
@@ -1472,27 +1546,43 @@ async def _open_current(
     the roles that read every table, the newest consented one for anyone else and
     for a room.
 
+    With `artifact_id` the row itself is found, name checked against it. Another
+    agent's page - a marketplace install - opens only to a `private_run` reader who
+    owns it or may edit it: a viewer, a room and a shared transcript get the same
+    not-found as a page that is not there.
+
     Raises:
         NotFoundError: No such artifact, an archived one, or one this person (or
             this room) may not open - one answer for all three, as everywhere
             else an artifact is refused - no version available to them yet, or
             its bytes are gone from storage.
     """
-    environment_id = await _environment_of_run(
-        db, run_id=run_id, organization_id=organization_id, agent_id=agent_id
-    )
-    artifact = await artifact_repo.get_by_identity(
-        db,
-        organization_id=organization_id,
-        agent_id=agent_id,
-        environment_id=environment_id,
-        name=name,
-    )
+    if artifact_id is not None:
+        artifact = await artifact_repo.get(db, artifact_id, organization_id=organization_id)
+    else:
+        environment_id = await _environment_of_run(
+            db, run_id=run_id, organization_id=organization_id, agent_id=agent_id
+        )
+        artifact = await artifact_repo.get_by_identity(
+            db,
+            organization_id=organization_id,
+            agent_id=agent_id,
+            environment_id=environment_id,
+            name=name,
+        )
+    cross_agent = artifact is not None and artifact.agent_id != agent_id
     if (
         artifact is None
+        or artifact.name != name
         or artifact.archived_at is not None
         or (room and not room_may_see(artifact))
-        or not await _may(db, artifact, reader_user_id, Perm.ARTIFACTS_VIEW)
+        or (cross_agent and artifact_id is not None and not private_run)
+        or not await _may(
+            db,
+            artifact,
+            reader_user_id,
+            Perm.ARTIFACTS_EDIT if cross_agent and artifact_id is not None else Perm.ARTIFACTS_VIEW,
+        )
     ):
         raise NotFoundError(
             message=f"There is no app named {name!r} that this run may open.",
@@ -1609,6 +1699,8 @@ async def read_source(
     run_id: UUID | None,
     name: str,
     room: bool = False,
+    artifact_id: UUID | None = None,
+    private_run: bool = False,
 ) -> ArtifactSource:
     """The current version of this agent's artifact of this name, as it was written.
 
@@ -1627,6 +1719,8 @@ async def read_source(
             run_id=run_id,
             name=name,
             room=room,
+            artifact_id=artifact_id,
+            private_run=private_run,
         )
     media_type = ArtifactMediaType(version.media_type)
     # A React version hands back its source project, not the envelope with
@@ -1638,6 +1732,7 @@ async def read_source(
         else data.decode("utf-8")
     )
     return ArtifactSource(
+        artifact_id=artifact.id,
         name=artifact.name,
         title=artifact.title,
         version_number=version.number,
@@ -1800,6 +1895,7 @@ LIST_LIMIT = 50
 class ListedArtifact:
     """One page in a run's listing of its agent's pages."""
 
+    artifact_id: UUID
     name: str
     title: str
     version_number: int
@@ -1829,6 +1925,7 @@ async def list_for_run(
     run_id: UUID | None,
     room: bool,
     limit: int = LIST_LIMIT,
+    private_run: bool = False,
 ) -> ArtifactListing:
     """List from a run, on a short-lived session of its own. See :func:`list_for_run_with`."""
     async with get_db_context() as db:
@@ -1841,6 +1938,7 @@ async def list_for_run(
             run_id=run_id,
             room=room,
             limit=limit,
+            private_run=private_run,
         )
 
 
@@ -1854,6 +1952,7 @@ async def list_for_run_with(
     run_id: UUID | None,
     room: bool,
     limit: int = LIST_LIMIT,
+    private_run: bool = False,
 ) -> ArtifactListing:
     """This agent's pages in the run's environment that `reader_user_id` may open.
 
@@ -1869,6 +1968,12 @@ async def list_for_run_with(
     as, which on a public surface is the publisher rather than the reader. Each page
     is listed at the version the reader is served, as :func:`_open_current` opens it;
     one with none available to them yet is left out.
+
+    A `private_run` - the reader alone with the agent, and the editor that same
+    member - also lists every page in the organization they own or may edit,
+    whatever agent published it: a marketplace-installed app is its package
+    agent's page, and its editor reaches it by `artifact_id`. A room, a shared
+    transcript and a publisher standing in for a visitor list none of those.
     """
     environment_id = await _environment_of_run(
         db, run_id=run_id, organization_id=organization_id, agent_id=agent_id
@@ -1880,6 +1985,19 @@ async def list_for_run_with(
             db, reader, resource_type=ARTIFACT, perm=Perm.ARTIFACTS_VIEW
         )
         see_all, shared_ids = shared is None, shared or []
+    editor = (
+        await member_context(db, organization_id=organization_id, user_id=editor_user_id)
+        if editor_user_id is not None
+        else None
+    )
+    # Cross-agent pages only for the member alone with the agent, editing as
+    # themselves: reader, editor and run person are one active member there.
+    editable_ids: list[UUID] | None = None
+    if private_run and not room and editor is not None and editor_user_id == reader_user_id:
+        granted = await visible_resource_ids(
+            db, editor, resource_type=ARTIFACT, perm=Perm.ARTIFACTS_EDIT
+        )
+        editable_ids = granted or []
     items, total = await artifact_repo.list_for_agent(
         db,
         organization_id=organization_id,
@@ -1891,14 +2009,12 @@ async def list_for_run_with(
         see_all=see_all,
         shared_ids=shared_ids,
         limit=limit,
+        editable_user_id=editor_user_id if editable_ids is not None else None,
+        editable_scope=editor.scope_for(Perm.ARTIFACTS_EDIT) if editor is not None else Scope.NONE,
+        editable_grant_ids=editable_ids,
     )
     # A room is read by everyone in it, so it is served what the audience is.
     current = await served_many(db, None if room else reader, items)
-    editor = (
-        await member_context(db, organization_id=organization_id, user_id=editor_user_id)
-        if editor_user_id is not None
-        else None
-    )
     editable = (
         await accessible_ids(db, editor, items, Perm.ARTIFACTS_EDIT, resource_type=ARTIFACT)
         if editor is not None
@@ -1906,6 +2022,7 @@ async def list_for_run_with(
     )
     listed = [
         ListedArtifact(
+            artifact_id=item.id,
             name=item.name,
             title=item.title,
             version_number=version.number,
@@ -3097,6 +3214,184 @@ class ArtifactService:
         )
         await _audit_automatic_consent(self.db, locked, version, actor_user_id=ctx.user_id)
         return await self._detail(ctx, locked, can_edit=True)
+
+    async def republish(self, ctx: AuthContext, artifact_id: UUID) -> ArtifactDetail:
+        """Publish the current version again, its bindings re-resolved as the tables stand.
+
+        The bytes, title and actions are the current version's, kept whole; each
+        table binding is rebuilt from its table id and its columns' labels (see
+        :meth:`_rebind_requests`), so a source that changed since it was published
+        - a column archived and recreated under the same label, a revision moved -
+        binds to the live column again instead of serving `source_changed`. A
+        binding that no longer resolves refuses the whole republish and writes
+        nothing. When everything resolves to what is stored, nothing is written
+        either: the same idempotent publish a run makes.
+
+        Consent is :func:`publish_with`'s, with the caller as the run person: a
+        changed query waits for the page's owner unless it matches a consent that
+        holds, the owner's auto-consent is on, or the caller holds `edit_data`.
+
+        Raises:
+            NotFoundError: The artifact is not the caller's to change, is archived,
+                has no version, or storage no longer has its bytes.
+            AuthorizationError: The caller cannot read a table a binding reads.
+            BadRequestError: A binding no longer resolves against the current
+                schema, or the page's owner cannot read a table it reaches.
+            ConcurrentChangeError: A newer version landed while this one was read.
+        """
+        artifact = await self.get(ctx, artifact_id, perm=Perm.ARTIFACTS_EDIT)
+        latest = await artifact_repo.latest_version(self.db, artifact.id)
+        if latest is None:
+            raise NotFoundError(
+                message="This app has no version to republish",
+                details={"artifact_id": str(artifact_id)},
+            )
+        data = await _load_version(
+            latest, missing="This app's content is gone from storage, so it cannot be republished"
+        )
+        stored = _bindings_of(latest)
+        if (
+            any(isinstance(binding, WorkflowLogBinding) for binding in stored)
+            and ctx.api_key_id is not None
+            and not ctx.key_allows(Perm.WORKFLOWS_VIEW)
+        ):
+            raise AuthorizationError(
+                message="This page reads a workflow's log, which this key may not view",
+                details={"artifact_id": str(artifact_id)},
+            )
+        await publish_with(
+            self.db,
+            organization_id=ctx.organization_id,
+            agent_id=artifact.agent_id,
+            owner_user_id=ctx.subject_id,
+            run_id=None,
+            name=artifact.name,
+            title=None,
+            media_type=ArtifactMediaType(latest.media_type),
+            data=data,
+            expected_version=latest.number,
+            bindings=await self._rebind_requests(ctx, artifact, stored),
+            run_person=ctx.subject_id,
+            impersonated=ctx.is_impersonated,
+            actions=None,
+            workflow_ids=[
+                binding.workflow_id for binding in stored if isinstance(binding, WorkflowLogBinding)
+            ],
+            artifact_id=artifact.id,
+            private_run=True,
+            rebind_stored=True,
+        )
+        return await self._detail(ctx, artifact, can_edit=True)
+
+    async def _rebind_requests(
+        self, ctx: AuthContext, artifact: Artifact, stored: list[StoredBinding]
+    ) -> dict[str, AnyBindingRequest]:
+        """A version's stored bindings as requests against the tables as they stand now.
+
+        A table binding is named by its table id, and every column it reads - its
+        fields, its filters and its sort - by the label the stored column carries
+        in the current schema, archived columns included. Resolving those labels
+        against the live columns is the rebind: a column archived and recreated
+        under the same label resolves to the new column, and a select filter's
+        operand, stored as an option id, is named by its option's label so it
+        resolves to the recreated column's option. A workflow-log binding is
+        rebuilt as it stands; it has no columns to drift.
+        """
+        requests: dict[str, AnyBindingRequest] = {}
+        tables = VirtualTableService(self.db)
+        for binding in stored:
+            if isinstance(binding, WorkflowLogBinding):
+                requests[binding.name] = WorkflowLogRequest(
+                    kind="workflow_log",
+                    workflow=binding.workflow_id,
+                    step=str(binding.node_instance_id)
+                    if binding.node_instance_id is not None
+                    else None,
+                    outcomes=list(binding.outcomes),
+                    run=binding.run,
+                    include_test=binding.include_test,
+                    lines=binding.lines,
+                    per_day=binding.days is not None,
+                    days=binding.days,
+                    tz=binding.tz,
+                )
+                continue
+            try:
+                source = await tables.table_source(ctx, binding.table_id)
+            except NotFoundError:
+                raise AuthorizationError(
+                    message=(
+                        f"Binding {binding.name} reads a table you can't read, so this "
+                        "page can't be republished."
+                    ),
+                    details={"artifact_id": str(artifact.id)},
+                ) from None
+            by_id = {column.id: column for column in source.columns}
+
+            def label(
+                column_id: UUID,
+                what: str,
+                fallback: str | None = None,
+                *,
+                by_id: dict[UUID, ColumnDef] = by_id,
+                binding: ArtifactBinding = binding,
+                source: TableSource = source,
+            ) -> str:
+                column = by_id.get(column_id)
+                if column is not None:
+                    return column.label
+                if fallback is not None:
+                    return fallback
+                raise BadRequestError(
+                    message=(
+                        f"Binding {binding.name}: {what} names a column table "
+                        f"{source.name} no longer has, so this page can't be republished."
+                    ),
+                    details={"artifact_id": str(artifact.id)},
+                )
+
+            filters: list[BindingFilter] = []
+            for condition in binding.filters:
+                column_label = label(condition.column_id, "a filter")
+                column = by_id[condition.column_id]
+                value = condition.value
+                if column.type in ("single_select", "multi_select") and condition.op != "is_null":
+                    options = {str(option.id): option.label for option in column.options}
+                    if isinstance(value, list):
+                        value = [
+                            options.get(item, item) if isinstance(item, str) else item
+                            for item in value
+                        ]
+                    elif isinstance(value, str):
+                        value = options.get(value, value)
+                filters.append(BindingFilter(column=column_label, op=condition.op, value=value))
+            if binding.sort.by in ("created_at", "updated_at"):
+                sort = BindingSort(by=binding.sort.by, direction=binding.sort.direction)
+            else:
+                try:
+                    sort_column = UUID(binding.sort.by)
+                except ValueError:
+                    raise BadRequestError(
+                        message=(
+                            f"Binding {binding.name}: its sort names no column, so this "
+                            "page can't be republished."
+                        ),
+                        details={"artifact_id": str(artifact.id)},
+                    ) from None
+                sort = BindingSort(
+                    by=label(sort_column, "its sort"), direction=binding.sort.direction
+                )
+            requests[binding.name] = BindingRequest(
+                table=binding.table_id,
+                fields={
+                    field: label(column_id, f"field {field}", fallback=field)
+                    for field, column_id in binding.fields.items()
+                },
+                filters=filters,
+                sort=sort,
+                limit=binding.limit,
+            )
+        return requests
 
     async def _recheck_actions(
         self, ctx: AuthContext, artifact: Artifact, stored: list[ArtifactAction]

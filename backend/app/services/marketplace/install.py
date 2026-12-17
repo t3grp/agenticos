@@ -11,6 +11,8 @@ connection and secret requirements are declarations the installer supplies.
 import hashlib
 import json
 import re
+from collections.abc import Collection
+from dataclasses import dataclass
 from typing import Any, get_args
 from uuid import UUID, uuid4
 
@@ -30,7 +32,7 @@ from app.core.permissions import AuthContext, Perm
 from app.db.models.artifact import ArtifactMediaType
 from app.db.models.resource_grant import Visibility
 from app.repositories import solution_installation as receipts
-from app.schemas.artifact import ActionRequest, BindingRequest
+from app.schemas.artifact import ActionRequest, BindingRequest, BindingSort
 from app.schemas.marketplace import (
     AgentContent,
     AppContent,
@@ -245,6 +247,84 @@ def _legacy_receipt_key(manifest: PackageManifest) -> str:
         f"{manifest.package.id}@{manifest.package.version}".encode()
     ).hexdigest()
     return f"mkt-{digest[:40]}"
+
+
+@dataclass(frozen=True)
+class AppPageSources:
+    """What ``publish_with`` needs to (re)bind an app page to its clones."""
+
+    bindings: dict[str, BindingRequest]
+    table_grants: dict[UUID, frozenset[str]]
+    actions: list[ActionRequest]
+    workflow_ids: list[UUID]
+    agent_ids: list[UUID]
+
+
+def app_page_sources(
+    manifest: PackageManifest,
+    resource: AppContent,
+    ids: dict[str, UUID],
+    *,
+    action_keys: Collection[str] | None = None,
+) -> AppPageSources:
+    """An app's page queries, grants and actions rewired to the cloned ids.
+
+    Field maps and sorts name columns by label, resolved from the target
+    table definitions, so a republish after a schema change binds the new
+    columns rather than carrying the previous version's queries forward.
+    ``action_keys`` narrows the declared actions (install skips unattended
+    workflows); ``None`` declares every action in the manifest.
+    """
+    bindings: dict[str, BindingRequest] = {}
+    for name, binding in resource.bindings.items():
+        table = manifest.resource(binding.table_key)
+        if not isinstance(table, TableContent):
+            raise BadRequestError(
+                message="Package reference cannot be rewired",
+                details={"reference": binding.table_key},
+            )
+        labels = {column.key: column.label for column in table.columns}
+        try:
+            fields = {field: labels[column_key] for field, column_key in binding.fields.items()}
+            sort = (
+                BindingSort(by=labels[binding.sort_by], direction=binding.sort_direction)
+                if binding.sort_by
+                else None
+            )
+        except KeyError as error:
+            raise BadRequestError(
+                message="Package reference cannot be rewired",
+                details={"reference": f"{binding.table_key}:{error.args[0]}"},
+            ) from error
+        bindings[name] = BindingRequest(
+            table=str(ids[binding.table_key]), fields=fields, sort=sort, limit=binding.limit
+        )
+    actions = [
+        ActionRequest(
+            workflow=str(ids[action.workflow_key]) if action.workflow_key else None,
+            agent=str(ids[action.agent_key]) if action.agent_key else None,
+            label=action.label,
+        )
+        for action in resource.actions
+        if action_keys is None or (action.workflow_key or action.agent_key) in action_keys
+    ]
+    return AppPageSources(
+        bindings=bindings,
+        table_grants={
+            ids[binding.table_key]: frozenset({"read"}) for binding in resource.bindings.values()
+        },
+        actions=actions,
+        workflow_ids=[
+            ids[item.key]
+            for item in manifest.resources
+            if isinstance(item, WorkflowContent) and item.key in ids
+        ],
+        agent_ids=[
+            ids[item.key]
+            for item in manifest.resources
+            if isinstance(item, AgentContent) and item.key in ids
+        ],
+    )
 
 
 class MarketplaceService:
@@ -759,8 +839,9 @@ class MarketplaceService:
         notes: list[str],
     ) -> UUID:
         # App actions start published manual workflows / published agents.
-        # Unattended workflows stay drafts with triggers off, per design.
-        actions: list[ActionRequest] = []
+        # Unattended workflows stay drafts with triggers off, per design, and
+        # are left out of the page's declared actions.
+        action_keys: list[str] = []
         for action in resource.actions:
             if action.workflow_key:
                 workflow = workflows[action.workflow_key]
@@ -787,41 +868,18 @@ class MarketplaceService:
                         "enable its trigger to use it"
                     )
                     continue
-                published = await WorkflowRegistryService(self.db).publish(
+                published_workflow = await WorkflowRegistryService(self.db).publish(
                     ctx,
                     workflow.id,
                     WorkflowPublish(expected_revision=workflow.draft_revision),
                 )
-                workflows[action.workflow_key] = published
-                actions.append(ActionRequest(workflow=str(workflow.id), label=action.label))
+                workflows[action.workflow_key] = published_workflow
+                action_keys.append(action.workflow_key)
             elif action.agent_key:
                 agent = agents[action.agent_key]
                 await AgentRegistryService(self.db).publish(ctx, agent.id)
-                actions.append(ActionRequest(agent=str(agent.id), label=action.label))
-        bindings = {
-            name: BindingRequest(
-                table=str(ids[binding.table_key]),
-                fields={
-                    field: column_key.replace("_", " ").title()
-                    for field, column_key in binding.fields.items()
-                },
-                limit=binding.limit,
-            )
-            for name, binding in resource.bindings.items()
-        }
-        # Field maps name columns by label; resolve labels from the definition.
-        for name, binding in resource.bindings.items():
-            table = manifest.resource(binding.table_key)
-            assert isinstance(table, TableContent)
-            labels = {column.key: column.label for column in table.columns}
-            bindings[name] = BindingRequest(
-                table=str(ids[binding.table_key]),
-                fields={field: labels[column_key] for field, column_key in binding.fields.items()},
-                limit=binding.limit,
-            )
-        table_grants = {
-            ids[binding.table_key]: frozenset({"read"}) for binding in resource.bindings.values()
-        }
+                action_keys.append(action.agent_key)
+        sources = app_page_sources(manifest, resource, ids, action_keys=action_keys)
         published = await publish_with(
             self.db,
             organization_id=ctx.organization_id,
@@ -832,12 +890,12 @@ class MarketplaceService:
             title=resource.title,
             media_type=ArtifactMediaType(resource.media_type),
             data=resource.body.encode(),
-            bindings=bindings,
+            bindings=sources.bindings,
             run_person=ctx.subject_id,
-            table_grants=table_grants,
-            actions=actions,
-            workflow_ids=[ids[key] for key in workflows],
-            agent_ids=[ids[key] for key in agents],
+            table_grants=sources.table_grants,
+            actions=sources.actions,
+            workflow_ids=sources.workflow_ids,
+            agent_ids=sources.agent_ids,
         )
         return published.artifact_id
 
