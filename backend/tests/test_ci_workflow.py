@@ -7,7 +7,10 @@ whether it is bounded when it does.
   - Pull requests get required-check placeholders only (every job skips
     before a runner starts), the merge queue runs the full gate on
     merge_group, and authorized manual dispatches remain available for
-    pre-checks. Push and schedule triggers are deliberately absent.
+    pre-checks. Push and schedule triggers are deliberately absent. A
+    skipped required check counts as a pass, so no queue job may skip by
+    accident: an unset `changes` output means run, and the aggregators
+    refuse a failed shard before installing anything (#572).
   - `changes` was the only job declaring `timeout-minutes`, so every other job
     inherited GitHub's default of 360 minutes, and a stalled required check would
     have been held for six hours with nothing in this repository ending it sooner
@@ -100,6 +103,15 @@ class TestWorkflowEvents:
     def test_queue_and_dispatch_keep_full_suite_outputs(self, workflow: dict[str, Any]) -> None:
         """An unset scope output on active events means run, never skip."""
         assert workflow["jobs"]["changes"]["outputs"]["full"] == "true"
+        # The same rule for `full` itself: if `changes` fails before its
+        # outputs are set, `full` is unset, and a gated job comparing it
+        # with `== 'true'` would skip in the merge queue - a skipped
+        # required check counts as a pass with no suite run (#572).
+        for name, job in workflow["jobs"].items():
+            condition = job.get("if", "")
+            assert "needs.changes.outputs.full == 'true'" not in condition, name
+            if "needs.changes.outputs.full" in condition:
+                assert "needs.changes.outputs.full != 'false'" in condition, name
         for job, output in {
             "test-shard": "backend",
             "test": "backend",
@@ -111,6 +123,21 @@ class TestWorkflowEvents:
             "e2e": "e2e",
         }.items():
             assert f"needs.changes.outputs.{output} != 'false'" in workflow["jobs"][job]["if"]
+
+    def test_aggregators_refuse_failed_shards_before_installing(
+        self, workflow: dict[str, Any]
+    ) -> None:
+        """A failed shard is refused before install time can mask it (#572)."""
+        for job_name in ("test", "test-frontend"):
+            steps = workflow["jobs"][job_name]["steps"]
+            names = [step.get("name", "") for step in steps]
+            refuse = min(i for i, name in enumerate(names) if name.startswith("Require every"))
+            install = min(
+                i
+                for i, name in enumerate(names)
+                if name.startswith(("Install", "Setup Bun", "Set up"))
+            )
+            assert refuse < install, f"{job_name} installs before refusing a failed shard"
 
     def test_no_step_classifies_a_push_to_t3(self, workflow: dict[str, Any]) -> None:
         """The workflow has no push trigger and never classifies a push to `t3`."""

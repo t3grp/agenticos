@@ -62,6 +62,10 @@ jobs:
       pull-requests: read
       actions: read
     outputs:
+      # Gated jobs compare this with `!= 'false'`, like the scope outputs
+      # below: if this job fails before its outputs are set, `full` is unset
+      # and unset must mean run, never skip - a skipped required check in
+      # the merge queue counts as a pass with no suite run.
       full: "true"
       backend: ${{ steps.reused.outputs.backend || steps.scope.outputs.backend }}
       frontend: ${{ steps.reused.outputs.frontend || steps.scope.outputs.frontend }}
@@ -223,7 +227,7 @@ jobs:
   test-smb-broker:
     name: Test Tailscale broker and vendored SMB client
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.smb_broker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -243,7 +247,7 @@ jobs:
   smb-samba-integration:
     name: SMB Samba integration fixture
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.smb_broker != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.smb_broker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -262,7 +266,7 @@ jobs:
     # The PR exclusion produces placeholders without runners. For active events,
     # `!= 'false'` means an unset scope output still runs the full suite;
     # `!cancelled()` makes a failed changes job run the shard's failure check.
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.backend != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -470,28 +474,19 @@ jobs:
     # The required context, kept under its name: `main`'s ruleset requires `test`,
     # and the suite itself now runs in `test-shard`. This aggregate waits on every
     # suite it summarizes; `!cancelled()` keeps it active when a suite fails, and
-    # the first step refuses a failed shard or bridge suite. The PR placeholder
-    # policy skips this job before a runner starts.
+    # the steps right after checkout refuse a failed shard or bridge suite before
+    # anything is installed, so an install failure cannot mask the shard result.
+    # The installs carry `!cancelled()` so the file-times and coverage
+    # diagnostics below still run after that refusal. The PR placeholder policy
+    # skips this job before a runner starts.
     needs: [changes, test-shard, test-whatsapp-bridge]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.backend != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.backend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "latest"
-          enable-cache: true
-
-      - name: Set up Python
-        run: uv python install 3.15
-
-      - name: Install dependencies
-        run: uv sync --directory backend --dev
 
       - name: Require every backend shard to have succeeded
         env:
@@ -502,6 +497,21 @@ jobs:
         env:
           BRIDGE_TESTS: ${{ needs.test-whatsapp-bridge.result }}
         run: make test-whatsapp-bridge-check
+
+      - name: Install uv
+        if: ${{ !cancelled() }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "latest"
+          enable-cache: true
+
+      - name: Set up Python
+        if: ${{ !cancelled() }}
+        run: uv python install 3.15
+
+      - name: Install dependencies
+        if: ${{ !cancelled() }}
+        run: uv sync --directory backend --dev
 
       - name: Download all three shards' coverage data
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -599,7 +609,7 @@ jobs:
 
   test-whatsapp-bridge:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -668,7 +678,7 @@ jobs:
 
   lint-frontend:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -712,7 +722,7 @@ jobs:
 
   frontend-shards:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -770,7 +780,7 @@ jobs:
 
   build-frontend:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && (needs.changes.outputs.frontend != 'false' || needs.changes.outputs.e2e != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -830,14 +840,24 @@ jobs:
           retention-days: 1
 
   test-frontend:
+    # Refuse a failed frontend job right after checkout, before installing
+    # anything: this aggregate has no diagnostics to record after a refusal,
+    # so it should end there instead of after a bun install.
     needs: [changes, lint-frontend, build-frontend, frontend-shards]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.frontend != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Require every frontend job to have succeeded
+        env:
+          LINT: ${{ needs.lint-frontend.result }}
+          BUILD: ${{ needs.build-frontend.result }}
+          TESTS: ${{ needs.frontend-shards.result }}
+        run: make test-frontend-jobs-check
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -867,12 +887,6 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: frontend
 
-      - name: Require every frontend job to have succeeded
-        env:
-          LINT: ${{ needs.lint-frontend.result }}
-          BUILD: ${{ needs.build-frontend.result }}
-          TESTS: ${{ needs.frontend-shards.result }}
-        run: make test-frontend-jobs-check
       - name: Download all four shard reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -890,7 +904,7 @@ jobs:
     needs: [changes, build-frontend]
     # Exempted from neither half: this job drives the frontend against the
     # backend, so it is only skippable for a change that touches neither.
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.e2e != 'false' && needs.build-frontend.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -1195,7 +1209,7 @@ jobs:
 
   e2e:
     needs: [changes, build-frontend, e2e-shards]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.changes.outputs.e2e != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.changes.outputs.e2e != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1274,7 +1288,7 @@ jobs:
 
   docs:
     needs: changes
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1314,7 +1328,7 @@ jobs:
   checked-source:
     name: Record the checked source
     needs: [changes, test, test-frontend, e2e]
-    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full == 'true' && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
+    if: ${{ github.event_name != 'pull_request' && !cancelled() && needs.changes.outputs.full != 'false' && needs.test.result == 'success' && needs.test-frontend.result == 'success' && needs.e2e.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
