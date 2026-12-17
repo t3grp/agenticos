@@ -115,7 +115,7 @@ names no author is in the evidence column below.
 | eval-type-backport | 0.4.0 | MIT | https://github.com/alexmojaki/eval_type_backport | License field |
 | exceptiongroup | 1.3.2 | MIT | https://github.com/agronholm/exceptiongroup | classifier |
 | executing | 2.3.0 | MIT | https://github.com/alexmojaki/executing | License field |
-| fastapi | 0.168.0 | MIT | https://github.com/fastapi/fastapi | License-Expression; no licence file, attributed to Sebastián Ramírez |
+| fastapi | 0.168.0 | MIT | https://github.com/fastapi/fastapi | License-Expression |
 | fastavro | 1.13.1 | MIT | https://github.com/fastavro/fastavro | License field |
 | fastmcp | 4.2.10 | Apache-2.0 | https://github.com/PrefectHQ/fastmcp | License-Expression |
 | fastmcp-slim | 4.2.10 | Apache-2.0 | https://github.com/PrefectHQ/fastmcp | License-Expression; no licence file, attributed to Jeremiah Lowin, Nate Nowack |
@@ -159,10 +159,10 @@ names no author is in the evidence column below.
 | limits | 5.8.0 | MIT | https://github.com/alisaifee/limits | License-Expression |
 | liteparse | 2.23.3 | Apache-2.0 | https://github.com/run-llama/liteparse | License-Expression; no licence file, attributed to Logan Markewich |
 | llama-cloud | 2.20.0 | MIT | https://github.com/run-llama/llama-parse-py | License field |
-| logfire | 6.2.0 | MIT | https://github.com/pydantic/logfire | License-Expression; no licence file, attributed to Pydantic Team, Samuel Colvin, Hasan Ramezani, Adrian Garcia Badaracco, David Montague, Marcelo Trylesinski, David Hewitt, Alex Hall, Jiri Kuncar |
+| logfire | 6.2.0 | MIT | https://github.com/pydantic/logfire | License-Expression |
 | logfire-api | 6.2.0 | MIT | https://pypi.org/project/logfire-api/6.2.0/ | License-Expression |
 | logfire-cli | 0.1.22 | MIT | https://github.com/pydantic/logfire-cli | License-Expression |
-| logfire-sdk | 6.2.0 | MIT | https://github.com/pydantic/logfire | License-Expression; no licence file, attributed to Pydantic Team, Samuel Colvin, Hasan Ramezani, Adrian Garcia Badaracco, David Montague, Marcelo Trylesinski, David Hewitt, Alex Hall, Jiri Kuncar |
+| logfire-sdk | 6.2.0 | MIT | https://github.com/pydantic/logfire | License-Expression |
 | lxml | 6.1.3 | BSD-3-Clause | https://github.com/lxml/lxml | License field |
 | magic-filter | 1.0.12 | MIT | https://github.com/aiogram/magic-filter | License-Expression |
 | mako | 1.4.3 | MIT | https://www.makotemplates.org/ | License-Expression |
@@ -221,11 +221,11 @@ names no author is in the evidence column below.
 | pycparser | 3.12 | BSD-3-Clause | https://github.com/eliben/pycparser | License-Expression |
 | pydantic | 2.14.4 | MIT | https://github.com/pydantic/pydantic | License-Expression |
 | pydantic-ai-backend | 0.3.0 | MIT | https://github.com/vstorm-co/pydantic-ai-backend | License-Expression |
-| pydantic-ai-harness | 0.81.0 | MIT | https://github.com/pydantic/pydantic-ai | License-Expression; no licence file, attributed to Douwe Maan, David SF, Aditya Vardhan |
-| pydantic-ai-skills | 2.1.3 | MIT | https://github.com/dougtrajano/pydantic-ai-skills | License-Expression; no licence file, attributed to Douglas Trajano |
-| pydantic-ai-slim | 2.81.0 | MIT | https://github.com/pydantic/pydantic-ai/tree/main/pydantic_ai_slim | License-Expression; no licence file, attributed to Douwe Maan, David Sanchez, Aditya Vardhan, David Montague, Marcelo Trylesinski, Alex Hall, Samuel Colvin |
+| pydantic-ai-harness | 0.81.0 | MIT | https://github.com/pydantic/pydantic-ai | License-Expression |
+| pydantic-ai-skills | 2.1.3 | MIT | https://github.com/dougtrajano/pydantic-ai-skills | License-Expression |
+| pydantic-ai-slim | 2.81.0 | MIT | https://github.com/pydantic/pydantic-ai/tree/main/pydantic_ai_slim | License-Expression |
 | pydantic-core | 2.50.5 | MIT | https://github.com/pydantic/pydantic/tree/main/pydantic-core | License-Expression |
-| pydantic-graph | 2.81.0 | MIT | https://github.com/pydantic/pydantic-ai | License-Expression; no licence file, attributed to Samuel Colvin, Marcelo Trylesinski, David Montague, Alex Hall, Douwe Maan |
+| pydantic-graph | 2.81.0 | MIT | https://github.com/pydantic/pydantic-ai | License-Expression |
 | pydantic-monty | 1.7.0 | MIT | https://github.com/pydantic/monty | License-Expression; no licence file, attributed to Pydantic Services Inc. |
 | pydantic-monty-client | 1.7.0 | MIT | https://github.com/pydantic/monty | License field; no licence file, attributed to Pydantic Services Inc. |
 | pydantic-monty-runtime | 1.7.0 | MIT AND Python-2.0.1 AND Apache-2.0 | https://github.com/pydantic/monty | License-Expression |

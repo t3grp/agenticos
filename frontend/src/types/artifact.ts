@@ -59,6 +59,7 @@ export interface Artifact {
   shared_groups?: string[];
   /** Whether the caller has starred it; the sidebar lists only these. Absent until the server sends it. */
   is_favourite?: boolean;
+  my_departments?: string[];
   published_at: string;
   current_version: ArtifactVersion | null;
   /**
@@ -71,7 +72,24 @@ export interface Artifact {
 }
 
 /** The public link's settings, which hold whether or not the link is on. */
+interface PublicWorkflow {
+  app_version_id: string;
+  workflow_id: string;
+  workflow_version_id: string;
+}
+
+export interface PublicAppExecution extends PublicWorkflow {
+  retention_hours: number;
+  runs_per_minute: number;
+  max_files: number;
+  max_mb: number;
+  suffixes: string[];
+  results: boolean;
+}
+
 export interface ArtifactPublicLink {
+  execution_choices?: (PublicWorkflow & { name: string; label: string; version: number })[];
+  execution?: PublicAppExecution | null;
   expires_at: string | null;
   pinned_version_id: string | null;
   pinned_version: number | null;
@@ -304,6 +322,7 @@ export interface ArtifactDisclosure {
  * `null` clears the expiry, the pin or the password.
  */
 export interface ArtifactPublicLinkUpdate {
+  execution?: PublicAppExecution | null;
   expires_at?: string | null;
   pinned_version_id?: string | null;
   password?: string | null;
@@ -385,7 +404,17 @@ export interface ArtifactActionField {
 }
 
 /** A declared action the viewer may run now: a workflow, or one of the page's agent's subagents (#3898). */
+export interface ProjectFiling {
+  project_id: string;
+  root: string;
+  group_by: string | null;
+  layout: "flat" | "separate";
+  collision: "timestamp" | "fail";
+}
+
 export interface ArtifactActionView {
+  destination?: ProjectFiling | null;
+  project_name?: string | null;
   /** Absent from a server that predates agent actions: a workflow. */
   kind?: "workflow" | "agent";
   workflow_id: string | null;
@@ -509,6 +538,7 @@ export interface ArtifactData {
 export type PublicArtifact =
   | {
       password_required: false;
+      interactive_url?: string | null;
       title: string;
       published_at: string;
       view: ArtifactView;
