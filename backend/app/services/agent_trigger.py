@@ -151,6 +151,7 @@ from app.services.portals.github_app import GitHubAppPortalAdapter
 from app.services.primary_conversation import PrimaryConversationService
 from app.services.project import ProjectService
 from app.services.routine_access import RoutineAccessService, pending_review
+from app.services.routine_check import CheckOutcome, RoutineCheckGate
 from app.services.routine_devices import (
     RoutineActivationObsolete,
     RoutineDeviceOffline,
@@ -159,6 +160,7 @@ from app.services.routine_devices import (
     local_scope,
 )
 from app.services.routine_devices import ready as local_device_ready
+from app.services.routine_health import RoutineHealthService
 from app.services.routine_sources import (
     PlatformRoutineIdentityRequired,
     RoutineSourceService,
@@ -373,7 +375,12 @@ def _audit_changes(changes: dict[str, Any]) -> dict[str, Any]:
     pausing (a `bool` only) did not. `jsonable_encoder` turns it into the ISO string
     the column stores, the same encoder the error responses use.
     """
-    return cast(dict[str, Any], jsonable_encoder(changes))
+    redacted = dict(changes)
+    if "check_command" in redacted:
+        # A shell command can carry a token its author pasted; the audit
+        # records that the gate changed, never the command itself.
+        redacted["check_command"] = bool(redacted["check_command"])
+    return cast(dict[str, Any], jsonable_encoder(redacted))
 
 
 def _refuse_past_end(ends_at: datetime | None) -> None:
@@ -400,6 +407,8 @@ def _acts_as_themselves(ctx: AuthContext, person: UUID | None) -> bool:
 
 _WHAT_IT_DOES = (
     "prompt",
+    "check_command",
+    "check_timeout_seconds",
     "event_prompt_template",
     "source_id",
     "environment_id",
@@ -631,6 +640,7 @@ class AgentTriggerService:
         self.agents = AgentRegistryService(db)
         self.connections = McpConnectionService(db)
         self.sources = RoutineSourceService(db)
+        self.checks = RoutineCheckGate(db)
 
     async def list_for_agent(self, ctx: AuthContext, agent_id: UUID) -> list[TriggerRead]:
         """Every schedule on this agent, each flagged whether this caller manages it.
@@ -1131,6 +1141,8 @@ class AgentTriggerService:
                 as missing, not forbidden, so agent ids stay unprobeable - the
                 rule every per-resource agent route follows.
         """
+        if run_once_at is not None and data.check_command is not None:
+            raise refused_field("check_command", "A one-time routine cannot skip its only fire")
         if (
             ctx.source_conversation_id is not None
             and "answer_to" not in data.model_fields_set
@@ -1362,6 +1374,8 @@ class AgentTriggerService:
             max_failures=data.max_failures,
             notification_channels=data.notification_channels,
             monthly_budget_usd=data.monthly_budget_usd,
+            check_command=data.check_command,
+            check_timeout_seconds=data.check_timeout_seconds,
         )
         terms = await MonetaryService(self.db).terms(
             ctx.organization_id,
@@ -1428,6 +1442,7 @@ class AgentTriggerService:
                 "cron_expression": trigger.cron_expression,
                 "event_source": trigger.event_source,
                 "runs_as_creator": trigger.runs_as_creator,
+                "has_check_command": trigger.check_command is not None,
             },
         )
         # Auto-register the provider webhook for a preset whose portal supports it
@@ -1661,6 +1676,26 @@ class AgentTriggerService:
         """
         trigger = await self._owned(ctx, agent_id, trigger_id, for_update=True)
         changes = writable(data, over=AgentTrigger)
+        if (
+            changes.get("check_command") is not None
+            and trigger.trigger_type != TriggerType.SCHEDULE.value
+        ):
+            raise refused_field("check_command", "A check command is only valid for a schedule")
+        if changes.get("check_command") is not None and trigger.one_shot is True:
+            raise refused_field("check_command", "A one-time routine cannot skip its only fire")
+        if changes.get("check_command") is not None and trigger.local_target is not None:
+            raise refused_field(
+                "check_command",
+                "A check command cannot run on a routine that works on your computer",
+            )
+        if (
+            changes.get("local_target") is not None
+            and changes.get("check_command", trigger.check_command) is not None
+        ):
+            raise refused_field(
+                "local_target",
+                "Remove the check command before this routine works on your computer",
+            )
         template = changes.get("event_prompt_template", trigger.event_prompt_template)
         if changes.get("event_prompt_template") == trigger.event_prompt_template:
             changes.pop("event_prompt_template", None)
@@ -3499,6 +3534,7 @@ class AgentTriggerService:
                 event_prompt_key=event_prompt_key,
                 activation_id=activation_id or uuid4(),
                 source_policy_id=expected_source_policy,
+                claimed_at=None,
             )
             return
         # The ticket the marker currently holds, renewed in place while the run
@@ -3518,6 +3554,7 @@ class AgentTriggerService:
                 event_prompt_key=event_prompt_key,
                 activation_id=activation_id or uuid4(),
                 source_policy_id=expected_source_policy,
+                claimed_at=claimed_at,
             )
             completed = True
         finally:
@@ -3602,6 +3639,7 @@ class AgentTriggerService:
         event_source_id: UUID | None = None,
         event_prompt_key: str | None = None,
         source_policy_id: UUID | None = None,
+        claimed_at: datetime | None = None,
     ) -> None:
         """The fire itself, once the row is loaded - split out so `fire` can clear the
         scheduled path's in-flight marker in a `finally` around every path through it."""
@@ -3803,6 +3841,37 @@ class AgentTriggerService:
                     )
                 return
         ctx = replace(ctx, routine_dispatch_id=activation_id)
+        # The check gate (#552) runs before any conversation is opened: a
+        # skipped occurrence must not leave an empty fresh/per-run chat
+        # behind, however often it checks. A shared run log already exists
+        # (or is opened once, as create does) and keys the check workspace
+        # exactly as the run's; a fresh/per-run fire has no conversation
+        # yet, so the activation keys a fresh workspace for the check.
+        check_stdout: str | None = None
+        check_command = getattr(trigger, "check_command", None)
+        if isinstance(check_command, str) and check_command.strip():
+            if (
+                trigger.conversation_mode != TriggerConversationMode.FRESH.value
+                and trigger.chat_mode != "per_run"
+            ):
+                check_conversation_id = await self._run_log(trigger, agent_name=agent.name)
+            else:
+                check_conversation_id = activation_id
+            outcome = await self.checks.run(
+                ctx,
+                trigger,
+                conversation_id=check_conversation_id,
+                activation_id=activation_id,
+            )
+            if not await self._apply_check_outcome(
+                trigger,
+                outcome,
+                activation_id=activation_id,
+                claimed_at=claimed_at,
+                agent_name=agent.name,
+            ):
+                return
+            check_stdout = outcome.stdout
         # `fresh` wins over the shared/per-run choice: a fire that must not read
         # the previous fires' turns gets its own conversation, stored nowhere.
         # Otherwise a `per_run` trigger gets a private chat per execution, and a
@@ -3834,6 +3903,10 @@ class AgentTriggerService:
         )
         if trigger.result_mode == "inbox":
             message += "\n\n" + ROUTINE_RESULT_INSTRUCTIONS
+        if check_stdout is not None:
+            message += "\n\nCheck command output (exit 0):\n" + (
+                check_stdout.strip() or "(no output)"
+            )
         # This trigger's tail before the fire opens a run of its own. Every fire ends
         # by stamping `last_run_id` against the run it created, so the run named here
         # is exactly the newest row in the conversation this fire runs in - the
@@ -4126,6 +4199,75 @@ class AgentTriggerService:
             "trigger_fired",
             extra={"trigger_id": str(trigger.id), "run_id": str(run.id), "status": run.status},
         )
+
+    async def _apply_check_outcome(
+        self,
+        trigger: AgentTrigger,
+        outcome: CheckOutcome,
+        *,
+        activation_id: UUID,
+        claimed_at: datetime | None,
+        agent_name: str,
+    ) -> bool:
+        """Record the gate verdict; True fires, False skips this occurrence (#552).
+
+        A non-zero exit is the gate working - skipped, recorded, and the
+        schedule moves on. A timeout or error is fail-closed the same way,
+        plus a consecutive-failure count that can auto-stop the routine.
+        The claim already advanced `next_fire_at` for a scheduled fire; a
+        fire reached without that advance (its next fire still at or before
+        the claim instant) advances here, so a skip never leaves a due row
+        for the next heartbeat to fire immediately. Run-now carries no
+        claim and never moves the schedule.
+        """
+        now = datetime.now(UTC)
+        trigger.last_check_status = outcome.status
+        trigger.last_check_at = now
+        trigger.last_check_output_excerpt = outcome.output_excerpt
+        if outcome.passed:
+            await self.db.flush()
+            return True
+        if (
+            claimed_at is not None
+            and trigger.one_shot is not True
+            and (trigger.next_fire_at is None or trigger.next_fire_at <= claimed_at)
+        ):
+            trigger.next_fire_at = _next_fire_from(trigger, now=now)
+        reason: TriggerAttemptReason = (
+            "skipped_by_check"
+            if outcome.status == "skipped_by_check"
+            else "check_timeout"
+            if outcome.status == "timeout"
+            else "check_error"
+        )
+        await self._record_attempt(
+            trigger,
+            activation_id,
+            stage="check",
+            reason=reason,
+            status="skipped" if outcome.status == "skipped_by_check" else "failed",
+        )
+        if outcome.status in ("timeout", "error"):
+            stopped = await RoutineHealthService(self.db).check_failed(trigger, at=now)
+            if stopped:
+                await NotificationService(self.db).routine_blocked(
+                    organization_id=trigger.organization_id,
+                    owner_user_id=trigger.created_by_user_id,
+                    routine_id=trigger.id,
+                    routine_kind="trigger",
+                    reason="check",
+                    name=trigger.name or agent_name,
+                    detail="trigger_auto_stopped",
+                    observed_at=now,
+                    failures=trigger.consecutive_failures or 0,
+                    auto_stopped_at=trigger.auto_stopped_at,
+                )
+        await self.db.flush()
+        logger.info(
+            "trigger_fire_skipped_by_check",
+            extra={"trigger_id": str(trigger.id), "check_status": outcome.status},
+        )
+        return False
 
     async def expire_due(self, *, now: datetime, limit: int = 100) -> int:
         """Close elapsed responsibilities even while paused or between long cadences."""
