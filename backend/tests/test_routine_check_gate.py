@@ -18,6 +18,7 @@ from app.core.exceptions import BadRequestError
 from app.db.models.agent_run import RunStatus
 from app.db.models.agent_trigger import TriggerDeliveryStatus
 from app.schemas.agent_trigger import TriggerCreate, TriggerUpdate
+from app.schemas.local_target import LocalTarget
 from app.services import agent_trigger as module
 from app.services import routine_check
 from app.services.agent_trigger import AnswerDelivery
@@ -355,6 +356,35 @@ async def test_update_refuses_check_on_event_and_one_shot(monkeypatch) -> None:
                 trigger.id,
                 TriggerUpdate(check_command="true"),
             )
+
+
+async def test_create_refuses_check_on_one_time_routine() -> None:
+    service = _service()
+    with pytest.raises(BadRequestError, match="only fire"):
+        await service.create(
+            _ctx(),
+            uuid.uuid4(),
+            TriggerCreate(
+                prompt="summarise",
+                schedule_kind="interval",
+                interval_seconds=300,
+                check_command="true",
+            ),
+            run_once_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+
+
+async def test_update_refuses_local_target_while_check_set() -> None:
+    service = _service()
+    trigger = _trigger(check_command="true")
+    service._owned = AsyncMock(return_value=trigger)
+    with pytest.raises(BadRequestError, match="check command"):
+        await service.update(
+            _ctx(),
+            trigger.agent_id,
+            trigger.id,
+            TriggerUpdate(local_target=LocalTarget(folder="/approved")),
+        )
 
 
 def test_audit_never_records_the_check_command() -> None:

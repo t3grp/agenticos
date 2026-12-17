@@ -1141,6 +1141,8 @@ class AgentTriggerService:
                 as missing, not forbidden, so agent ids stay unprobeable - the
                 rule every per-resource agent route follows.
         """
+        if run_once_at is not None and data.check_command is not None:
+            raise refused_field("check_command", "A one-time routine cannot skip its only fire")
         if (
             ctx.source_conversation_id is not None
             and "answer_to" not in data.model_fields_set
@@ -1685,6 +1687,14 @@ class AgentTriggerService:
             raise refused_field(
                 "check_command",
                 "A check command cannot run on a routine that works on your computer",
+            )
+        if (
+            changes.get("local_target") is not None
+            and changes.get("check_command", trigger.check_command) is not None
+        ):
+            raise refused_field(
+                "local_target",
+                "Remove the check command before this routine works on your computer",
             )
         template = changes.get("event_prompt_template", trigger.event_prompt_template)
         if changes.get("event_prompt_template") == trigger.event_prompt_template:
