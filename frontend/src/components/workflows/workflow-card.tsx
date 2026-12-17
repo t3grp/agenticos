@@ -1,6 +1,7 @@
 "use client";
 
 import { ResourceIcon } from "@/components/ui/resource-icon";
+import { AppProvenanceBadge } from "@/components/marketplace/app-provenance";
 
 import Link from "next/link";
 import {
@@ -118,6 +119,9 @@ export function WorkflowCard({
           {workflow.description || t("cardNoDescription")}
         </ResourceCardDescription>
         <ResourceCardFooter className="pointer-events-none justify-end max-sm:pt-1.5">
+          <div className="pointer-events-auto">
+            <AppProvenanceBadge resourceId={workflow.id} relation="supports" />
+          </div>
           <div className="pointer-events-auto ml-auto flex items-center gap-1">
             <CardAction
               href={ROUTES.WORKFLOW_RUNS(workflow.id)}

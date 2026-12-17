@@ -19,6 +19,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- App provenance: automations show "Supports: <App>", tables show
+  "Used by <App>", agents and skills show "Part of <App>", and the app
+  page lists its linked automations, tables, agents and skills. Read
+  from install receipts, so existing installs show it with no reinstall
+  (#555).
+
 ### Fixed
 
 - Marketplace installs with sample rows no longer fail when a seed row names

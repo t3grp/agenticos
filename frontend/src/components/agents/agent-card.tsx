@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { AppProvenanceBadge } from "@/components/marketplace/app-provenance";
 import { AgentAvatar } from "@/components/agents/agent-avatar";
 import { AGENT_LABEL, AGENT_RING } from "@/components/agents/status-badge";
 import { SystemAgentBadge } from "@/components/agents/system-agent-badge";
@@ -156,6 +157,9 @@ export function AgentCard({
         <ResourceCardDescription className="pointer-events-none max-sm:my-3">
           {agent.description || t("noDescription")}
         </ResourceCardDescription>
+        <div className="pointer-events-auto relative">
+          <AppProvenanceBadge resourceId={agent.id} relation="partOf" />
+        </div>
         {labelled && (
           <ResourceCardFooter className="pointer-events-none">
             {isSystemAgent(agent.kind) &&
