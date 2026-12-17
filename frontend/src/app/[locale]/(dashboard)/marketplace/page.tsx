@@ -432,6 +432,19 @@ export default function MarketplacePage() {
                           {t("seedRows", { count: plan.data.seed_rows })}
                         </label>
                       ) : null}
+                      {selected.update_available && updatePlan.isPending ? (
+                        <p className="text-sm">{t("updatePlanLoading")}</p>
+                      ) : null}
+                      {selected.update_available && updatePlan.isError ? (
+                        <div className="space-y-2">
+                          <p className="text-sm">
+                            {t("updatePlanError")}: {getErrorMessage(updatePlan.error, tErrors)}
+                          </p>
+                          <Button variant="outline" onClick={() => updatePlan.refetch()}>
+                            {t("retry")}
+                          </Button>
+                        </div>
+                      ) : null}
                       {selected.update_available && updatePlan.data ? (
                         <section className="space-y-3">
                           <h3 className="font-semibold">

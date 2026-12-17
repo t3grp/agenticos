@@ -46,7 +46,11 @@ from app.schemas.workflow import WorkflowDraftUpdate
 from app.services.agent_registry import AgentRegistryService
 from app.services.artifact import ArtifactService, publish_with
 from app.services.marketplace.listings import listing_state, resolve_manifest, version_key
-from app.services.marketplace.package import manifest_sha256
+from app.services.marketplace.package import (
+    manifest_from_snapshot,
+    manifest_sha256,
+    manifest_snapshot,
+)
 from app.services.skills import SkillService
 from app.services.virtual_tables import VirtualTableService
 from app.services.workflow_registry import WorkflowRegistryService
@@ -184,7 +188,7 @@ class MarketplaceUpdates:
 
     async def _installed(
         self, ctx: AuthContext, package_id: str
-    ) -> tuple[Any, PackageManifest, PackageManifest]:
+    ) -> tuple[Any, PackageManifest, PackageManifest, bool]:
         from app.services.marketplace.install import receipt_key
 
         if ctx.subject_id is None:
@@ -200,21 +204,54 @@ class MarketplaceUpdates:
         version = row.resources.get("__meta__", {}).get("version")
         if not version:
             raise BadRequestError(message="Installed version is unknown; reinstall to update")
-        installed = await resolve_manifest(self.db, package_id, version)
         target = await resolve_manifest(self.db, package_id)
-        if installed is None or target is None:
+        if target is None:
             raise BadRequestError(message="Package version not found")
+        installed = manifest_from_snapshot(row.resources.get("__meta__", {}).get("manifest"))
+        if installed is not None and installed.package.version != version:
+            installed = None
+        if installed is None:
+            installed = await resolve_manifest(self.db, package_id, version)
+        baseline_missing = installed is None
+        if baseline_missing:
+            # Installed from a superseded repository seed version: no listing
+            # row and no receipt snapshot, so there is no baseline manifest.
+            # Refresh every installed resource from the target instead of
+            # refusing the update; table columns the target no longer names
+            # are kept, never archived, on this path.
+            installed = target.model_copy(deep=True)
+            installed.package.version = version
         if await listing_state(self.db, package_id, target.package.version) != "listed":
             raise BadRequestError(message="Updates are not available for this package")
         if version_key(target.package.version) <= version_key(version):
             raise BadRequestError(message="No update available")
-        return row, installed, target
+        return row, installed, target, baseline_missing
 
     async def plan(self, ctx: AuthContext, package_id: str) -> UpdatePlan:
-        row, installed, target = await self._installed(ctx, package_id)
-        diffs = diff_manifests(installed, target)
+        row, installed, target, baseline_missing = await self._installed(ctx, package_id)
+        if baseline_missing:
+            diffs = [
+                UpdateResourceDiff(
+                    key=resource.key,
+                    kind=resource.kind,
+                    change="changed" if resource.key in row.resources else "added",
+                    details=[
+                        "installed version manifest unavailable; "
+                        "this resource will be refreshed from the new version"
+                    ],
+                )
+                for resource in target.resources
+            ]
+        else:
+            diffs = diff_manifests(installed, target)
         for diff in diffs:
-            if diff.change in ("changed", "removed") and diff.key in row.resources:
+            # Without a baseline, "edited" cannot be told from "older version";
+            # the plan already says each resource will be refreshed.
+            if (
+                not baseline_missing
+                and diff.change in ("changed", "removed")
+                and diff.key in row.resources
+            ):
                 diff.edited = await _edited(
                     self.db,
                     ctx,
@@ -234,7 +271,7 @@ class MarketplaceUpdates:
     async def apply(
         self, ctx: AuthContext, package_id: str, request: UpdateRequest
     ) -> UpdateReceipt:
-        row, installed, target = await self._installed(ctx, package_id)
+        row, installed, target, _baseline_missing = await self._installed(ctx, package_id)
         if request.fingerprint != update_fingerprint(installed, target):
             raise ConflictError(message="The package changed since review")
         from app.services.marketplace.install import required_permissions
@@ -298,6 +335,7 @@ class MarketplaceUpdates:
             "kind": "meta",
             "id": stored.get("__meta__", {}).get("id", str(ids.get(target.app_key or "", ""))),
             "version": target.package.version,
+            "manifest": manifest_snapshot(target),
         }
         await receipts.update(self.db, row, manifest_hash=manifest_sha256(target), resources=stored)
         await record_audit(
@@ -526,7 +564,9 @@ async def uninstall(
     if row is None:
         raise BadRequestError(message="Package is not installed")
     version = row.resources.get("__meta__", {}).get("version", "")
-    installed = await resolve_manifest(db, package_id, version or None)
+    installed = manifest_from_snapshot(row.resources.get("__meta__", {}).get("manifest"))
+    if installed is None:
+        installed = await resolve_manifest(db, package_id, version or None)
     if installed is None:
         raise BadRequestError(message="Installed package version not found")
     removed: list[str] = []

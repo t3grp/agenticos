@@ -35851,7 +35851,10 @@
     "kindTable": "Table",
     "kindAgent": "Agent",
     "kindSkill": "Skill",
-    "kindApp": "App"
+    "kindApp": "App",
+    "updatePlanLoading": "Loading update…",
+    "updatePlanError": "Could not load the update",
+    "retry": "Retry"
   },
   "today": {
     "title": "Today",

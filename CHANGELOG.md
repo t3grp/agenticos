@@ -19,6 +19,15 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- Marketplace updates for installs made from a superseded seed version
+  (for example Document Extraction 1.2.0 updating to 1.5.1) now render
+  the Apply update button: the update plan refreshes each resource when
+  no baseline manifest is stored, install receipts keep a manifest
+  snapshot for future diffs, and the page shows update-plan loading and
+  error states instead of hiding the section (#579).
+
 ## [1.126.0-t3.1] - 2026-12-18
 
 Upstream 1.126.0 (below), plus the fork changes that landed after
