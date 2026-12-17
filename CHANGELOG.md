@@ -19,6 +19,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Changed
+
+- The record page is now inline blocks instead of a boxed Markdown editor:
+  rendered until focused, hover + and drag handle per block, slash menu,
+  floating selection toolbar, autosave with a subtle Saved indicator, and
+  paste or drag for images and MP4/WebM video. Storage is unchanged
+  Markdown (#566).
+
 ### Fixed
 
 - Document Extraction 1.3.0: JSON lines and whole field cards now link to

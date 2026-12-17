@@ -11,8 +11,8 @@ import { RecordBodySection } from "./record-body-section";
 vi.mock("@/lib/tables-api", () => ({ getRecordBody: vi.fn(), updateRecordBody: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 // The editor is tested on its own; here only the contract the section drives it by.
-vi.mock("./markdown-cell-editor", () => ({
-  MarkdownCellEditor: ({
+vi.mock("./record-page-editor", () => ({
+  RecordPageEditor: ({
     id,
     label,
     value,
@@ -35,6 +35,7 @@ vi.mock("./markdown-cell-editor", () => ({
         aria-label={label}
         value={value}
         disabled={disabled}
+        placeholder={value || disabled ? undefined : "Type / for commands"}
         onChange={(event) => onChange(event.target.value)}
       />
       <button type="button" onClick={onCommit}>
@@ -86,7 +87,7 @@ describe("RecordBodySection", () => {
     await renderSection();
     expect(screen.getByText("Loading page...")).toBeTruthy();
 
-    expect(await screen.findByText(/Write anything here/)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(/Type \/ for commands/)).toBeTruthy();
     expect(get).toHaveBeenCalledWith("t1", "r1");
     expect(editor()).toBeEnabled();
   });
@@ -96,7 +97,7 @@ describe("RecordBodySection", () => {
     await renderSection();
 
     await waitFor(() => expect(editor()).toBeDisabled());
-    expect(screen.queryByText(/Write anything here/)).toBeNull();
+    expect(screen.queryByPlaceholderText(/Type \/ for commands/)).toBeNull();
   });
 
   it("commits an edit on blur against the revision it read, and not an unchanged one", async () => {
