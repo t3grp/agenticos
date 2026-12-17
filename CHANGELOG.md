@@ -38,6 +38,12 @@ Two things are versioned separately from this file and worth knowing about:
 - Email sender display name defaults to Teresa instead of agenticos (#562).
   Deployments overriding `EMAIL_FROM_NAME` must update that variable.
 
+- The theme no longer flips when moving between tabs and app pages: the
+  pre-paint bootstrap sets the saved light/dark class, viewer app pages adopt
+  the account appearance, artifact frames follow the console theme until
+  pinned, and `dark:` utilities follow the explicit theme instead of the OS
+  (#554).
+
 - Document Extraction 1.3.0: JSON lines and whole field cards now link to
   their highlighted source span with a connector (both directions), and
   repeated source quotes match successive occurrences (#548).
