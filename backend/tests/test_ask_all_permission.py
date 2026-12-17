@@ -42,6 +42,7 @@ def _no_organization_assistant():
     ):
         yield
 
+
 ORG = uuid.uuid4()
 AUTHOR = uuid.uuid4()
 MEMBER = uuid.uuid4()
