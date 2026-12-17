@@ -3796,4 +3796,6 @@ def _loaded_calls(item: Message | MessageRead) -> Sequence[ToolCall | ToolCallRe
     if isinstance(item, MessageRead):
         return item.tool_calls
     state = inspect(item, raiseerr=False)
-    return [] if state is not None and "tool_calls" in state.unloaded else item.tool_calls
+    if state is not None and "tool_calls" in state.unloaded:
+        return []
+    return getattr(item, "tool_calls", None) or []

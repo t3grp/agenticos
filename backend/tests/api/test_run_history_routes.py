@@ -533,6 +533,7 @@ async def test_a_run_still_waiting_lists_its_reason_apart_from_failures() -> Non
     service.down_rated_run_ids = AsyncMock(return_value=set())
     service.run_chat_askers = AsyncMock(return_value={})
     service.get_run = AsyncMock(return_value=run)
+    service.read_run = AsyncMock(return_value=run)
     service.trace_url = AsyncMock(return_value=None)
     service.neighbor_run_ids = AsyncMock(return_value=(None, None))
     async with _client(service) as client:

@@ -32,6 +32,16 @@ from app.services.agent_session import _refusal
 
 pytestmark = [pytest.mark.anyio, pytest.mark.security]
 
+
+@pytest.fixture(autouse=True)
+def _no_organization_assistant():
+    """The fork Architect gate reads the assistant row; these agents are not it."""
+    with patch(
+        "app.services.access.organization_assistant_repo.get",
+        new=AsyncMock(return_value=None),
+    ):
+        yield
+
 ORG = uuid.uuid4()
 AUTHOR = uuid.uuid4()
 MEMBER = uuid.uuid4()

@@ -11240,17 +11240,9 @@ class AgentRunnerService:
                 message="Conversation not found",
                 details={"conversation_id": str(run.conversation_id)},
             )
-        prompt_row = (
-            prompt_message
-            if isinstance(prompt_message, Message)
-            else await conversation_repo.get_message_by_id(self.db, prompt_message.id)
-        )
-        if prompt_row is None:
-            raise BadRequestError(
-                message="This run has no user turn to retry",
-                details={"run_id": run_id},
-            )
-        prompt = await conversations.model_text(prompt_row, conversation)
+        # A user turn carries no tool calls, so the transcript's hidden-call
+        # filtering never converts it to a MessageRead; it is the stored row.
+        prompt = await conversations.model_text(cast(Message, prompt_message), conversation)
         history = await conversations.model_history(
             run.conversation_id,
             limit=API_HISTORY_MESSAGES,

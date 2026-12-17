@@ -102,9 +102,7 @@ class RoomThreadContextReadService:
         result = []
         # Hidden tool calls filtered per app.services.tool_visibility.
         for row in await self.conversations.shown_calls(rows, ctx):
-            message = (
-                row if isinstance(row, MessageRead) else MessageRead.model_validate(row)
-            )
+            message = row if isinstance(row, MessageRead) else MessageRead.model_validate(row)
             # Room aggregates carry no reactor names; `mine` is the unified
             # spelling of the room store's `reacted_by_me`.
             message.reactions = [
