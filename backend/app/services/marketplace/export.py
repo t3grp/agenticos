@@ -123,6 +123,7 @@ def _graph_template(graph: dict[str, Any], replacements: dict[str, str]) -> dict
                 "label": node.get("label"),
                 "layout": node.get("layout", {"x": 0, "y": 0}),
                 "disabled": bool(node.get("disabled", False)),
+                **({"policy": node["policy"]} if isinstance(node.get("policy"), dict) else {}),
                 "config": config,
             }
         )

@@ -3,7 +3,7 @@
 import type { CurrencyAmount } from "@/lib/money";
 
 import { useCallback, useEffect, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
@@ -14,6 +14,7 @@ import { useOrgStore } from "@/stores";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 import type {
   AttachmentReaderKind,
+  BifrostKeyStatus,
   Organization,
   OrganizationList,
   OrganizationMalwareScan,
@@ -371,6 +372,17 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setBifrostEnabled = useCallback(
+    async (id: string, enabled: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        bifrost_model_enabled: enabled,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setVoiceSettings = useCallback(
     async (
       id: string,
@@ -442,9 +454,62 @@ export function useOrganizations() {
     setMalwareScan,
     setGraphMailboxEnabled,
     setTailscaleEnabled,
+    setBifrostEnabled,
     setMfaPolicy,
     setVoiceSettings,
     deleteOrg,
     switchOrg,
+  };
+}
+
+/**
+ * One organization's own Bifrost key (#550): whose key the managed model
+ * runs on, and setting, rotating or removing the organization's.
+ *
+ * The status is the whole answer the server gives - a source and, for the
+ * organization's own key, its hint. A key value only ever travels in the
+ * PUT body. Writes answer with the new status, which is written back into
+ * both this query and the organization list's `bifrost_key_source`, so the
+ * card and anything reading the list agree without a refetch.
+ */
+export function useBifrostKey(orgId: string) {
+  const queryClient = useQueryClient();
+  const queryKey = qk.organizations.bifrostKey(orgId);
+
+  const { data: status, isError: loadFailed } = useQuery({
+    queryKey,
+    queryFn: () => apiClient.get<BifrostKeyStatus>(`/orgs/${orgId}/bifrost-key`),
+  });
+
+  const apply = useCallback(
+    (next: BifrostKeyStatus) => {
+      queryClient.setQueryData<BifrostKeyStatus>(queryKey, next);
+      queryClient.setQueryData<Organization[]>(qk.organizations.list(), (prev = []) =>
+        prev.map((o) => (o.id === orgId ? { ...o, bifrost_key_source: next.key_source } : o)),
+      );
+    },
+    [queryClient, queryKey, orgId],
+  );
+
+  const setMutation = useMutation({
+    mutationFn: (apiKey: string) =>
+      apiClient.put<BifrostKeyStatus>(`/orgs/${orgId}/bifrost-key`, { api_key: apiKey }),
+    onSuccess: apply,
+  });
+  const removeMutation = useMutation({
+    mutationFn: () => apiClient.delete<BifrostKeyStatus>(`/orgs/${orgId}/bifrost-key`),
+    onSuccess: apply,
+  });
+
+  return {
+    status,
+    loadFailed,
+    isSaving: setMutation.isPending || removeMutation.isPending,
+    setKey: async (apiKey: string) => {
+      await setMutation.mutateAsync(apiKey);
+    },
+    removeKey: async () => {
+      await removeMutation.mutateAsync();
+    },
   };
 }

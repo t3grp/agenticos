@@ -1,5 +1,5 @@
 ---
-source_sha: "38f6b04ea0b2"
+source_sha: "e784dfaefaa9"
 ---
 
 # Modelos y providers { #models-and-providers }
@@ -422,6 +422,12 @@ La integración utiliza el `OtariProvider` integrado en Pydantic AI con su model
 Las peticiones siempre usan Chat Completions; el formulario no ofrece Responses ni los controles regionales de Stav. La clave y el endpoint se pasan explícitamente desde el perfil, sin recurrir a las variables `OTARI_*` o `OPENAI_API_KEY`. Los presupuestos y el routing del gateway Otari son controles adicionales; AgenticOS mantiene sus propios presupuestos y aprobaciones.
 
 Los selectores directos `provider:model` usan el precio de catálogo del proveedor para los presupuestos de AgenticOS; los alias de routing sin prefijo y los modelos desconocidos siguen registrados como parcialmente valorados. Son estimaciones de precios del proveedor: consulta los cargos del gateway en la vista de uso de Otari.
+
+### Gateway Bifrost { #bifrost-gateway }
+
+Define `BIFROST_MODEL` y cada organización obtiene un perfil Bifrost gestionado en la `BIFROST_BASE_URL` fija del despliegue (solo https); el perfil no se puede editar ni redirigir, y un Owner o Admin puede desactivarlo para su organización en sus ajustes (`bifrost_model_enabled`).
+
+Con qué clave funciona depende de la organización. Un Owner o Admin puede definir la clave Bifrost propia de la organización en la misma tarjeta de ajustes: se sella en el vault como `Bifrost (organization)` (propósito `bifrost`), se muestra de vuelta solo como pista y se puede rotar o eliminar ahí. Sin ella, los runs recurren a la clave del despliegue `BIFROST_API_KEY`; sin ninguna, el perfil se oculta y los runs se rechazan. Eliminar la clave de la organización restaura el respaldo: revocar la clave en el gateway es un paso aparte en el propio Bifrost.
 
 ## Providers { #providers }
 

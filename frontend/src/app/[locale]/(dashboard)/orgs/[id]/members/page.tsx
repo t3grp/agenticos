@@ -19,6 +19,7 @@ import {
   OrgPublicLiveData,
   OrgGraphMailbox,
   OrgTailscale,
+  OrgBifrost,
   OrgProactivity,
   OrgSystemAgents,
   OrgSpendingLimit,
@@ -435,6 +436,7 @@ export default function OrgMembersPage({ params }: PageProps) {
           {org && <OrgMalwareScan org={org} />}
           {org && <OrgGraphMailbox org={org} />}
           {org && <OrgTailscale org={org} />}
+          {org && <OrgBifrost org={org} />}
           {org && <BrowserTeachingPolicy />}
         </SettingsDrafts>
       </section>

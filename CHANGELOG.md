@@ -27,10 +27,29 @@ Two things are versioned separately from this file and worth knowing about:
   non-zero skips that occurrence, and a timeout or error skips it too and
   counts toward auto-stop. The routines list shows the last check (#552).
 
+- Per-organization Bifrost keys: an Owner or Admin can set, rotate or
+  remove their organization's own key for the managed Bifrost model in
+  organization settings, sealed in the vault and shown back only as a
+  hint. Without one, runs fall back to the deployment `BIFROST_API_KEY`;
+  provisioning now needs only `BIFROST_MODEL`, so an organization can
+  bring its own key on a deployment that carries none (#550).
+
 ### Fixed
+
+- Document Extraction 1.4.0: PDF uploads render through
+  `convert.pdf_to_png` before the extraction agent; image uploads pass
+  through via `error.handle` (#564). Deploy backup chunk uploads are
+  idempotent per chunk, so a scheduled-task refire cannot corrupt the
+  backup gate.
 
 - Email sender display name defaults to Teresa instead of agenticos (#562).
   Deployments overriding `EMAIL_FROM_NAME` must update that variable.
+
+- The theme no longer flips when moving between tabs and app pages: the
+  pre-paint bootstrap sets the saved light/dark class, viewer app pages adopt
+  the account appearance, artifact frames follow the console theme until
+  pinned, and `dark:` utilities follow the explicit theme instead of the OS
+  (#554).
 
 - Document Extraction 1.3.0: JSON lines and whole field cards now link to
   their highlighted source span with a connector (both directions), and

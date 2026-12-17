@@ -87,6 +87,7 @@ import * as orgInvitation from "./orgs/[id]/invitations/[invitationId]/route";
 import * as orgMembers from "./orgs/[id]/members/route";
 import * as orgMember from "./orgs/[id]/members/[userId]/route";
 import * as orgRetention from "./orgs/[id]/retention/route";
+import * as orgBifrostKey from "./orgs/[id]/bifrost-key/route";
 import * as orgGroups from "./orgs/[id]/groups/route";
 import * as orgGroup from "./orgs/[id]/groups/[groupId]/route";
 import * as orgGroupMembers from "./orgs/[id]/groups/[groupId]/members/route";
@@ -214,6 +215,7 @@ const MOUNTED: [string, Record<string, unknown>][] = [
   ["orgs/[id]/members", orgMembers],
   ["orgs/[id]/members/[userId]", orgMember],
   ["orgs/[id]/retention", orgRetention],
+  ["orgs/[id]/bifrost-key", orgBifrostKey],
   ["orgs/[id]/groups", orgGroups],
   ["orgs/[id]/groups/[groupId]", orgGroup],
   ["orgs/[id]/groups/[groupId]/members", orgGroupMembers],

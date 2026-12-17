@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 from uuid import UUID
 
-from pydantic import TypeAdapter
+from pydantic import SecretStr, TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.model_resolver import (
@@ -84,8 +84,10 @@ from app.schemas.model_profile import (
 )
 from app.schemas.token_pricing import TokenPricing
 from app.services.access import AGENT, SECRET, accessible_ids, resolve_access
-from app.services.bifrost_model import configured as bifrost_configured
+from app.services.bifrost_model import deployment_key as bifrost_deployment_key
 from app.services.bifrost_model import is_managed as is_bifrost_managed
+from app.services.bifrost_model import profile_keyed as bifrost_profile_keyed
+from app.services.bifrost_model import valid_org_secret as valid_bifrost_org_secret
 from app.services.claude_subscription import ClaudeSubscriptionService, subscription_owner
 from app.services.currency import CurrencyService
 from app.services.model_catalog import CUSTOM_LISTINGS, CatalogModel, models_for
@@ -377,8 +379,10 @@ class ModelProfileService:
     async def list_profiles(self, ctx: AuthContext) -> list[ModelProfile]:
         profiles = await credential_repo.list_profiles(self.db, organization_id=ctx.organization_id)
         visible = [profile for profile in profiles if _profile_accessible(profile, ctx)]
-        if any(is_bifrost_managed(profile) for profile in visible) and not (
-            bifrost_configured() and await self._bifrost_enabled(ctx.organization_id)
+        managed = [profile for profile in visible if is_bifrost_managed(profile)]
+        if managed and not (
+            any(bifrost_profile_keyed(profile) for profile in managed)
+            and await self._bifrost_enabled(ctx.organization_id)
         ):
             visible = [profile for profile in visible if not is_bifrost_managed(profile)]
         return visible
@@ -736,7 +740,7 @@ class ModelProfileService:
         profile = await self._get_profile(ctx, profile_id)
         if is_bifrost_managed(profile):
             raise AuthorizationError(
-                message="The Bifrost model is managed by the deployment and cannot be edited"
+                message="The Bifrost model is managed in organization settings and cannot be edited"
             )
         if changes.custom_pricing is not None:
             await CurrencyService(self.db).validate_pricing(changes.custom_pricing)
@@ -890,7 +894,7 @@ class ModelProfileService:
         profile = await self._get_profile(ctx, profile_id)
         if is_bifrost_managed(profile):
             raise AuthorizationError(
-                message="The Bifrost model is managed by the deployment; "
+                message="The Bifrost model is managed in organization settings; "
                 "opt out in organization settings instead"
             )
         users = await agent_repo.naming_model_profile(
@@ -1041,19 +1045,62 @@ class ModelProfileService:
                     message="The Bifrost model is turned off for this organization",
                     details={"profile_id": str(profile.id)},
                 )
-            if not bifrost_configured() or settings.BIFROST_API_KEY is None:
+            if not settings.BIFROST_MODEL:
                 raise ConfigurationError(
-                    message="Bifrost is not configured on this deployment "
-                    "(BIFROST_API_KEY / BIFROST_MODEL)"
+                    message="Bifrost is not configured on this deployment (BIFROST_MODEL)"
+                )
+            # The organization's own key first (#550), validated before it is
+            # unsealed; a binding that no longer names a valid organization
+            # key refuses rather than silently spending the deployment's.
+            # Unbound, the deployment key is the fallback; neither is a
+            # configuration error. The endpoint is fixed either way.
+            credential_id = None
+            authorization_generation = None
+            if profile.secret_id is not None:
+                secret = await organization_secret_repo.get(
+                    self.db, profile.secret_id, organization_id=organization_id
+                )
+                if secret is None or not valid_bifrost_org_secret(secret, organization_id):
+                    raise BadRequestError(
+                        message=(
+                            "The organization Bifrost key is not usable - set or remove "
+                            "it in organization settings"
+                        ),
+                        details={"profile_id": str(profile.id)},
+                    )
+                value = unseal_secret(
+                    secret.sealed_secret,
+                    kind=SecretKind.API_KEY,
+                    scope=VaultScope.organization(organization_id),
+                    key_version=secret.key_version,
+                )
+                if not isinstance(value, ApiKeySecret):
+                    raise BadRequestError(
+                        message="The organization Bifrost key is not an API key",
+                        details={"profile_id": str(profile.id)},
+                    )
+                api_key = value.api_key
+                credential_id = secret.id
+                authorization_generation = secret.authorization_generation
+            elif (fallback := bifrost_deployment_key()) is not None:
+                api_key = SecretStr(fallback)
+            else:
+                raise ConfigurationError(
+                    message=(
+                        "Bifrost has no key for this organization - set one in "
+                        "organization settings or configure BIFROST_API_KEY"
+                    )
                 )
             return ResolvedCredential(
                 provider="bifrost",
                 custom_pricing=pricing,
                 exchange_rates=dict(exchange_rates),
                 profile_id=profile.id,
-                secret=ApiKeySecret(api_key=settings.BIFROST_API_KEY),
+                secret=ApiKeySecret(api_key=api_key),
                 base_url=settings.BIFROST_BASE_URL,
                 api="chat",
+                credential_id=credential_id,
+                authorization_generation=authorization_generation,
             )
         if profile.secret_id is None:
             if not lacks_key(

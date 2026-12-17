@@ -6,6 +6,15 @@
 <title>Document Extraction</title>
 <link rel="stylesheet" href="lib/agenticos-4.css">
 <style>
+  body{font-family:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .dx-json,.dx-keys kbd{font-family:"Geist Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+  .dx-drop{display:flex;flex-direction:column;align-items:center;gap:6px;border:1.5px dashed var(--ao-border-strong);border-radius:12px;background:var(--ao-card);padding:26px 16px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s;max-width:1080px;margin:0 0 14px}
+  .dx-drop:hover,.dx-drop:focus-visible{border-color:var(--ao-ring);background:var(--ao-accent-soft)}
+  .dx-drop.dragging{border-color:var(--ao-accent);background:var(--ao-accent-soft)}
+  .dx-drop .title{font-weight:600;font-size:14px}
+  .dx-drop .hint{color:var(--ao-muted-fg);font-size:12px}
+  .dx-drop .file{font-size:13px;font-weight:600}
+  .dx-card{border:1px solid var(--ao-border);border-radius:12px;background:var(--ao-card);box-shadow:var(--ao-shadow-card)}
   .dx-upload{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 14px}
   .dx-upload select{border:1px solid var(--ao-border);border-radius:8px;padding:8px 10px;background:transparent;color:inherit}
   .dx-btn{border:0;border-radius:8px;padding:9px 14px;background:var(--ao-primary);color:var(--ao-primary-fg);cursor:pointer;font-weight:600}
@@ -24,6 +33,14 @@
   @media(max-width:759px){.dx-canvas{height:330px}}
   .dx-sheet{background:#fff;color:#18181b;border-radius:4px;box-shadow:0 1px 4px rgb(0 0 0/.18);padding:36px 40px;max-width:640px;margin:0 auto;font-size:14px;line-height:1.65;white-space:pre-wrap;word-break:break-word;min-height:480px}
   .dx-sheet .empty{color:#71717a}
+  .dx-preview{position:relative;max-width:640px;margin:0 auto;background:#fff;border-radius:4px;box-shadow:0 1px 4px rgb(0 0 0/.18);overflow:hidden}
+  .dx-preview img{display:block;width:100%}
+  .dx-preview iframe{display:block;width:100%;height:560px;border:0;background:#fff}
+  .dx-box{position:absolute;border:2px solid;border-radius:3px;cursor:pointer;background:rgb(255 255 255/.08)}
+  .dx-box.active{background:rgb(255 255 255/.35)}
+  .dx-viewtoggle{display:flex;gap:2px}
+  .dx-viewtoggle button{border:1px solid var(--ao-border-strong);background:transparent;color:inherit;border-radius:999px;padding:2px 10px;cursor:pointer;font-size:12px}
+  .dx-viewtoggle button[aria-pressed="true"]{background:var(--ao-primary);color:var(--ao-primary-fg)}
   .dx-span{border-radius:3px;padding:0 2px;cursor:pointer;transition:background .15s}
   .dx-span[data-series="0"]{background:color-mix(in oklch,var(--ao-series-1) 18%,transparent)}
   .dx-span[data-series="1"]{background:color-mix(in oklch,var(--ao-series-2) 22%,transparent)}
@@ -89,6 +106,11 @@
 <main class="ao-page">
   <header><h1>Document Extraction</h1></header>
 
+  <div class="dx-drop" id="dx-drop" role="button" tabindex="0" aria-label="Drop a PDF or image here, or click to browse">
+    <span class="title">Drop a PDF or image here</span>
+    <span class="hint">or click to browse · PDF, PNG, JPEG, WebP</span>
+    <span class="file" id="dx-file"></span>
+  </div>
   <div class="dx-upload">
     <select id="dx-type" aria-label="Document type">
       <option value="invoice">Invoice</option>
@@ -97,8 +119,6 @@
       <option value="identity">Identity</option>
       <option value="other">Other</option>
     </select>
-    <button id="dx-choose" class="dx-btn secondary" type="button">Choose PDF or image</button>
-    <span id="dx-file" class="dx-muted"></span>
     <button id="dx-extract" class="dx-btn" type="button" disabled>Extract document</button>
     <span id="dx-status" class="dx-muted" role="status"></span>
   </div>
@@ -114,10 +134,12 @@
         <span class="name" id="dx-doc-name">No document</span>
         <span class="dx-badge" id="dx-doc-type" hidden></span>
         <span class="dx-badge" id="dx-doc-status" hidden></span>
+        <span class="dx-viewtoggle" role="group" aria-label="Document view"><button id="dx-view-preview" type="button" aria-pressed="true">Preview</button><button id="dx-view-text" type="button" aria-pressed="false">Text</button></span>
         <span class="dx-zoom"><button class="dx-btn secondary small" id="dx-zoom-out" type="button" aria-label="Zoom out">−</button><button class="dx-btn secondary small" id="dx-zoom-in" type="button" aria-label="Zoom in">+</button></span>
       </div>
       <div class="dx-canvas" id="dx-canvas" tabindex="0" aria-label="Document text">
         <div class="dx-scan" id="dx-scan"></div>
+        <div class="dx-preview" id="dx-preview" hidden></div>
         <div class="dx-sheet" id="dx-sheet"><span class="empty">Extract a document to review it here.</span></div>
       </div>
     </section>
@@ -156,7 +178,7 @@
   var SERIES = ['var(--ao-series-1)', 'var(--ao-series-2)', 'var(--ao-series-3)', 'var(--ao-series-4)'];
   var chosen = null, records = [], documents = [], definitions = [];
   var current = null, fields = [], checked = {}, edited = {}, activeKey = null;
-  var saving = false, seenIds = null, placedKeys = {}, zoom = 14, dirty = false, lowOnly = false;
+  var saving = false, seenIds = null, placedKeys = {}, zoom = 14, dirty = false, lowOnly = false, docView = 'preview';
   var $ = function (id) { return document.getElementById(id); };
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -186,7 +208,8 @@
             key: key, label: String(f.label || f.key || ''),
             type: String(f.type || 'text'), value: f.value == null ? '' : String(f.value),
             confidence: typeof f.confidence === 'number' ? f.confidence : null,
-            source: f.source ? String(f.source) : '', note: f.note ? String(f.note) : ''
+            source: f.source ? String(f.source) : '', note: f.note ? String(f.note) : '',
+            bbox: Array.isArray(f.bbox) && f.bbox.length === 4 ? f.bbox.map(Number) : null
           };
         });
     }
@@ -260,6 +283,7 @@
     typeEl.hidden = !record.document_type; typeEl.textContent = record.document_type || '';
     statusEl.hidden = !record.status; statusEl.textContent = record.status || '';
     var text = (doc && doc.document_text) || '';
+    renderPreview(doc, record, text);
     var sheet = $('dx-sheet');
     placedKeys = {};
     if (!text) {
@@ -312,6 +336,64 @@
       });
     });
   }
+
+  function previewUrl(doc) {
+    if (!doc || !doc.preview_ref) return '';
+    return '/api/v1/files/' + encodeURIComponent(doc.preview_ref);
+  }
+  function isImage(doc) {
+    return /\.(png|jpe?g|webp|gif)$/i.test((doc && doc.source_name) || '');
+  }
+  function boxFor(f, text) {
+    if (f.bbox && f.bbox.every(function (n) { return isFinite(n); })) {
+      return {x: f.bbox[0], y: f.bbox[1], w: f.bbox[2], h: f.bbox[3]};
+    }
+    var quote = f.source || f.value;
+    if (!quote || !text) return null;
+    var at = text.indexOf(quote);
+    if (at < 0) return null;
+    var lines = text.slice(0, at).split('\n').length - 1;
+    var total = Math.max(1, text.split('\n').length);
+    return {x: 0.06, y: Math.min(0.94, lines / total), w: 0.88, h: Math.max(0.025, 1.4 / total)};
+  }
+  function renderPreview(doc, record, text) {
+    var wrap = $('dx-preview'), sheet = $('dx-sheet'), url = previewUrl(doc);
+    var showPreview = docView === 'preview' && !!url;
+    wrap.hidden = !showPreview;
+    sheet.hidden = showPreview;
+    $('dx-view-preview').setAttribute('aria-pressed', docView === 'preview' ? 'true' : 'false');
+    $('dx-view-text').setAttribute('aria-pressed', docView === 'text' ? 'true' : 'false');
+    if (!showPreview) { wrap.innerHTML = ''; return; }
+    var media = isImage(doc)
+      ? '<img alt="Original document" src="' + esc(url) + '">'
+      : '<iframe title="Original document" src="' + esc(url) + '#toolbar=0"></iframe>';
+    var boxes = fields.map(function (f, i) {
+      var b = boxFor(f, text);
+      if (!b) return '';
+      placedKeys[f.key] = true;
+      return '<span class="dx-box" tabindex="0" role="button" data-key="' + esc(f.key) +
+        '" data-series="' + (i % 4) + '" aria-label="Source for ' + esc(f.key) + '" style="left:' +
+        (b.x * 100) + '%;top:' + (b.y * 100) + '%;width:' + (b.w * 100) + '%;height:' + (b.h * 100) +
+        '%;border-color:' + SERIES[i % 4] + '"></span>';
+    }).join('');
+    wrap.innerHTML = media + boxes;
+    wrap.querySelectorAll('.dx-box').forEach(function (el) {
+      var key = el.getAttribute('data-key');
+      el.addEventListener('mouseenter', function () { setActive(key); });
+      el.addEventListener('focus', function () { setActive(key); });
+      el.addEventListener('click', function () {
+        var input = document.querySelector('input[data-key="' + CSS.escape(key) + '"]');
+        if (input) { input.scrollIntoView({block: 'nearest'}); input.focus(); }
+      });
+    });
+    if (activeKey) setActive(activeKey);
+  }
+  $('dx-view-preview').addEventListener('click', function () {
+    docView = 'preview'; if (current) renderDocument(current); drawConnector();
+  });
+  $('dx-view-text').addEventListener('click', function () {
+    docView = 'text'; if (current) renderDocument(current); drawConnector();
+  });
 
   /* ---- fields pane ---- */
   function confHtml(f) {
@@ -441,7 +523,7 @@
     document.querySelectorAll('.dx-field').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-key') === key);
     });
-    document.querySelectorAll('.dx-span').forEach(function (el) {
+    document.querySelectorAll('.dx-span, .dx-box').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-key') === key);
     });
     document.querySelectorAll('.dx-jline').forEach(function (el) {
@@ -453,7 +535,7 @@
     var path = $('dx-path'), dotStart = $('dx-dot-a'), dotEnd = $('dx-dot-b');
     function hide() { path.setAttribute('opacity', '0'); dotStart.setAttribute('opacity', '0'); dotEnd.setAttribute('opacity', '0'); }
     if (!activeKey || window.innerWidth < 760) { hide(); return; }
-    var span = document.querySelector('.dx-span[data-key="' + CSS.escape(activeKey) + '"]');
+    var span = document.querySelector('.dx-box[data-key="' + CSS.escape(activeKey) + '"]') || document.querySelector('.dx-span[data-key="' + CSS.escape(activeKey) + '"]');
     var onJson = !$('pane-json').hidden;
     var field = document.querySelector((onJson ? '.dx-jline' : '.dx-field') +
       '[data-key="' + CSS.escape(activeKey) + '"]');
@@ -514,6 +596,7 @@
       $('dx-doc-name').textContent = 'No document';
       $('dx-doc-type').hidden = true; $('dx-doc-status').hidden = true;
       $('dx-save').disabled = true; $('dx-accept').disabled = true;
+      $('dx-preview').hidden = true; $('dx-sheet').hidden = false;
       $('dx-sheet').innerHTML = '<span class="empty">Extract a document to review it here.</span>';
       $('pane-fields').innerHTML = '<p class="dx-muted">No extracted records yet.</p>';
       $('dx-json').textContent = '{}'; $('dx-schema').textContent = '{}';
@@ -637,12 +720,45 @@
   $('dx-zoom-out').addEventListener('click', function () { zoom = Math.max(11, zoom - 1); applyZoom(); });
 
   /* ---- upload + extract ---- */
-  $('dx-choose').addEventListener('click', function () {
+  var ACCEPTED = /\.(pdf|png|jpe?g|webp)$/i;
+  function friendlyError(e) {
+    var code = (e && e.message) || '';
+    if (code === 'no_task') return 'Open or create a task in the bar above this app first, then drop your document.';
+    if (code === 'cancelled') return '';
+    if (code === 'read_only') return 'This task is read-only. Open a task you can continue.';
+    return code || 'Something went wrong choosing the file.';
+  }
+  function choose() {
     AO.chooseFiles('documents', {multiple: false}).then(function (files) {
-      chosen = files && files[0];
+      var file = files && files[0];
+      if (file && !ACCEPTED.test(file.name || '')) {
+        chosen = null; $('dx-file').textContent = '';
+        $('dx-extract').disabled = true;
+        setStatus('That file type is not supported. Use PDF, PNG, JPEG or WebP.');
+        return;
+      }
+      chosen = file || null;
       $('dx-file').textContent = chosen ? chosen.name : '';
       $('dx-extract').disabled = !chosen;
-    }).catch(function (e) { setStatus(e.message); });
+      if (chosen) setStatus('Ready to extract.');
+    }).catch(function (e) { setStatus(friendlyError(e)); });
+  }
+  var drop = $('dx-drop');
+  drop.addEventListener('click', choose);
+  drop.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); }
+  });
+  ['dragenter', 'dragover'].forEach(function (name) {
+    drop.addEventListener(name, function (e) { e.preventDefault(); drop.classList.add('dragging'); });
+  });
+  ['dragleave', 'drop'].forEach(function (name) {
+    drop.addEventListener(name, function (e) { e.preventDefault(); drop.classList.remove('dragging'); });
+  });
+  drop.addEventListener('drop', function () {
+    /* The sandboxed page cannot read dropped bytes; the console dialog is the
+       upload path, so a drop opens it for the same file. */
+    setStatus('Choose that file in the dialog to upload it.');
+    choose();
   });
   $('dx-extract').addEventListener('click', function () {
     if (!chosen) return;
