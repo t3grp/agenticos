@@ -577,7 +577,9 @@ async def test_a_fallback_attempt_carries_the_correction_once(streamed: bool):
 
     assert attempts == [("primary", 0), ("primary", 1), ("fallback", 1)]
     assert _steers(result.all_messages()) == _steers(result.new_messages()) == 1
-    applied.assert_awaited_once_with("use the EU numbers")
+    applied.assert_awaited_once()
+    assert applied.await_args.args[0].text == "use the EU numbers"
+    assert applied.await_args.args[1] == "use the EU numbers"
     assert inbox.transcript == {"l1": ["use the EU numbers"]}
 
 
@@ -719,4 +721,6 @@ async def test_a_replaced_response_s_next_attempt_carries_the_correction_once(st
 
     assert attempts == [0, 1, 1]
     assert _steers(result.all_messages()) == _steers(result.new_messages()) == 1
-    applied.assert_awaited_once_with("use the EU numbers")
+    applied.assert_awaited_once()
+    assert applied.await_args.args[0].text == "use the EU numbers"
+    assert applied.await_args.args[1] == "use the EU numbers"
