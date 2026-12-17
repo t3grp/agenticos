@@ -42,6 +42,7 @@ def sniff_media_header(data: bytes) -> str | None:
         return "video/webm"
     return None
 
+
 # `![caption](picture:<id>)`: the id a picture's `<image_description>` tag names.
 PICTURE_REFERENCE = re.compile(
     r"!\[(?P<alt>[^\]\n]*)\]\(picture:(?P<id>[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})\)"
