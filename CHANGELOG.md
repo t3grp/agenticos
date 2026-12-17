@@ -21,6 +21,12 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Fixed
 
+- Document Extraction 1.4.0: PDF uploads render through
+  `convert.pdf_to_png` before the extraction agent; image uploads pass
+  through via `error.handle` (#564). Deploy backup chunk uploads are
+  idempotent per chunk, so a scheduled-task refire cannot corrupt the
+  backup gate.
+
 - Document Extraction 1.3.0: JSON lines and whole field cards now link to
   their highlighted source span with a connector (both directions), and
   repeated source quotes match successive occurrences (#548).

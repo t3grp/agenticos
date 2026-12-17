@@ -37,3 +37,17 @@ def test_azure_blob_size_parses_content_length():
     done = subprocess.CompletedProcess([], 0, stdout="12345\n", stderr="")
     with mock.patch.object(deploy.subprocess, "run", return_value=done):
         assert deploy.azure_blob_size("acct", "cont", "blob") == 12345
+
+
+def test_append_size_ignores_surrounding_numbers():
+    deploy.verify_append_size("task 42 finished\n180\n", 180, "SAS")
+
+
+def test_chunk_uploads_overwrite_per_chunk_files():
+    source = (
+        pathlib.Path(__file__).resolve().parents[2] / "scripts" / "deploy_coolify.py"
+    ).read_text()
+    assert ">> /tmp/pgsetup.b64" not in source
+    assert ">> /tmp/u;" not in source
+    assert "pgsetup.b64.{part:03d}" in source
+    assert "u.{number:03d}" in source

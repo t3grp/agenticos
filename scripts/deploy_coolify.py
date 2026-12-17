@@ -474,8 +474,8 @@ def discover_db_host(compose: str) -> str:
 
 def verify_append_size(output: str, expected: int, label: str) -> None:
     """Chunk-append tasks report cumulative file size via wc -c."""
-    sizes = re.findall(r"\b\d+\b", output)
-    actual = int(sizes[-1]) if sizes else -1
+    lines = [line.strip() for line in output.splitlines() if line.strip().isdigit()]
+    actual = int(lines[-1]) if lines else -1
     if actual != expected:
         raise fail(
             f"{label} chunk append size mismatch: expected {expected} "
@@ -575,16 +575,28 @@ def backup_database(
     # Upload the setup script in chunks (255-char task limit), same
     # pattern as the SAS URL below, then run it.
     encoded = base64.b64encode(PG_DUMP_SETUP.encode()).decode()
-    coolify.run_task(f"{prefix}-pg0", api_container, "rm -f /tmp/pgsetup.b64", timeout=300)
+    coolify.run_task(
+        f"{prefix}-pg0", api_container, "rm -f /tmp/pgsetup.b64 /tmp/pgsetup.b64.*", timeout=300
+    )
     for index in range(0, len(encoded), 180):
         chunk = encoded[index : index + 180]
+        part = index // 180
+        # Overwrite a per-chunk file, never append: a cron refire before
+        # the disable lands must not duplicate the chunk (size mismatch).
         output = coolify.run_task(
-            f"{prefix}-pg{index // 180 + 1}",
+            f"{prefix}-pg{part + 1}",
             api_container,
-            f"printf %s '{chunk}' >> /tmp/pgsetup.b64; wc -c </tmp/pgsetup.b64",
+            f"printf %s '{chunk}' > /tmp/pgsetup.b64.{part:03d}; "
+            f"wc -c </tmp/pgsetup.b64.{part:03d}",
             timeout=300,
         )
-        verify_append_size(output, index + len(chunk), "pg_dump setup")
+        verify_append_size(output, len(chunk), "pg_dump setup")
+    coolify.run_task(
+        f"{prefix}-pgcat",
+        api_container,
+        "cat /tmp/pgsetup.b64.* > /tmp/pgsetup.b64 && rm -f /tmp/pgsetup.b64.*",
+        timeout=300,
+    )
     output = coolify.run_task(
         f"{prefix}-preflight",
         api_container,
@@ -623,18 +635,25 @@ def backup_database(
     log(f"dump complete: {expected_size} bytes sha256={expected_sha}")
     log("uploading backup to Azure Blob")
     coolify.run_task(
-        f"{prefix}-url0", api_container, "umask 077; rm -f /tmp/u; touch /tmp/u", timeout=300
+        f"{prefix}-url0", api_container, "umask 077; rm -f /tmp/u /tmp/u.*", timeout=300
     )
     for index in range(0, len(sas_url), 180):
         part = sas_url[index : index + 180]
         escaped = part.replace("'", "'\\''")
+        number = index // 180
         output = coolify.run_task(
-            f"{prefix}-url{index // 180 + 1}",
+            f"{prefix}-url{number + 1}",
             api_container,
-            f"printf %s '{escaped}' >> /tmp/u; wc -c </tmp/u",
+            f"umask 077; printf %s '{escaped}' > /tmp/u.{number:03d}; wc -c </tmp/u.{number:03d}",
             timeout=300,
         )
-        verify_append_size(output, index + len(part), "backup SAS URL")
+        verify_append_size(output, len(part), "backup SAS URL")
+    coolify.run_task(
+        f"{prefix}-urlcat",
+        api_container,
+        "umask 077; cat /tmp/u.* > /tmp/u && rm -f /tmp/u.*",
+        timeout=300,
+    )
     output = coolify.run_task(f"{prefix}-urlhash", api_container, "sha256sum /tmp/u", timeout=300)
     if hashlib.sha256(sas_url.encode()).hexdigest() not in output:
         raise fail("backup SAS URL SHA-256 mismatch after chunk upload; refusing")
