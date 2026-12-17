@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArtifactViewer } from "./artifact-viewer";
 import { ArtifactFrame, assistantContextFrom } from "./artifact-frame";
 import type { AssistantPageDetails } from "@/lib/assistant-page-context";
+import type { OpenTask } from "@/hooks/use-artifact-actions";
 import { ApiError } from "@/lib/api-error";
 import { appTaskFixture } from "@/test-utils/app-task";
 import { useOrgStore } from "@/stores";
@@ -113,7 +114,9 @@ vi.mock("./artifact-frame", async (importActual) => {
   };
 });
 // The App task bar and bridge have their own tests; here no task is open.
-const useOpenAppTaskMock = vi.fn(() => ({ open: null, missing: false }));
+const useOpenAppTaskMock = vi.fn<
+  () => { open: OpenTask | null; missing: boolean }
+>(() => ({ open: null, missing: false }));
 const createTask = vi.fn();
 const saveTaskState = vi.fn();
 vi.mock("@/hooks/use-app-tasks", () => ({
