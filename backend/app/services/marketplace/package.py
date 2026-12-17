@@ -70,6 +70,25 @@ def manifest_sha256(manifest: PackageManifest) -> str:
     return hashlib.sha256(canonical_manifest(manifest)).hexdigest()
 
 
+def manifest_snapshot(manifest: PackageManifest) -> str:
+    """The manifest as installed, kept on the receipt for update diffs.
+
+    Repository seed packages only carry their current version, so without
+    this an install from a superseded seed version has no baseline to diff
+    an update against.
+    """
+    return canonical_manifest(manifest).decode()
+
+
+def manifest_from_snapshot(snapshot: str | None) -> PackageManifest | None:
+    if not snapshot:
+        return None
+    try:
+        return PackageManifest.model_validate(json.loads(snapshot))
+    except ValueError:
+        return None
+
+
 def _load_package(path: Path) -> PackageManifest:
     raw: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):

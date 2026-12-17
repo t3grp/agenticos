@@ -60,7 +60,12 @@ from app.schemas.workflow import WorkflowCreate, WorkflowDraftUpdate, WorkflowPu
 from app.services.agent_registry import AgentRegistryService
 from app.services.artifact import publish_with
 from app.services.marketplace.listings import catalog_entries, listing_state, resolve_manifest
-from app.services.marketplace.package import manifest_sha256, scrub_findings, secret_findings
+from app.services.marketplace.package import (
+    manifest_sha256,
+    manifest_snapshot,
+    scrub_findings,
+    secret_findings,
+)
 from app.services.skills import SkillService
 from app.services.virtual_tables import VirtualTableService
 from app.services.virtual_tables.presentation import AmbiguousOptionError, match_option
@@ -475,6 +480,7 @@ class MarketplaceService:
             "kind": "meta",
             "id": str(app_id or next(iter(ids.values()))),
             "version": manifest.package.version,
+            "manifest": manifest_snapshot(manifest),
         }
         await receipts.create(
             self.db,
