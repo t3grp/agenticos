@@ -19,6 +19,16 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.127.0-t3.1] - 2026-12-19
+
+Upstream 1.127.0 (below), plus the fork changes that landed after
+v1.126.0-t3.3: marketplace page-source rebinding on update (#582).
+Two earlier fork releases shipped without changelog sections and are
+recorded here: v1.126.0-t3.2 integrated the queued PRs into one
+verified release (#576; its changes are listed under
+[1.126.0-t3.1] below), and v1.126.0-t3.3 fixed the marketplace
+Apply update button for legacy seed installs (#580, listed below).
+
 ### Fixed
 
 - Marketplace updates now rebind the installed app page to the new table
@@ -28,14 +38,14 @@ Two things are versioned separately from this file and worth knowing about:
   schema change. Pages already stale can be repaired with the new Publish
   control in the page viewer, which republishes and re-resolves sources;
   Architect can now list, read and publish marketplace-installed artifacts
-  the person behind the run owns or may edit (#581).
+  the person behind the run owns or may edit (#582).
 
 - Marketplace updates for installs made from a superseded seed version
   (for example Document Extraction 1.2.0 updating to 1.5.1) now render
   the Apply update button: the update plan refreshes each resource when
   no baseline manifest is stored, install receipts keep a manifest
   snapshot for future diffs, and the page shows update-plan loading and
-  error states instead of hiding the section (#579).
+  error states instead of hiding the section (#580).
 
 ## [1.127.0] - 2026-12-18
 
@@ -25731,7 +25741,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.126.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.127.0-t3.1...HEAD
+[1.127.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.126.0-t3.3...v1.127.0-t3.1
 [1.127.0]: https://github.com/vstorm-co/agenticos/compare/v1.126.0...v1.127.0
 [1.126.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.125.0-t3.1...v1.126.0-t3.1
 [1.126.0]: https://github.com/vstorm-co/agenticos/compare/v1.125.0...v1.126.0
