@@ -28,7 +28,7 @@ import { apiClient } from "@/lib/api-client";
 import { useConversations } from "@/hooks/use-conversations";
 import type { ConversationWorkspace } from "@/lib/conversation-workspace-api";
 import type { Project } from "@/types/projects";
-import type { ConversationCost, ConversationMessage } from "@/types";
+import type { ConversationCost } from "@/types";
 import type { ConversationForkRead } from "@/lib/conversation-forks-api";
 import type { ConversationMessageSearchTarget } from "@/lib/conversation-message-search-api";
 import type { RoomParticipantRead } from "@/types/room";
@@ -4404,7 +4404,14 @@ it("allows continuing a teammate's project chat without management actions", asy
     return base(url);
   });
   window.history.replaceState(null, "", `/chat?id=${chat.id}`);
-  const { container } = mount(chat.id, true, <ConversationSidebar />);
+  const { container } = mount(
+    chat.id,
+    undefined,
+    undefined,
+    undefined,
+    true,
+    <ConversationSidebar />,
+  );
 
   expect(await screen.findByText(message.content)).toBeVisible();
   const composer = await screen.findByRole("textbox", { name: /^Message / });

@@ -384,6 +384,7 @@ function ConversationItem({
 
   return (
     <div
+      data-conversation-layout={layout}
       className={cn(
         "group relative flex min-h-14 min-w-0 items-center gap-1 rounded-lg p-1 transition-colors",
         isActive ? "bg-accent" : "hover:bg-foreground/5",
@@ -393,7 +394,6 @@ function ConversationItem({
       )}
     >
       <button
-        data-conversation-layout={layout}
         type="button"
         aria-label={unread ? `${displayTitle} · ${t("sidebar.unread")}` : displayTitle}
         aria-describedby={`${rowId}-metadata`}
