@@ -61,7 +61,7 @@ class ArtifactsConfig(BaseModel):
         ),
         CapabilityToolInfo(
             id="list_artifacts",
-            description="List the pages this agent published that this run may open, newest first.",
+            description="List the pages this run may open or edit, newest first.",
             read_only=True,
         ),
         CapabilityToolInfo(

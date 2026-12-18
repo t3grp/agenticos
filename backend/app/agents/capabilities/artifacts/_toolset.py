@@ -10,9 +10,12 @@ versions and storage.
 
 Nothing the model passes chooses the organization, the agent, the environment or
 the owner: all of them come off `ctx.deps` and the run row, so the name is the
-only handle it has, and it is a handle within this agent's own artifacts - one
-that reaches an existing page only when the run's person may open it (to read)
-or edit it (to publish).
+handle it has within this agent's own artifacts - one that reaches an existing
+page only when the run's person may open it (to read) or edit it (to publish).
+Beside the name it may pass an `artifact_id` from `list_artifacts`: in a private
+conversation that also reaches a page another agent published - a
+marketplace-installed app - when the run's person owns it or may edit it, and
+publishing to it preserves that page's agent.
 """
 
 import logging
@@ -277,6 +280,7 @@ class PublishedArtifactResult(BaseModel):
 class ListedPage(BaseModel):
     """One page in `list_artifacts`' answer."""
 
+    artifact_id: UUID
     name: str
     title: str
     version: int
@@ -304,6 +308,23 @@ def _guide_unloaded(ctx: RunContext[AgentDeps]) -> bool:
         guide is not None
         and guide.defer_loading is True
         and PAGES_GUIDE not in ctx.active_capability_ids
+    )
+
+
+def _private_run(deps: AgentDeps) -> bool:
+    """Whether this run is one member alone with the agent, answering for themselves.
+
+    The gate on reaching another agent's page by `artifact_id`: a room, a shared
+    transcript, an anonymous surface and a publisher standing in for a visitor all
+    answer `False`, however senior the identity behind them.
+    """
+    audience = deps.audience
+    return (
+        audience is not None
+        and audience.private
+        and not audience.shared_transcript
+        and audience.user_id is not None
+        and deps.run_person == audience.user_id
     )
 
 
@@ -375,6 +396,7 @@ def build_artifacts_toolset(
         format: Literal["html", "markdown", "react"] | None = None,  # noqa: A002
         bindings: dict[str, AnyBindingRequest] | None = None,
         actions: list[ActionRequest] | None = None,
+        artifact_id: UUID | None = None,
     ) -> str:
         """Publish a finished page - a report, a small dashboard, a summary - under a stable link.
 
@@ -460,7 +482,8 @@ def build_artifacts_toolset(
 
         Args:
             name: The page's handle within this agent - lower-case letters, digits and
-                hyphens, e.g. `weekly-sales-report`. Same name, same link.
+                hyphens, e.g. `weekly-sales-report`. Same name, same link. With
+                `artifact_id`, the name `list_artifacts` gave that page.
             title: What the page is called where people find it, e.g.
                 `Weekly sales - 22 Sep 2026`. Omit to keep the current title, or to use
                 the name for a new page.
@@ -559,6 +582,8 @@ def build_artifacts_toolset(
                     reader_user_id=owner_user_id,
                     run_id=deps.run_id,
                     name=name,
+                    artifact_id=artifact_id,
+                    private_run=_private_run(deps),
                 )
             except NotFoundError as missing:
                 # One answer for "no such page" and "not yours to open", as the console
@@ -644,6 +669,7 @@ def build_artifacts_toolset(
         # HTML path is unchanged.
         if (
             settings.ARTIFACT_REACT_BUILDER_ENABLED
+            and artifact_id is None
             and edits is None
             and media_type == ArtifactMediaType.HTML
             and format != "html"
@@ -700,6 +726,8 @@ def build_artifacts_toolset(
                 actions=actions,
                 workflow_ids=workflow_ids,
                 agent_ids=agent_ids,
+                artifact_id=artifact_id,
+                private_run=_private_run(deps),
             )
         except AuthorizationError as refused:
             # A refusal, so returned rather than steered: the name is somebody
@@ -730,7 +758,9 @@ def build_artifacts_toolset(
             warning="\n".join(warnings) or None,
         ).model_dump_json()
 
-    async def read_artifact(ctx: RunContext[AgentDeps], name: str) -> str:
+    async def read_artifact(
+        ctx: RunContext[AgentDeps], name: str, artifact_id: UUID | None = None
+    ) -> str:
         """Read a published app's source across conversations and sandboxes before updating it.
 
         The published source persists across conversations and sandboxes. Use this
@@ -742,9 +772,13 @@ def build_artifacts_toolset(
 
         Args:
             name: The page's handle, as it was published - e.g. `weekly-sales-report`.
+            artifact_id: The page's id from `list_artifacts`. Pass it for a page
+                another agent published - a marketplace-installed app - that the
+                person owns or may edit; then publish edits back with the same
+                `name` and `artifact_id`.
 
         Returns:
-            A header line with the name, version, format and size, then the page's
+            A header line with the name, artifact_id, version, format and size, then the page's
             source. A page over 100,000 characters is cut there and the header says so;
             an edit can still name text past the cut. When there is no page of that
             name this run may open, a sentence saying so.
@@ -771,6 +805,8 @@ def build_artifacts_toolset(
                 run_id=deps.run_id,
                 name=name,
                 room=not audience.private,
+                artifact_id=artifact_id,
+                private_run=_private_run(deps),
             )
         except NotFoundError as missing:
             return missing.message
@@ -781,21 +817,25 @@ def build_artifacts_toolset(
             else ""
         )
         header = (
-            f"`{source.name}` - {source.title!r}, version {source.version_number}, "
+            f"`{source.name}` - {source.title!r}, artifact_id {source.artifact_id}, "
+            f"version {source.version_number}, "
             f"{_extension(source.media_type)}, {len(source.text):,} characters.{cut}"
         )
         return f"{header}\n\n{shown}"
 
     async def list_artifacts(ctx: RunContext[AgentDeps]) -> str:
-        """List the pages this agent published that this run may open, newest first.
+        """List the pages this run may open or edit, newest first.
 
         Use before publishing under a name you have not used in this conversation, to
         find a page that should be updated instead of a new one made beside it, and
-        to find a page's name for `read_artifact` or `preview_artifact`. In a group
-        chat only organization-wide pages are listed.
+        to find a page's name for `read_artifact` or `preview_artifact`. In a private
+        conversation the list also holds every page in the organization the person
+        owns or may edit, whatever agent published it - a marketplace-installed app
+        among them; read and publish those by `artifact_id`. In a group chat only
+        organization-wide pages are listed.
 
         Returns:
-            JSON: `pages`, newest publication first, each with its `name`, `title`,
+            JSON: `pages`, newest publication first, each with its `artifact_id`, `name`, `title`,
             current `version`, `format` (`html`, `markdown` or `react`), `live` and the names of
             its `bindings`, `visibility` (`private`, `team` or `org`), `public` (a
             public link is on), `published_at`, its console `url`, and `may_edit` -
@@ -822,11 +862,13 @@ def build_artifacts_toolset(
             editor_user_id=UUID(deps.user_id) if deps.user_id else None,
             run_id=deps.run_id,
             room=not audience.private,
+            private_run=_private_run(deps),
         )
         origin = settings.FRONTEND_URL.rstrip("/")
         return PageList(
             pages=[
                 ListedPage(
+                    artifact_id=item.artifact_id,
                     name=item.name,
                     title=item.title,
                     version=item.version_number,

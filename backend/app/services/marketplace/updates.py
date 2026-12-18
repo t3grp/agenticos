@@ -55,6 +55,10 @@ from app.services.skills import SkillService
 from app.services.virtual_tables import VirtualTableService
 from app.services.workflow_registry import WorkflowRegistryService
 
+# Apply in dependency order: tables first so page bindings resolve against
+# the new schema, the app page last so it rebinds to everything above it.
+_APPLY_ORDER = {"table": 0, "skill": 1, "workflow": 2, "agent": 3, "app": 4}
+
 
 def diff_manifests(installed: PackageManifest, target: PackageManifest) -> list[UpdateResourceDiff]:
     diffs: list[UpdateResourceDiff] = []
@@ -299,19 +303,27 @@ class MarketplaceUpdates:
         columns: dict[str, dict[str, UUID]] = {}
         for resource in target.resources:
             if isinstance(resource, TableContent) and resource.key in ids:
-                table = await VirtualTableService(self.db).describe_table(ctx, ids[resource.key])
-                by_label = {column.label: column.id for column in table.columns}
-                columns[resource.key] = {
-                    column.key: by_label[column.label]
-                    for column in resource.columns
-                    if column.label in by_label
-                }
+                await self._refresh_columns(ctx, resource, ids, columns)
         applied: list[str] = []
         kept: list[str] = []
         notes: list[str] = ["Seed rows not re-applied"]
         stored = dict(row.resources)
-        for diff in plan.resources:
+        for diff in sorted(plan.resources, key=lambda item: _APPLY_ORDER.get(item.kind, 5)):
             if diff.change == "unchanged":
+                # A schema change stales the page's stored binding reach even
+                # when the page itself is unchanged: republish it so its
+                # queries resolve against the new columns.
+                resource = target.resource(diff.key)
+                if (
+                    isinstance(resource, AppContent)
+                    and diff.key in ids
+                    and any(binding.table_key in applied for binding in resource.bindings.values())
+                ):
+                    await self._overwrite(
+                        ctx, installed, target, resource, ids, columns, request, notes
+                    )
+                    applied.append(diff.key)
+                    notes.append(f"{diff.key} rebound to the updated table schema")
                 continue
             if diff.change == "removed":
                 kept.append(diff.key)
@@ -331,6 +343,10 @@ class MarketplaceUpdates:
                     ctx, installed, target, resource, ids, columns, request, notes
                 )
             applied.append(diff.key)
+            if isinstance(resource, TableContent):
+                # Later resources (workflow placeholders, the app page) must
+                # see columns this update just added or retyped.
+                await self._refresh_columns(ctx, resource, ids, columns)
         stored["__meta__"] = {
             "kind": "meta",
             "id": stored.get("__meta__", {}).get("id", str(ids.get(target.app_key or "", ""))),
@@ -360,6 +376,21 @@ class MarketplaceUpdates:
             kept=kept,
             notes=notes,
         )
+
+    async def _refresh_columns(
+        self,
+        ctx: AuthContext,
+        resource: TableContent,
+        ids: dict[str, UUID],
+        columns: dict[str, dict[str, UUID]],
+    ) -> None:
+        table = await VirtualTableService(self.db).describe_table(ctx, ids[resource.key])
+        by_label = {column.label: column.id for column in table.columns}
+        columns[resource.key] = {
+            column.key: by_label[column.label]
+            for column in resource.columns
+            if column.label in by_label
+        }
 
     async def _create(
         self,
@@ -466,6 +497,12 @@ class MarketplaceUpdates:
             )
             notes.append(f"{resource.key} updated as draft; triggers unchanged")
         elif isinstance(resource, AppContent):
+            from app.services.marketplace.install import app_page_sources
+
+            # Pass the target bindings/actions whole: omitting them keeps the
+            # previous version's queries, whose column reach the schema
+            # change just staled, so the page would serve nothing.
+            sources = app_page_sources(target, resource, ids)
             artifact = await self.db.get(Artifact, resource_id)
             await publish_with(
                 self.db,
@@ -477,7 +514,12 @@ class MarketplaceUpdates:
                 title=resource.title,
                 media_type=ArtifactMediaType(resource.media_type),
                 data=resource.body.encode(),
+                bindings=sources.bindings,
                 run_person=ctx.subject_id,
+                table_grants=sources.table_grants,
+                actions=sources.actions,
+                workflow_ids=sources.workflow_ids,
+                agent_ids=sources.agent_ids,
             )
 
     async def _update_table(

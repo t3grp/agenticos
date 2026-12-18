@@ -56,6 +56,7 @@ describe("app provenance", () => {
 
   it("lists linked objects on the app page", () => {
     renderWithIntl(<AppLinkedObjects appId="app-1" />);
+    expect(screen.getByText("Installed from Document Extraction")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Automation: Extract document/ })).toHaveAttribute(
       "href",
       "/workflows/wf-1",
@@ -91,9 +92,10 @@ describe("app provenance", () => {
     expect(screen.getByRole("link", { name: /App: Thing/ })).toHaveAttribute("href", "#");
   });
 
-  it("renders nothing when the app has no linked objects", () => {
-    const { container } = renderWithIntl(<AppLinkedObjects appId="app-2" />);
-    expect(container).toBeEmptyDOMElement();
+  it("still names where the app was installed from with no linked objects", () => {
+    renderWithIntl(<AppLinkedObjects appId="app-2" />);
+    expect(screen.getByText("Installed from Document Extraction")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("renders nothing for an unknown app", () => {

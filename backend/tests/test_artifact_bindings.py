@@ -14,11 +14,12 @@ import pytest
 
 from app.core.exceptions import NotFoundError
 from app.core.permissions import AuthContext
-from app.schemas.artifact import ArtifactBinding, BindingReach
+from app.schemas.artifact import ArtifactBinding, BindingReach, BindingRequest
 from app.schemas.virtual_table import ColumnDef, OptionDef, RecordFilter, RecordRead, RecordSort
 from app.services.artifact_bindings import (
     Unavailable,
     bound_fields,
+    check_bindings,
     describe,
     disclose,
     page_source,
@@ -335,3 +336,27 @@ def test_a_file_field_reads_ids_only_and_an_empty_cell_reads_no_files():
     ]
     assert shape(_record({str(files.id): None}))["attachments"] == []
     assert shape(_record({}))["attachments"] == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("asked", "kind"),
+    [
+        (BindingRequest(table="Orders", fields={"customer": "Customer"}), "table"),
+        (BindingRequest(view="Open orders", fields={"customer": "Customer"}), "saved view"),
+    ],
+)
+async def test_a_person_rebinding_by_name_has_no_grants_to_search(asked, kind):
+    """Republish resolves stored ids; with no agent spec, a name matches nothing (#581)."""
+    person = AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role="owner")
+    [check] = await check_bindings(
+        MagicMock(),
+        requested={"orders": asked},
+        previous=[],
+        person=person,
+        owner=person,
+        grants=None,
+    )
+    assert check.binding is None
+    assert check.problem is not None
+    assert f"no {kind} named" in check.problem

@@ -4,9 +4,10 @@ Routes acting on the collection carry a `require(...)` gate; routes acting on
 one artifact deliberately do not, and delegate to `ArtifactService`, whose
 `resolve_access` sees the grants a role gate cannot.
 
-Nothing here publishes. An artifact's content is written by a run, through the
-`artifacts` capability, and a person changes it by asking the agent again - or
-by restoring one of its kept versions, which republishes bytes a run wrote.
+Nothing here writes new content. An artifact's content is written by a run,
+through the `artifacts` capability, and a person changes it by asking the agent
+again - or by restoring one of its kept versions, or republishing the current
+one to rebind its data, both of which republish bytes a run wrote.
 
 Three routers take no account at all, and all three are deliberate:
 `public_router` answers an "anyone with the link" key, `content_router` serves
@@ -186,6 +187,28 @@ async def unarchive_artifact(artifact_id: UUID, service: ArtifactSvc, ctx: Auth)
     Needs the same edit right as archiving.
     """
     return await service.unarchive(ctx, artifact_id)
+
+
+@router.post(
+    "/{artifact_id}/republish",
+    response_model=ArtifactDetail,
+    responses={
+        400: {"description": "`BAD_REQUEST`: a binding no longer resolves against its table"},
+        403: {"description": "`AUTHORIZATION_ERROR`: the caller cannot read a bound table"},
+        409: {"description": "`CONCURRENT_CHANGE`: a newer version landed meanwhile"},
+    },
+)
+async def republish_artifact(artifact_id: UUID, service: ArtifactSvc, ctx: Auth) -> Any:
+    """Publish the current version again, rebinding its data to the tables as they stand.
+
+    For the page's owner or an `artifacts:edit` holder. The body, title and actions
+    are kept; each table binding is re-resolved by table id and column label, so a
+    source that changed since it was published reads again. Consent follows a
+    publish by the caller: a changed query waits for the owner unless a consent
+    already covers it. Nothing new is written when the bindings resolve to what
+    is stored.
+    """
+    return await service.republish(ctx, artifact_id)
 
 
 @router.get("/{artifact_id}/versions", response_model=ArtifactVersionList)

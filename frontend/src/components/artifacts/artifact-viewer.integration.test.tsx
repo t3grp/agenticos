@@ -226,6 +226,7 @@ function state(artifact: ArtifactDetailData | null, overrides: Record<string, un
     disablePublicLink: mutation(),
     updatePublicLink: mutation(),
     restoreVersion: mutation(),
+    republish: mutation(),
     archive: mutation(),
     unarchive: mutation(),
     follow: mutation(),
@@ -1286,6 +1287,49 @@ describe("a live page in the viewer", () => {
     const workflows = within(line).getAllByRole("link", { name: "Open the workflow" });
     expect(workflows).toHaveLength(2);
     expect(workflows[0]).toHaveAttribute("href", "/workflows/w1");
+  });
+
+  it("offers Publish in the strip only to an editor, and publishes on press", async () => {
+    const reader = open(livePage({ can_edit: false }));
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    reader.unmount();
+
+    const hooks = state(livePage({ can_edit: true }));
+    open(livePage({ can_edit: true }), { republish: hooks.republish });
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }));
+    expect(hooks.republish.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds Publish while publishing is in flight", () => {
+    open(livePage({ can_edit: true }), {
+      republish: { ...mutation(), isPending: true },
+    });
+    expect(screen.getByRole("button", { name: "Publishing…" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+  });
+
+  it("puts Publish in the notice that says to publish the page again", async () => {
+    useArtifactDataMock.mockReturnValue(
+      dataQuery({
+        escalations: bound({
+          status: "unavailable",
+          count: 0,
+          reason: "source_changed",
+          changed: "Priority",
+        }),
+      }),
+    );
+    const hooks = state(livePage({ can_edit: true }));
+    const editor = open(livePage({ can_edit: true }), { republish: hooks.republish });
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent("publish the page again");
+    await userEvent.click(within(notice).getByRole("button", { name: "Publish" }));
+    expect(hooks.republish.mutate).toHaveBeenCalledTimes(1);
+    editor.unmount();
+
+    // A reader is told how many, and has nothing to press.
+    open(livePage({ can_edit: false }));
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
   });
 
   it("says live data is only on the current version, and opens it", async () => {

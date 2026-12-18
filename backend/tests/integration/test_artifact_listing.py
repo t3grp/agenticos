@@ -18,7 +18,7 @@ import pytest
 from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import AuthorizationError, NotFoundError
 from app.core.permissions import OrgRoleName
 from app.db.models.agent import Agent, AgentVersion
 from app.db.models.agent_environment import AgentEnvironment
@@ -210,6 +210,7 @@ async def _listed(
     room: bool = False,
     run: AgentRun | None = None,
     limit: int = artifacts.LIST_LIMIT,
+    private_run: bool = False,
 ) -> artifacts.ArtifactListing:
     return await artifacts.list_for_run_with(
         db,
@@ -220,6 +221,7 @@ async def _listed(
         run_id=run.id if run is not None else None,
         room=room,
         limit=limit,
+        private_run=private_run,
     )
 
 
@@ -499,3 +501,142 @@ class TestWhatARunMayRepublish:
         )
         assert (row.bindings, row.visibility, row.public) == ([], "private", False)
         assert row.console_path == f"/apps/{world.shared}?org={world.organization.id}"
+
+
+@pytest.mark.security
+class TestAnotherAgentsEditablePages:
+    """A marketplace-installed app belongs to its package agent; its editor still finds it."""
+
+    async def _installed(
+        self, db: AsyncSession, world: _World, owner: User, name: str = "installed-app"
+    ) -> tuple[Agent, uuid.UUID]:
+        package_agent = await _agent(db, world.organization, owner)
+        return package_agent, await _page(db, package_agent, owner, name)
+
+    async def test_a_private_run_lists_pages_the_member_owns_or_may_edit(
+        self, db: AsyncSession
+    ) -> None:
+        world = await _world(db)
+        _, installed = await self._installed(db, world, world.ada)
+        # Another member's private installed app, shared read-only with Ada: a
+        # viewer is not widened to it, however the run asks.
+        _, theirs = await self._installed(db, world, world.bo, "their-app")
+        await _grant(db, theirs, world.ada, GrantLevel.READ, world.bo, world.organization.id)
+        # And one shared with an edit grant, which is listed.
+        _, editable = await self._installed(db, world, world.bo, "editable-app")
+        await _grant(db, editable, world.ada, GrantLevel.EDIT, world.bo, world.organization.id)
+
+        listing = await _listed(db, world, world.ada, private_run=True)
+        by_name = {item.name: item for item in listing.items}
+        assert by_name["installed-app"].artifact_id == installed
+        assert by_name["installed-app"].may_edit is True
+        assert by_name["editable-app"].artifact_id == editable
+        assert by_name["editable-app"].may_edit is True
+        assert "their-app" not in by_name
+        # The other organization's page never crosses, editable or not.
+        assert "elsewhere" not in by_name
+
+    async def test_without_a_private_run_the_other_agent_s_pages_stay_out(
+        self, db: AsyncSession
+    ) -> None:
+        world = await _world(db)
+        await self._installed(db, world, world.ada)
+        assert "installed-app" not in _names(await _listed(db, world, world.ada))
+        assert "installed-app" not in _names(
+            await _listed(db, world, world.ada, room=True, private_run=True)
+        )
+        # A publisher standing in as editor does not lend the reader their reach.
+        assert "installed-app" not in _names(
+            await _listed(db, world, world.bo, editor=world.ada, private_run=True)
+        )
+
+    async def test_reading_by_id_needs_edit_not_view(self, db: AsyncSession) -> None:
+        world = await _world(db)
+        _, installed = await self._installed(db, world, world.ada)
+        await _grant(db, installed, world.bo, GrantLevel.READ, world.ada, world.organization.id)
+
+        async def read(reader: User, **kwargs: object) -> artifacts.ArtifactSource:
+            with patch("app.services.artifact.get_db_context", side_effect=lambda: _session(db)):
+                return await artifacts.read_source(
+                    organization_id=world.organization.id,
+                    agent_id=world.agent.id,
+                    reader_user_id=reader.id,
+                    run_id=None,
+                    name="installed-app",
+                    artifact_id=installed,
+                    **kwargs,  # type: ignore[arg-type]
+                )
+
+        source = await read(world.ada, private_run=True)
+        assert source.artifact_id == installed
+        assert "<p>installed-app</p>" in source.text
+        with pytest.raises(NotFoundError):
+            await read(world.bo, private_run=True)
+        with pytest.raises(NotFoundError):
+            await read(world.ada)
+        with pytest.raises(NotFoundError):
+            await read(world.ada, room=True, private_run=True)
+
+    async def test_publishing_by_id_preserves_the_page_s_agent_and_actions(
+        self, db: AsyncSession
+    ) -> None:
+        world = await _world(db)
+        package_agent, installed = await self._installed(db, world, world.ada)
+        version = await artifact_repo.latest_version(db, installed)
+        assert version is not None
+        actions = [{"workflow_id": str(uuid.uuid4()), "label": "Approve"}]
+        await artifact_repo.update_version(db, version=version, update_data={"actions": actions})
+
+        published = await artifacts.publish_with(
+            db,
+            organization_id=world.organization.id,
+            agent_id=world.agent.id,
+            owner_user_id=world.ada.id,
+            run_id=None,
+            name="installed-app",
+            title=None,
+            media_type=ArtifactMediaType.HTML,
+            data=b"<p>installed-app v2</p>",
+            expected_version=1,
+            run_person=world.ada.id,
+            artifact_id=installed,
+            private_run=True,
+        )
+        assert (published.artifact_id, published.version_number, published.created) == (
+            installed,
+            2,
+            False,
+        )
+        row = await artifact_repo.get(db, installed, organization_id=world.organization.id)
+        assert row is not None
+        assert row.agent_id == package_agent.id
+        latest = await artifact_repo.latest_version(db, installed)
+        assert latest is not None
+        assert latest.actions == actions
+
+    @pytest.mark.parametrize("private_run", [True, False])
+    async def test_publishing_by_id_refuses_a_non_editor_and_a_room(
+        self, db: AsyncSession, private_run: bool
+    ) -> None:
+        world = await _world(db)
+        _, installed = await self._installed(db, world, world.ada)
+        await _grant(db, installed, world.bo, GrantLevel.READ, world.ada, world.organization.id)
+        person = world.bo if private_run else world.ada
+        with pytest.raises(AuthorizationError):
+            await artifacts.publish_with(
+                db,
+                organization_id=world.organization.id,
+                agent_id=world.agent.id,
+                owner_user_id=person.id,
+                run_id=None,
+                name="installed-app",
+                title=None,
+                media_type=ArtifactMediaType.HTML,
+                data=b"<p>takeover</p>",
+                run_person=person.id,
+                artifact_id=installed,
+                private_run=private_run,
+            )
+        latest = await artifact_repo.latest_version(db, installed)
+        assert latest is not None
+        assert latest.number == 1

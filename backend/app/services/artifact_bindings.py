@@ -202,7 +202,7 @@ async def check_bindings(
     previous: Sequence[ArtifactBinding | WorkflowLogBinding],
     person: AuthContext | None,
     owner: AuthContext | None,
-    grants: Mapping[UUID, frozenset[str]],
+    grants: Mapping[UUID, frozenset[str]] | None,
     workflow_ids: Collection[UUID] = (),
 ) -> list[BindingCheck]:
     """Check a page version's bindings, one outcome per binding, in the order given.
@@ -212,7 +212,9 @@ async def check_bindings(
 
     Each requested binding is resolved as `person`, who must read every table its query
     reaches; `grants` is the spec's operations per table id, and each of those tables
-    needs `read` there too. One that differs from the stored binding of its name -
+    needs `read` there too. `grants=None` is a person re-resolving a page's own stored
+    bindings (the republish route): no agent spec stands behind it, so only `person`
+    and `owner` reading every table reached constrains it. One that differs from the stored binding of its name -
     new, or reaching other columns or revisions - must also be readable by `owner`,
     the page's owner as the member they are now: `None` when nobody active owns it.
     When `owner` is `person`, that is the same check. A run with no person binds
@@ -319,7 +321,7 @@ async def reresolve(
     query = _Query(
         binding.name, source, binding.filters, binding.sort, binding.limit, binding.fields
     )
-    reached = await _reach(service, person, query, grants=None)
+    reached = await _reach(service, person, query, grants=None, require_live_linked=False)
     if isinstance(reached, str):
         return Refused(reached, forbidden=True)
     found, sources = reached
@@ -343,7 +345,7 @@ async def _resolve(
     person: AuthContext,
     name: str,
     request: BindingRequest,
-    grants: Mapping[UUID, frozenset[str]],
+    grants: Mapping[UUID, frozenset[str]] | None,
 ) -> tuple[ArtifactBinding, dict[UUID, TableSource]] | str:
     """A requested binding as its query, resolved as `person`, and the tables it reaches."""
     problem = _name_problem(name)
@@ -355,7 +357,7 @@ async def _resolve(
     query = _query(name, request, start)
     if isinstance(query, str):
         return query
-    reached = await _reach(service, person, query, grants=grants)
+    reached = await _reach(service, person, query, grants=grants, require_live_linked=True)
     if isinstance(reached, str):
         return reached
     found, sources = reached
@@ -377,7 +379,7 @@ async def _start(
     person: AuthContext,
     name: str,
     request: BindingRequest,
-    grants: Mapping[UUID, frozenset[str]],
+    grants: Mapping[UUID, frozenset[str]] | None,
 ) -> _Start | str:
     """The table a query reads, and what a view it names gives it to start from."""
     if request.view is not None and request.table is not None:
@@ -416,7 +418,7 @@ async def _start(
         return f"Binding {name}: name the `view` or the `table` it reads."
     if isinstance(table_id, str):
         return table_id
-    if "read" not in grants.get(table_id, ()):
+    if grants is not None and "read" not in grants.get(table_id, ()):
         return f"Binding {name}: this agent is not granted read on table {table_id}."
     try:
         source = await service.table_source(person, table_id)
@@ -432,7 +434,7 @@ async def _view_id(
     person: AuthContext,
     name: str,
     view: UUID | str,
-    grants: Mapping[UUID, frozenset[str]],
+    grants: Mapping[UUID, frozenset[str]] | None,
 ) -> UUID | str:
     """The view a binding names, by id or by name; text when it names none or several.
 
@@ -448,7 +450,7 @@ async def _view_id(
         return as_id
     wanted = view.casefold()
     found: list[UUID] = []
-    for table_id, operations in grants.items():
+    for table_id, operations in (grants or {}).items():
         if "read" not in operations:
             continue
         try:
@@ -464,7 +466,7 @@ async def _table_id(
     person: AuthContext,
     name: str,
     table: UUID | str,
-    grants: Mapping[UUID, frozenset[str]],
+    grants: Mapping[UUID, frozenset[str]] | None,
 ) -> UUID | str:
     """The table a binding names, by id or by name; text when it names none or several.
 
@@ -478,7 +480,7 @@ async def _table_id(
         return as_id
     wanted = table.casefold()
     found: list[UUID] = []
-    for table_id, operations in grants.items():
+    for table_id, operations in (grants or {}).items():
         if "read" not in operations:
             continue
         try:
@@ -581,13 +583,15 @@ async def _reach(
     query: _Query,
     *,
     grants: Mapping[UUID, frozenset[str]] | None,
+    require_live_linked: bool,
 ) -> tuple[BindingReach, dict[UUID, TableSource]] | str:
     """Everything `query` reaches, each table read as `person`, or what is lacking.
 
     The fields, the filters' columns and the sort's column, and through them every
     formula input, lookup and rollup link and target, and every linked table. With
-    `grants` - a publish - each linked table must be granted `read` and be live; a
-    restore passes none and keeps an archived one.
+    `grants` each linked table must be granted `read`; a publish (including a
+    person's republish, which passes no grants) also needs it live, while a restore
+    keeps an archived one in the reach.
     """
     source = query.source
     by_id = {column.id: column for column in source.columns}
@@ -622,7 +626,7 @@ async def _reach(
             linked = sources.get(table_id) or await service.table_source(person, table_id)
         except NotFoundError:
             return f"Binding {query.name}: it reads through {through} a table you can't read."
-        if grants is not None and linked.archived:
+        if require_live_linked and linked.archived:
             return f"Binding {query.name}: it reads through {through} table {linked.name}, which is archived."
         sources[table_id] = linked
         columns = {column.id: column for column in linked.columns}

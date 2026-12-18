@@ -276,6 +276,23 @@ export function useArtifact(artifactId: string) {
     },
     onError: fail,
   });
+  // Publishing again rebinds the page to its sources as they are now - the fix
+  // the sources-unavailable notice names - so it reloads the page like a
+  // restore does. The answer is the artifact, as every write here answers;
+  // anything else still refreshes every artifact query rather than being
+  // taken for the detail.
+  const republish = useMutation({
+    mutationFn: () => apiClient.post<ArtifactDetail>(`/apps/${artifactId}/republish`),
+    onSuccess: (artifact) => {
+      if (artifact !== null && typeof artifact === "object" && artifact.id === artifactId) {
+        settle(artifact, { reloadPage: true });
+      } else {
+        void queryClient.invalidateQueries({ queryKey: qk.artifacts.all() });
+      }
+      toast.success(t("republished"));
+    },
+    onError: fail,
+  });
   // Both reload the page: an archived one serves nothing, and a restored one is
   // drawn again from a fresh address.
   const archive = useMutation({
@@ -403,6 +420,7 @@ export function useArtifact(artifactId: string) {
     disablePublicLink,
     updatePublicLink,
     restoreVersion,
+    republish,
     archive,
     unarchive,
     follow,

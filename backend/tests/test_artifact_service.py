@@ -21,7 +21,13 @@ import jwt
 import pytest
 from sqlalchemy.exc import DBAPIError
 
-from app.core.exceptions import DatabaseError, NotFoundError, RateLimitError
+from app.core.exceptions import (
+    AuthorizationError,
+    BadRequestError,
+    DatabaseError,
+    NotFoundError,
+    RateLimitError,
+)
 from app.core.permissions import AuthContext, OrgRoleName, Perm
 from app.core.security import create_artifact_view_token, verify_special_token
 from app.db.models.artifact import Artifact, ArtifactMediaType, ArtifactVersion
@@ -33,11 +39,13 @@ from app.schemas.artifact import (
     BindingReach,
     WorkflowLogBinding,
 )
+from app.schemas.virtual_table import ColumnDef, OptionDef, RecordFilter, RecordSort
 from app.services import artifact as artifacts
 from app.services import rate_limit
 from app.services.artifact import ArtifactService
 from app.services.artifact_bindings import Reason, Unavailable, page_data
 from app.services.artifact_consent import Served
+from app.services.virtual_tables import TableSource
 from app.services.virtual_tables.exceptions import DeadlineReached, InvalidQueryError
 
 pytestmark = pytest.mark.anyio
@@ -2250,3 +2258,279 @@ class TestCurrentFormat:
         artifact = MagicMock(archived_at=None)
         version = MagicMock(media_type=ArtifactMediaType.HTML.value)
         assert await self._format(artifact, version=version) is ArtifactMediaType.HTML
+
+
+@pytest.mark.security
+class TestPublishByIdGuards:
+    """The by-id publish refusals a run meets before anything is written (#581)."""
+
+    async def _publish(self, ctx: AuthContext, **overrides: Any) -> Any:
+        kwargs: dict[str, Any] = {
+            "organization_id": ctx.organization_id,
+            "agent_id": uuid.uuid4(),
+            "owner_user_id": ctx.user_id,
+            "run_id": None,
+            "name": "weekly-report",
+            "title": None,
+            "media_type": ArtifactMediaType.HTML,
+            "data": b"<p>x</p>",
+        }
+        kwargs.update(overrides)
+        return await artifacts.publish_with(MagicMock(), **kwargs)
+
+    async def test_rebinding_without_the_page_or_its_bindings_is_a_caller_error(self) -> None:
+        ctx = _ctx()
+        with pytest.raises(ValueError, match="rebind_stored"):
+            await self._publish(ctx, rebind_stored=True)
+        with pytest.raises(ValueError, match="rebind_stored"):
+            await self._publish(ctx, rebind_stored=True, artifact_id=uuid.uuid4())
+
+    async def test_publishing_with_neither_an_agent_nor_a_page_is_a_caller_error(self) -> None:
+        with pytest.raises(ValueError, match="agent_id or an artifact_id"):
+            await self._publish(_ctx(), agent_id=None)
+
+    async def test_a_page_id_that_is_not_there_is_not_found(self) -> None:
+        ctx = _ctx()
+        with (
+            patch(
+                f"{PATH}.artifact_repo.get_for_update_by_id",
+                new=AsyncMock(return_value=None),
+            ),
+            pytest.raises(NotFoundError, match="no app named"),
+        ):
+            await self._publish(ctx, artifact_id=uuid.uuid4())
+
+    async def test_a_page_id_under_another_name_is_refused(self) -> None:
+        ctx = _ctx()
+        artifact = _artifact(ctx)
+        with (
+            patch(
+                f"{PATH}.artifact_repo.get_for_update_by_id",
+                new=AsyncMock(return_value=artifact),
+            ),
+            patch(f"{PATH}._may", new=AsyncMock(return_value=True)),
+            pytest.raises(BadRequestError, match="not 'other-name'"),
+        ):
+            await self._publish(
+                ctx,
+                agent_id=artifact.agent_id,
+                artifact_id=artifact.id,
+                name="other-name",
+            )
+
+    async def test_another_agent_s_page_needs_a_person_behind_the_private_run(self) -> None:
+        ctx = _ctx()
+        artifact = _artifact(ctx)
+        with (
+            patch(
+                f"{PATH}.artifact_repo.get_for_update_by_id",
+                new=AsyncMock(return_value=artifact),
+            ),
+            patch(f"{PATH}._may", new=AsyncMock(return_value=True)),
+            pytest.raises(AuthorizationError, match="not one this run may change"),
+        ):
+            await self._publish(
+                ctx,
+                artifact_id=artifact.id,
+                private_run=True,
+                run_person=None,
+            )
+
+
+@pytest.mark.security
+class TestRepublishRefusals:
+    """What the republish route refuses before it writes a version (#581)."""
+
+    async def test_a_page_with_no_version_cannot_be_republished(self) -> None:
+        ctx = _ctx()
+        artifact = _artifact(ctx)
+        service = _service()
+        with (
+            patch.object(ArtifactService, "get", new=AsyncMock(return_value=artifact)),
+            patch(
+                f"{PATH}.artifact_repo.latest_version",
+                new=AsyncMock(return_value=None),
+            ),
+            pytest.raises(NotFoundError, match="no version to republish"),
+        ):
+            await service.republish(ctx, artifact.id)
+
+    async def test_a_key_that_may_not_view_workflows_cannot_republish_a_log_page(self) -> None:
+        ctx = AuthContext(
+            user_id=uuid.uuid4(),
+            organization_id=uuid.uuid4(),
+            role=OrgRoleName.OWNER,
+            api_key_id=uuid.uuid4(),
+            key_scopes=frozenset(),
+        )
+        artifact = _artifact(ctx)
+        log = WorkflowLogBinding(name="log", workflow_id=uuid.uuid4(), lines=10)
+        version = _version(artifact, bindings=[log.model_dump(mode="json")])
+        service = _service()
+        with (
+            patch.object(ArtifactService, "get", new=AsyncMock(return_value=artifact)),
+            patch(
+                f"{PATH}.artifact_repo.latest_version",
+                new=AsyncMock(return_value=version),
+            ),
+            patch(f"{PATH}._load_version", new=AsyncMock(return_value=b"<p>x</p>")),
+            pytest.raises(AuthorizationError, match="may not view"),
+        ):
+            await service.republish(ctx, artifact.id)
+
+    async def test_a_log_binding_is_rebuilt_as_it_stands(self) -> None:
+        ctx = _ctx()
+        artifact = _artifact(ctx)
+        step = uuid.uuid4()
+        log = WorkflowLogBinding(
+            name="log",
+            workflow_id=uuid.uuid4(),
+            node_instance_id=step,
+            outcomes=["failed"],
+            run="latest",
+            include_test=True,
+            days=7,
+            tz="Asia/Singapore",
+        )
+        version = _version(artifact, bindings=[log.model_dump(mode="json")])
+        service = _service()
+        detail = MagicMock()
+        with (
+            patch.object(ArtifactService, "get", new=AsyncMock(return_value=artifact)),
+            patch(
+                f"{PATH}.artifact_repo.latest_version",
+                new=AsyncMock(return_value=version),
+            ),
+            patch(f"{PATH}._load_version", new=AsyncMock(return_value=b"<p>x</p>")),
+            patch(f"{PATH}.publish_with", new=AsyncMock()) as publish_with,
+            patch.object(ArtifactService, "_detail", new=AsyncMock(return_value=detail)),
+        ):
+            assert await service.republish(ctx, artifact.id) is detail
+        assert publish_with.await_args is not None
+        request = publish_with.await_args.kwargs["bindings"]["log"]
+        assert request.workflow == log.workflow_id
+        assert request.step == str(step)
+        assert request.outcomes == ["failed"]
+        assert request.per_day is True
+        assert request.days == 7
+        assert publish_with.await_args.kwargs["workflow_ids"] == [log.workflow_id]
+        assert publish_with.await_args.kwargs["rebind_stored"] is True
+
+
+class TestRebindRequests:
+    """Stored bindings rebuilt against the table as it stands now (#581)."""
+
+    def _source(self) -> tuple[TableSource, dict[str, uuid.UUID], dict[str, uuid.UUID]]:
+        columns = {label: uuid.uuid4() for label in ("Customer", "Status", "Tags", "Quantity")}
+        options = {label: uuid.uuid4() for label in ("Open", "Shipped")}
+        source = TableSource(
+            id=uuid.uuid4(),
+            name="Orders",
+            archived=False,
+            columns=[
+                ColumnDef(id=columns["Customer"], label="Customer", type="text"),
+                ColumnDef(
+                    id=columns["Status"],
+                    label="Status",
+                    type="single_select",
+                    options=[
+                        OptionDef(id=options["Open"], label="Open"),
+                        OptionDef(id=options["Shipped"], label="Shipped"),
+                    ],
+                ),
+                ColumnDef(
+                    id=columns["Tags"],
+                    label="Tags",
+                    type="multi_select",
+                    options=[OptionDef(id=options["Open"], label="Open")],
+                ),
+                ColumnDef(id=columns["Quantity"], label="Quantity", type="integer"),
+            ],
+        )
+        return source, columns, options
+
+    def _stored(
+        self,
+        source: TableSource,
+        columns: dict[str, uuid.UUID],
+        options: dict[str, uuid.UUID],
+        **overrides: Any,
+    ) -> ArtifactBinding:
+        kwargs: dict[str, Any] = {
+            "name": "orders",
+            "table_id": source.id,
+            "limit": 25,
+            "fields": {"customer": columns["Customer"], "gone": uuid.uuid4()},
+            "filters": [
+                RecordFilter(
+                    column_id=columns["Status"],
+                    op="in",
+                    value=[str(options["Open"]), 3, "unknown-option"],
+                ),
+                RecordFilter(column_id=columns["Tags"], op="is_null", value=True),
+                RecordFilter(column_id=columns["Quantity"], op="gte", value=2),
+                RecordFilter(column_id=columns["Customer"], op="eq", value="Ann"),
+            ],
+            "sort": RecordSort(by="updated_at", direction="desc"),
+            "reach": BindingReach(tables={source.id: {}}),
+        }
+        kwargs.update(overrides)
+        return ArtifactBinding(**kwargs)
+
+    async def _rebind(self, source: TableSource, stored: ArtifactBinding) -> dict[str, Any]:
+        ctx = _ctx()
+        artifact = _artifact(ctx)
+        tables = MagicMock()
+        tables.table_source = AsyncMock(return_value=source)
+        with patch(f"{PATH}.VirtualTableService", return_value=tables):
+            return await _service()._rebind_requests(ctx, artifact, [stored])
+
+    async def test_select_operands_are_named_by_label_and_a_gone_field_keeps_its_name(
+        self,
+    ) -> None:
+        source, columns, options = self._source()
+        requests = await self._rebind(source, self._stored(source, columns, options))
+        request = requests["orders"]
+        assert request.fields == {"customer": "Customer", "gone": "gone"}
+        by_column = {condition.column: condition for condition in request.filters}
+        assert by_column["Status"].value == ["Open", 3, "unknown-option"]
+        assert by_column["Tags"].value is True
+        assert by_column["Quantity"].value == 2
+        assert by_column["Customer"].value == "Ann"
+        assert (request.sort.by, request.sort.direction) == ("updated_at", "desc")
+        assert request.limit == 25
+
+    async def test_a_select_operand_that_is_no_option_id_is_carried_as_it_stands(self) -> None:
+        source, columns, options = self._source()
+        stored = self._stored(
+            source,
+            columns,
+            options,
+            filters=[RecordFilter(column_id=columns["Status"], op="eq", value=3)],
+        )
+        requests = await self._rebind(source, stored)
+        (condition,) = requests["orders"].filters
+        assert (condition.column, condition.op, condition.value) == ("Status", "eq", 3)
+
+    async def test_a_filter_naming_a_column_the_table_lost_is_refused(self) -> None:
+        source, columns, options = self._source()
+        stored = self._stored(
+            source,
+            columns,
+            options,
+            filters=[RecordFilter(column_id=uuid.uuid4(), op="eq", value="x")],
+        )
+        with pytest.raises(BadRequestError, match="a filter names a column"):
+            await self._rebind(source, stored)
+
+    async def test_a_sort_naming_no_column_is_refused(self) -> None:
+        source, columns, options = self._source()
+        stored = self._stored(source, columns, options, sort=RecordSort(by="not-a-column"))
+        with pytest.raises(BadRequestError, match="its sort names no column"):
+            await self._rebind(source, stored)
+
+    async def test_a_sort_naming_a_column_the_table_lost_is_refused(self) -> None:
+        source, columns, options = self._source()
+        stored = self._stored(source, columns, options, sort=RecordSort(by=str(uuid.uuid4())))
+        with pytest.raises(BadRequestError, match="its sort names a column"):
+            await self._rebind(source, stored)
