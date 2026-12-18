@@ -4418,7 +4418,7 @@ it("allows continuing a teammate's project chat without management actions", asy
 
   expect(await screen.findByText(message.content)).toBeVisible();
   const composer = await screen.findByRole("textbox", { name: /^Message / });
-  expect(composer).toHaveAttribute("contenteditable", "true");
+  expect(composer).not.toBeDisabled();
   expect(composer).not.toHaveAttribute("aria-disabled", "true");
   const menu = openChatMenu(container);
   expect(menu.queryByRole("button", { name: "Rename" })).toBeNull();
