@@ -2500,6 +2500,18 @@ class TestRebindRequests:
         assert (request.sort.by, request.sort.direction) == ("updated_at", "desc")
         assert request.limit == 25
 
+    async def test_a_select_operand_that_is_no_option_id_is_carried_as_it_stands(self) -> None:
+        source, columns, options = self._source()
+        stored = self._stored(
+            source,
+            columns,
+            options,
+            filters=[RecordFilter(column_id=columns["Status"], op="eq", value=3)],
+        )
+        requests = await self._rebind(source, stored)
+        (condition,) = requests["orders"].filters
+        assert (condition.column, condition.op, condition.value) == ("Status", "eq", 3)
+
     async def test_a_filter_naming_a_column_the_table_lost_is_refused(self) -> None:
         source, columns, options = self._source()
         stored = self._stored(
