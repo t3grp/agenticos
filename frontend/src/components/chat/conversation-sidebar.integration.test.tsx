@@ -1053,7 +1053,7 @@ describe("the favourites band", () => {
         expect(useConversationStore.getState().currentConversationId).toBe("theirs"),
       );
       expect(apiClient.get).toHaveBeenCalledWith(
-        "/conversations/theirs/messages?latest=true&limit=101",
+        "/conversations/theirs/messages?latest=true&limit=101&top_level_only=true",
         expect.anything(),
       );
 

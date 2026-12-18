@@ -4398,6 +4398,9 @@ it("allows continuing a teammate's project chat without management actions", asy
     if (url === `/conversations/${chat.id}/metadata`) {
       return Promise.resolve({ ...chat, share_permission: null });
     }
+    if (url === `/conversations/${chat.id}/room-requests`) {
+      return Promise.resolve({ items: [], total: 0, can_post: true });
+    }
     if (url === `/conversations/${chat.id}/messages?latest=true&limit=101&top_level_only=true`) {
       return Promise.resolve({ items: [message], total: 1, cost: null });
     }
