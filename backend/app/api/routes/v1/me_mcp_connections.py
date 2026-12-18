@@ -16,6 +16,7 @@ from app.api.deps import (
     CurrentUser,
     DBSession,
     McpConnectionSvc,
+    McpPolicyOrg,
     OptionalCurrentUser,
     get_active_organization,
     get_auth_context,
@@ -68,9 +69,12 @@ async def create_mcp_connection(
     data: McpConnectionCreate,
     service: McpConnectionSvc,
     user: CurrentUser,
+    organization_id: McpPolicyOrg,
 ) -> Any:
     """Add an MCP server connection. The URL is SSRF-validated."""
-    db_connection = await service.create(user_id=user.id, data=data)
+    db_connection = await service.create(
+        user_id=user.id, organization_id=organization_id, data=data
+    )
     return McpConnectionRead.from_model(db_connection)
 
 
@@ -80,9 +84,12 @@ async def update_mcp_connection(
     data: McpConnectionUpdate,
     service: McpConnectionSvc,
     user: CurrentUser,
+    organization_id: McpPolicyOrg,
 ) -> Any:
     """Patch a connection. `auth_token: ""` clears the stored token."""
-    db_connection = await service.update(user_id=user.id, connection_id=connection_id, data=data)
+    db_connection = await service.update(
+        user_id=user.id, organization_id=organization_id, connection_id=connection_id, data=data
+    )
     return McpConnectionRead.from_model(db_connection)
 
 
@@ -114,6 +121,7 @@ async def start_mcp_oauth(
     user: CurrentUser,
     request: Request,
     db: DBSession,
+    organization_id: McpPolicyOrg,
     x_organization_id: Annotated[UUID | None, Header()] = None,
 ) -> Any:
     """Begin the OAuth flow; returns the provider consent URL to redirect to.
@@ -129,6 +137,7 @@ async def start_mcp_oauth(
     try:
         authorization_url = await service.oauth_start(
             user_id=user.id,
+            organization_id=organization_id,
             name=data.name,
             url=data.url,
             catalog_key=data.catalog_key,
@@ -180,9 +189,12 @@ async def test_mcp_connection(
     connection_id: UUID,
     service: McpConnectionSvc,
     user: CurrentUser,
+    organization_id: McpPolicyOrg,
 ) -> Any:
     """Probe the server and return its tool list; persists last_status."""
-    _connection, tools, error = await service.test(user_id=user.id, connection_id=connection_id)
+    _connection, tools, error = await service.test(
+        user_id=user.id, organization_id=organization_id, connection_id=connection_id
+    )
     return McpConnectionTestResult(
         ok=error is None,
         error=error,

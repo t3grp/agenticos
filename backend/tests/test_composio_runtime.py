@@ -461,15 +461,22 @@ async def test_identical_account_names_still_map_each_selected_id_to_its_own_too
     assert len({note.prefix for note in resolved.accounts}) == 2
     assert len(resolved.managed_apps) == 2
     assert {note.app for note in resolved.managed_apps} == {"Gmail"}
-    spec_with_apps = _with_managed_app_notes(AgentSpec(name="Assistant"), resolved.managed_apps)
-    instructions = _with_account_notes(AgentSpec(name="Assistant"), resolved.accounts).instructions
-    assert "Gmail is connected for this person" in spec_with_apps.instructions
-    assert all(f"`{note.prefix}_`" in spec_with_apps.instructions for note in resolved.managed_apps)
+    spec_with_apps, (managed_notes,) = _with_managed_app_notes(
+        AgentSpec(name="Assistant"), resolved.managed_apps
+    )
+    _, (account_notes,) = _with_account_notes(AgentSpec(name="Assistant"), resolved.accounts)
+    # Account labels are members' writing: they ride as standing text at
+    # authority "none", not in the operator instructions (the search rule does).
+    assert managed_notes.source == "account_labels" and managed_notes.authority == "none"
+    assert account_notes.source == "account_labels" and account_notes.authority == "none"
+    assert "Gmail is connected for this person" in managed_notes.text
+    assert "Gmail is connected for this person" not in spec_with_apps.instructions
+    assert all(f"`{note.prefix}_`" in managed_notes.text for note in resolved.managed_apps)
     for account in (first, second):
         note = next(note for note in resolved.accounts if str(account.id) in note.account)
         assert "Work · reader@example.test" in note.account
-        assert f"`{note.prefix}_`" in instructions
-        assert f"connection {account.id}" in instructions
+        assert f"`{note.prefix}_`" in account_notes.text
+        assert f"connection {account.id}" in account_notes.text
         assert resolved.sources[account.id].tool_prefix == note.prefix
     assert {call.kwargs["account_id"] for call in provider.create_session.await_args_list} == {
         "ca_primary",
@@ -858,10 +865,12 @@ async def test_any_agent_resolves_the_senders_gmail_and_gets_its_managed_app_not
         refs=spec.mcp_servers,
         sender_user_id=sender_id,
     )
-    noted = _with_managed_app_notes(spec, resolved.managed_apps)
+    noted, (managed_notes,) = _with_managed_app_notes(spec, resolved.managed_apps)
 
-    assert "Gmail is connected for this person" in noted.instructions
-    assert "`composio_gmail_`" in noted.instructions
+    assert managed_notes.source == "account_labels" and managed_notes.authority == "none"
+    assert "Gmail is connected for this person" in managed_notes.text
+    assert "`composio_gmail_`" in managed_notes.text
+    assert "Gmail is connected for this person" not in noted.instructions
     assert "Gmail is connected for this person" not in spec.instructions
 
 

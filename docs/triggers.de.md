@@ -385,6 +385,8 @@ diesen, legen Sie jenen an.
 
 ## Gmail (~1 Minute, und nirgends ein Secret) { #gmail-1-minute-and-no-secret-anywhere }
 
+Stelle das **Zeichenlimit für den Nachrichtentext** (`event_config.body_limit`) auf 1 bis 20.000 ein. Der Standardprompt enthält 2.000 Zeichen der auslösenden Nachricht. Mehr Text verbraucht mehr Budget. Für Inline-Felder gelten eigene Grenzen. Da die Nachricht von Dritten stammt, können Ereignisse auch bei Ausführung als Ersteller keine persönlichen Integrationskonten verwenden.
+
 Gmail wird abgefragt, die Einrichtung ist also ein Zustimmungsbildschirm und sonst
 nichts.
 

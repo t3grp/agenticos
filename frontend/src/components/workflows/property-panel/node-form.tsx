@@ -94,6 +94,7 @@ import {
 import { newFilter } from "@/components/tables/record-filters";
 import { FilterColumnField, SortColumnField } from "./filter-column-field";
 import { FilterValueField } from "./filter-value-field";
+import { TeamsCardFields } from "./teams-card-fields";
 import { ReplyMailboxPicker } from "./reply-mailbox-picker";
 import { NotificationChannels } from "./notification-channels";
 import { FormPageForm } from "./form-page-form";
@@ -1632,7 +1633,7 @@ function NodeFields({
   // argument - each bound on its own as `arguments/<name>` - not one object.
   const toolArguments =
     toolSchema !== null && isRecord(toolSchema["properties"]) ? (toolSchema as Schema) : null;
-  const inputFields = (inputSchema === null ? [] : objectFields(inputSchema, defsOf(inputSchema)))
+  const allInputs = (inputSchema === null ? [] : objectFields(inputSchema, defsOf(inputSchema)))
     .filter(
       (entry) =>
         entry.name !== "reference_image" ||
@@ -1646,13 +1647,19 @@ function NodeFields({
         ? { ...entry, schema: { ...toolArguments, title: labelOf(entry.schema, entry.name) } }
         : entry,
     );
+  const teamsCard =
+    definition.id === "teams.message.send" || definition.id === "teams.message.update";
+  const cardFields = teamsCard ? allInputs.filter(({ name }) => name.startsWith("card_")) : [];
+  const inputFields = teamsCard
+    ? allInputs.filter(({ name }) => !name.startsWith("card_"))
+    : allInputs;
   const configDefs = configSchema === null ? {} : defsOf(configSchema);
   const inputDefs = {
     ...(inputSchema === null ? {} : defsOf(inputSchema)),
     ...(toolArguments === null ? {} : defsOf(toolArguments)),
   };
 
-  if (configFields.length === 0 && inputFields.length === 0) {
+  if (configFields.length === 0 && allInputs.length === 0) {
     const hint = TRIGGER_HINTS[definition.id];
     return (
       <p className="text-muted-foreground text-xs">
@@ -1928,6 +1935,15 @@ function NodeFields({
             )}
           </div>
         ),
+      )}
+      {cardFields.length > 0 && (
+        <TeamsCardFields
+          fields={cardFields}
+          configured={cardFields.some(({ name }) => bound(name) || errors.has(name))}
+          renderField={(entry) => (
+            <InputNode {...entry} path={[entry.name]} defs={inputDefs} ctx={ctx} />
+          )}
+        />
       )}
       {(folded > 0 || allShown) && (
         <button
