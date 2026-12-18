@@ -114,7 +114,12 @@ async def test_oauth_completion_rechecks_management_before_exchanging_credential
     monkeypatch.setattr(
         connection_module,
         "_decode_payload",
-        lambda *_args: SimpleNamespace(started_at=time(), initiator_id=caller.user_id),
+        lambda *_args: SimpleNamespace(
+            started_at=time(),
+            initiator_id=caller.user_id,
+            server_url=connection.url,
+            mcp_organization_id=caller.organization_id,
+        ),
     )
     monkeypatch.setattr(connection_module, "decider_context", AsyncMock(return_value=caller))
     service = McpConnectionService(AsyncMock())

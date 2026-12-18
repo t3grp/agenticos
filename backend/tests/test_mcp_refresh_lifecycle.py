@@ -431,6 +431,7 @@ async def test_an_org_client_is_only_ever_sent_to_googles_endpoints(monkeypatch)
     monkeypatch.setattr(service.McpConnectionService, "_stage_pending_oauth", stage)
 
     await service.McpConnectionService(AsyncMock())._oauth_start(
+        catalog_key=None,
         name="calendar",
         url="https://calendarmcp.googleapis.com/mcp/v1",
         existing=None,
@@ -533,6 +534,7 @@ async def _requested_scope_for(monkeypatch, metadata_scope: str) -> tuple[str, s
     monkeypatch.setattr(service.McpConnectionService, "_stage_pending_oauth", stage)
 
     await service.McpConnectionService(AsyncMock())._oauth_start(
+        catalog_key=None,
         name="chat",
         url="https://chatmcp.googleapis.com/mcp/v1",
         existing=None,

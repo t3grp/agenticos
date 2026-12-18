@@ -216,6 +216,8 @@ function ConversationItem({
   const tTime = useTranslations("time");
   const inSheet = useContext(ConversationSheetContext);
   const userId = useAuthStore((state) => state.user?.id);
+  const canManage =
+    !conversation.project_id || conversation.user_id == null || conversation.user_id === userId;
   const statusEditable = mayChangeStatus(conversation, userId);
   const favouriteItem = (
     <DropdownMenuItem onSelect={() => onFavourite(conversation.is_favourite !== true)}>
@@ -382,6 +384,7 @@ function ConversationItem({
 
   return (
     <div
+      data-conversation-layout={layout}
       className={cn(
         "group relative flex min-h-14 min-w-0 items-center gap-1 rounded-lg p-1 transition-colors",
         isActive ? "bg-accent" : "hover:bg-foreground/5",
@@ -391,7 +394,6 @@ function ConversationItem({
       )}
     >
       <button
-        data-conversation-layout={layout}
         type="button"
         aria-label={unread ? `${displayTitle} · ${t("sidebar.unread")}` : displayTitle}
         aria-describedby={`${rowId}-metadata`}
@@ -516,17 +518,21 @@ function ConversationItem({
             </>
           ) : (
             <>
-              <DropdownMenuItem
-                onSelect={() => {
-                  renaming.current = true;
-                  returnToActions.current = inSheet;
-                  setEditTitle(conversation.title || "");
-                  setIsEditing(true);
-                }}
-              >
-                <Pencil className="h-4 w-4" />
-                {t("rename")}
-              </DropdownMenuItem>
+              {canManage && (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    renaming.current = true;
+                    returnToActions.current = inSheet;
+                    setEditTitle(conversation.title || "");
+                    setIsEditing(true);
+                  }}
+                >
+                  <Pencil className="h-4 w-4" />
+                  {t("rename")}
+                </DropdownMenuItem>
+              )}
+              {/* Not for a project's chat: who reads it is the project's to say,
+                  and the server refuses a share of one. */}
               {!conversation.project_id && (
                 <DropdownMenuItem onSelect={onShare}>
                   <Share2 className="h-4 w-4" />
@@ -541,25 +547,29 @@ function ConversationItem({
               {/* In the menu as well as on the row: the hover control does not
                   exist on a touch screen until something is long-pressed. */}
               {favouriteItem}
-              {conversation.is_archived ? (
-                <DropdownMenuItem onSelect={onUnarchive}>
-                  <ArchiveRestore className="h-4 w-4" />
-                  {t("restore")}
-                </DropdownMenuItem>
-              ) : (
-                <DropdownMenuItem onSelect={onArchive}>
-                  <Archive className="h-4 w-4" />
-                  {t("archive")}
-                </DropdownMenuItem>
+              {canManage && (
+                <>
+                  {conversation.is_archived ? (
+                    <DropdownMenuItem onSelect={onUnarchive}>
+                      <ArchiveRestore className="h-4 w-4" />
+                      {t("restore")}
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem onSelect={onArchive}>
+                      <Archive className="h-4 w-4" />
+                      {t("archive")}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive focus:bg-destructive/10 focus:text-destructive data-[highlighted]:bg-destructive/10"
+                    onSelect={onDelete}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    {t("delete")}
+                  </DropdownMenuItem>
+                </>
               )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                className="text-destructive focus:bg-destructive/10 focus:text-destructive data-[highlighted]:bg-destructive/10"
-                onSelect={onDelete}
-              >
-                <Trash2 className="h-4 w-4" />
-                {t("delete")}
-              </DropdownMenuItem>
             </>
           )}
         </DropdownMenuContent>

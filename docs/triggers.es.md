@@ -375,6 +375,8 @@ fuente es un trigger nuevo: borra este, crea aquel.
 
 ## Gmail (~1 minuto, y sin ningún secreto) { #gmail-1-minute-and-no-secret-anywhere }
 
+Ajusta `event_config.body_limit` entre 1 y 20 000 caracteres. El mensaje que activa la rutina aporta 2000 caracteres de forma predeterminada. Más texto consume más presupuesto. Los campos insertados conservan sus propios límites. Como el remitente es externo, las ejecuciones por eventos no pueden usar cuentas personales, aunque se ejecuten como el creador.
+
 Gmail se sondea, así que el montaje es una pantalla de consentimiento y nada más.
 
 1. **Conecta la cuenta.** *Routines → New event trigger → Gmail → Connect

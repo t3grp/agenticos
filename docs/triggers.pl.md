@@ -368,6 +368,8 @@ na inne źródło to nowy trigger: usuń ten, utwórz tamten.
 
 ## Gmail (~1 minuta i żadnego sekretu nigdzie) { #gmail-1-minute-and-no-secret-anywhere }
 
+Ustaw **Limit znaków w treści wiadomości** (`event_config.body_limit`) w zakresie od 1 do 20 000. Domyślnie agent dostaje 2000 znaków z wiadomości, która uruchomiła rutynę. Dłuższy tekst zużywa więcej budżetu. Pola wstawiane wprost do instrukcji mają osobne limity. Ze względu na zewnętrznego nadawcę rutyna zdarzeniowa nie może używać kont osobistych, nawet gdy działa jako twórca.
+
 Gmail jest odpytywany, więc konfiguracja to ekran zgody i nic poza tym.
 
 1. **Podłącz konto.** _Routines → New event trigger → Gmail → Connect account_.

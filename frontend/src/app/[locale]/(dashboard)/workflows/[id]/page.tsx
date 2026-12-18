@@ -25,7 +25,8 @@ import { PageHeader } from "@/components/dashboard/page-header";
 import { AppProvenanceBadge } from "@/components/marketplace/app-provenance";
 import { visibilityAccess } from "@/components/sharing/audience-chip";
 import { SharingPanel } from "@/components/sharing/sharing-panel";
-import { LiveRun, LiveRunStop, WorkflowCanvas } from "@/components/workflows/canvas";
+import { LiveRun, WorkflowCanvas } from "@/components/workflows/canvas";
+import { EditorRunControls } from "@/components/workflows/runs/editor-run-controls";
 import {
   ConflictBanner,
   DebugRun,
@@ -276,8 +277,7 @@ export default function WorkflowEditorPage({ params }: PageProps) {
               onChange={(active) => actions.setActive.mutate({ id: workflow.id, active })}
             />
 
-            {/* The run Run started, while it goes: one click stops it. */}
-            {editing && liveRunId !== null && <LiveRunStop runId={liveRunId} />}
+            <EditorRunControls key={workflow.id} workflowId={workflow.id} />
             {editing && (
               <RunButton workflowId={workflow.id} catalog={nodes} onStarted={startedRun} />
             )}
