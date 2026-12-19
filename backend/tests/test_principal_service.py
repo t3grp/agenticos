@@ -236,8 +236,15 @@ class TestForToolMember:
 
 
 class TestAuthContextHasNoDecisionMethods:
-    def test_auth_context_has_no_has(self) -> None:
-        assert not hasattr(AuthContext, "has")
+    def test_auth_context_decides_nothing_but_keeps_the_fork_has_family(self) -> None:
+        # Upstream removed `has` so decisions go through the authorization
+        # engine; the fork deliberately keeps has/has_at/scope_for/key_allows
+        # for its existing call sites (incl. the MCP legacy key rule), so pin
+        # that split instead: no decision methods, has-family present.
+        assert not hasattr(AuthContext, "decide")
+        assert not hasattr(AuthContext, "authorize")
+        for name in ("has", "has_at", "scope_for", "key_allows"):
+            assert hasattr(AuthContext, name), name
 
 
 class TestForAgentTool:

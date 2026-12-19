@@ -33,12 +33,12 @@ entries:
     resource: completed web run of P-MEMBER's, with its private chat (their own run)
     action: read the transcript
     entry_point: AgentRunnerService.get_run_transcript
-    expected: authorization_error
+    expected: allowed
     source:
       - R-088
     pinned_as: current
     test: backend/tests/integration/test_authz_matrix_runs.py::test_runs_matrix[M-RUN-002]
-    note: 'The run''s own starter holds no runs:view as a Member and is refused: reading a run is the lens''s, not the starter''s.'
+    note: 'Fork own-run approval (#225): a Member holds approvals:decide at OWN, so the starter opens their own run without runs:view (may_open_own_run); a colleague''s run stays refused.'
     filled_by: agent:runs-matrix-filler-2
     status: verified
     verified_by: agent:runs-matrix-verifier
@@ -99,7 +99,8 @@ entries:
     resource: file attached to a turn of P-MEMBER's own run
     action: read the attachment
     entry_point: AgentRunnerService.get_run_attachment
-    expected: authorization_error
+    expected: allowed
+    note: 'Fork own-run approval (#225): the starter reads their own run''s attachment by the same may_open_own_run predicate as the transcript.'
     source:
       - R-088
     pinned_as: current
@@ -457,12 +458,12 @@ entries:
     resource: P-MEMBER's run parked on an ordinary tool call, one call still undecided
     action: continue the run
     entry_point: ParkedRunService.resume
-    expected: authorization_error
+    expected: invalid_input
     source:
       - R-333
     pinned_as: current
     test: backend/tests/integration/test_authz_matrix_runs.py::test_runs_matrix[M-RUN-026]
-    note: 'Their own ordinary call is not enough: only a platform call that always asks releases the person to continue without approvals:decide.'
+    note: 'Fork own-run approval (#225): the starter holds approvals:decide at OWN, so resume passes the decide gate and is refused only because the call is still undecided.'
     filled_by: agent:runs-matrix-filler-2
     status: verified
     verified_by: agent:runs-matrix-verifier
@@ -664,12 +665,12 @@ entries:
     resource: run of an org-visible agent started with every approval waived (approve_all), web chat, organization allows it
     action: waive approvals
     entry_point: AgentRunnerService.prepare
-    expected: authorization_error
+    expected: allowed
     source:
       - R-085
     pinned_as: current
     test: backend/tests/integration/test_authz_matrix_runs.py::test_runs_matrix[M-RUN-037]
-    note: A Member holds agents:run but not approvals:decide.
+    note: 'Fork own-run approval (#225): a Member holds approvals:decide at OWN and may waive approvals for their own signed-in web run when the organization allows it.'
     filled_by: agent:runs-matrix-filler-2
     status: verified
     verified_by: agent:runs-matrix-verifier

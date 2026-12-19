@@ -94,5 +94,10 @@ async def test_a_named_approvers_key_without_the_permission_is_refused_by_decide
     without_key = AuthContext(user_id=user_id, organization_id=ctx.organization_id, role="owner")
     assert await service._eligible(without_key, approval) is True
     assert await service._eligible(ctx, approval) is False
-    with pytest.raises(AuthorizationError, match="people this step names"):
+    # Refused at decide()'s credential gate, before the named-approver check:
+    # the key holds no `approvals:decide` at all, so it is not a personal
+    # session that may read the queue and not a decider either.
+    with pytest.raises(
+        AuthorizationError, match="This credential cannot decide workflow approvals"
+    ):
         await _decide(ctx, approval)

@@ -1691,7 +1691,11 @@ class TestATurnThatDidNotFinish:
         persist = AsyncMock()
 
         with (
-            patch("app.services.agent_session.member_repo.get", new=current_membership),
+            patch("app.services.authz.principals.member_repo.get_active", new=current_membership),
+            patch(
+                "app.services.authz.principals.user_repo.get_by_id",
+                new=AsyncMock(return_value=MagicMock(is_active=True, is_app_admin=False)),
+            ),
             patch(
                 "app.services.agent_session.ConversationService.get_conversation",
                 new=conversation_lookup,

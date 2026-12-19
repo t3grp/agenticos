@@ -388,11 +388,13 @@ it("names each language in its own words and the page's, and takes one by its nu
   ).toHaveAttribute("aria-pressed", "true");
   const languages = screen.getByRole("list", { name: "Languages" });
   const german = within(languages).getByRole("button", { name: /Deutsch/ });
-  expect(german).toHaveAttribute("aria-keyshortcuts", "3");
+  // Upstream lists eleven locales, so German is third and the Chinese pair
+  // sits past the nine number keys. The fork ships English only, with German
+  // stood in above as the second locale, so German takes key 2 and the
+  // retired Chinese locales are not offered at all.
+  expect(german).toHaveAttribute("aria-keyshortcuts", "2");
   for (const name of [/简体中文/, /繁體中文/]) {
-    expect(within(languages).getByRole("button", { name })).not.toHaveAttribute(
-      "aria-keyshortcuts",
-    );
+    expect(within(languages).queryByRole("button", { name })).toBeNull();
   }
   expect(german).toHaveTextContent("German");
   // The page's own language is not named twice.

@@ -216,6 +216,7 @@ async def _channel_turn(
     seen: list[AuthContext] | None = None,
     platform: str = PLATFORM,
     as_agent: bool = False,
+    refused_by: str | None = None,
 ) -> Outcome:
     """One message on `bot` from `identity`, as `ChannelMessageRouter` hands it on.
 
@@ -251,7 +252,7 @@ async def _channel_turn(
                 return "reached"
         raise AssertionError("the router answered without asking for a run")
 
-    return await outcome(turn)
+    return await outcome(turn, refused_by=refused_by)
 
 
 async def _discord_mapping(w: World, role: str | None) -> tuple[ChannelBot, DiscordRoleMapping]:
@@ -787,7 +788,16 @@ async def _(w: World) -> Outcome:
     bot = await _bot(w)
     await _bind(w, "P-BUILDER", agent, bot)
     await w.remove("P-BUILDER")
-    return await _channel_turn(w, "P-CHANNEL-UNLINKED", bot, await _unlinked(w), room=True)
+    # Removal pauses the departed publisher's bindings, so the bot answers
+    # that no agent is available on it rather than running as the publisher.
+    return await _channel_turn(
+        w,
+        "P-CHANNEL-UNLINKED",
+        bot,
+        await _unlinked(w),
+        room=True,
+        refused_by="No agent is available on this bot",
+    )
 
 
 @case("M-CHN-033")

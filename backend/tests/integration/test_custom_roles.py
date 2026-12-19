@@ -262,12 +262,14 @@ class TestHoldingARole:
             _ctx(org, owner, "owner"),
             custom_role_id=approver_role.id,
         )
-        await _member(db, org, "builder")
+        builder = await _member(db, org, "builder")
 
         deciders = await member_repo.list_member_ids_holding(
             db, organization_id=org.id, perm=Perm.APPROVALS_DECIDE
         )
-        assert set(deciders) == {owner.id, approver.id}
+        # The builder is a holder too: the fork gives builder/member
+        # `approvals:decide` at OWN for their own runs (#225).
+        assert set(deciders) == {owner.id, approver.id, builder.id}
 
     async def test_a_custom_role_is_given_only_in_person(self, db):
         org, owner = await _org(db)

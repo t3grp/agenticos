@@ -1484,7 +1484,7 @@ async def test_favourites_keep_the_order_the_person_starred_apps(
         db,
         organization_id=organization.id,
         user_id=user.id,
-        see_all=True,
+        view_scope=Scope.ALL,
         shared_ids=[],
         favourites_for=user.id,
     )

@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import pytest
 
-from app.core import permissions
 from app.core.exceptions import AuthorizationError, BadRequestError
 from app.core.permissions import AuthContext, Perm, Scope
 from app.db.models.network_connection import NetworkConnection
@@ -402,7 +401,7 @@ async def test_owner_and_admin_can_manage_smb_sources(binding, service, role, op
         binding.enqueue.assert_awaited_once()
 
 
-def test_smb_source_management_requires_org_wide_secret_management(monkeypatch):
+def test_smb_source_management_requires_org_wide_secret_management():
     for role in ("member", "builder", "operator"):
         with pytest.raises(AuthorizationError):
             require_smb_source_management(
@@ -413,29 +412,29 @@ def test_smb_source_management_requires_org_wide_secret_management(monkeypatch):
             AuthContext(user_id=uuid4(), organization_id=uuid4(), role=role)
         )
 
-    monkeypatch.setitem(permissions.ROLE_PERMS, "custom", {Perm.SECRETS_EDIT: Scope.ALL})
     require_smb_source_management(
-        AuthContext(user_id=uuid4(), organization_id=uuid4(), role="custom")
+        AuthContext(
+            user_id=uuid4(),
+            organization_id=uuid4(),
+            role="custom",
+            custom_role_id=uuid4(),
+            role_perms=((Perm.SECRETS_EDIT, Scope.ALL),),
+        )
     )
 
 
-async def test_custom_role_with_org_wide_secret_management_can_create_smb_source(
-    binding, service, monkeypatch
-):
-    monkeypatch.setitem(
-        permissions.ROLE_PERMS,
-        "custom",
-        {
-            Perm.SECRETS_VIEW: Scope.ALL,
-            Perm.SECRETS_EDIT: Scope.ALL,
-            Perm.COLLECTIONS_EDIT: Scope.ALL,
-            Perm.NETWORKS_USE: Scope.ALL,
-        },
-    )
+async def test_custom_role_with_org_wide_secret_management_can_create_smb_source(binding, service):
     binding.ctx = AuthContext(
         user_id=binding.ctx.user_id,
         organization_id=binding.ctx.organization_id,
         role="custom",
+        custom_role_id=uuid4(),
+        role_perms=(
+            (Perm.SECRETS_VIEW, Scope.ALL),
+            (Perm.SECRETS_EDIT, Scope.ALL),
+            (Perm.COLLECTIONS_EDIT, Scope.ALL),
+            (Perm.NETWORKS_USE, Scope.ALL),
+        ),
     )
     await service.create_source(
         SyncSourceCreate(

@@ -335,12 +335,6 @@ class SyncSourceService:
                 without its knowledge base or with another organization's.
             NotFoundError: The knowledge base was deleted meanwhile.
         """
-        if data.collection_name is None and not PrincipalService.holds(
-            ctx, Perm.CONNECTIONS_MANAGE
-        ):
-            raise AuthorizationError(
-                message="Creating an unassigned connection template requires Manage connections"
-            )
         if data.connector_type not in CONNECTOR_REGISTRY:
             raise BadRequestError(
                 message=f"Unknown connector type: {data.connector_type}",

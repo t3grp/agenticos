@@ -101,7 +101,8 @@ async def _server(
 
 
 async def _listed(db: AsyncSession, ctx: AuthContext) -> list[str]:
-    rows = await McpConnectionService(db).list_usable(ctx)
+    rows, total = await McpConnectionService(db).list_for_org(ctx)
+    assert total == len(rows)
     return [row.name for row in rows]
 
 

@@ -435,7 +435,8 @@ async def test_disconnect_checks_the_listed_accounts_scope_before_releasing_poll
     release.assert_not_awaited()
     repo.delete.assert_not_awaited()
 
-    level.return_value = GrantLevel.USE
+    # Administering a connection needs an EDIT grant; a USE grant only binds it.
+    level.return_value = GrantLevel.EDIT
     await service.delete_account(own_manager, other.id, for_organization=True)
     release.assert_awaited_once_with(organization_id=SOURCE_ORG, connection_id=other.id)
     repo.delete.assert_awaited_once_with(service.db, db_connection=other)

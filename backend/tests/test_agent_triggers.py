@@ -1970,7 +1970,7 @@ class TestFiring:
         second = MagicMock(id=uuid.uuid4())
         with (
             patch("app.services.agent_trigger.agent_trigger_repo") as repo,
-            patch("app.services.agent_trigger.member_repo") as members,
+            _member_repo() as members,
             patch("app.services.agent_trigger.conversation_repo") as conversations,
             patch("app.services.agent_trigger.record_audit", new=AsyncMock()),
             patch("app.services.agent_runner.AgentRunnerService") as runner_cls,
@@ -2074,7 +2074,7 @@ class TestFiring:
         recorded = MagicMock(id=uuid.uuid4(), status=RunStatus.TIMED_OUT.value)
         with (
             patch("app.services.agent_trigger.agent_trigger_repo") as repo,
-            patch("app.services.agent_trigger.member_repo") as members,
+            _member_repo() as members,
             patch("app.services.agent_trigger.conversation_repo"),
             patch("app.services.agent_trigger.agent_run_repo") as runs,
             patch("app.services.agent_trigger.record_audit", new=AsyncMock()),
@@ -3052,7 +3052,7 @@ class TestGithubEventPayload:
         }
         with (
             patch("app.services.agent_trigger.agent_trigger_repo") as repo,
-            patch("app.services.agent_trigger.member_repo") as members,
+            _member_repo() as members,
             patch("app.services.agent_trigger.conversation_repo"),
             patch("app.services.agent_trigger.record_audit", new=AsyncMock()),
             patch("app.services.agent_runner.AgentRunnerService") as runner_cls,

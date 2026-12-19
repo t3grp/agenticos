@@ -22,7 +22,7 @@ import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from unittest.mock import MagicMock, patch
 
@@ -634,6 +634,9 @@ class World:
             resource_type=resource_type,
             resource_id=resource_id,
             level=level,
+            # A group grant always carries an expiry; mirror the sharing
+            # service's default lifetime.
+            expires_at=datetime.now(UTC) + timedelta(days=90),
             created_by_user_id=self.users["P-OWNER"].id,
         )
         return group

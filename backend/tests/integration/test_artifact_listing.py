@@ -19,7 +19,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthorizationError, NotFoundError
-from app.core.permissions import OrgRoleName
+from app.core.permissions import OrgRoleName, Scope
 from app.db.models.agent import Agent, AgentVersion
 from app.db.models.agent_environment import AgentEnvironment
 from app.db.models.agent_run import AgentRun, RunStatus, RunSurface
@@ -265,7 +265,7 @@ class TestWhatAReaderSees:
             db,
             organization_id=world.organization.id,
             user_id=world.ada.id,
-            see_all=False,
+            view_scope=Scope.SHARED,
             shared_ids=[],
             favourites_for=world.ada.id,
         )
@@ -273,7 +273,7 @@ class TestWhatAReaderSees:
             db,
             organization_id=world.organization.id,
             user_id=world.bo.id,
-            see_all=False,
+            view_scope=Scope.SHARED,
             shared_ids=[world.shared],
             favourites_for=world.bo.id,
         )

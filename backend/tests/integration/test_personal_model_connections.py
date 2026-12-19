@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BadRequestError, NotFoundError
-from app.core.permissions import AuthContext, OrgRoleName
+from app.core.permissions import AuthContext, OrgRoleName, Scope
 from app.core.secret_kinds import ApiKeySecret
 from app.db.models.credential import ModelProfile
 from app.db.models.organization import Organization, OrganizationMember
@@ -113,20 +113,20 @@ async def test_organization_listing_does_not_discover_personal_keys_even_with_al
     other_org, _ = await _owner(db)
     await _connection(db, other_org)
     rows = await organization_secret_repo.list_secrets(
-        db, organization_id=ctx.organization_id, see_all=True
+        db, organization_id=ctx.organization_id, view_scope=Scope.ALL
     )
     assert {row.id for row in rows} == {ordinary.id}
     rows = await organization_secret_repo.list_secrets(
         db,
         organization_id=ctx.organization_id,
-        see_all=True,
+        view_scope=Scope.ALL,
         personal_user_id=ctx.user_id,
     )
     assert {row.id for row in rows} == {personal.id, ordinary.id}
     rows = await organization_secret_repo.list_secrets(
         db,
         organization_id=other_org.organization_id,
-        see_all=True,
+        view_scope=Scope.ALL,
         personal_user_id=ctx.user_id,
     )
     assert rows == []

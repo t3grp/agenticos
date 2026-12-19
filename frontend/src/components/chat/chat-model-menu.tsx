@@ -30,7 +30,7 @@ const accountId = (profile: ModelProfile) =>
   profile.secret_id ??
   (profile.usage_scope === "personal" ? "personal" : (profile.base_url ?? profile.id));
 
-/** Mounted only for a caller who holds the existing connections:manage gate. */
+/** Mounted only for a caller who holds the models:manage gate. */
 export function ChatModelMenu({ profiles, catalog, value, currentProvider, onChange }: Props) {
   const t = useTranslations("chat.modelSelector");
   const { secrets } = useSecrets();

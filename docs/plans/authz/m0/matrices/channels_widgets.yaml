@@ -768,7 +768,8 @@ entries:
     resource: P-BUILDER's private agent bound by P-BUILDER to a Slack bot; P-BUILDER since removed
     action: a message in a channel (room) to the bot (run decision)
     entry_point: ChannelAgentRouter.answer_default
-    expected: not_found
+    expected: invalid_input
+    note: 'Fork departure handling pauses the removed publisher''s bindings (end_membership), so the bot refuses with "No agent is available on this bot" instead of reaching the publisher-context run decision.'
     source:
       - plan §M0 characterization tests (widgets/channels)
       - plan §3.3 publisher_context (#640)
@@ -1184,7 +1185,8 @@ entries:
     resource: "an ordinary pending call on P-MEMBER's own run in a Slack chat"
     action: "press Approve on its prompt"
     entry_point: ChannelPrompts.press
-    expected: authorization_error
+    expected: allowed
+    note: 'Fork own-run approval (#225): a Member holds approvals:decide at OWN and may approve an ordinary call on their own Slack run.'
     source:
       - plan §M0 characterization tests (widgets/channels)
       - R-036

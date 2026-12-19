@@ -39,6 +39,9 @@ async def test_any_member_reads_this_tenant_policy_and_their_own_hidden_entries(
     org = Organization(id=ctx.organization_id, role_navigation={"member": ["chat", "groups"]})
     get = AsyncMock(return_value=org)
     monkeypatch.setattr(organization_repo, "get_by_id", get)
+    # /me/permissions now also reads the caller's custom role through
+    # member_repo.get; this caller holds none.
+    monkeypatch.setattr(member_repo, "get", AsyncMock(return_value=None))
     response = await client.get(PATH)
     assert response.status_code == 200
     assert response.json()["hidden_items"]["member"] == ["chat", "groups"]

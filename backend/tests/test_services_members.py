@@ -754,7 +754,11 @@ class TestAccessChangeAudit:
                     new=AsyncMock(return_value=2),
                 )
             )
-            await member_service.remove(org_id, target_id, requester_id=requester_id)
+            await member_service.remove(
+                org_id,
+                target_id,
+                ctx=_ctx(role="owner", user_id=requester_id, organization_id=org_id),
+            )
 
         audit.assert_awaited_once()
         entry = audit.await_args.kwargs
@@ -780,6 +784,12 @@ class TestAccessChangeAudit:
                 patch(
                     "app.services.member.member_repo.get",
                     new=AsyncMock(return_value=membership),
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "app.services.member.member_repo.count_for_org",
+                    new=AsyncMock(return_value=2),
                 )
             )
             audit = stack.enter_context(patch("app.services.member.record_audit", new=AsyncMock()))
@@ -812,7 +822,11 @@ class TestAccessChangeAudit:
             patch("app.services.member.member_repo.update_role", new=AsyncMock()),
             patch("app.services.member.record_audit", new=AsyncMock()) as audit,
         ):
-            await member_service.transfer_ownership(org_id, new_owner_id, requester_id=requester_id)
+            await member_service.transfer_ownership(
+                org_id,
+                new_owner_id,
+                ctx=_ctx(role="owner", user_id=requester_id, organization_id=org_id),
+            )
 
         audit.assert_awaited_once()
         entry = audit.await_args.kwargs
@@ -980,7 +994,7 @@ class TestInvitationService:
             ),
             patch(
                 "app.services.invitation.invitation_repo.create",
-                new=AsyncMock(return_value=MagicMock(token="tok")),
+                new=AsyncMock(return_value=MagicMock(token="tok", role="member")),
             ),
             patch(
                 "app.services.invitation.organization_repo.get_by_id",
@@ -1023,8 +1037,12 @@ class TestInvitationService:
             audit = stack.enter_context(
                 patch("app.services.invitation.record_audit", new=AsyncMock())
             )
+            org_id = uuid.uuid4()
             await service.invite(
-                uuid.uuid4(), "user@example.com", "member", requester_id=requester_id
+                org_id,
+                "user@example.com",
+                "member",
+                ctx=_ctx(role="owner", user_id=requester_id, organization_id=org_id),
             )
 
         audit.assert_awaited_once()
@@ -1181,7 +1199,12 @@ class TestInvitationService:
             notify = stack.enter_context(
                 patch("app.services.invitation.NotificationService", autospec=True)
             )
-            await service.invite(org_id, "user@example.com", "member", requester_id=requester_id)
+            await service.invite(
+                org_id,
+                "user@example.com",
+                "member",
+                ctx=_ctx(role="owner", user_id=requester_id, organization_id=org_id),
+            )
 
         notify.return_value.invitation_received.assert_awaited_once()
         kwargs = notify.return_value.invitation_received.await_args.kwargs
@@ -1204,9 +1227,8 @@ class TestInvitationService:
             notify = stack.enter_context(
                 patch("app.services.invitation.NotificationService", autospec=True)
             )
-            await service.invite(
-                uuid.uuid4(), "new@example.com", "member", requester_id=uuid.uuid4()
-            )
+            ctx = _ctx(role="owner")
+            await service.invite(ctx.organization_id, "new@example.com", "member", ctx=ctx)
 
         notify.assert_not_called()
 
@@ -1496,7 +1518,11 @@ class TestRevokingAnInvitationByItsId:
             patch("app.services.invitation.invitation_repo.revoke", new=AsyncMock()),
             patch("app.services.invitation.record_audit", new=AsyncMock()) as audit,
         ):
-            await service.revoke_by_id(organization_id, invite.id, requester_id=requester_id)
+            await service.revoke_by_id(
+                organization_id,
+                invite.id,
+                ctx=_ctx(role="admin", user_id=requester_id, organization_id=organization_id),
+            )
 
         audit.assert_awaited_once()
         entry = audit.await_args.kwargs
