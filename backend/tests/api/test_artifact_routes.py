@@ -924,7 +924,7 @@ class TestWhatAPageGained:
             patch(f"{PATH}.artifact_repo.get_for_update_by_id", new=AsyncMock(return_value=row)),
             patch(f"{PATH}.artifact_repo.latest_version", new=AsyncMock(return_value=current)),
             patch(f"{PATH}._may", new=AsyncMock(return_value=True)),
-            patch(f"{PATH}.member_context", new=AsyncMock(return_value=MagicMock())),
+            patch.object(PrincipalService, "for_member", new=AsyncMock(return_value=MagicMock())),
             patch(f"{PATH}.artifact_repo.update", new=AsyncMock(return_value=row)),
             patch(
                 f"{PATH}.get_file_storage",

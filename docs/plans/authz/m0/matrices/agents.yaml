@@ -847,9 +847,9 @@ entries:
   - id: M-AGT-038
     principal: P-BUILDER
     resource: org-visible agent owned by P-OWNER that is the organization's assistant
-    action: view the card (can_edit and can_publish false without org:settings)
+    action: view the card
     entry_point: AgentRegistryService.card
-    expected: allowed
+    expected: not_found
     source:
       - R-079
       - F-211
@@ -857,53 +857,57 @@ entries:
     finding_ids:
       - F-211
     test: backend/tests/integration/test_authz_matrix_agents.py::test_agents_matrix[M-AGT-038]
-    note: >-
-      F-211 fixed in M5: card still loads (agents:view); can_edit/can_publish are false
-      so they match M-AGT-039/040 refusals.
+    note: "Fork policy (#359): the organization's assistant is the AI Architect, operator-only - a builder (approvals:decide at OWN, not ALL) is told it does not exist, whatever its org visibility; hiding existence, not an authorization refusal."
     filled_by: agent:agents-matrix-filler
     status: verified
     verified_by: agent:agents-matrix-verifier
     evidence:
-      - ref: backend/app/services/agent_registry.py:1664
-        shows: may_edit requires _may_change_assistant (org:settings or not the assistant).
+      - ref: backend/app/services/access.py:180
+        shows: "may_access_architect: only approvals:decide at ALL (owner/admin/operator) reaches the Architect; builder holds OWN."
+      - ref: backend/app/services/access.py:204
+        shows: "_architect_denied refuses a non-operator the organization's assistant row before any scope or grant."
   - id: M-AGT-039
     principal: P-BUILDER
     resource: org-visible agent owned by P-OWNER that is the organization's assistant
     action: edit (categories and tags)
     entry_point: AgentRegistryService.set_metadata
-    expected: authorization_error
+    expected: not_found
     source:
       - R-079
     pinned_as: current
     finding_ids:
       - F-211
     test: backend/tests/integration/test_authz_matrix_agents.py::test_agents_matrix[M-AGT-039]
-    note: Control - get still refuses edit without org:settings.
+    note: "Fork policy (#359): the organization's assistant is the AI Architect, operator-only - a builder (approvals:decide at OWN, not ALL) is told it does not exist, whatever its org visibility; hiding existence, not an authorization refusal."
     filled_by: agent:agents-matrix-filler
     status: verified
     verified_by: agent:agents-matrix-verifier
     evidence:
-      - ref: backend/app/services/agent_registry.py:1544
-        shows: AuthorizationError for the organization's assistant.
+      - ref: backend/app/services/access.py:180
+        shows: "may_access_architect: only approvals:decide at ALL (owner/admin/operator) reaches the Architect; builder holds OWN."
+      - ref: backend/app/services/access.py:204
+        shows: "_architect_denied refuses a non-operator the organization's assistant row before any scope or grant."
   - id: M-AGT-040
     principal: P-BUILDER
     resource: org-visible draft agent owned by P-OWNER that is the organization's assistant
     action: publish
     entry_point: AgentRegistryService.publish
-    expected: authorization_error
+    expected: not_found
     source:
       - R-079
     pinned_as: current
     finding_ids:
       - F-211
     test: backend/tests/integration/test_authz_matrix_agents.py::test_agents_matrix[M-AGT-040]
-    note: Control - get still refuses publish without org:settings.
+    note: "Fork policy (#359): the organization's assistant is the AI Architect, operator-only - a builder (approvals:decide at OWN, not ALL) is told it does not exist, whatever its org visibility; hiding existence, not an authorization refusal."
     filled_by: agent:agents-matrix-filler
     status: verified
     verified_by: agent:agents-matrix-verifier
     evidence:
-      - ref: backend/app/services/agent_registry.py:1544
-        shows: AuthorizationError for the organization's assistant.
+      - ref: backend/app/services/access.py:180
+        shows: "may_access_architect: only approvals:decide at ALL (owner/admin/operator) reaches the Architect; builder holds OWN."
+      - ref: backend/app/services/access.py:204
+        shows: "_architect_denied refuses a non-operator the organization's assistant row before any scope or grant."
   - id: M-AGT-041
     principal: P-BUILDER
     resource: org-visible judge (system agent) owned by P-OWNER
@@ -1476,16 +1480,16 @@ entries:
       - plan §6 M0 characterization tests (agents)
     pinned_as: current
     test: backend/tests/integration/test_authz_matrix_agents.py::test_agents_matrix[M-AGT-070]
-    note: "The assistant is listed with can_publish false; the ordinary caller of the same delegate (the control) is offered. M-AGT-071 is the same dialog for P-ADMIN."
+    note: "Fork policy (#359): the assistant is absent from a builder's caller list entirely (operator-only Architect), not listed with can_publish false; the ordinary caller of the same delegate (the control) is offered. M-AGT-071 is the same dialog for P-ADMIN."
     filled_by: agent:new-rules-filler
     status: verified
     verified_by: agent:agents-matrix-verifier
     disagreements: []
     evidence:
-      - ref: backend/app/services/agent_registry.py:4518
-        shows: "The assistant is discarded from the publishable callers without org:settings."
-      - ref: backend/app/services/agent_registry.py:4515
-        shows: "The ordinary caller is kept: agents:publish holds for the Builder on an org-visible row."
+      - ref: backend/app/services/access.py:180
+        shows: "may_access_architect: a builder is not an operator, so the assistant is hidden from them."
+      - ref: backend/app/services/agent_registry.py:4692
+        shows: "_visible_callers keeps only callers accessible_ids reaches, which hides the Architect from a non-operator."
   - id: M-AGT-071
     principal: P-ADMIN
     resource: an org-visible agent pinned as a delegate by the organization's assistant and by an ordinary agent, both published

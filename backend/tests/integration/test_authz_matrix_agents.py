@@ -357,10 +357,17 @@ async def _(w: World) -> Outcome:
     agent = await w.agent("P-OWNER", ORG)
     await w.make_assistant(agent)
     ctx = await w.ctx("P-BUILDER")
-    card = await AgentRegistryService(w.db).card(ctx, agent.id)
-    # F-211 fixed: affordances match the refusal on edit/publish (M-AGT-039/040).
-    assert (card.can_edit, card.can_publish) == (False, False)
-    return "allowed"
+
+    async def card() -> object:
+        loaded = await AgentRegistryService(w.db).card(ctx, agent.id)
+        # If the card ever loads for a builder again, its affordances must
+        # match the edit/publish refusals (M-AGT-039/040).
+        assert (loaded.can_edit, loaded.can_publish) == (False, False)
+        return loaded
+
+    # Fork: the assistant is the AI Architect, operator-only (#359), so a
+    # builder is told it does not exist rather than shown a card.
+    return await outcome(card)
 
 
 @case("M-AGT-039")
@@ -848,7 +855,7 @@ async def _republishable(w: World, principal: str) -> Outcome:
         listed = await AgentRegistryService(w.db).callers(ctx, delegate.id)
         offered = {item.agent_id: item.can_publish for item in listed.items}
         assert offered[ordinary.id], "the dialog did not offer its control caller"
-        return listed if offered[assistant.id] else FILTERED_OUT
+        return listed if offered.get(assistant.id) else FILTERED_OUT
 
     return await outcome(callers)
 

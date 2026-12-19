@@ -5000,8 +5000,23 @@ class McpConnectionService:
         # org visibility does not satisfy. A restricted row needs `mcp:use`
         # (a grant, or the role's scope) or manage authority, which also
         # reaches a row use alone would not.
+        #
+        # The audience alone does not carry a caller who holds `mcp:manage`
+        # at a scope that does not reach this row through a non-binding
+        # resolve: that resolve is the management-flavoured one (the
+        # portability export reads a server's settings through it), and a
+        # deliberately narrowed manager - `mcp:manage` at OWN, another
+        # creator's org-visible server - must not administer it by falling
+        # back to the audience. Binding it stays open (`for_binding`), as
+        # does a `use` grant or scope that reaches the row, and a caller
+        # with no `mcp:manage` at all is not administering anything.
+        audience = db_connection is not None and db_connection.visibility == Visibility.ORG.value
+        if audience and not for_binding and ctx.has(Perm.MCP_MANAGE):
+            audience = (
+                ctx.user_id is None and ctx.api_key_id is not None and ctx.key_allows(Perm.MCP_USE)
+            )
         if db_connection is None or not (
-            db_connection.visibility == Visibility.ORG.value
+            audience
             or await resolve_access(
                 self.db, ctx, db_connection, Perm.MCP_USE, resource_type=MCP_CONNECTION
             )

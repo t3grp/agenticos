@@ -12,12 +12,11 @@ import hashlib
 import json
 import logging
 from annotationlib import Format
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from importlib.metadata import version
-from inspect import signature
-from typing import TypeIs, get_type_hints
+from typing import get_type_hints
 
 import anyio
 from pydantic import JsonValue, TypeAdapter
@@ -91,20 +90,6 @@ def _restore_content[T](target: dict[str, T], saved: dict[str, JsonValue]) -> No
     restored = adapter.validate_python(saved)
     target.clear()
     target.update(restored)
-
-
-type _LegacyStubs = Callable[[dict[str, ToolDefinition]], str]
-type _InlineStubs = Callable[[dict[str, ToolDefinition], Container[str]], str]
-
-
-def _takes_inline_names(build: _LegacyStubs | _InlineStubs) -> TypeIs[_InlineStubs]:
-    return "inline_names" in signature(build).parameters
-
-
-def _type_stubs(build: _LegacyStubs | _InlineStubs, definitions: dict[str, ToolDefinition]) -> str:
-    if _takes_inline_names(build):
-        return build(definitions, {name for name, tool in definitions.items() if tool.sequential})
-    return build(definitions)
 
 
 def _pack(value: object) -> JsonValue:
@@ -259,11 +244,6 @@ class DurableCodeMode(CodeMode[AgentDeps]):
 class DurableCodeToolset(CodeModeToolset[AgentDeps]):
     required_tool_names: frozenset[str] = frozenset()
 
-    async def _renders_sequential_async(self, ctx: RunContext[AgentDeps]) -> bool:
-        # Keep the catalog consistent with the durable feed. A sequential
-        # operation parks at the function call, before returning a future.
-        return False
-
     async def call_tool(
         self,
         name: str,
@@ -339,9 +319,17 @@ class DurableCodeToolset(CodeModeToolset[AgentDeps]):
         fresh = saved is None and not state.has_executed_feed and bool(tool.callable_defs)
         session = await state.get_session(
             type_check=fresh,
-            type_check_stubs=_type_stubs(self._build_type_check_stubs, tool.callable_defs)
-            if fresh
-            else None,
+            # Harness 0.82 renders sequential tools `async def` (inline only
+            # for a durable replay that predates that), and `tool.inline_names`
+            # is the catalog's own answer - the stubs must match it, or a
+            # script awaiting a sequential call fails the type check. The
+            # feed still settles a sequential call inline and drains pending
+            # calls before it, which is the barrier the catalog promises.
+            type_check_stubs=(
+                self._build_type_check_stubs(tool.callable_defs, tool.inline_names)
+                if fresh
+                else None
+            ),
             limits=_resolve_resource_limits(self.resource_limits),
         )
         driver = _Feed(self, session, manager, tool, ctx, execution)

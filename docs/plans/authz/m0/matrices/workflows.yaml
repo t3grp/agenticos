@@ -967,7 +967,7 @@ entries:
     resource: pending request of a workflow step that names P-MEMBER as the only approver
     action: decide the request
     entry_point: WorkflowApprovalService.decide
-    expected: allowed
+    expected: authorization_error
     source:
       - R-244
       - R-245
@@ -975,35 +975,38 @@ entries:
       - plan §6 M0 characterization tests (workflows)
     pinned_as: current
     test: backend/tests/integration/test_authz_matrix_workflows.py::test_workflows_matrix[M-WF-043]
+    note: "Fork policy: workflow approvals are privileged-only - a named approver without approvals:decide at ALL cannot decide (upstream's named-approver path was not taken); the member's OWN-scope decide is for their own agent runs only."
     filled_by: agent:new-rules-filler
     status: verified
     verified_by: agent:workflows-matrix-verifier
     disagreements: []
     evidence:
-      - ref: backend/app/services/workflow_execution/approvals.py:219
-        shows: "Without approvals:decide only a personal session passes; the Member's own session is one."
-      - ref: backend/app/services/workflow_execution/approvals.py:185
-        shows: "_eligible: a named approver in a personal session may decide."
+      - ref: backend/app/services/workflow_execution/approvals.py:184
+        shows: "_eligible: only a privileged decider (approvals:decide at ALL) may decide a workflow step, named or not."
+      - ref: backend/app/core/permissions.py:533
+        shows: "Member holds approvals:decide at OWN, for their own runs - not ALL."
   - id: M-WF-044
     principal: P-MEMBER
     resource: pending request that names only P-OWNER
     action: decide the request
     entry_point: WorkflowApprovalService.decide
-    expected: not_found
+    expected: authorization_error
     source:
       - R-244
       - plan §3.3 workflow approvals and App task runs, rules inside the service
       - plan §6 M0 characterization tests (workflows)
     pinned_as: current
     test: backend/tests/integration/test_authz_matrix_workflows.py::test_workflows_matrix[M-WF-044]
-    note: "The partner of M-WF-043: the same Member and the same session, a request that names someone else."
+    note: "Fork policy: workflow approvals are privileged-only - a named approver without approvals:decide at ALL cannot decide (upstream's named-approver path was not taken); the member's OWN-scope decide is for their own agent runs only. The refusal is authorization_error, not not_found: the member holds approvals:decide at OWN, so the decide gate passes and eligibility refuses."
     filled_by: agent:new-rules-filler
     status: verified
     verified_by: agent:workflows-matrix-verifier
     disagreements: []
     evidence:
-      - ref: backend/app/services/workflow_execution/approvals.py:225
-        shows: "A caller without approvals:decide who is not named is told the request does not exist."
+      - ref: backend/app/services/workflow_execution/approvals.py:184
+        shows: "_eligible: only a privileged decider (approvals:decide at ALL) may decide a workflow step, named or not."
+      - ref: backend/app/core/permissions.py:533
+        shows: "Member holds approvals:decide at OWN, for their own runs - not ALL."
   - id: M-WF-045
     principal: P-OPERATOR
     resource: pending request that names only P-OWNER
@@ -1138,21 +1141,23 @@ entries:
     resource: pending request that names P-MEMBER
     action: decide the request over HTTP in their own session
     entry_point: POST /api/v1/workflow-approvals/{approval_id}
-    expected: allowed
+    expected: authorization_error
     source:
       - R-245
       - plan §3.3 workflow approvals and App task runs, rules inside the service
       - plan §6 M0 characterization tests (workflows)
     pinned_as: current
     test: backend/tests/integration/test_authz_matrix_workflows.py::test_workflows_matrix[M-WF-051]
-    note: "The allowed partner of M-WF-049 and M-WF-050."
+    note: "Fork policy: workflow approvals are privileged-only - a named approver without approvals:decide at ALL cannot decide (upstream's named-approver path was not taken); the member's OWN-scope decide is for their own agent runs only."
     filled_by: agent:new-rules-filler
     status: verified
     verified_by: agent:workflows-matrix-verifier
     disagreements: []
     evidence:
-      - ref: backend/app/services/workflow_execution/approvals.py:59
-        shows: "A signed-in session with no key scopes, no source conversation and no impersonation is a personal session."
+      - ref: backend/app/services/workflow_execution/approvals.py:184
+        shows: "_eligible: only a privileged decider (approvals:decide at ALL) may decide a workflow step, named or not."
+      - ref: backend/app/core/permissions.py:533
+        shows: "Member holds approvals:decide at OWN, for their own runs - not ALL."
   - id: M-WF-052
     principal: P-MEMBER
     resource: App task run of an org-visible workflow, executed by P-OWNER, with no project

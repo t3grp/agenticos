@@ -375,24 +375,22 @@ entries:
     resource: pending ordinary gated call (send_email) on P-MEMBER's web run
     action: approve
     entry_point: ApprovalService.decide
-    expected: authorization_error
+    expected: allowed
     source:
       - R-302
       - R-303
       - plan §4.2
     pinned_as: current
     test: backend/tests/integration/test_authz_matrix_approvals.py::test_approvals_matrix[M-APPR-016]
-    note: The run's own person may decide only their own platform calls; an ordinary call needs approvals:decide.
+    note: "Fork policy (#225): a member holds approvals:decide at OWN and may decide an ordinary gated call on a run they started, from a signed-in session; cross-person approvals stay privileged."
     filled_by: agent:approvals-matrix-filler
     status: verified
     verified_by: agent:approvals-matrix-verifier
     evidence:
-      - ref: backend/app/core/permissions.py:462
-        shows: Member's permissions do not include approvals:decide.
-      - ref: backend/app/services/approvals.py:157
-        shows: may_decide admits approvals:decide, or the run's own person answering their own platform call that always asks.
-      - ref: backend/app/services/approvals.py:574
-        shows: decide refuses with AuthorizationError when may_decide is false.
+      - ref: backend/app/core/permissions.py:533
+        shows: "Member holds approvals:decide at OWN."
+      - ref: backend/app/services/approval_policy.py:158
+        shows: "_privileged_or_starter: approvals:decide at ALL, or the run's starter deciding their own run at OWN."
   - id: M-APPR-017
     principal: P-OPERATOR
     resource: pending ordinary gated call (send_email) on P-MEMBER's web run
@@ -707,23 +705,22 @@ entries:
     resource: 'pending ordinary gated call (send_email) on P-MEMBER''s web run; control: P-MEMBER''s own pending platform call'
     action: list the approval queue
     entry_point: ApprovalService.list_approvals
-    expected: filtered_out
+    expected: allowed
     source:
       - R-304
       - R-303
       - plan §4.2
     pinned_as: current
     test: backend/tests/integration/test_authz_matrix_approvals.py::test_approvals_matrix[M-APPR-032]
+    note: "Fork policy (#225): the queue lists the member's own run's ordinary gated call beside the platform control, because at OWN they may decide both."
     filled_by: agent:approvals-matrix-filler
     status: verified
     verified_by: agent:approvals-matrix-verifier
     evidence:
-      - ref: backend/app/services/approvals.py:373
-        shows: list_approvals narrows the queue for a caller without approvals:decide.
-      - ref: backend/app/services/approvals.py:379
-        shows: Otherwise the queue is narrowed to calls answerable by the caller.
-      - ref: backend/app/repositories/agent_run.py:3066
-        shows: answerable_by keeps only the caller's own runs' platform calls that always ask.
+      - ref: backend/app/core/permissions.py:533
+        shows: "Member holds approvals:decide at OWN."
+      - ref: backend/app/services/approvals.py:435
+        shows: "list_approvals narrows an OWN holder's queue to their own runs, ordinary calls included."
   - id: M-APPR-033
     principal: P-OPERATOR
     resource: pending platform call that always asks (agenticos_publish_agent) on P-MEMBER's web run
