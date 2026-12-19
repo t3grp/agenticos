@@ -51,7 +51,7 @@ export function ChatModelSelector({
         ? tc("loading")
         : t("unavailable")
       : tm("agentModel");
-  const mayChoose = !readOnly && can(Perm.connectionsManage);
+  const mayChoose = !readOnly && can(Perm.modelsManage);
   const mayOpenSettings = !readOnly && canEditAgent;
   const summary = (
     <>
@@ -85,7 +85,7 @@ export function ChatModelSelector({
       <div className="flex min-w-0 items-center gap-2">
         <span
           className="bg-foreground/5 inline-flex max-w-64 min-w-0 items-center gap-2 rounded-full px-3 py-2 text-xs"
-          title={readOnly ? label : tm("needsConnectionsManage")}
+          title={readOnly ? label : tm("needsModelsManage")}
         >
           {summary}
         </span>

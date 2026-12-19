@@ -8,6 +8,7 @@ import { browserProcedureFixture } from "@/test-utils/browser-procedure-teaching
 
 const state = vi.hoisted(() => ({
   runsView: true,
+  canEdit: true,
   changes: [] as SkillChangeRecord[],
   baselineResources: [] as { name: string }[],
   error: null as string | null,
@@ -16,7 +17,9 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/hooks/use-permissions", () => ({
-  usePermissions: () => ({ can: () => state.runsView }),
+  usePermissions: () => ({
+    can: (permission: string) => (permission === "skills:edit" ? state.canEdit : state.runsView),
+  }),
 }));
 
 vi.mock("@/hooks/use-skill-proposal-baseline", () => ({
@@ -79,6 +82,7 @@ function change(overrides: Partial<SkillChangeRecord> = {}): SkillChangeRecord {
 beforeEach(() => {
   vi.clearAllMocks();
   state.runsView = true;
+  state.canEdit = true;
   state.changes = [change()];
   state.error = null;
   state.baselineResources = [];
@@ -94,7 +98,7 @@ describe("ProposedChanges", () => {
         browser_procedure: browserProcedureFixture(),
       }),
     ];
-    render(<ProposedChanges canEdit />);
+    render(<ProposedChanges />);
     expect(screen.queryByRole("region", { name: "Browser procedure" })).toBeNull();
     expect(state.apply).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: /Show what changed in refunds/ }));
@@ -109,7 +113,7 @@ describe("ProposedChanges", () => {
 
   it("keeps a teaching edit behind the existing agent-check authority and accepts absent metadata", async () => {
     state.changes = [change({ source: "browser_teaching", browser_procedure: null })];
-    render(<ProposedChanges canEdit />);
+    render(<ProposedChanges />);
     await userEvent.click(screen.getByRole("button", { name: /Show what changed in refunds/ }));
     expect(screen.queryByRole("region", { name: "Browser procedure" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Apply update" })).toBeNull();
@@ -121,6 +125,15 @@ describe("ProposedChanges", () => {
 
   it("says nothing at all to somebody who may not decide", () => {
     state.runsView = false;
+    const { container } = render(<ProposedChanges />);
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("says nothing at all to somebody who may not edit skills", () => {
+    // Deciding rewrites a skill, and the backend gates it on `skills:edit`;
+    // reading runs alone does not earn the panel.
+    state.canEdit = false;
     const { container } = render(<ProposedChanges />);
 
     expect(container).toBeEmptyDOMElement();

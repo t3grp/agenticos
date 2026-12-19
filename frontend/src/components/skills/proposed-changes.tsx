@@ -59,11 +59,18 @@ import { useTranslations } from "next-intl";
  * decision cannot be made from a title.
  */
 export function ProposedChanges() {
-  const canReadRuns = usePermissions().can(Perm.runsView);
+  const { can } = usePermissions();
+  const canReadRuns = can(Perm.runsView);
+  // The backend gates every route here on `skills:edit`, so somebody without
+  // it sees nothing at all rather than a panel of buttons that answer 403.
+  const canEdit = can(Perm.skillsEdit);
   const t = useTranslations("skills");
-  const { changes, error, apply, discard, isDeciding } = useSkillChanges("pending", canReadRuns);
+  const { changes, error, apply, discard, isDeciding } = useSkillChanges(
+    "pending",
+    canEdit && canReadRuns,
+  );
 
-  if (!canReadRuns) return null;
+  if (!canEdit || !canReadRuns) return null;
   // An empty list and a failed request are the same pixels, so a failure is said
   // out loud even though nothing is rendered for an empty one.
   if (error !== null) return <p className="text-destructive text-sm">{error}</p>;

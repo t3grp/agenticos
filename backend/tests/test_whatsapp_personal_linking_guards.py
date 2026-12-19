@@ -123,6 +123,23 @@ async def test_status_reads_without_owner_or_account_locks(monkeypatch):
     assert not account.await_args.kwargs.get("for_update", False)
 
 
+async def test_owner_access_lock_skips_the_nullable_custom_role_join():
+    """The membership eager-joins its custom role; PostgreSQL cannot lock that side."""
+    from unittest.mock import MagicMock
+
+    from sqlalchemy.dialects import postgresql
+
+    result = MagicMock()
+    result.tuples.return_value.all.return_value = []
+    db = MagicMock(execute=AsyncMock(return_value=result))
+    assert await cleanup_repo.owner_access(
+        db, organization_id=uuid4(), user_id=uuid4(), for_update=True
+    ) == (False, False)
+    sql = str(db.execute.await_args.args[0].compile(dialect=postgresql.dialect()))
+    assert "LEFT OUTER JOIN custom_roles" in sql
+    assert sql.endswith("FOR UPDATE OF organizations, organization_members, users")
+
+
 async def test_personal_start_requires_opt_in_and_explicit_warnings(monkeypatch):
     ctx = AuthContext(user_id=uuid4(), organization_id=uuid4(), role="owner")
     service = linking.WhatsAppPersonalLinkingService(AsyncMock())

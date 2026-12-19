@@ -30,7 +30,10 @@ async def owner_access(
         )
     )
     if for_update:
-        query = query.with_for_update()
+        # Name the locked tables: the membership's eager `custom_role` join is
+        # a LEFT OUTER JOIN, and PostgreSQL refuses a bare FOR UPDATE that
+        # reaches its nullable side. The custom role itself stays unlocked.
+        query = query.with_for_update(of=(Organization, OrganizationMember, User))
     result = await db.execute(query)
     rows = result.tuples().all()
     if not rows:

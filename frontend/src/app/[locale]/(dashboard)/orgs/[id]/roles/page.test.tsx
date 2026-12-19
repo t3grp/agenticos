@@ -111,7 +111,7 @@ it("filters the permission matrix and restores it after clearing an unmatched se
 });
 
 it("lists a custom role once and keeps its label in the matrix when selected", async () => {
-  render(<RolesPage />);
+  await renderRoles();
   expect(screen.getAllByText("R&D assistants")).toHaveLength(1);
   await showPermissions();
   const filter = screen.getByRole("combobox", { name: "Filter by role" });
@@ -123,7 +123,7 @@ it("lists a custom role once and keeps its label in the matrix when selected", a
 });
 
 it("keeps new server permissions discoverable alongside localized labels", async () => {
-  render(<RolesPage />);
+  await renderRoles();
   await showPermissions();
   expect(screen.getByText("Agents · View")).toBeVisible();
   expect(screen.getByText("future:export")).toBeVisible();

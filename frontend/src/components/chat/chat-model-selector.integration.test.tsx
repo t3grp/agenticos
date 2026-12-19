@@ -54,7 +54,7 @@ const choice = () => useChatControlsStore.getState().byScope[scope]?.modelProfil
 const trigger = () => screen.getByRole("button", { name: /^Choose chat model:/ });
 
 function serve(
-  permissions: Permission[] = [Perm.connectionsManage],
+  permissions: Permission[] = [Perm.modelsManage],
   profiles: ModelProfile[] = [MODEL, PERSONAL, CLAUDE],
 ) {
   vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
@@ -204,7 +204,7 @@ describe("the chat header's saved model selector", () => {
 
   it("refuses disconnected and non-chat profiles but accepts a keyless local model", async () => {
     serve(
-      [Perm.connectionsManage],
+      [Perm.modelsManage],
       [
         { ...MODEL, id: "disconnected", label: "Disconnected", missing_key: true },
         { ...MODEL, id: "speech", label: "Speech", chat_capable: false },
@@ -331,7 +331,7 @@ describe("the chat header's saved model selector", () => {
   });
 
   it("keeps a new chat usable when neither a published default nor saved models exists", async () => {
-    serve([Perm.connectionsManage], []);
+    serve([Perm.modelsManage], []);
     await mount({ home: true, agentModel: null });
     expect(screen.getByText("Workspace assistant")).toBeVisible();
     await userEvent.click(trigger());
@@ -366,7 +366,7 @@ describe("the chat header's saved model selector", () => {
 
   it("keeps keyless personal and endpoint accounts distinct for an uncatalogued provider", async () => {
     serve(
-      [Perm.connectionsManage],
+      [Perm.modelsManage],
       [
         {
           ...MODEL,
