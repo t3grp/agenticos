@@ -101,8 +101,9 @@ async def _server(
 
 
 async def _listed(db: AsyncSession, ctx: AuthContext) -> list[str]:
-    rows, total = await McpConnectionService(db).list_for_org(ctx)
-    assert total == len(rows)
+    # The audience listing: who a server is *for*. Administration is the
+    # separate `list_for_org`, which a `use` grant alone never reaches.
+    rows = await McpConnectionService(db).list_usable(ctx)
     return [row.name for row in rows]
 
 
@@ -203,7 +204,12 @@ async def test_managing_own_servers_keeps_grants_and_workflow_bindings_separate(
     await _server(db, owner, "private", group_ids=[(await _department(db, organization)).id])
     service = McpConnectionService(db)
 
-    assert set(await _listed(db, manager)) == {"mine", "granted"}
+    # Managing their own is all the management listing holds: the `use` grant
+    # on "granted" and the organization audience of "shared" make both
+    # bindable below without making either administrable.
+    managed, total = await service.list_for_org(manager)
+    assert total == len(managed) == 1
+    assert {row.name for row in managed} == {"mine"}
     for server in (own, granted):
         assert (await service.get_org_connection(manager, server.id)).id == server.id
     with pytest.raises(NotFoundError):

@@ -4352,7 +4352,14 @@ class McpConnectionService:
     async def list_usable(self, ctx: AuthContext) -> list[McpConnection]:
         """The organization servers a workflow step may bind, disabled ones included
         (a step can still name one): the same set the step's publish check resolves
-        (`get_org_connection`), which needs no `mcp:manage`."""
+        (`get_org_connection`), which needs no `mcp:manage`.
+
+        A narrowed row is in on a `use` grant (its audience) or on manage
+        authority over it - its creator, an `edit` grantee, an owner - exactly
+        as `_get_org` resolves one by id. Manage alone never widens the
+        management listing the other way: a `use` grantee is listed here and
+        still cannot administer the row (`list_for_org`).
+        """
         rows, _ = await mcp_connection_repo.list_org_scoped(
             self.db, organization_id=ctx.organization_id
         )
@@ -4360,12 +4367,14 @@ class McpConnectionService:
         usable = await accessible_ids(
             self.db, ctx, narrowed, Perm.MCP_USE, resource_type=MCP_CONNECTION
         )
+        manageable = await self.manageable_connection_ids(ctx, narrowed)
+        reached = usable | manageable
         return [
             row
             for row in rows
             if (
                 row.visibility == Visibility.ORG.value
-                or (ctx.user_id is not None and row.id in usable)
+                or (ctx.user_id is not None and row.id in reached)
             )
         ]
 
