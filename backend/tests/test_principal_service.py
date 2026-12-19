@@ -20,8 +20,8 @@ from app.core.permissions import CUSTOM_ROLE, AuthContext, OrgRoleName, Perm, Sc
 from app.db.models.resource_grant import GrantLevel
 from app.repositories import member as member_repo
 from app.repositories import user as user_repo
-from app.services.access import AGENT, TABLE
-from app.services.api_key import KEY_GONE, ApiKeyService
+from app.services.access import AGENT, TABLE, acting_member, decider_context
+from app.services.api_key import KEY_GONE, ApiKeyService, job_context
 from app.services.authz import PrincipalService
 from app.services.authz.policies import app_admin_bypass
 from app.services.authz.types import Credential
@@ -754,3 +754,74 @@ async def test_a_linked_sender_carries_custom_grants_without_interactive_bypass(
     assert (facts.custom_role_id, facts.role_perms) == (member.custom_role_id, grants)
     assert facts.credential is Credential.NONE
     assert not app_admin_bypass(facts)
+
+
+class TestForkShims:
+    """The fork names delegate; pin that they reach the same constructors."""
+
+    async def test_the_decider_name_rebuilds_the_decider(self) -> None:
+        with _rows(user=_user(), member=_member("admin")):
+            ctx = await decider_context(MagicMock(), organization_id=_ORG, user_id=_USER)
+
+        assert ctx is not None
+        assert (ctx.user_id, ctx.role) == (_USER, "admin")
+
+    @pytest.mark.parametrize(
+        ("org", "user"),
+        [(None, str(_USER)), (_ORG, None), (_ORG, "not-a-uuid")],
+        ids=["no-organization", "no-person", "not-a-uuid"],
+    )
+    async def test_the_acting_member_name_is_nobody_without_a_member_id(
+        self, org: UUID | None, user: str | None
+    ) -> None:
+        with _rows(user=_user(), active=_member()) as reads:
+            assert await acting_member(MagicMock(), org, user) is None
+
+        reads["get_active"].assert_not_awaited()
+
+    async def test_the_acting_member_name_acts_as_the_member_now(self) -> None:
+        with _rows(user=_user(), active=_member("admin")):
+            ctx = await acting_member(MagicMock(), _ORG, str(_USER))
+
+        assert ctx is not None
+        assert (ctx.user_id, ctx.role) == (_USER, "admin")
+
+    async def test_the_job_name_acts_as_the_key_does_now(self) -> None:
+        key_ctx = _service().for_api_key(
+            _key(scopes=["agents:view"]),
+            issuer=_user(),
+            membership=_member(),
+            deployment_admin_granted=False,
+        )
+        key_id = uuid4()
+        with patch.object(
+            ApiKeyService, "context_for_key", AsyncMock(return_value=key_ctx)
+        ) as rebuilt:
+            ctx = await job_context(
+                MagicMock(), organization_id=_ORG, user_id=_USER, api_key_id=key_id
+            )
+
+        rebuilt.assert_awaited_once_with(key_id, organization_id=_ORG)
+        assert ctx is not None
+        assert ctx.key_scopes == frozenset({Perm.AGENTS_VIEW})
+        assert ctx.subject_is_publisher_fallback is True
+        assert ctx.execution == "job"
+
+    async def test_the_job_name_stops_on_a_revoked_key(self) -> None:
+        refused = AsyncMock(side_effect=AuthenticationError(message="refused"))
+        with (
+            patch.object(ApiKeyService, "context_for_key", refused),
+            pytest.raises(AuthenticationError) as stopped,
+        ):
+            await job_context(MagicMock(), organization_id=_ORG, user_id=_USER, api_key_id=uuid4())
+
+        assert stopped.value.message == KEY_GONE
+
+    async def test_the_job_name_is_nobody_for_work_nobody_started(self) -> None:
+        with _rows(active=_member()) as reads:
+            assert (
+                await job_context(MagicMock(), organization_id=_ORG, user_id=None, api_key_id=None)
+                is None
+            )
+
+        reads["get_active"].assert_not_awaited()

@@ -11,12 +11,10 @@ import base64
 import hashlib
 import json
 import logging
-from annotationlib import Format
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from importlib.metadata import version
-from typing import get_type_hints
 
 import anyio
 from pydantic import JsonValue, TypeAdapter
@@ -73,23 +71,11 @@ from app.agents.mcp import NEEDS_APPROVAL, tool_origin
 active_code: ContextVar[str | None] = ContextVar("durable_code_active", default=None)
 _JSON_HISTORY = TypeAdapter(list[dict[str, JsonValue]])
 _CONTENT_ITEMS = TypeAdapter(list[UserContent])
-# Harness 0.82 groups content by origin. Checkpoints already reject a
-# different runtime, so use the exact field schema of the running harness.
-_CONTENT_TYPE = get_type_hints(RunCodeExecution, format=Format.FORWARDREF)["user_content"]
-_CONTENT: TypeAdapter[Mapping[str, object]] = TypeAdapter(_CONTENT_TYPE)
-_JSON_CONTENT = TypeAdapter(dict[str, JsonValue])
 _HOST_ARGS = TypeAdapter(dict[str, object])
 _RUNTIME = f"harness/{version('pydantic-ai-harness')};monty/{version('pydantic-monty')}"
 _MAX_SNAPSHOT = 512_000
 _MAX_CHECKPOINT_BYTES = 1_000_000
 logger = logging.getLogger(__name__)
-
-
-def _restore_content[T](target: dict[str, T], saved: dict[str, JsonValue]) -> None:
-    adapter: TypeAdapter[dict[str, T]] = TypeAdapter(_CONTENT_TYPE)
-    restored = adapter.validate_python(saved)
-    target.clear()
-    target.update(restored)
 
 
 def _pack(value: object) -> JsonValue:

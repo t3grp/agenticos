@@ -520,11 +520,7 @@ async def acting_member(
     """The member a run acts for, with the role they hold now, or `None`.
 
     :func:`member_context` for a run's own identifiers, which arrive as text.
+    Fork call sites read this name; upstream moved the constructor to
+    `PrincipalService.for_agent_tool`.
     """
-    if organization_id is None or user_id is None:
-        return None
-    try:
-        member_id = UUID(user_id)
-    except ValueError:
-        return None
-    return await member_context(db, organization_id=organization_id, user_id=member_id)
+    return await _principal_service()(db).for_agent_tool(organization_id, user_id)

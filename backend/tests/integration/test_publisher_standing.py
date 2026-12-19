@@ -141,20 +141,20 @@ def test_only_named_principals_set_the_fallback_flag() -> None:
     `AuthContext.anonymous` the sole subject-less constructor - so a new one has to
     be argued for in a diff rather than added quietly.
 
-    Four files are legitimate. `services/authz/principals.py` holds the named
+    Three files are legitimate. `services/authz/principals.py` holds the named
     principals: the publisher-standing context for a hosted/widget run, the queued
     requester context eval and authoring workers rebuild (keeping the original API
     key's restrictions), the agent acting as itself, and the fired-run context whose
     `user_id` is the trigger *creator* (the authority an unattended run executes
     under), which must not become a memory end-user (#788) - unless the creator let
     that trigger act as them, which is why that site sets it from the row rather
-    than to a constant (#2027). `services/agent_trigger.py` re-applies the same row-derived
+    than to a constant (#2027); its queued-job principal likewise rebuilds a
+    job's authority - from its API key, or from its starter's current
+    membership - where the starter is the authority the job runs under, not a
+    person at the keyboard. `services/agent_trigger.py` re-applies the same row-derived
     setting when its readiness listing reuses one creator's context for each of
-    their triggers, `services/eval_suite.py` mints a suite owner's
-    context for scheduled or triggered checks, and `services/api_key.py`'s
-    `job_context` rebuilds a queued job's authority - from its API key, or from
-    its starter's current membership - where the starter is the authority the
-    job runs under, not a person at the keyboard.
+    their triggers, and `services/eval_suite.py` mints a suite owner's
+    context for scheduled or triggered checks.
     """
     app_root = Path(__file__).resolve().parents[2] / "app"
     setters = {
@@ -166,7 +166,6 @@ def test_only_named_principals_set_the_fallback_flag() -> None:
     }
     assert setters == {
         "services/agent_trigger.py": ["not trigger.runs_as_creator"],
-        "services/api_key.py": ["True"],
         "services/authz/principals.py": ["True", "not trigger.runs_as_creator"],
         "services/eval_suite.py": ["True"],
     }, setters

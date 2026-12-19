@@ -39,14 +39,11 @@ FORK_SHIMS = {
     ),
     ("app/services/access.py", "acting_member"): (
         "Fork room and agent-message callers pass a run's text identifiers; it "
-        "parses the UUID and delegates through member_context to "
-        "PrincipalService.for_member."
+        "only delegates to PrincipalService.for_agent_tool."
     ),
     ("app/services/api_key.py", "job_context"): (
         "Fork coding-account-usage refresh rebuilds a queued job's authority "
-        "under this name (key branch via ApiKeyService/PrincipalService, "
-        "membership branch hand-built and allowlisted in "
-        "docs/plans/authz/m6/construction_allowlist.yaml)."
+        "under this name; it only delegates to PrincipalService.for_job."
     ),
 }
 

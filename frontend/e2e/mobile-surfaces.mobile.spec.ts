@@ -193,6 +193,7 @@ for (const platform of ["ios", "android"] as const) {
         .getByRole("radio", { name: "Dark", exact: true });
       await theme.scrollIntoViewIfNeeded();
       await expectTouchTarget(theme);
+      const darkAlreadyApplied = await theme.isChecked();
       await theme.tap();
       await expect(theme).toBeChecked();
       await expectContained(page);
@@ -204,10 +205,15 @@ for (const platform of ["ios", "android"] as const) {
       // unsaved-changes guard and the section menu cannot navigate until the
       // change is applied. Upstream applies every choice immediately. The
       // theme is a saved user preference, so a second run of this test finds
-      // Dark already applied and has nothing to apply.
+      // Dark already applied and has nothing to apply. Apply disables while
+      // the save is merely in flight, so wait for the acknowledged save:
+      // navigating before it lands is held by the guard's prompt and the
+      // section tap goes nowhere.
       const apply = page.getByRole("button", { name: "Apply", exact: true });
-      if (await apply.isEnabled()) {
+      if (!darkAlreadyApplied) {
+        await expect(apply).toBeEnabled();
         await apply.tap();
+        await expect(page.getByText("Appearance saved", { exact: true })).toBeVisible();
         await expect(apply).toBeDisabled();
       }
       await page.setViewportSize({ width: 320, height: 844 });
