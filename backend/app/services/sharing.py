@@ -249,6 +249,7 @@ class SharingService:
             subject_user_id=subject_user_id,
             level=level,
             confirmed=confirmed,
+            expires_at=expires_at,
         )
 
     async def _grant_to_person(
@@ -260,6 +261,7 @@ class SharingService:
         subject_user_id: UUID,
         level: GrantLevel,
         confirmed: str | None = None,
+        expires_at: datetime | None = None,
     ) -> ResourceGrant | Deferred:
         _require_level_for(resource_type, level)
         _refuse_past_expiry(expires_at)
@@ -340,6 +342,7 @@ class SharingService:
             group_id=group_id,
             level=level,
             confirmed=confirmed,
+            expires_at=expires_at,
         )
 
     async def _grant_to_group(
@@ -351,6 +354,7 @@ class SharingService:
         group_id: UUID,
         level: GrantLevel,
         confirmed: str | None = None,
+        expires_at: datetime | None = None,
     ) -> ResourceGrant | Deferred:
         _require_level_for(resource_type, level)
         if expires_at is None:

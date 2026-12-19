@@ -428,7 +428,7 @@ async def list_visible_ids(
     where = _visible_clauses(
         organization_id=organization_id,
         user_id=user_id,
-        see_all=see_all,
+        view_scope=Scope.ALL if see_all else Scope.SHARED,
         shared_ids=shared_ids,
         shared_with_me=False,
         include_archived=False,

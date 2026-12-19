@@ -84,12 +84,12 @@ from app.schemas.model_profile import (
 )
 from app.schemas.token_pricing import TokenPricing
 from app.services.access import AGENT, SECRET, accessible_ids, resolve_access
+from app.services.authz import PrincipalService
 from app.services.bifrost_model import deployment_key as bifrost_deployment_key
 from app.services.bifrost_model import is_managed as is_bifrost_managed
 from app.services.bifrost_model import profile_keyed as bifrost_profile_keyed
 from app.services.bifrost_model import valid_org_secret as valid_bifrost_org_secret
 from app.services.claude_subscription import ClaudeSubscriptionService, subscription_owner
-from app.services.authz import PrincipalService
 from app.services.currency import CurrencyService
 from app.services.model_catalog import CUSTOM_LISTINGS, CatalogModel, models_for
 from app.services.model_outputs import model_outputs, not_chat_refusal

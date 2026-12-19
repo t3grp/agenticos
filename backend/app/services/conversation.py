@@ -68,6 +68,7 @@ from app.repositories import (
     chat_file_repo,
     conversation_repo,
     conversation_share_repo,
+    member_repo,
     message_rating_repo,
     personal_data_repo,
     project_repo,

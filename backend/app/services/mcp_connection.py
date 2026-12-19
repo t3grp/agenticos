@@ -144,7 +144,6 @@ from app.services.app_connections._managed import (
     is_managed_auth_type,
     is_managed_catalog_key,
 )
-from app.services.access import MCP_CONNECTION, accessible_ids, resolve_access
 from app.services.authz import PrincipalService
 from app.services.impersonation import refuse_binding_while_impersonating
 from app.services.integrations import IntegrationSetup, slack_oauth
@@ -1205,6 +1204,8 @@ def _without_org_secret(connection: McpConnection, payload: McpOAuthPayload) -> 
     if _org_app_organization(connection, payload) is None:
         return payload
     return payload.model_copy(update={"client_secret": None})
+
+
 def can_manage_shared_mcp(ctx: AuthContext) -> bool:
     """Templates and portal grants affect the organization, beyond a single owned row."""
     return PrincipalService.scope_for(ctx, Perm.MCP_MANAGE) >= Scope.SHARED
@@ -1636,6 +1637,7 @@ class McpConnectionService:
             ctx, kind=SecretKind.GOOGLE_OAUTH_APP
         )
         return app.client_id
+
     async def _may_manage_connection(self, ctx: AuthContext, connection: McpConnection) -> bool:
         return await resolve_access(
             self.db, ctx, connection, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION

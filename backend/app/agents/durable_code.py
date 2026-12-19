@@ -11,9 +11,8 @@ import base64
 import hashlib
 import json
 import logging
-from collections.abc import Sequence
 from annotationlib import Format
-from collections.abc import Callable, Container, Mapping
+from collections.abc import Callable, Container, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from importlib.metadata import version

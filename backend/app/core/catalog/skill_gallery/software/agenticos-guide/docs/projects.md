@@ -267,7 +267,7 @@ the project root. Blobby and the Dock keep their separate drop-to-chat behavior.
 
 Another member, an App or another run can change a project file while an agent
 works with it. A deployment that sets `PROJECT_STALE_FILE_NOTICES`
-([configuration](https://vstorm-co.github.io/agenticos/configuration/#agent-workspaces)) tells the agent about these
+([configuration](https://os.t3.group/help/configuration/#agent-workspaces)) tells the agent about these
 changes:
 
 - Before each model request, the run checks the project files it read or wrote

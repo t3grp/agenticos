@@ -28,6 +28,7 @@ from app.core.exceptions import (
     DatabaseError,
     NotFoundError,
 )
+from app.core.permissions import AuthContext
 from app.db.models.agent_run import RunStatus
 from app.db.models.conversation import Conversation
 from app.db.session import get_db_context

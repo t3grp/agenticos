@@ -101,9 +101,7 @@ async def get_my_permissions(
         is_app_admin=ctx.is_app_admin,
         permissions=[
             PermissionEntry(permission=perm.value, scope=scope.value)
-            for perm, scope in sorted(
-                ctx.permissions.items(), key=lambda kv: kv[0].value
-            )
+            for perm, scope in sorted(ctx.permissions.items(), key=lambda kv: kv[0].value)
         ],
         hidden_navigation_items=await service.for_caller(ctx),
         run_agent_id=await api_keys.run_agent_id(ctx),
@@ -170,6 +168,8 @@ async def update_role_navigation(
     permissions or grants, and an Owner's navigation cannot be hidden.
     """
     return await service.update(ctx, role, data)
+
+
 @router.get(
     "/roles/custom",
     response_model=CustomRoleList,

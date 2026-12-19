@@ -68,9 +68,8 @@ from app.db.models.agent_run import PartialReason, RunStatus, RunSurface
 from app.db.models.chat_file import ChatFile
 from app.db.models.organization import Organization
 from app.db.models.user import User
-from app.schemas.conversation import ChatPageContext, HistoryCheckpointFrontier, HistoryProvenance
 from app.repositories import conversation_repo
-from app.schemas.conversation import HistoryCheckpointFrontier, HistoryProvenance
+from app.schemas.conversation import ChatPageContext, HistoryCheckpointFrontier, HistoryProvenance
 from app.schemas.mention import MentionRef, MentionRequest
 from app.schemas.project_context import ProjectExecutionTarget
 from app.services import change_feed

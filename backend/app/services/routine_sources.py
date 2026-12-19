@@ -19,10 +19,8 @@ from app.agents.mcp import McpSourceIdentity, tool_prefix
 from app.agents.spec import AgentSpec, OrgMcpServerRef, PersonalMcpServerRef, PlatformMcpServerRef
 from app.core.audit import record_audit
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
-from app.core.permissions import AuthContext, Perm, Scope
-from app.db.models.agent_trigger import AgentTrigger
 from app.core.field_errors import field_details
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import AuthContext, Perm, Scope
 from app.db.models.agent_trigger import AgentTrigger, EventSource
 from app.db.models.context import ContextFile
 from app.db.models.external_agent import ExternalAgent

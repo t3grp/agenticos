@@ -238,7 +238,7 @@ class InvitationService:
             normalized_email,
             organization_id,
             role,
-            requester_id,
+            ctx.subject_id,
         )
         if existing_user is not None:
             # The invitation reaches an existing account as a notification as
@@ -249,7 +249,7 @@ class InvitationService:
             # so it is written on a savepoint, the same way the email below
             # never fails the request.
             org = await organization_repo.get_by_id(self.db, organization_id)
-            requester_user = await user_repo.get_by_id(self.db, requester_id)
+            requester_user = await user_repo.get_by_id(self.db, ctx.subject_id)
             await NotificationService(self.db).invitation_received(
                 recipient_id=existing_user.id,
                 organization_id=organization_id,
@@ -259,7 +259,7 @@ class InvitationService:
                 inviter_name=(requester_user.full_name or requester_user.email)
                 if requester_user
                 else "A team member",
-                actor_user_id=requester_id,
+                actor_user_id=ctx.subject_id,
             )
         delivered = False
         try:
@@ -345,7 +345,7 @@ class InvitationService:
             role,
             max_uses,
             email_domain,
-            requester_id,
+            ctx.subject_id,
         )
         return invite
 

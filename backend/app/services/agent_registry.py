@@ -84,8 +84,8 @@ from app.agents.system_agents import (
 )
 from app.agents.tool_identity import hides_tools
 from app.agents.tool_names import PLATFORM_TOOL_NAMES, taken_tool_names
-from app.core.claude_subscription import CLAUDE_SUBSCRIPTION_PROVIDER
 from app.core.audit import record_audit
+from app.core.claude_subscription import CLAUDE_SUBSCRIPTION_PROVIDER
 from app.core.config import settings
 from app.core.exceptions import (
     AgentPausedError,

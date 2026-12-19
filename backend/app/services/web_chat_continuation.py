@@ -117,8 +117,7 @@ async def _attempt(
     # `OWN`. A bare hold would let a member who was demoted to `OWN` after
     # deciding - or who never could decide this run - resume somebody else's.
     if decider is None or (
-        not may_decide_approval(decider, run)
-        and not await past_own_platform_call(db, decider, run)
+        not may_decide_approval(decider, run) and not await past_own_platform_call(db, decider, run)
     ):
         logger.info("web_chat_continuation_refused run_id=%s", run_id)
         return

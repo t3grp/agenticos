@@ -28,12 +28,12 @@ from app.repositories import (
 )
 from app.repositories import coding_account as coding_account_repo
 from app.repositories import telephony as telephony_repo
-from app.services.network_connections import NetworkConnectionService
 from app.services.authz import Action, AuthorizationService, MembershipTarget
 from app.services.authz.principals import PrincipalService
 from app.services.authz.types import Credential, Execution, Principal, Reason
 from app.services.custom_role import label_of, resolve_choice, role_snapshot
 from app.services.membership_policy import outranks_role
+from app.services.network_connections import NetworkConnectionService
 from app.services.organization import OrganizationService
 from app.services.personal_policy import as_themselves
 
@@ -56,6 +56,7 @@ def _requester_principal(
         key_scopes=None,
         deployment_admin_granted=False,
     )
+
 
 logger = logging.getLogger(__name__)
 
@@ -137,9 +138,6 @@ async def end_membership(
         db, organization_id=organization_id, user_id=user_id
     )
     await telephony_repo.delete_member_contact(db, organization_id=organization_id, user_id=user_id)
-    await resource_grant_repo.revoke_for_member(
-        db, organization_id=organization_id, user_id=user_id
-    )
     sessions_revoked = await session_repo.deactivate_all_user_sessions(db, user_id)
     exposures_paused = await agent_exposure_repo.pause_for_creator(
         db, organization_id=organization_id, user_id=user_id
@@ -460,7 +458,7 @@ class MemberService:
             )
 
         await end_membership(
-            self.db, target, actor_user_id=requester_id, details=role_snapshot(target)
+            self.db, target, actor_user_id=ctx.subject_id, details=role_snapshot(target)
         )
 
     async def leave(self, organization_id: UUID, requester_id: UUID) -> None:
@@ -574,7 +572,7 @@ class MemberService:
         logger.info(
             "Ownership transferred in org %s from user %s to user %s",
             organization_id,
-            requester_id,
+            ctx.subject_id,
             new_owner_user_id,
         )
 

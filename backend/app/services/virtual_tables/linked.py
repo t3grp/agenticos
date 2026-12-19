@@ -20,8 +20,8 @@ from app.schemas.virtual_table import (
 from app.services.access import TABLE, resolve_access
 from app.services.virtual_tables._base import Operations
 from app.services.virtual_tables.comments import record_title
-from app.services.virtual_tables.row_policy import may_view_row, view_expression
 from app.services.virtual_tables.home import visible_project_ids
+from app.services.virtual_tables.row_policy import may_view_row, view_expression
 
 MAX_LINKED_FROM = 50
 

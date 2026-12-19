@@ -22,9 +22,8 @@ from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.resource_grant import GRANT_ORDER, GrantLevel, Visibility
 from app.db.models.skill import Skill
 from app.db.models.workflow_run import WorkflowRun
-from app.repositories import organization_assistant_repo
+from app.repositories import organization_assistant_repo, resource_grant_repo
 from app.repositories import project as project_repo
-from app.repositories import resource_grant_repo
 
 
 def _principal_service():

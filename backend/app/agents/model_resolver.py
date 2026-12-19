@@ -84,12 +84,12 @@ from pydantic_ai.tools import RunContext
 from pydantic_ai.usage import RequestUsage
 
 from app import __version__
+from app.agents.tool_call_id_charset import STRICT_TOOL_CALL_ID_PROVIDERS, StrictToolCallIdModel
 from app.core.claude_subscription import (
     CLAUDE_SUBSCRIPTION_MODELS,
     CLAUDE_SUBSCRIPTION_PROVIDER,
     ClaudeSubscriptionOwner,
 )
-from app.agents.tool_call_id_charset import STRICT_TOOL_CALL_ID_PROVIDERS, StrictToolCallIdModel
 from app.core.exceptions import BadRequestError
 from app.core.secret_kinds import (
     ApiKeySecret,

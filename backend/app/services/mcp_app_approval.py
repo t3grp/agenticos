@@ -51,9 +51,7 @@ async def approval_status(
         if ctx.user_id is not None
         else None
     )
-    run = await agent_run_repo.get_run(
-        db, approval.run_id, organization_id=ctx.organization_id
-    )
+    run = await agent_run_repo.get_run(db, approval.run_id, organization_id=ctx.organization_id)
     return McpAppApprovalRead(
         status=status,
         can_decide=current is not None and may_decide_approval(current, run),

@@ -81,8 +81,8 @@ from app.db.models.virtual_table_relation import (
 )
 from app.repositories import virtual_table_relation as relation_repo
 from app.repositories._search import contains_ci
-from app.repositories.resource_grant import readable_record_ids
 from app.repositories._visibility import reached_by_scope
+from app.repositories.resource_grant import readable_record_ids
 from app.schemas.virtual_table import CellValue, FilterOp, FilterValue, SortDirection, TableSort
 
 

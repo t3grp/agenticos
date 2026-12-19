@@ -21,7 +21,6 @@ from app.core.exceptions import (
 )
 from app.core.field_errors import refused_field
 from app.core.permissions import AuthContext, Perm, Scope, role_has, role_has_at
-from app.core.permissions import AuthContext, Perm
 from app.db.locks import LockScope, hold_name, hold_subject, try_hold_name
 from app.db.models.agent import AgentKind, AgentStatus
 from app.db.models.knowledge_base import KnowledgeBase
@@ -48,9 +47,9 @@ from app.schemas.organization import (
 )
 from app.services import skill_library, speech_to_text
 from app.services.attachment_reading import reader_kind
+from app.services.authz import PrincipalService
 from app.services.bifrost_model import KeySource as BifrostKeySource
 from app.services.bifrost_model import deployment_key, key_sources, key_status
-from app.services.authz import PrincipalService
 from app.services.currency import CurrencyService
 from app.services.deployment_settings import DeploymentSettingsService
 from app.services.file_storage import avatar_filename, get_file_storage

@@ -55,10 +55,9 @@ from app.services.agent_runner import (
     RunSegment,
     parked_question_items,
     parked_secret_request_items,
+    started_by_a_person,
 )
 from app.services.approval_authority import may_decide_approval
-from app.schemas.agent import AgentRunResult, RunStep, SettledCall, SettledDelegation
-from app.services.agent_runner import AgentRunnerService, RunSegment, started_by_a_person
 from app.services.approvals import ApprovalService, past_own_platform_call
 from app.services.background_jobs import enqueue
 from app.services.channels.continuation import continue_in_chat
@@ -348,7 +347,6 @@ class ParkedRunService:
         Raises:
             AuthorizationError: The caller is neither.
         """
-        from app.services.approval_policy import may_resume_parked
 
         run = await self.runner.get_run(ctx, run_id)
         if not may_decide_approval(ctx, run) and not await past_own_platform_call(
