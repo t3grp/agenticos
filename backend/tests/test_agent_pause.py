@@ -23,6 +23,7 @@ from app.core.permissions import AuthContext, OrgRoleName, Perm
 from app.db.models.agent import AgentStatus
 from app.services.agent_registry import AgentRegistryService
 from app.services.agent_trigger import AgentTriggerService
+from app.services.authz import PrincipalService
 
 REGISTRY_PATH = "app.services.agent_registry"
 
@@ -215,11 +216,11 @@ class TestTriggerFire:
         service.sources = MagicMock()
         service.sources.require_current = AsyncMock()
         service._stop_for_monthly_budget = AsyncMock(return_value=False)
-        service._creator_context = AsyncMock(return_value=ctx)
         service._record_attempt = AsyncMock()
         service._disable = AsyncMock()
 
-        await service._fire_loaded(trigger, activation_id=uuid.uuid4())
+        with patch.object(PrincipalService, "for_trigger_fire", new=AsyncMock(return_value=ctx)):
+            await service._fire_loaded(trigger, activation_id=uuid.uuid4())
 
         service._record_attempt.assert_awaited_once()
         assert service._record_attempt.call_args.kwargs["reason"] == "agent_paused"
@@ -361,7 +362,6 @@ class TestTriggerPausedDuringTheRun:
         service.sources = MagicMock()
         service.sources.require_current = AsyncMock()
         service._stop_for_monthly_budget = AsyncMock(return_value=False)
-        service._creator_context = AsyncMock(return_value=ctx)
         service._record_attempt = AsyncMock()
         service._disable = AsyncMock()
         service._run_log = AsyncMock(return_value=uuid.uuid4())
@@ -372,6 +372,7 @@ class TestTriggerPausedDuringTheRun:
         )
         activation_id = uuid.uuid4()
         with (
+            patch.object(PrincipalService, "for_trigger_fire", new=AsyncMock(return_value=ctx)),
             patch(
                 "app.services.agent_trigger.follow_signed_in_session",
                 new=AsyncMock(),

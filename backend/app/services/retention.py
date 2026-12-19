@@ -305,9 +305,7 @@ class RetentionService:
         ):
             if commit_each:
                 # The organization catalog supplied this scope, not a job caller.
-                await bind_table_access(
-                    self.db, AuthContext(user_id=None, organization_id=organization_id, role="")
-                )
+                await bind_table_access(self.db, AuthContext.anonymous(organization_id))
             policy = effective_policy(
                 organization=requested,
                 defaults=defaults,

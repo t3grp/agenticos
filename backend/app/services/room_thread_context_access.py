@@ -11,6 +11,7 @@ from app.core.exceptions import AuthorizationError
 from app.core.permissions import AuthContext
 from app.db.models.conversation import Conversation
 from app.repositories import room_thread_context_access as room_thread_context_access_repo
+from app.services.authz import PrincipalService
 
 MAX_CONTEXT_SOURCE_NODES = 256
 """Maximum distinct conversations in one inherited context closure, including its root."""
@@ -309,11 +310,11 @@ class RoomThreadContextAccessService:
         # inherited source policy to the destination here would recursively test
         # the whole audience of every source room.
         for member in members:
-            context = AuthContext(
+            context = PrincipalService(self.db).for_membership_role(
                 user_id=member.user_id,
                 organization_id=organization_id,
                 role=member.role,
-                is_app_admin=member.is_app_admin,
+                account_is_app_admin=member.is_app_admin,
             )
             destination_visible = await self._may_read_direct(
                 destination, member.user_id, ctx=context

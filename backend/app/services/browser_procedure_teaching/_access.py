@@ -38,14 +38,27 @@ def deployment_enabled(organization_id: UUID) -> bool:
     )
 
 
+async def identity_context(
+    db: AsyncSession, *, organization_id: UUID, user_id: UUID
+) -> AuthContext:
+    """The member a stored teaching identity belongs to, as they stand now.
+
+    Worker and live-capture transitions hold only ids, so they resolve the
+    named member here instead of building a placeholder context for
+    :func:`person` to discard. The admission that follows re-checks the
+    person - impersonation included - on the context this returns.
+    """
+    current = await member_context(db, organization_id=organization_id, user_id=user_id)
+    if current is None:
+        raise BrowserProcedureTeachingRefused(BrowserProcedureTeachingReason.UNAVAILABLE)
+    return current
+
+
 async def person(db: AsyncSession, ctx: AuthContext) -> AuthContext:
     user_id = ctx.personal_user_id
     if user_id is None or ctx.api_key_id is not None or current_impersonator() is not None:
         raise BrowserProcedureTeachingRefused(BrowserProcedureTeachingReason.UNAVAILABLE)
-    current = await member_context(db, organization_id=ctx.organization_id, user_id=user_id)
-    if current is None:
-        raise BrowserProcedureTeachingRefused(BrowserProcedureTeachingReason.UNAVAILABLE)
-    return current
+    return await identity_context(db, organization_id=ctx.organization_id, user_id=user_id)
 
 
 async def enabled(db: AsyncSession, organization_id: UUID) -> BrowserProcedureTeachingPolicy:

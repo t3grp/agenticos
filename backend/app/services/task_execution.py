@@ -40,9 +40,7 @@ class TaskExecution:
         This grants no person's permissions. Existing creator/reviewer checks still
         decide the transition, including a blocked projection after authority is lost.
         """
-        await bind_table_access(
-            self.db, AuthContext(user_id=None, organization_id=organization_id, role="")
-        )
+        await bind_table_access(self.db, AuthContext.anonymous(organization_id))
 
     async def restored_table(self, table_id: UUID, organization_id: UUID) -> None:
         """Catch a restored board up with the authoritative state of its linked cases.

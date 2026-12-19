@@ -231,10 +231,10 @@ async def finish(
 
 async def reconcile(db: AsyncSession, row: BrowserProcedureTeachingSession) -> None:
     """The worker proves actual run completion; a closed browser alone cannot."""
-    context = AuthContext(
-        user_id=row.owner_user_id, organization_id=row.organization_id, role="member"
-    )
     try:
+        context = await _access.identity_context(
+            db, organization_id=row.organization_id, user_id=row.owner_user_id
+        )
         admission = await _access.authorize(db, context, row, live=False)
     except BrowserProcedureTeachingRefused as refused:
         erase(row, BrowserProcedureTeachingState.DISCARDED, refused.reason)

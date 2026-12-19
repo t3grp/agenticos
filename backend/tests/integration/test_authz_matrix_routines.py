@@ -372,8 +372,11 @@ async def _give_consent(
         review_token=review.review_token,
         tools=[RoutineCapabilityToolSetting(**WRITE.model_dump(), setting="allow")],
     )
+    # The fork's operator-only rule, in the refusal's current words: standing
+    # consent needs `approvals:decide` at `ALL`, so a builder's own-run
+    # decide scope does not reach it (M-RTN-059).
     return await refused_with(
-        lambda: service.replace(ctx, trigger, data), "approvals:decide' and the organization"
+        lambda: service.replace(ctx, trigger, data), "may decide any approval"
     )
 
 

@@ -12,7 +12,7 @@ from app.core.browser_procedure_teaching import (
     BrowserProcedureTeachingReason,
     BrowserProcedureTeachingRefused,
 )
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import Perm
 from app.db.models.skill_proposal import ProposalStatus
 from app.db.models.skill_version import SkillVersion, SkillVersionSource
 from app.repositories import skill as skill_repo
@@ -69,8 +69,8 @@ async def discover(
         agent_id=deps.agent_id,
         user_id=audience.user_id,
     )
-    ctx = AuthContext(
-        user_id=identity.user_id, organization_id=identity.organization_id, role="member"
+    ctx = await _access.identity_context(
+        db, organization_id=identity.organization_id, user_id=identity.user_id
     )
     current, run, agent = await _access.current_run(db, ctx, identity, live=True)
     if run.test_spec is not None:

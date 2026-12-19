@@ -9,7 +9,6 @@ from app.core.browser_procedure_teaching import (
     BrowserProcedureTeachingRefused,
     BrowserProcedureTeachingState,
 )
-from app.core.permissions import AuthContext
 from app.db.models.browser_procedure_teaching import BrowserProcedureTeachingSession
 from app.db.models.skill_proposal import ProposalStatus
 from app.db.session import get_db_context
@@ -69,10 +68,10 @@ async def sweep_browser_procedure_teachings() -> int:
                 row.status == BrowserProcedureTeachingState.RECORDING
                 or row.generation_state == BrowserProcedureTeachingGeneration.QUEUED
             ):
-                context = AuthContext(
-                    user_id=row.owner_user_id, organization_id=row.organization_id, role="member"
-                )
                 try:
+                    context = await _access.identity_context(
+                        db, organization_id=row.organization_id, user_id=row.owner_user_id
+                    )
                     await _access.authorize(
                         db, context, row, live=row.status == BrowserProcedureTeachingState.RECORDING
                     )

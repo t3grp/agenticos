@@ -12,7 +12,8 @@ from app.core.permissions import AuthContext
 from app.db.models.resource_grant import GrantLevel
 from app.db.models.virtual_table import VirtualTable, VirtualTableMedia
 from app.schemas.virtual_table import ColumnDef, RowPolicy
-from app.services.access import TABLE, agent_context
+from app.services.access import TABLE
+from app.services.authz import PrincipalService
 from app.services.virtual_tables import media as media_module
 from app.services.virtual_tables.exceptions import InvalidRowPolicyError
 from app.services.virtual_tables.media import MediaOperations
@@ -160,7 +161,7 @@ async def test_table_granted_agent_still_cannot_read_row_restricted_media(
     media_read: MediaReadSetup,
 ) -> None:
     _restrict_rows(media_read, "grants")
-    media_read.ctx = agent_context(
+    media_read.ctx = PrincipalService(MagicMock()).for_agent_identity(
         organization_id=media_read.ctx.organization_id,
         agent_id=uuid4(),
         grants=[(TABLE, media_read.table.id, GrantLevel.READ)],

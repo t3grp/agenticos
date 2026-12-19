@@ -29,6 +29,7 @@ from app.repositories import workflow_run as workflow_run_repo
 from app.schemas.conversation import MessagePart
 from app.schemas.workflow_run import WorkflowRunRead
 from app.services import background_jobs
+from app.services.authz import PrincipalService
 from app.services.workflow_execution import dispatch_queue
 from app.worker import jobs
 
@@ -72,7 +73,9 @@ async def _may_deliver_chat_result(db: AsyncSession, run: WorkflowRun) -> bool:
         return False
     conversation_id = run.reply_conversation_id
     assert conversation_id is not None
-    ctx = AuthContext(user_id=user_id, organization_id=run.organization_id, role=membership.role)
+    ctx = PrincipalService(db).for_membership_role(
+        user_id=user_id, organization_id=run.organization_id, role=membership.role
+    )
     try:
         await authorize_chat_destination(db, ctx=ctx, conversation_id=conversation_id)
     except NotFoundError:

@@ -141,9 +141,7 @@ class TaskService:
             # The owning group/project service resolved this organization before
             # deleting its scope. Global account teardown uses the maintenance
             # connection and leaves organization_id unset.
-            await bind_table_access(
-                self.db, AuthContext(user_id=None, organization_id=organization_id, role="")
-            )
+            await bind_table_access(self.db, AuthContext.anonymous(organization_id))
             await hold_subject(
                 self.db, LockScope.TASK_BOARD, uuid5(organization_id, f"{kind}:{scope_id}")
             )

@@ -20,7 +20,8 @@ from app.repositories import virtual_table_trigger as trigger_repo
 from app.repositories import workflow as workflow_repo
 from app.schemas.virtual_table import ColumnDef, RowPolicy
 from app.schemas.virtual_table_trigger import TableTriggerUpdate
-from app.services.access import TABLE, WORKFLOW, agent_context
+from app.services.access import TABLE, WORKFLOW
+from app.services.authz import PrincipalService
 from app.services.virtual_tables import _base
 from app.services.virtual_tables import triggers as trigger_module
 from app.services.virtual_tables.exceptions import InvalidRowPolicyError
@@ -370,7 +371,7 @@ async def test_agent_principal_needs_a_workflow_grant_in_addition_to_its_table_g
     grants = [(TABLE, reads.table.id, GrantLevel.READ)]
     if workflow_granted:
         grants.append((WORKFLOW, reads.workflow.id, GrantLevel.READ))
-    reads.ctx = agent_context(
+    reads.ctx = PrincipalService(MagicMock()).for_agent_identity(
         organization_id=reads.ctx.organization_id, agent_id=uuid4(), grants=grants
     )
 

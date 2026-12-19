@@ -14,4 +14,14 @@ meta:
     PrincipalService method when one fits. Direct `_context(` outside authz is
     refused by the guard test (no YAML entries for that pattern).
 
-entries: []
+entries:
+  - path: backend/app/services/api_key.py
+    reason: >
+      Fork job_context rebuilds a queued job's authority when the work
+      starts: the starter's current membership role (read through
+      member_repo.get_active, so a deactivated or departed starter yields
+      None) with subject_is_publisher_fallback set, because the starter is
+      the authority the job runs under, not a person at the keyboard. The
+      API-key branch already builds through ApiKeyService/PrincipalService;
+      this session branch is the fork's named job principal and is pinned
+      as a fallback-flag setter in test_publisher_standing.py.

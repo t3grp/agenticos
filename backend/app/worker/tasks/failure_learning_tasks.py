@@ -76,7 +76,9 @@ async def _snapshot_new_patterns(
     model-scoped. A pattern with no sample run to anchor on is skipped
     rather than guessed at.
     """
-    ctx = AuthContext(user_id=None, organization_id=organization_id, role="owner")
+    # Subject-less: mining is scoped to the organization alone, and a
+    # context with no subject holds no permission whatever its role says.
+    ctx = AuthContext.anonymous(organization_id)
     mined = await service.list_org_patterns(ctx)
     created: list[FailurePattern] = []
     for pattern in mined.items:

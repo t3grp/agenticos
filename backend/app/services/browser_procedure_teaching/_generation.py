@@ -177,10 +177,10 @@ async def _claim(job: DraftBrowserProcedureTeaching) -> DraftClaim | None:
         expire(row, datetime.now(UTC))
         if row.status != BrowserProcedureTeachingState.REVIEW:
             return None
-        context = AuthContext(
-            user_id=row.owner_user_id, organization_id=row.organization_id, role="member"
-        )
         try:
+            context = await _access.identity_context(
+                db, organization_id=row.organization_id, user_id=row.owner_user_id
+            )
             admission = await _access.authorize(db, context, row, live=False)
             _access.require_reviewable(row, admission.run)
             review, procedure = _reviewed(row)

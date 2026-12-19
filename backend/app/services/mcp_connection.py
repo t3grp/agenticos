@@ -4983,12 +4983,16 @@ class McpConnectionService:
             organization_id=ctx.organization_id,
             for_update=for_update,
         )
-        # Binding a shared server uses the organization's audience alone.
-        # Otherwise `mcp:use` reaches the row (a grant, or the role's scope
-        # over org-visible rows); administration adds `_get_managed_org`'s
-        # `mcp:manage` check, which also reaches a row use alone would not.
+        # Organization-wide rows are usable on the organization's audience
+        # alone, after their caller's resource gate: a member whose role
+        # holds no `mcp:use`, and a subject-less organization key, both
+        # resolve the same set `list_usable` lists. That is use, never
+        # administration - `_get_managed_org` re-checks `mcp:manage`, which
+        # org visibility does not satisfy. A restricted row needs `mcp:use`
+        # (a grant, or the role's scope) or manage authority, which also
+        # reaches a row use alone would not.
         if db_connection is None or not (
-            (for_binding and db_connection.visibility == Visibility.ORG.value)
+            db_connection.visibility == Visibility.ORG.value
             or await resolve_access(
                 self.db, ctx, db_connection, Perm.MCP_USE, resource_type=MCP_CONNECTION
             )
