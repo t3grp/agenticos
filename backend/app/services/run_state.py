@@ -182,6 +182,8 @@ class RunStateService:
         held = sorted(
             (perm.value, scope.value)
             for perm in Perm
+            # Through the context, so a legacy `mcp:manage`-scoped key still
+            # reads as holding `mcp:use`.
             if (scope := ctx.scope_for(perm)) is not Scope.NONE
         )
         permissions = ", ".join(f"{perm} ({scope})" for perm, scope in held) or "none"

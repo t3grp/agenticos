@@ -1404,9 +1404,9 @@ class TestAnOnlookerReadsOnlyTheAction:
         assert onlooker_approval_calls(stored) == []
 
     @pytest.mark.security
-    @pytest.mark.parametrize(("role", "pending"), [("member", True), ("operator", False)])
+    @pytest.mark.parametrize(("may_decide", "pending"), [(False, True), (True, False)])
     def test_the_send_time_split_strips_arguments_and_person_for_an_onlooker(
-        self, role: str, pending: bool
+        self, may_decide: bool, pending: bool
     ) -> None:
         """The stored row is the same for everyone; what is mailed depends on who reads it."""
         approval = _parked(to="marta@client.example")
@@ -1426,8 +1426,13 @@ class TestAnOnlookerReadsOnlyTheAction:
         # member reads the onlooker copy and the operator reads the decide one.
         key, context = NotificationDeliveryService(MagicMock())._render(
             notification,
-            ctx=AuthContext(user_id=uuid.uuid4(), organization_id=uuid.uuid4(), role=role),
+            ctx=AuthContext(
+                user_id=uuid.uuid4(),
+                organization_id=uuid.uuid4(),
+                role="operator" if may_decide else "member",
+            ),
             recipient=User(id=uuid.uuid4(), email="reader@example.invalid", is_app_admin=False),
+            may_decide=may_decide,
             own_call=False,
         )
 

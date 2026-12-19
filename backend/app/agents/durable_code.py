@@ -12,9 +12,13 @@ import hashlib
 import json
 import logging
 from collections.abc import Sequence
+from annotationlib import Format
+from collections.abc import Callable, Container, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from importlib.metadata import version
+from inspect import signature
+from typing import TypeIs, get_type_hints
 
 import anyio
 from pydantic import JsonValue, TypeAdapter
@@ -71,11 +75,37 @@ from app.agents.mcp import NEEDS_APPROVAL, tool_origin
 active_code: ContextVar[str | None] = ContextVar("durable_code_active", default=None)
 _JSON_HISTORY = TypeAdapter(list[dict[str, JsonValue]])
 _CONTENT_ITEMS = TypeAdapter(list[UserContent])
+# Harness 0.82 groups content by origin. Checkpoints already reject a
+# different runtime, so use the exact field schema of the running harness.
+_CONTENT_TYPE = get_type_hints(RunCodeExecution, format=Format.FORWARDREF)["user_content"]
+_CONTENT: TypeAdapter[Mapping[str, object]] = TypeAdapter(_CONTENT_TYPE)
+_JSON_CONTENT = TypeAdapter(dict[str, JsonValue])
 _HOST_ARGS = TypeAdapter(dict[str, object])
 _RUNTIME = f"harness/{version('pydantic-ai-harness')};monty/{version('pydantic-monty')}"
 _MAX_SNAPSHOT = 512_000
 _MAX_CHECKPOINT_BYTES = 1_000_000
 logger = logging.getLogger(__name__)
+
+
+def _restore_content[T](target: dict[str, T], saved: dict[str, JsonValue]) -> None:
+    adapter: TypeAdapter[dict[str, T]] = TypeAdapter(_CONTENT_TYPE)
+    restored = adapter.validate_python(saved)
+    target.clear()
+    target.update(restored)
+
+
+type _LegacyStubs = Callable[[dict[str, ToolDefinition]], str]
+type _InlineStubs = Callable[[dict[str, ToolDefinition], Container[str]], str]
+
+
+def _takes_inline_names(build: _LegacyStubs | _InlineStubs) -> TypeIs[_InlineStubs]:
+    return "inline_names" in signature(build).parameters
+
+
+def _type_stubs(build: _LegacyStubs | _InlineStubs, definitions: dict[str, ToolDefinition]) -> str:
+    if _takes_inline_names(build):
+        return build(definitions, {name for name, tool in definitions.items() if tool.sequential})
+    return build(definitions)
 
 
 def _pack(value: object) -> JsonValue:
@@ -230,6 +260,11 @@ class DurableCodeMode(CodeMode[AgentDeps]):
 class DurableCodeToolset(CodeModeToolset[AgentDeps]):
     required_tool_names: frozenset[str] = frozenset()
 
+    async def _renders_sequential_async(self, ctx: RunContext[AgentDeps]) -> bool:
+        # Keep the catalog consistent with the durable feed. A sequential
+        # operation parks at the function call, before returning a future.
+        return False
+
     async def call_tool(
         self,
         name: str,
@@ -305,11 +340,9 @@ class DurableCodeToolset(CodeModeToolset[AgentDeps]):
         fresh = saved is None and not state.has_executed_feed and bool(tool.callable_defs)
         session = await state.get_session(
             type_check=fresh,
-            type_check_stubs=(
-                self._build_type_check_stubs(tool.callable_defs, tool.inline_names)
-                if fresh
-                else None
-            ),
+            type_check_stubs=_type_stubs(self._build_type_check_stubs, tool.callable_defs)
+            if fresh
+            else None,
             limits=_resolve_resource_limits(self.resource_limits),
         )
         driver = _Feed(self, session, manager, tool, ctx, execution)

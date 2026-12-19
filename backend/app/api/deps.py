@@ -13,6 +13,7 @@ is why every write in this API used to be acknowledged before it was durable
 """
 # ruff: noqa: I001 - Imports structured for Jinja2 template conditionals
 
+from dataclasses import replace
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -570,6 +571,7 @@ from app.repositories import member_repo
 from app.services.organization import OrganizationService
 from app.services.retention import RetentionService
 from app.services.role_navigation import RoleNavigationService
+from app.services.custom_role import CustomRoleService
 from app.services.member import MemberService
 from app.services.invitation import InvitationService
 from app.services.invitation_staging import InvitationStagingService
@@ -599,6 +601,11 @@ def get_member_service(db: DBSession) -> MemberService:
     return MemberService(db)
 
 
+def get_custom_role_service(db: DBSession) -> CustomRoleService:
+    """Create CustomRoleService instance with database session."""
+    return CustomRoleService(db)
+
+
 def get_invitation_service(db: DBSession) -> InvitationService:
     """Create InvitationService instance with database session."""
     return InvitationService(db)
@@ -613,6 +620,7 @@ OrganizationSvc = Annotated[OrganizationService, Depends(get_organization_servic
 RetentionSvc = Annotated[RetentionService, Depends(get_retention_service)]
 RoleNavigationSvc = Annotated[RoleNavigationService, Depends(get_role_navigation_service)]
 MemberSvc = Annotated[MemberService, Depends(get_member_service)]
+CustomRoleSvc = Annotated[CustomRoleService, Depends(get_custom_role_service)]
 InvitationSvc = Annotated[InvitationService, Depends(get_invitation_service)]
 InvitationStagingSvc = Annotated[InvitationStagingService, Depends(get_invitation_staging_service)]
 from app.services.group import GroupService
@@ -1016,11 +1024,10 @@ async def require_recent_sign_in_unless_key(
 
 RecentSignIn = Depends(require_recent_sign_in)
 RecentSignInUnlessKey = Depends(require_recent_sign_in_unless_key)
-from app.db.models.organization import Organization, OrganizationMember, OrgRole
+from app.db.models.organization import Organization, OrganizationMember
 
 # Module-level alias so tests can patch via `app.api.deps._member_repo`.
-# RequireOrgRole methods reference this alias instead of importing the repo
-# inline; routes using member_repo continue to import via the canonical path.
+# Routes using member_repo continue to import via the canonical path.
 from app.repositories import member_repo as _member_repo
 
 
@@ -1838,6 +1845,7 @@ WorkflowWebhookTestSvc = Annotated[
 ]
 
 from app.core.permissions import AuthContext, Perm
+from app.services.authz import Principal, PrincipalService
 from app.services.sharing import SharingService
 
 
@@ -1883,16 +1891,8 @@ async def get_auth_context(
     membership = _membership_read(request, org, user) or await _member_repo.get(
         db, organization_id=org.id, user_id=user.id
     )
-    if membership is None and not user.is_app_admin:
-        raise NotFoundError(
-            message="Organization not found or access denied",
-            details={"org_id": str(org.id)},
-        )
-    ctx = AuthContext(
-        user_id=user.id,
-        organization_id=org.id,
-        role=membership.role if membership else "",
-        is_app_admin=user.is_app_admin,
+    ctx = replace(
+        PrincipalService(db).from_request(user=user, membership=membership, organization_id=org.id),
         is_impersonated=current_impersonator() is not None,
     )
     await bind_table_access(db, ctx)
@@ -1938,19 +1938,12 @@ async def get_path_org_context(
         await bind_table_access(db, caller.context)
         return _attributed(request, user, caller.context, caller.surface)
     membership = await _member_repo.get(db, organization_id=org_id, user_id=user.id)
-    if membership is None and not user.is_app_admin:
-        raise NotFoundError(
-            message="Organization not found or access denied", details={"org_id": org_id}
-        )
+    ctx = PrincipalService(db).from_request(
+        user=user, membership=membership, organization_id=org_id
+    )
     if hasattr(request.state, "mfa_verified"):
         await require_organization_session(db, org_id, verified=request.state.mfa_verified)
-    ctx = AuthContext(
-        user_id=user.id,
-        organization_id=org_id,
-        role=membership.role if membership else "",
-        is_app_admin=user.is_app_admin,
-        is_impersonated=current_impersonator() is not None,
-    )
+    ctx = replace(ctx, is_impersonated=current_impersonator() is not None)
     await bind_table_access(db, ctx)
     return _attributed(request, user, ctx, "console")
 
@@ -1959,6 +1952,8 @@ PathOrgAuth = Annotated[AuthContext, Depends(get_path_org_context)]
 
 
 def _refuse_missing(ctx: AuthContext, perms: tuple[Perm, ...]) -> AuthContext:
+    # Through the context, so a legacy `mcp:manage`-scoped key satisfies a
+    # `mcp:use` gate as it does everywhere else.
     missing = [perm.value for perm in perms if not ctx.has(perm)]
     if missing:
         raise AuthorizationError(
@@ -2580,38 +2575,6 @@ async def limit_embed_dictation(request: Request) -> None:
     _refuse_if_over(decision, "Too many dictations in the last minute. Wait and try again.")
 
 
-class RequireOrgRole:
-    """Dependency that verifies the requester has one of the allowed roles in the active org.
-
-    Usage::
-
-        @router.delete("/{org_id}")
-        async def delete(org: RequireOwner, ...) -> None: ...
-    """
-
-    def __init__(self, *allowed_roles: str) -> None:
-        self.allowed_roles = set(allowed_roles)
-
-    async def __call__(self, org: ActiveOrg, user: CurrentUser, db: DBSession) -> Organization:
-        membership = await _member_repo.get(db, organization_id=org.id, user_id=user.id)
-        if not membership or membership.role not in self.allowed_roles:
-            raise AuthorizationError(
-                message="Insufficient organization role",
-                details={"required": list(self.allowed_roles), "org_id": str(org.id)},
-            )
-        return org
-
-
-RequireOwner = Annotated[Organization, Depends(RequireOrgRole(OrgRole.OWNER.value))]
-RequireAdminPlus = Annotated[
-    Organization, Depends(RequireOrgRole(OrgRole.OWNER.value, OrgRole.ADMIN.value))
-]
-RequireMemberPlus = Annotated[
-    Organization,
-    Depends(RequireOrgRole(OrgRole.OWNER.value, OrgRole.ADMIN.value, OrgRole.MEMBER.value)),
-]
-
-
 # is_app_admin is a global flag on the User model - independent of team
 # membership. Routes guarded by this dep (e.g. /admin/users) stay reachable
 # even when teams are disabled, so the dep itself must not be gated.
@@ -2631,7 +2594,9 @@ async def require_deployment_mcp_scope(request: Request, user: CurrentUser) -> N
     caller = _key_caller(request)
     if caller is not None and not user.is_app_admin:
         raise AuthorizationError(message="App admin privileges required")
-    if caller is not None and (caller.surface != "mcp" or not caller.context.is_app_admin):
+    if caller is not None and (
+        caller.surface != "mcp" or not PrincipalService.app_admin_bypass_for(caller.context)
+    ):
         raise AuthorizationError(
             message="This operation requires an external OAuth grant with deployment:admin",
             details={"required_scope": "deployment:admin"},
@@ -3433,3 +3398,19 @@ ProjectFilesystemGatewaySvc = Annotated[
     ProjectFilesystemGateway, Depends(get_project_filesystem_gateway)
 ]
 ProjectFilesystemToken = Annotated[SecretStr | None, Depends(get_project_filesystem_token)]
+
+
+def get_classification_request_principal(
+    request: Request, admitted: Auth, user: CurrentUser
+) -> Principal:
+    """Use the authenticated actor and admission already resolved for this request."""
+    key = _key_caller(request)
+    return PrincipalService.request_facts(
+        user=user,
+        admitted=admitted,
+        impersonator_id=current_impersonator(),
+        deployment_admin_granted=key is not None and key.deployment_admin_granted,
+    )
+
+
+ClassificationRequestPrincipal = Annotated[Principal, Depends(get_classification_request_principal)]

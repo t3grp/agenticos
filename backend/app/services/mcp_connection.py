@@ -95,7 +95,7 @@ from app.core.exceptions import (
 from app.core.field_errors import refused_field
 from app.core.mail_credential import ImapCredential
 from app.core.odoo_credential import OdooCredential
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import AuthContext, Perm, Scope
 from app.core.sanitize import UrlRefusedError
 from app.core.secret_kinds import (
     GithubAppSecret,
@@ -103,7 +103,14 @@ from app.core.secret_kinds import (
     SecretKind,
     endpoint_origin,
 )
-from app.core.vault import SealedSecret, VaultScope, current_key_version, seal, unseal
+from app.core.vault import (
+    SealedSecret,
+    VaultScope,
+    VaultScopeKind,
+    current_key_version,
+    seal,
+    unseal,
+)
 from app.db.locks import LockScope, hold_name
 from app.db.models.mcp_connection import AUTHORIZATION_EXPIRED, McpConnection
 from app.db.models.resource_grant import Visibility
@@ -137,6 +144,8 @@ from app.services.app_connections._managed import (
     is_managed_auth_type,
     is_managed_catalog_key,
 )
+from app.services.access import MCP_CONNECTION, accessible_ids, resolve_access
+from app.services.authz import PrincipalService
 from app.services.impersonation import refuse_binding_while_impersonating
 from app.services.integrations import IntegrationSetup, slack_oauth
 from app.services.mcp_catalog import (
@@ -1196,6 +1205,17 @@ def _without_org_secret(connection: McpConnection, payload: McpOAuthPayload) -> 
     if _org_app_organization(connection, payload) is None:
         return payload
     return payload.model_copy(update={"client_secret": None})
+def can_manage_shared_mcp(ctx: AuthContext) -> bool:
+    """Templates and portal grants affect the organization, beyond a single owned row."""
+    return PrincipalService.scope_for(ctx, Perm.MCP_MANAGE) >= Scope.SHARED
+
+
+def _require_shared_mcp(ctx: AuthContext) -> None:
+    if not can_manage_shared_mcp(ctx):
+        raise AuthorizationError(
+            message="Managing server templates or portal grants requires organization-wide MCP access",
+            details={"permission": Perm.MCP_MANAGE.value, "minimum_scope": Scope.SHARED.value},
+        )
 
 
 class McpConnectionService:
@@ -1616,6 +1636,24 @@ class McpConnectionService:
             ctx, kind=SecretKind.GOOGLE_OAUTH_APP
         )
         return app.client_id
+    async def _may_manage_connection(self, ctx: AuthContext, connection: McpConnection) -> bool:
+        return await resolve_access(
+            self.db, ctx, connection, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
+        )
+
+    async def manageable_connection_ids(
+        self, ctx: AuthContext, rows: Sequence[McpConnection]
+    ) -> set[UUID]:
+        """Organization servers or accounts the caller can manage, including grants."""
+        return await accessible_ids(
+            self.db, ctx, rows, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
+        )
+
+    async def _check_reauthorization(
+        self, ctx: AuthContext, existing: McpConnection | None
+    ) -> None:
+        if existing is not None and not await self._may_manage_connection(ctx, existing):
+            raise NotFoundError(message="MCP connection not found")
 
     async def oauth_start_for_org(
         self,
@@ -1661,10 +1699,7 @@ class McpConnectionService:
         existing = await mcp_connection_repo.get_org_scoped_by_name(
             self.db, organization_id=ctx.organization_id, name=name
         )
-        if existing is not None and not await resolve_access(
-            self.db, ctx, existing, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
-        ):
-            raise NotFoundError(message="MCP connection not found")
+        await self._check_reauthorization(ctx, existing)
         # Only a new row: authorizing an existing account again is not a second one.
         if existing is None and catalog_key is not None:
             await self._refuse_an_unnamed_second_org_account(
@@ -1866,6 +1901,9 @@ class McpConnectionService:
         state = secrets.token_urlsafe(32)
         payload = McpOAuthPayload(
             mcp_organization_id=ctx.organization_id if ctx is not None else organization_id,
+            mcp_initiator_id=ctx.subject_id
+            if ctx is not None and vault_scope.kind is VaultScopeKind.ORGANIZATION
+            else None,
             organization_oauth_client=shared_client is not None,
             account_source_organization_id=ctx.organization_id
             if ctx is not None and shared_client is not None
@@ -2010,6 +2048,7 @@ class McpConnectionService:
                 administrator's own grant would be bound as the member's (#1490).
         """
         refuse_binding_while_impersonating("Connecting an integration")
+        _require_shared_mcp(ctx)
         portal = portal_catalog.get_portal(portal_key)
         if portal is None or portal.mcp_catalog_key is None:
             raise BadRequestError(
@@ -2033,6 +2072,7 @@ class McpConnectionService:
         payload = McpOAuthPayload(
             server_url=entry.url,
             started_at=_now_epoch(),
+            mcp_initiator_id=ctx.subject_id,
             authorization_endpoint=github_oauth.AUTHORIZE_ENDPOINT,
             token_endpoint=github_oauth.TOKEN_ENDPOINT,
             client_id=creds.client_id,
@@ -2058,6 +2098,7 @@ class McpConnectionService:
         ) or await mcp_connection_repo.get_org_scoped_by_name(
             self.db, organization_id=ctx.organization_id, name=catalog_key
         )
+        await self._check_reauthorization(ctx, existing)
         await self._stage_pending_oauth(
             name=catalog_key,
             url=entry.url,
@@ -2291,6 +2332,7 @@ class McpConnectionService:
                 administrator's own grant would be bound as the member's (#1490).
         """
         refuse_binding_while_impersonating("Connecting an integration")
+        _require_shared_mcp(ctx)
         portal = portal_catalog.get_portal(portal_key)
         if portal is None or portal.delivery is not portal_catalog.DeliveryMode.POLLING:
             raise BadRequestError(
@@ -2339,6 +2381,7 @@ class McpConnectionService:
             # A portal grant points at the API it reads rather than at an MCP
             # server. The column is not nullable and the value is not a lie: it is
             # where the token is spent.
+            mcp_initiator_id=ctx.subject_id,
             server_url=_POLLED_PORTAL_URL[portal_key],
             started_at=_now_epoch(),
             authorization_endpoint=authorization_endpoint,
@@ -2426,6 +2469,7 @@ class McpConnectionService:
                 binding is refused there (#1490).
         """
         refuse_binding_while_impersonating("Connecting an integration")
+        _require_shared_mcp(ctx)
         portal = portal_catalog.get_portal(GitHubAppPortalAdapter.portal_key)
         if portal is None:
             raise BadRequestError(
@@ -2530,9 +2574,7 @@ class McpConnectionService:
             )
         ):
             raise NotFoundError(message="Connected account not found")
-        if for_organization and not await resolve_access(
-            self.db, ctx, account, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
-        ):
+        if for_organization and not await self._may_manage_connection(ctx, account):
             raise NotFoundError(message="Connected account not found")
         if account.auth_type != auth_type:
             raise BadRequestError(
@@ -2712,12 +2754,20 @@ class McpConnectionService:
             raise AuthorizationError(
                 message="Connecting an account requires current organization membership"
             )
-        existing = existing or await mcp_connection_repo.get_pending_account(
-            self.db,
-            provider=provider,
-            user_id=None if for_organization else ctx.subject_id,
-            organization_id=ctx.organization_id if for_organization else None,
-        )
+        if existing is None:
+            existing = await mcp_connection_repo.get_pending_account(
+                self.db,
+                provider=provider,
+                user_id=None if for_organization else ctx.subject_id,
+                organization_id=ctx.organization_id if for_organization else None,
+            )
+            # Leave another manager's pending consent intact.
+            if (
+                for_organization
+                and existing is not None
+                and not await self._may_manage_connection(ctx, existing)
+            ):
+                existing = None
         if for_organization:
             await self._stage_pending_oauth(
                 name=name,
@@ -2801,6 +2851,19 @@ class McpConnectionService:
     ) -> McpConnection:
         """Bind a permitted vault credential as a named personal or organization account."""
         refuse_binding_while_impersonating("Connecting an account")
+        from app.repositories import member_repo
+        from app.services.integrations import PRODUCTS, application_scopes
+
+        # Same stale-context refuse as account_start / IMAP / Odoo / Slack (F-972).
+        if (
+            await member_repo.get_active(
+                self.db, organization_id=ctx.organization_id, user_id=ctx.subject_id
+            )
+            is None
+        ):
+            raise AuthorizationError(
+                message="Connecting an account requires current organization membership"
+            )
         existing = await self._reconnect_account(
             ctx,
             connection_id,
@@ -2808,7 +2871,6 @@ class McpConnectionService:
             auth_type="application",
             for_organization=for_organization,
         )
-        from app.services.integrations import PRODUCTS, application_scopes
 
         expected = SecretKind.GCP_SERVICE_ACCOUNT if provider == "google" else SecretKind.ENTRA_APP
         # Choosing an application subject can impersonate any provider user.
@@ -3527,7 +3589,9 @@ class McpConnectionService:
             return identity
         return await google_oauth.account_email(access_token)
 
-    async def _name_account(self, connection: McpConnection, access_token: str) -> McpConnection:
+    async def _name_account(
+        self, connection: McpConnection, access_token: str, *, authority: AuthContext | None = None
+    ) -> McpConnection:
         """Label a just-connected account with its address, folding a re-consent into the
         grant the same address already has rather than holding the account twice."""
         provider = connection.catalog_key or "google"
@@ -3560,6 +3624,13 @@ class McpConnectionService:
                     "name": f"{provider}-account-{connection.id.hex}",
                 },
             )
+        # A first consent for a known address becomes a reconnect. Only the
+        # temporary row belongs to this flow until the earlier grant is authorized.
+        if connection.scope == "org" and (
+            authority is None or not await self._may_manage_connection(authority, earlier)
+        ):
+            await mcp_connection_repo.delete(self.db, db_connection=connection)
+            raise OAuthError("You cannot reconnect this organization account.")
         payload = _decode_payload(connection, connection.oauth_payload)
         if payload is None:
             raise OAuthError("The new account grant cannot be read; connect it again.")
@@ -3654,7 +3725,11 @@ class McpConnectionService:
             if for_organization
             else (account.scope == "user" and account.user_id == ctx.subject_id)
         )
-        if account is None or not owned:
+        if (
+            account is None
+            or not owned
+            or (for_organization and not await self._may_manage_connection(ctx, account))
+        ):
             raise NotFoundError(
                 message="Connected account not found", details={"account_id": account_id}
             )
@@ -3706,8 +3781,8 @@ class McpConnectionService:
             return False
         if account.scope == "user":
             membership = (
-                await decider_context(
-                    self.db, organization_id=organization_id, user_id=account.user_id
+                await PrincipalService(self.db).for_deferred_member(
+                    organization_id=organization_id, user_id=account.user_id
                 )
                 if account.user_id is not None
                 else None
@@ -3909,6 +3984,21 @@ class McpConnectionService:
             scopes=frozenset(account.granted_scopes or ()),
         )
 
+    async def _may_finish_org_consent(
+        self, connection: McpConnection, initiator_id: UUID, provider: str | None
+    ) -> bool:
+        """Repeat the start checks with current membership before exchanging the code."""
+        ctx = await PrincipalService(self.db).for_continuation(
+            organization_id=connection_scope(connection).subject_id, user_id=initiator_id
+        )
+        if ctx is None or not PrincipalService.holds(ctx, Perm.MCP_MANAGE):
+            return False
+        if connection.purpose == "portal":
+            return can_manage_shared_mcp(ctx)
+        if provider == github_oauth.PROVIDER and not can_manage_shared_mcp(ctx):
+            return False
+        return await self._may_manage_connection(ctx, connection)
+
     async def oauth_callback(
         self,
         *,
@@ -3965,6 +4055,15 @@ class McpConnectionService:
                 self.db, authority, connection, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
             ):
                 raise OAuthError("Your connection access changed; start the connection again.")
+        # Newly staged organization flows carry the initiator in the sealed
+        # pending payload. Discard it before promoting the credential.
+        if payload.mcp_initiator_id is not None:
+            if not await self._may_finish_org_consent(
+                connection, payload.mcp_initiator_id, payload.provider
+            ):
+                raise OAuthError("Your organization access changed. Start consent again.")
+            payload = payload.model_copy(update={"mcp_initiator_id": None})
+        authority: AuthContext | None = None
         if connection.purpose == "account":
             if (
                 browser_nonce is None
@@ -3979,24 +4078,14 @@ class McpConnectionService:
                     "Complete account consent in the browser and account that started it."
                 )
             if connection.scope == "org":
-                authority = await decider_context(
-                    self.db,
+                authority = await PrincipalService(self.db).for_continuation(
                     organization_id=connection_scope(connection).subject_id,
                     user_id=acting_user_id,
                 )
                 if (
                     authority is None
-                    or not authority.has(Perm.MCP_MANAGE)
-                    or (
-                        payload.account_reconnect_id is not None
-                        and not await resolve_access(
-                            self.db,
-                            authority,
-                            connection,
-                            Perm.MCP_MANAGE,
-                            resource_type=MCP_CONNECTION,
-                        )
-                    )
+                    or not PrincipalService.holds(authority, Perm.MCP_MANAGE)
+                    or not await self._may_manage_connection(authority, connection)
                 ):
                     raise OAuthError(
                         "Your organization access changed; start account consent again."
@@ -4200,7 +4289,7 @@ class McpConnectionService:
             named = (
                 connection
                 if payload.account_reconnect_id is not None
-                else await self._name_account(connection, access_token or "")
+                else await self._name_account(connection, access_token or "", authority=authority)
             )
             if named.scope == "org":
                 await record_audit(
@@ -4250,13 +4339,11 @@ class McpConnectionService:
         return db_connection
 
     async def list_for_org(self, ctx: AuthContext) -> tuple[list[McpConnection], int]:
-        """Connections the caller may administer, including their private ones."""
+        """Servers this caller can manage, including explicit grants."""
         rows, _ = await mcp_connection_repo.list_org_scoped(
             self.db, organization_id=ctx.organization_id
         )
-        reached = await accessible_ids(
-            self.db, ctx, rows, Perm.MCP_MANAGE, resource_type=MCP_CONNECTION
-        )
+        reached = await self.manageable_connection_ids(ctx, rows)
         kept = [row for row in rows if row.id in reached]
         return kept, len(kept)
 
@@ -4335,8 +4422,9 @@ class McpConnectionService:
     ) -> McpFieldTemplateRead | None:
         """Publish public field metadata or withdraw it. An edit always retires the old grant."""
         key = f"org-{slug}-{ctx.organization_id.hex}"
-        if not ctx.has(Perm.MCP_MANAGE):
-            raise AuthorizationError(message="Only MCP managers can publish templates", details={})
+        # A template belongs to the organization. Editing one retires all of its
+        # grants, including those for connections owned by other members.
+        _require_shared_mcp(ctx)
         if template_owner(key) != ctx.organization_id:
             raise refused_field("slug", "Use up to 26 lowercase letters, digits and hyphens")
         response = None
@@ -4382,7 +4470,7 @@ class McpConnectionService:
             action="mcp_template.published" if candidate else "mcp_template.removed",
             target_type="mcp_template",
             target_id=slug,
-            details={"slug": slug},
+            details={"slug": slug, "key": key},
         )
         return response
 
@@ -4620,7 +4708,7 @@ class McpConnectionService:
         to manual setup, never an error. A connection in another tenant is still
         a `NotFoundError`, because a bad id is a client mistake, not a fallback.
         """
-        connection = await self._get_org(ctx, connection_id)
+        connection = await self._get_org(ctx, connection_id, for_binding=True)
         # Disabled means disabled everywhere: the agent tool path already skips a
         # disabled row, and a caller who kept a trigger's connection_id must not
         # be able to keep enumerating repositories or registering hooks with a
@@ -4722,6 +4810,7 @@ class McpConnectionService:
             NotFoundError: If the grant is not the caller's organization's, or its
                 portal is not a mailbox.
         """
+        _require_shared_mcp(ctx)
         grant = await self.get_org_portal_connection(ctx, connection_id)
         if grant.portal_key not in portal_catalog.MAILBOX_PORTAL_KEYS:
             raise NotFoundError(
@@ -4845,20 +4934,15 @@ class McpConnectionService:
             )
         return grant
 
-    async def get_org_connection(self, ctx: AuthContext, connection_id: UUID) -> McpConnection:
-        """One organization connection by id, resolved for the caller's tenant.
+    async def get_org_connection(
+        self, ctx: AuthContext, connection_id: UUID, *, for_binding: bool = False
+    ) -> McpConnection:
+        """Resolve a managed server, or a usable server for a workflow or trigger binding.
 
-        The public form of the org-scoped lookup, for a caller that only needs to
-        prove a `connection_id` belongs to its organization before storing it - a
-        trigger persisting the account whose token registers its webhook. A
-        connection in another tenant, or a bogus id, is a `NotFoundError`, the same
-        unprobeable refusal `_get_org` gives every other org-scoped path.
-
-        Raises:
-            NotFoundError: If no connection with this id is visible to the caller's
-                organization.
+        Both paths enforce the deployment policy. An inaccessible or missing
+        connection raises NotFoundError.
         """
-        connection = await self._get_org(ctx, connection_id)
+        connection = await self._get_org(ctx, connection_id, for_binding=for_binding)
         if not await mcp_policy.connection_allowed(self.db, connection, ctx.organization_id):
             raise NotFoundError(message="MCP connection not found", details={})
         return connection
@@ -4878,7 +4962,12 @@ class McpConnectionService:
         return connection
 
     async def _get_org(
-        self, ctx: AuthContext, connection_id: UUID, *, for_update: bool = False
+        self,
+        ctx: AuthContext,
+        connection_id: UUID,
+        *,
+        for_update: bool = False,
+        for_binding: bool = False,
     ) -> McpConnection:
         """One organization connection, or a refusal that reveals nothing.
 
@@ -4892,14 +4981,16 @@ class McpConnectionService:
             organization_id=ctx.organization_id,
             for_update=for_update,
         )
-        # Preserve the existing binding and trigger policy. Organization-wide
-        # rows are usable after their caller's resource gate; private rows need
-        # a use grant. Administrative operations add _get_managed_org's check.
-        if db_connection is None or (
-            db_connection.visibility != Visibility.ORG.value
-            and not await resolve_access(
+        # Binding a shared server uses the organization's audience alone.
+        # Otherwise `mcp:use` reaches the row (a grant, or the role's scope
+        # over org-visible rows); administration adds `_get_managed_org`'s
+        # `mcp:manage` check, which also reaches a row use alone would not.
+        if db_connection is None or not (
+            (for_binding and db_connection.visibility == Visibility.ORG.value)
+            or await resolve_access(
                 self.db, ctx, db_connection, Perm.MCP_USE, resource_type=MCP_CONNECTION
             )
+            or await self._may_manage_connection(ctx, db_connection)
         ):
             raise NotFoundError(
                 message="MCP connection not found",

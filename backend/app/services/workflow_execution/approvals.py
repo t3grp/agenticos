@@ -16,7 +16,7 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.audit import current_impersonator, record_audit
+from app.core.audit import record_audit
 from app.core.background import spawn_after_commit
 from app.core.exceptions import (
     AuthorizationError,
@@ -44,6 +44,13 @@ from app.schemas.workflow_approval import (
     WorkflowApprovalRead,
 )
 from app.services import text_similarity
+from app.services.approval_policy import (
+    may_decide_workflow_step,
+    may_read_workflow_approvals,
+)
+from app.services.approval_policy import (
+    personal_session as _is_personal_session,
+)
 from app.services.workflow_execution import dispatch_queue
 from app.services.workflow_execution.approval_audience import (
     group_approvers,
@@ -51,17 +58,6 @@ from app.services.workflow_execution.approval_audience import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _is_personal_session(ctx: AuthContext) -> bool:
-    """Direct assignments may be answered by the signed-in person."""
-    return (
-        ctx.acts_in_person
-        and ctx.api_key_id is None
-        and ctx.key_scopes is None
-        and ctx.source_conversation_id is None
-        and current_impersonator() is None
-    )
 
 
 def _normalised(text: str) -> str:
@@ -188,19 +184,27 @@ class WorkflowApprovalService:
         # A workflow step is somebody else's work by design: only a privileged
         # decider may decide one, whether the step names approvers or nobody
         # at all. The own-run exception is for an agent run's tool approvals,
-        # and it does not reach here.
+        # and it does not reach here - a named member without `ALL` still
+        # may not decide, upstream's named-assignee path notwithstanding.
         if not ctx.has_at(Perm.APPROVALS_DECIDE, Scope.ALL):
             return False
-        approvers = {str(user_id) for user_id in approval.approver_user_ids}
+        named_users = {str(user_id) for user_id in approval.approver_user_ids}
         groups = [UUID(group_id) for group_id in approval.approver_group_ids or []]
+        named_via_groups: set[str] | None = None
         if groups:
-            approvers.update(
+            named_via_groups = {
                 str(user_id)
                 for user_id in await group_approvers(
                     self.db, organization_id=ctx.organization_id, group_ids=groups
                 )
-            )
-        return not (approval.approver_user_ids or groups) or str(ctx.subject_id) in approvers
+            }
+        return may_decide_workflow_step(
+            holds_approvals_decide=True,
+            personal_session=False,
+            subject_id=ctx.subject_id,
+            named_user_ids=named_users,
+            named_via_groups=named_via_groups,
+        )
 
     async def decide(
         self,
@@ -233,6 +237,8 @@ class WorkflowApprovalService:
                 its time has run out - a decision after the step stopped
                 waiting would decide nothing.
         """
+        if not may_read_workflow_approvals(ctx) and not ctx.has(Perm.APPROVALS_DECIDE):
+            raise AuthorizationError(message="This credential cannot decide workflow approvals")
         approval = await approval_repo.get_for_update(
             self.db, approval_id, organization_id=ctx.organization_id
         )

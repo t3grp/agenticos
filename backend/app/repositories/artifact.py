@@ -32,6 +32,7 @@ from app.db.models.conversation import Conversation
 from app.db.models.resource_grant import Visibility
 from app.db.models.workflow_run import WorkflowRun
 from app.repositories._search import contains_ci
+from app.repositories._visibility import visible_to_caller
 
 
 async def get_many(
@@ -172,7 +173,7 @@ def _visible(
     *,
     organization_id: UUID,
     user_id: UUID,
-    see_all: bool,
+    view_scope: Scope,
     shared_ids: list[UUID],
     shared_with_me: bool,
     include_archived: bool = False,
@@ -192,25 +193,18 @@ def _visible(
         where.append(Artifact.archived_at.is_(None))
     else:
         where.append(or_(Artifact.archived_at.is_(None), archived_reach))
-    if shared_with_me:
-        where.append(
-            and_(
-                or_(
-                    Artifact.visibility == Visibility.ORG.value,
-                    Artifact.id.in_(shared_ids) if shared_ids else false(),
-                ),
-                Artifact.owner_user_id.is_distinct_from(user_id),
-            )
-        )
-    elif not see_all:
-        where.append(
-            or_(
-                Artifact.owner_user_id == user_id,
-                Artifact.visibility == Visibility.ORG.value,
-                Artifact.visibility == Visibility.TEAM.value if team_visible else false(),
-                Artifact.id.in_(shared_ids) if shared_ids else false(),
-            )
-        )
+    visible = visible_to_caller(
+        Artifact.owner_user_id,
+        Artifact.visibility,
+        Artifact.id,
+        user_id=user_id,
+        scope=view_scope,
+        shared_ids=shared_ids,
+        shared_with_me=shared_with_me,
+    )
+    if team_visible and not shared_with_me:
+        visible = or_(visible, Artifact.visibility == Visibility.TEAM.value)
+    where.append(visible)
     return where
 
 
@@ -219,7 +213,7 @@ async def list_visible(
     *,
     organization_id: UUID,
     user_id: UUID,
-    see_all: bool,
+    view_scope: Scope,
     shared_ids: list[UUID],
     shared_with_me: bool = False,
     include_archived: bool = False,
@@ -237,7 +231,7 @@ async def list_visible(
     """The artifacts one member may see, newest publication first, with the total.
 
     Args:
-        see_all: True when the caller's role reaches the whole organization.
+        view_scope: How far the caller may see before explicit grants.
         shared_ids: Artifact ids explicitly shared with this member.
         shared_with_me: Narrow to rows shared with the caller and not their own.
         include_archived: List archived pages too; they are left out otherwise.
@@ -255,7 +249,7 @@ async def list_visible(
     where = _visible(
         organization_id=organization_id,
         user_id=user_id,
-        see_all=see_all,
+        view_scope=view_scope,
         shared_ids=shared_ids,
         shared_with_me=shared_with_me,
         include_archived=include_archived,
@@ -360,9 +354,8 @@ async def list_for_agent(
     agent_id: UUID,
     environment_id: UUID | None,
     reader_id: UUID,
-    member: bool,
     room: bool,
-    see_all: bool,
+    view_scope: Scope,
     shared_ids: list[UUID],
     limit: int,
     editable_user_id: UUID | None = None,
@@ -371,14 +364,13 @@ async def list_for_agent(
 ) -> tuple[list[Artifact], int]:
     """One agent's pages in one environment that a run's reader may see, newest first.
 
+    The reader is an active member; the service lists nothing for anyone else.
+
     Args:
-        member: Whether the reader is an active member. One who is not keeps only
-            their own pages - and in a room only those of them that are
-            organization-wide.
         room: The run is read by a group chat, so only what the whole
             organization may see is listed: organization-wide pages. Never the
             reader's private or team pages, nor one shared with the reader alone.
-        see_all: The reader's role reaches every page. Ignored in a room.
+        view_scope: The reader's role scope. Ignored in a room.
         shared_ids: Pages explicitly shared with the reader. Ignored in a room.
         editable_user_id: When set (a private run, never a room), pages anywhere in
             the organization this member owns or may edit are listed beside the
@@ -395,16 +387,17 @@ async def list_for_agent(
         if environment_id is None
         else Artifact.environment_id == environment_id,
     ]
-    own = Artifact.owner_user_id == reader_id
-    org_wide = Artifact.visibility == Visibility.ORG.value
-    shared = Artifact.id.in_(shared_ids) if shared_ids else false()
-    visible: ColumnElement[bool] = true()
-    if not member:
-        visible = and_(own, org_wide) if room else own
-    elif room:
-        visible = org_wide
-    elif not see_all:
-        visible = or_(own, org_wide, shared)
+    if room:
+        visible: ColumnElement[bool] = Artifact.visibility == Visibility.ORG.value
+    else:
+        visible = visible_to_caller(
+            Artifact.owner_user_id,
+            Artifact.visibility,
+            Artifact.id,
+            user_id=reader_id,
+            scope=view_scope,
+            shared_ids=shared_ids,
+        )
     where: list[Any] = [
         Artifact.organization_id == organization_id,
         Artifact.archived_at.is_(None),
@@ -436,7 +429,7 @@ async def publishing_agents(
     *,
     organization_id: UUID,
     user_id: UUID,
-    see_all: bool,
+    view_scope: Scope,
     shared_ids: list[UUID],
 ) -> list[Agent]:
     """The agents behind the artifacts one member may see, by name - an agent filter's options.
@@ -448,7 +441,7 @@ async def publishing_agents(
     where = _visible(
         organization_id=organization_id,
         user_id=user_id,
-        see_all=see_all,
+        view_scope=view_scope,
         shared_ids=shared_ids,
         shared_with_me=False,
     )

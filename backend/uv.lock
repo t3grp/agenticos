@@ -17,7 +17,7 @@ excludes = ["orjson"]
 
 [[package]]
 name = "agenticos"
-version = "1.127.0"
+version = "1.129.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiogram" },

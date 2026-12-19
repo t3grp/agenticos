@@ -64,6 +64,7 @@ from app.schemas.skill_version import (
 )
 from app.services.access import AGENT, SKILL, accessible_ids, resolve_access
 from app.services.browser_procedure_teaching._versions import procedure_for_version
+from app.services.authz import PrincipalService
 from app.services.resource_usage import in_use_by
 
 ARCHIVE_AFTER = timedelta(days=30)
@@ -314,7 +315,7 @@ class SkillVersionService:
         """Who made what, for a caller who may read the member directory. Somebody who
         is no longer a member keeps their id and loses their name."""
         wanted = sorted({user_id for user_id in user_ids if user_id is not None})
-        if not wanted or not ctx.has(Perm.MEMBERS_VIEW):
+        if not wanted or not PrincipalService.holds(ctx, Perm.MEMBERS_VIEW):
             return {}
         names = await member_repo.get_names_for_users(
             self.db, organization_id=ctx.organization_id, user_ids=wanted

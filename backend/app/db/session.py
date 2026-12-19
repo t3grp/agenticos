@@ -27,6 +27,8 @@ from app.db.table_rls import (
 
 logger = logging.getLogger(__name__)
 
+_POOL_RECYCLE_SECONDS = 1800
+
 # setup_logging owns DB_ECHO. Engine echo would add an unredacted stdout
 # handler alongside the application's redacted stderr handler.
 # A statement's values can be personal data (a chat id, an email, message text), so
@@ -36,6 +38,8 @@ engine = create_async_engine(
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,
     pool_timeout=settings.DB_POOL_TIMEOUT,
+    pool_pre_ping=True,
+    pool_recycle=_POOL_RECYCLE_SECONDS,
     hide_parameters=True,
 )
 
@@ -53,6 +57,8 @@ vector_engine = create_async_engine(
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,
     pool_timeout=settings.DB_POOL_TIMEOUT,
+    pool_pre_ping=True,
+    pool_recycle=_POOL_RECYCLE_SECONDS,
     hide_parameters=True,
 )
 

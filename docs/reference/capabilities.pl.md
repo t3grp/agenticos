@@ -1,5 +1,5 @@
 ---
-source_sha: "ee20b459e399"
+source_sha: "3d7844df4547"
 ---
 
 # Katalog capability { #the-capability-catalog }
@@ -2824,7 +2824,7 @@ panel delegowania na czacie może zaproponować jej zachowanie, póki run jest j
 na ekranie, a Builder proponuje to samo na specjaliście wewnętrznym.
 
 Awans tworzy wersję roboczą należącą do tego, kto awansował, bramkowaną na
-`agents:edit`, i na tym się zatrzymuje: nie publikuje, nie przypina nowego agenta
+`agents:create`, i na tym się zatrzymuje: nie publikuje, nie przypina nowego agenta
 jako delegata i nie usuwa specjalisty, z którego powstał.
 
 Zobacz [Koncepcje](../concepts.md#delegate-vs-inline-specialist), dlaczego reguła
@@ -3039,6 +3039,15 @@ przy pracy wymagającej utrzymania w głowie kilku kroków naraz.
 
 Nieustawione oznacza własny domyślny wysiłek providera. Poziom, którego provider
 nie ma, mapuje się na najbliższy, więc spec pozostaje przenośny przy zmianie modelu.
+
+**Co osoba widzi z rozumowania.** Na Anthropic oraz na Claude przez Bedrock agent
+z myśleniem prosi o czytelne podsumowania rozumowania modelu. Trafiają one do panelu
+rozumowania na bieżąco, przed odpowiedzią, do osób, które już widzą rozumowanie:
+członków w konsoli, a w embedzie tylko wtedy, gdy jego strona pokazuje myślenie.
+Rozumowanie, które provider zwraca zaszyfrowane, nigdy nie jest pokazywane ani
+zapisywane jako tekst. Zostaje w historii runu tylko po to, by następne żądanie
+mogło je odesłać. Gdy skonfigurowano guardrail wyjścia, każdy fragment rozumowania
+pojawia się dopiero w całości, bo guardrail najpierw czyta go w całości.
 
 ## Przypomnienia instrukcji { #system-reminders }
 

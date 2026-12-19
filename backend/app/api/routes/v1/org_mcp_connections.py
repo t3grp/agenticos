@@ -9,6 +9,9 @@ The existing management routes retain their `mcp:manage` role gate. The service
 also checks the connection's scope and grants: a private server shared for use
 is not shared for administration. Workflow selection and agent binding validate
 `mcp:use` separately, without opening this management projection.
+The route gate requires MCP management. The service applies its scope to
+individual connections. Shared templates have no individual owner and
+require a scope that reaches organization-visible resources.
 
 The credential is write-only, like a provider key: it goes in, it is sealed for
 this organization, and nothing here ever returns it.
@@ -56,7 +59,11 @@ async def publish_personal_server(
     ctx: Auth,
     revision: str | None = None,
 ) -> Any:
-    """Publish a personal server in this organization's gallery. For edits, supply its current field revision."""
+    """Publish a personal server in this organization's gallery.
+
+    Requires at least SHARED scope on MCP management. For edits, supply the
+    current field revision.
+    """
     return await service.publish_template(ctx, slug, data, revision)
 
 
@@ -69,7 +76,10 @@ async def publish_personal_server(
 async def withdraw_personal_server(
     slug: str, revision: str, service: McpConnectionSvc, ctx: Auth
 ) -> Any:
-    """Withdraw the definition and revoke the corresponding personal field grants."""
+    """Withdraw the definition and revoke the corresponding personal field grants.
+
+    Requires at least SHARED scope on MCP management.
+    """
     await service.publish_template(ctx, slug, None, revision)
 
 

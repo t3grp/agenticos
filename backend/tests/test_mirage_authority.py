@@ -15,6 +15,7 @@ from app.repositories import member_repo, organization_secret_repo
 from app.schemas.routine_sources import RoutineSourcePolicy
 from app.services import mcp_connection, mirage_mounts
 from app.services.agent_runner import AgentRunnerService, PausedRunState
+from app.services.authz import PrincipalService
 from app.services.mcp_connection import McpConnectionService
 from app.services.mirage_mounts import MirageMountService
 from app.services.routine_access import routine_effect
@@ -65,7 +66,7 @@ async def test_personal_account_keeps_the_issuing_tenant_and_current_client(monk
         return_value=(app, SOURCE_SECRET, uuid4() if changed == "rotation" else SOURCE_GENERATION),
         side_effect=NotFoundError() if changed == "removed" else None,
     )
-    monkeypatch.setattr(mcp_connection, "decider_context", member)
+    monkeypatch.setattr(PrincipalService, "for_deferred_member", member)
     monkeypatch.setattr(member_repo, "get_active", active_member)
     monkeypatch.setattr(
         mcp_connection.OrganizationSecretService, "oauth_app_identity_for_org", identity
@@ -95,7 +96,7 @@ async def test_membership_lost_during_grant_resolution_never_reads_the_org_clien
     membership = AsyncMock(side_effect=[MagicMock(), None])
     active_member = AsyncMock(return_value=MagicMock())
     identity = AsyncMock()
-    monkeypatch.setattr(mcp_connection, "decider_context", membership)
+    monkeypatch.setattr(PrincipalService, "for_deferred_member", membership)
     monkeypatch.setattr(member_repo, "get_active", active_member)
     monkeypatch.setattr(
         mcp_connection.OrganizationSecretService, "oauth_app_identity_for_org", identity
