@@ -19,6 +19,16 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.129.0-t3.1] - 2026-12-20
+
+Upstream 1.128.0 and 1.129.0 (below), with fork policy preserved:
+workflow approvals stay privileged-only, own-run decide stays,
+operator-only trust unchanged, console stays English-only (zh-hans
+and zh-hant bookmarks redirect to English). Migration
+`0492_drop_departed_member_grants` deletes departed members' grants
+and its downgrade does not restore them; fork merge revision
+`0498_merge_t3_v11290` joins the chains.
+
 ## [1.129.0] - 2026-12-19
 
 ### Security
@@ -25854,7 +25864,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.127.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.129.0-t3.1...HEAD
+[1.129.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.127.0-t3.1...v1.129.0-t3.1
 [1.129.0]: https://github.com/vstorm-co/agenticos/compare/v1.128.0...v1.129.0
 [1.128.0]: https://github.com/vstorm-co/agenticos/compare/v1.127.0...v1.128.0
 [1.127.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.126.0-t3.3...v1.127.0-t3.1
