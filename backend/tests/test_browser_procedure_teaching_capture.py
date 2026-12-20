@@ -91,6 +91,10 @@ async def recorder(monkeypatch):
 
     monkeypatch.setattr(_capture, "get_db_context", transaction)
     monkeypatch.setattr(_capture._access, "deployment_enabled", lambda _: True)
+    # `create` resolves the stored identity before admission re-checks it;
+    # both reads are stubbed at the same seam, so no member lookup runs
+    # against the mock session.
+    monkeypatch.setattr(_capture._access, "identity_context", AsyncMock(return_value=ctx))
     monkeypatch.setattr(
         _capture._access, "admit", AsyncMock(return_value=SimpleNamespace(context=ctx))
     )

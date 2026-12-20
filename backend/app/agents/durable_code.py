@@ -305,6 +305,12 @@ class DurableCodeToolset(CodeModeToolset[AgentDeps]):
         fresh = saved is None and not state.has_executed_feed and bool(tool.callable_defs)
         session = await state.get_session(
             type_check=fresh,
+            # Harness 0.82 renders sequential tools `async def` (inline only
+            # for a durable replay that predates that), and `tool.inline_names`
+            # is the catalog's own answer - the stubs must match it, or a
+            # script awaiting a sequential call fails the type check. The
+            # feed still settles a sequential call inline and drains pending
+            # calls before it, which is the barrier the catalog promises.
             type_check_stubs=(
                 self._build_type_check_stubs(tool.callable_defs, tool.inline_names)
                 if fresh

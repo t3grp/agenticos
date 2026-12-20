@@ -92,8 +92,14 @@ export {
   useMemoryInboxDecisions,
 } from "./use-memory-operations";
 export { useMyClaims } from "./use-my-claims";
-export { usePermissions, useRoleCatalog, useAssignableRoles } from "./use-permissions";
+export {
+  usePermissions,
+  useRoleCatalog,
+  useAssignableRoles,
+  useRoleLabel,
+} from "./use-permissions";
 export { useRoleNavigation, useUpdateRoleNavigation } from "./use-role-navigation";
+export { useCustomRoleMutations } from "./use-custom-roles";
 export { useRetention } from "./use-retention";
 export {
   useAddDepartments,

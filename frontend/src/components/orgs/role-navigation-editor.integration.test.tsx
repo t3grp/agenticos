@@ -42,7 +42,15 @@ const CATALOG: RoleCatalog = {
   })),
 };
 const POLICY: RoleNavigationPolicy = {
-  hidden_items: { owner: [], admin: [], builder: [], operator: [], member: ["skills"], viewer: [] },
+  hidden_items: {
+    owner: [],
+    admin: [],
+    builder: [],
+    operator: [],
+    member: ["skills"],
+    viewer: [],
+    custom: [],
+  },
   configurable_items: [
     "chat",
     "inbox",

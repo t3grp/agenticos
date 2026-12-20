@@ -216,7 +216,7 @@ async def consume_table_triggers() -> int:
     for organization in organizations:
         # Discovery uses the organization catalog, never an unbound RLS outbox
         # scan. Each organization owns its claim, savepoints and commit.
-        ctx = AuthContext(user_id=None, organization_id=organization.id, role="")
+        ctx = AuthContext.anonymous(organization.id)
         async with get_worker_db_context() as db:
             admitted += len(await TableTriggerConsumer(db).consume(ctx))
     if admitted:

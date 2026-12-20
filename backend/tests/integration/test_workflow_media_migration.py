@@ -74,7 +74,20 @@ async def test_media_follows_the_rebased_credential_chain_and_preserves_publishe
         scripts.get_revision("0341_room_task_handoffs").down_revision
         == "0340_browser_teaching_review"
     )
-    assert scripts.get_heads() == ["0492_merge_t3_v11260"]
+    for revision, parent in {
+        "0497_interactions_model_api": "0496_models_manage",
+        "0496_models_manage": "0495_custom_roles",
+        "0495_custom_roles": "0494_create_permissions",
+        "0494_create_permissions": "0493_sync_source_created_by",
+        "0493_sync_source_created_by": "0492_drop_departed_member_grants",
+        "0492_drop_departed_member_grants": "0491_tool_call_ui_visibility",
+    }.items():
+        assert scripts.get_revision(revision).down_revision == parent
+    assert scripts.get_revision("0498_merge_t3_v11290").down_revision == (
+        "0492_merge_t3_v11260",
+        "0497_interactions_model_api",
+    )
+    assert scripts.get_heads() == ["0498_merge_t3_v11290"]
     assert scripts.get_revision("0333_room_threads").down_revision == "0332_merge_t3_pools_v1761"
     assert scripts.get_revision("0332_merge_t3_pools_v1761").down_revision == (
         "0331_merge_t3_rooms_and_v1761",

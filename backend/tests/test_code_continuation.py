@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from pydantic_ai import Agent, AgentRunResult, RunContext
+from pydantic_ai import Agent, AgentRunResult, RunContext, ToolDefinition
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
@@ -1001,8 +1001,6 @@ async def test_a_script_without_an_approval_channel_refuses_the_gated_handler(
 
 
 async def test_routine_authorization_refusals_remain_script_errors() -> None:
-    from pydantic_ai.tools import ToolDefinition
-
     from app.agents.routine_actions import RoutineToolDecision
     from app.core.exceptions import AuthorizationError
 

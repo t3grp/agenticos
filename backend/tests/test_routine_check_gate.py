@@ -260,7 +260,9 @@ async def test_check_close_failure_does_not_block_a_pass(monkeypatch) -> None:
 def _fire_service(monkeypatch, outcome: CheckOutcome):
     service = _service()
     service._stop_for_monthly_budget = AsyncMock(return_value=False)
-    service._creator_context = AsyncMock(return_value=_ctx())
+    # The fire resolves its creator through PrincipalService now; the old
+    # `_creator_context` stub no longer sits on that path.
+    monkeypatch.setattr(module.PrincipalService, "for_trigger_fire", AsyncMock(return_value=_ctx()))
     service._run_log = AsyncMock(return_value=uuid.uuid4())
     service.checks = MagicMock()
     service.checks.run = AsyncMock(return_value=outcome)

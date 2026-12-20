@@ -62,6 +62,7 @@ from app.repositories import agent_run_repo
 from app.repositories.agent_run import ApprovalFilters, RunFilters
 from app.services.approval_authority import signed_in_person
 from app.services.approvals import ApprovalService
+from app.services.authz import PrincipalService
 from app.services.exporting import (
     MAX_EXPORT_ROWS,
     ExportResult,
@@ -162,7 +163,7 @@ class RunExportService:
         id otherwise, which pins every row to runs they ran. The route has already
         refused a caller who holds `runs:view` at no scope at all.
         """
-        if ctx.scope_for(Perm.RUNS_VIEW) >= Scope.ALL:
+        if PrincipalService.scope_for(ctx, Perm.RUNS_VIEW) >= Scope.ALL:
             return None
         return ctx.subject_id
 

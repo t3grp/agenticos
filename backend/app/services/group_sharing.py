@@ -14,7 +14,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
-from app.core.permissions import AuthContext
+from app.core.permissions import AuthContext, Scope
 from app.db.models.group import Group
 from app.db.models.resource_grant import GrantLevel
 from app.repositories import (
@@ -131,44 +131,46 @@ class GroupSharingService:
         if user_id is None:
             return {}
 
-        async def reach(kind: ResourceType) -> tuple[bool, list[UUID]]:
+        async def reach(kind: ResourceType) -> tuple[Scope, list[UUID]]:
             shared = await visible_resource_ids(self.db, ctx, resource_type=kind, perm=kind.view)
-            return shared is None, shared or []
+            # Through the context: `kind.view` is `mcp:use` for a connection,
+            # which a legacy `mcp:manage`-scoped key also holds.
+            return ctx.scope_for(kind.view), shared or []
 
-        see_all, shared = await reach(AGENT)
+        view_scope, shared = await reach(AGENT)
         agents, _ = await agent_repo.list_visible(
             self.db,
             organization_id=org,
             user_id=user_id,
-            see_all=see_all,
+            view_scope=view_scope,
             shared_ids=shared,
             limit=_OFFERED,
             hide_architect=not may_access_architect(ctx),
         )
-        see_all, shared = await reach(SKILL)
+        view_scope, shared = await reach(SKILL)
         skills, _ = await skill_repo.list_visible(
             self.db,
             organization_id=org,
             user_id=user_id,
-            see_all=see_all,
+            view_scope=view_scope,
             shared_ids=shared,
             limit=_OFFERED,
         )
-        see_all, shared = await reach(CONTEXT)
+        view_scope, shared = await reach(CONTEXT)
         files, _ = await context_repo.list_visible(
             self.db,
             organization_id=org,
             user_id=user_id,
-            see_all=see_all,
+            view_scope=view_scope,
             shared_ids=shared,
             limit=_OFFERED,
         )
-        see_all, shared = await reach(ARTIFACT)
+        view_scope, shared = await reach(ARTIFACT)
         apps, _ = await artifact_repo.list_visible(
             self.db,
             organization_id=org,
             user_id=user_id,
-            see_all=see_all,
+            view_scope=view_scope,
             shared_ids=shared,
             limit=_OFFERED,
         )

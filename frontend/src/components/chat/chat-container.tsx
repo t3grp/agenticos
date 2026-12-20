@@ -312,7 +312,7 @@ export function ChatContainer({
   const { profiles } = useModelProviders();
   const effectiveProfileId = useChatModelOverride(
     selectedAgent,
-    can(Perm.connectionsManage),
+    can(Perm.modelsManage),
     modelProfileId,
     profiles,
   );

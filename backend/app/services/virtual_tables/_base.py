@@ -25,7 +25,7 @@ async def bind_organization(db: AsyncSession, organization_id: UUID) -> None:
     authorizes the work itself. Without the binding, an activated policy
     family hides the queued row from its own worker.
     """
-    await bind_table_access(db, AuthContext(user_id=None, organization_id=organization_id, role=""))
+    await bind_table_access(db, AuthContext.anonymous(organization_id))
 
 
 class Operations:

@@ -47,15 +47,6 @@ import { SkillCheckDialog } from "./skill-check-dialog";
 import { BrowserProcedureSummary } from "./browser-procedure-summary";
 import { useTranslations } from "next-intl";
 
-interface ProposedChangesProps {
-  /**
-   * Whether the reader may decide. The backend gates every route here on
-   * `skills:edit`, so somebody without it sees nothing at all rather than a
-   * panel of buttons that answer 403.
-   */
-  canEdit: boolean;
-}
-
 /**
  * Skill changes an agent wrote, waiting for somebody to accept them.
  *
@@ -67,10 +58,17 @@ interface ProposedChangesProps {
  * instructions every agent bound to that skill follows on its next run, and that
  * decision cannot be made from a title.
  */
-export function ProposedChanges({ canEdit }: ProposedChangesProps) {
-  const canReadRuns = usePermissions().can(Perm.runsView);
+export function ProposedChanges() {
+  const { can } = usePermissions();
+  const canReadRuns = can(Perm.runsView);
+  // The backend gates every route here on `skills:edit`, so somebody without
+  // it sees nothing at all rather than a panel of buttons that answer 403.
+  const canEdit = can(Perm.skillsEdit);
   const t = useTranslations("skills");
-  const { changes, error, apply, discard, isDeciding } = useSkillChanges("pending");
+  const { changes, error, apply, discard, isDeciding } = useSkillChanges(
+    "pending",
+    canEdit && canReadRuns,
+  );
 
   if (!canEdit || !canReadRuns) return null;
   // An empty list and a failed request are the same pixels, so a failure is said

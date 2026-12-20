@@ -84,6 +84,7 @@ from app.schemas.model_profile import (
 )
 from app.schemas.token_pricing import TokenPricing
 from app.services.access import AGENT, SECRET, accessible_ids, resolve_access
+from app.services.authz import PrincipalService
 from app.services.bifrost_model import deployment_key as bifrost_deployment_key
 from app.services.bifrost_model import is_managed as is_bifrost_managed
 from app.services.bifrost_model import profile_keyed as bifrost_profile_keyed
@@ -482,7 +483,7 @@ class ModelProfileService:
                 by this name, so a duplicate is an agent nobody can point at
                 the model they meant.
         """
-        if custom_pricing is not None and not ctx.has(Perm.BUDGETS_MANAGE):
+        if custom_pricing is not None and not PrincipalService.holds(ctx, Perm.BUDGETS_MANAGE):
             raise AuthorizationError(
                 message="Changing model prices requires budgets:manage",
                 details={"permission": Perm.BUDGETS_MANAGE.value},
@@ -731,7 +732,7 @@ class ModelProfileService:
                 prices is moved to a different key, endpoint or raw request settings,
                 without budgets:manage.
         """
-        can_manage_budgets = ctx.has(Perm.BUDGETS_MANAGE)
+        can_manage_budgets = PrincipalService.holds(ctx, Perm.BUDGETS_MANAGE)
         if "custom_pricing" in changes.model_fields_set and not can_manage_budgets:
             raise AuthorizationError(
                 message="Changing model prices requires budgets:manage",

@@ -51,6 +51,7 @@ from app.schemas.room_participant import (
     RoomParticipantsRead,
 )
 from app.services.agent_registry import AgentRegistryService
+from app.services.authz import PrincipalService
 from app.services.conversation import ConversationService
 
 MAX_MENTIONABLE_AGENTS = 100
@@ -179,7 +180,7 @@ class RoomParticipantService:
         )
         if member is None:
             return False
-        target = AuthContext(
+        target = PrincipalService(self.db).for_membership_role(
             user_id=target_user_id,
             organization_id=conversation.organization_id,
             role=member.role,

@@ -225,6 +225,7 @@ from app.agents.capabilities.sandbox import (
 from app.agents.capabilities.sandbox._identity import SessionScope
 from app.agents.capabilities.sandbox._project import PROJECT_WORKSPACE_RESOURCE
 from app.agents.capabilities.sandbox._recording import RecordingWorkspace
+from app.agents.capabilities.sandbox._stale import StaleFilesPort, StaleProjectFiles
 from app.agents.capabilities.skills import (
     SKILL_BODIES_RESOURCE,
     SKILL_USE_LOG_RESOURCE,
@@ -401,7 +402,6 @@ from app.repositories import (
     intercepted_tool_call_repo,
     knowledge_base_repo,
     knowledge_gap_repo,
-    member_repo,
     message_rating_repo,
     organization_repo,
     run_manifest_repo,
@@ -453,6 +453,7 @@ from app.services.attachments import (
     load_turn_attachments,
     restore_earlier_attachments,
 )
+from app.services.authz import PrincipalService
 from app.services.channel_link import mcp_servers_link
 from app.services.channels.attachments import (
     ChannelFileBudget,
@@ -526,6 +527,7 @@ from app.services.personal_model_policy import (
     personal_delegate_problem,
     require_personal_model_run,
 )
+from app.services.personal_policy import delegates_personal_mcp_for
 from app.services.plan_coordinator import PlanConsent, PlanCoordinator
 from app.services.project import ProjectService
 from app.services.rag.filters import bind_collection, can_union
@@ -1400,6 +1402,14 @@ class PausedRunState(BaseModel):
         default=None,
         exclude_if=lambda value: value is None,
         description="The decision that queued this park's server-owned channel continuation",
+    )
+    key_decided_approval_id: UUID | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=(
+            "The key's decision that settled this park's last call on a run a person "
+            "started; nothing continues it, so the stranded sweep ends it"
+        ),
     )
     selected_project_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     stopped_plans: list[UUID] = Field(
@@ -4246,25 +4256,29 @@ def _personal_mcp_check(
 
 def _catalog_delegate_access(ctx: AuthContext, agent_id: UUID) -> Callable[[], Awaitable[None]]:
     async def check() -> None:
-        from app.services.access import member_context
+        from app.services.authz import PrincipalService
 
         if ctx.user_id is None or not ctx.runs_for_member:
             raise AuthorizationError(message="Discovered delegates need an identified member")
         async with get_db_context() as db:
-            current = await member_context(
-                db, organization_id=ctx.organization_id, user_id=ctx.user_id
+            current = await PrincipalService(db).for_member(
+                organization_id=ctx.organization_id, user_id=ctx.user_id
             )
             if current is None:
                 raise AuthorizationError(message="The delegation's member is no longer active")
             # Only a loss refuses. The chat socket builds its context from the
             # membership row alone, so a deployment admin runs there without the
             # flag; reading it back from the user must neither refuse them nor
-            # lend the delegate more than the run itself holds.
+            # lend the delegate more than the run itself holds. Keep the run's
+            # execution (and deployment-admin fact): for_member defaults to
+            # request, which would re-admit app-admin bypass on a deferred job.
             if current.role != ctx.role or (ctx.is_app_admin and not current.is_app_admin):
                 raise AuthorizationError(message="Delegation authority changed; start a new run")
             current = replace(
                 current,
                 is_app_admin=ctx.is_app_admin,
+                deployment_admin_granted=ctx.deployment_admin_granted,
+                execution=ctx.execution,
                 api_key_id=ctx.api_key_id,
                 key_scopes=ctx.key_scopes,
                 key_internal=ctx.key_internal,
@@ -4391,6 +4405,14 @@ def _delegate_builder(
             extra_capabilities=(
                 *guard_for(delegation.routine_check, agent_id=agent_id),
                 *(() if computer_on_use is None else (computer_on_use,)),
+                # Only a delegate sharing the project workspace; it runs in a pinned
+                # copy handed over at call time, which the capability finds there.
+                *(
+                    (StaleProjectFiles(),)
+                    if settings.PROJECT_STALE_FILE_NOTICES
+                    and isinstance(own_resources.get(WORKSPACE_RESOURCE), StaleFilesPort)
+                    else ()
+                ),
             ),
             routine_action_check=delegation.routine_action_check,
             # Its own reviewers, resolved with everything else: without their
@@ -4414,7 +4436,9 @@ def _delegate_builder(
             shared_budget=delegation.budget.guard,
             isolation=delegation.isolation,
             test_bindings=test_bindings,
-            answering_call=delegation.answering_call,
+            answering_call=None
+            if delegation.answering_call is None
+            else delegation.answering_call.for_delegate(),
             nobody_answers=_nobody_answers(delegation.approvals, delegation.isolation),
         )
         # Kept so `finish` counts its cache busts on the row of the agent that hit them.
@@ -4707,12 +4731,14 @@ def _key_may_continue(ctx: AuthContext, run: AgentRun) -> bool:
     An owner check alone lets any of the issuer's keys through - a key holds its
     issuer's identity - and answering resumes the run, spending the budget and
     running tools in their name. So a key needs `agents:run`, as starting the run did,
-    and the run must be one a key started: see :func:`_started_by_a_person`.
+    and the run must be one a key started: see :func:`started_by_a_person`.
     """
-    return ctx.api_key_id is None or (ctx.has(Perm.AGENTS_RUN) and not _started_by_a_person(run))
+    return ctx.api_key_id is None or (
+        PrincipalService.holds(ctx, Perm.AGENTS_RUN) and not started_by_a_person(run)
+    )
 
 
-def _started_by_a_person(run: AgentRun) -> bool:
+def started_by_a_person(run: AgentRun) -> bool:
     """Whether a session started this run rather than an API key.
 
     Such a run acts as its person: their own accounts on a service, their kept
@@ -4975,15 +5001,15 @@ class AgentRunnerService:
                 return own
             narrowed = ceiling if ctx.key_scopes is None else ceiling & ctx.key_scopes
             return replace(own, key_scopes=narrowed)
-        membership = await member_repo.get_active(
-            self.db, organization_id=ctx.organization_id, user_id=existing_run.user_id
+        # Deferred resume: for_deferred_member (execution=job) so app_admin_bypass
+        # does not apply; account admin stays a fact (F-646 / M6).
+        resumed = await PrincipalService(self.db).for_deferred_member(
+            organization_id=ctx.organization_id, user_id=existing_run.user_id
         )
-        if membership is None:
+        if resumed is None:
             return None
-        return AuthContext(
-            user_id=existing_run.user_id,
-            organization_id=ctx.organization_id,
-            role=membership.role,
+        return replace(
+            resumed,
             subject_is_publisher_fallback=existing_run.initiated_by_publisher_fallback,
             key_scopes=ceiling,
         )
@@ -5368,7 +5394,7 @@ class AgentRunnerService:
         if (
             surface is RunSurface.WEB
             and spec.model_profile_id is not None
-            and not ctx.has(Perm.CONNECTIONS_MANAGE)
+            and not PrincipalService.holds(ctx, Perm.MODELS_MANAGE)
         ):
             model_profile_id = None
         new_run = _NewRunRow()
@@ -5591,13 +5617,12 @@ class AgentRunnerService:
         so the run stays parked rather than failing.
         `None` for an owner who is no longer a member, on an agent hiding nothing.
         """
-        from app.services.access import member_context
 
         owner = (
             None
             if run.user_id is None
-            else await member_context(
-                self.db, organization_id=ctx.organization_id, user_id=run.user_id
+            else await PrincipalService(self.db).for_deferred_member(
+                organization_id=ctx.organization_id, user_id=run.user_id
             )
         )
         if owner is not None:
@@ -6298,7 +6323,7 @@ class AgentRunnerService:
         )
 
         personal_mcp = None
-        if existing_run is None and surface is RunSurface.API and ctx.may_delegate_personal_mcp:
+        if existing_run is None and surface is RunSurface.API and delegates_personal_mcp_for(ctx):
             personal_mcp_key_id = ctx.api_key_id
         if personal_mcp_key_id is not None:
             person = owner_user_id or ctx.user_id
@@ -6307,7 +6332,10 @@ class AgentRunnerService:
                 or person is None
                 or subject_is_publisher_fallback
                 or current_impersonator() is not None
-                or (existing_run is None and not ctx.key_allows(Perm.MCP_PERSONAL_USE))
+                or (
+                    existing_run is None
+                    and not PrincipalService.key_allows(ctx, Perm.MCP_PERSONAL_USE)
+                )
             ):
                 raise AuthorizationError(message="This run cannot use delegated personal MCP")
             personal_mcp = _PersonalMcpDelegation(
@@ -6990,7 +7018,7 @@ class AgentRunnerService:
                 and not subject_is_publisher_fallback
                 and (
                     existing_run is None
-                    or (existing_run.user_id == ctx.user_id and _started_by_a_person(existing_run))
+                    or (existing_run.user_id == ctx.user_id and started_by_a_person(existing_run))
                 )
             ):
                 earlier = await find_earlier_attachments(
@@ -7623,6 +7651,11 @@ class AgentRunnerService:
                 *(() if room_lead is None else (room_lead,)),
                 *guard_for(routine_check, agent_id=agent.id),
                 *(() if routine is None else routine.tools_off(spec)),
+                *(
+                    (StaleProjectFiles(project_workspace),)
+                    if settings.PROJECT_STALE_FILE_NOTICES and project_workspace is not None
+                    else ()
+                ),
             ),
             agent_period_spend=agent_period_spend,
             # The hourly breaker binds only work nobody is following (#3959).
@@ -10786,7 +10819,7 @@ class AgentRunnerService:
                 message="This run was parked without the state needed to continue it",
                 details={"run_id": str(run_id)},
             )
-        if ctx.api_key_id is not None and _started_by_a_person(run):
+        if ctx.api_key_id is not None and started_by_a_person(run):
             raise AuthorizationError(
                 message="A run a person started is continued from a session, not with an API key",
                 details={"run_id": str(run_id)},
@@ -11771,7 +11804,7 @@ class AgentRunnerService:
             )
         if run.user_id != ctx.user_id:
             raise AuthorizationError(message="Only the person it asked can answer this question")
-        if ctx.api_key_id is not None and _started_by_a_person(run):
+        if ctx.api_key_id is not None and started_by_a_person(run):
             raise AuthorizationError(
                 message="A run a person started is answered from a session, not with an API key",
                 details={"run_id": str(run_id)},
@@ -12574,7 +12607,7 @@ class AgentRunnerService:
         self, ctx: AuthContext, run_ids: Sequence[UUID]
     ) -> dict[UUID, ChatAskerRead]:
         """The channel account that asked, without attributing it to the publisher."""
-        if not ctx.has(Perm.RUNS_VIEW):
+        if not PrincipalService.holds(ctx, Perm.RUNS_VIEW):
             raise AuthorizationError(
                 message="Insufficient permissions", details={"required": [Perm.RUNS_VIEW.value]}
             )
@@ -12927,7 +12960,7 @@ class AgentRunnerService:
         run = await agent_run_repo.get_run(self.db, run_id, organization_id=ctx.organization_id)
         if run is None:
             raise NotFoundError(message="Run not found", details={"run_id": str(run_id)})
-        if not ctx.has(Perm.RUNS_VIEW):
+        if not PrincipalService.holds(ctx, Perm.RUNS_VIEW):
             raise AuthorizationError(
                 message="Insufficient permissions",
                 details={"required": [Perm.RUNS_VIEW.value], "run_id": str(run_id)},
@@ -12941,7 +12974,8 @@ class AgentRunnerService:
         configuration_allowed = (
             await self.registry.may_view_configuration(ctx, agent)
             if agent is not None
-            else ctx.user_id is not None and ctx.scope_for(Perm.AGENTS_CONFIGURATION) is Scope.ALL
+            else ctx.user_id is not None
+            and PrincipalService.scope_for(ctx, Perm.AGENTS_CONFIGURATION) is Scope.ALL
         )
         if not configuration_allowed:
             return RunManifest(
@@ -12997,7 +13031,7 @@ class AgentRunnerService:
         and their prompts carry a dataset's name, guidance and knowledge. A run records
         no dataset, so reading any of it needs view access to every dataset.
         """
-        if ctx.scope_for(Perm.DATASETS_VIEW) is Scope.ALL:
+        if PrincipalService.scope_for(ctx, Perm.DATASETS_VIEW) is Scope.ALL:
             return {}
         sent: dict[str, Any] = {"messages": [], "transcript": [], "code_runs": [], "reviews": []}
         agent = await agent_repo.get(self.db, run.agent_id, organization_id=ctx.organization_id)

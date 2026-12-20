@@ -94,6 +94,12 @@ async def test_procedure_teaching_follows_the_published_t3_teaching_chain():
     config.set_main_option("script_location", str(_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
     pairs = {
+        "0497_interactions_model_api": "0496_models_manage",
+        "0496_models_manage": "0495_custom_roles",
+        "0495_custom_roles": "0494_create_permissions",
+        "0494_create_permissions": "0493_sync_source_created_by",
+        "0493_sync_source_created_by": "0492_drop_departed_member_grants",
+        "0492_drop_departed_member_grants": "0491_tool_call_ui_visibility",
         "0345_credential_continuations": "0344_browser_procedure_teaching",
         "0344_browser_procedure_teaching": "0343_workflow_media_operations",
         "0343_workflow_media_operations": "0342_browser_credential_plans",
@@ -111,7 +117,11 @@ async def test_procedure_teaching_follows_the_published_t3_teaching_chain():
         "0326_provider_account_pools",
     )
     assert scripts.get_revision("0336_merge_core_v1761").down_revision == "0331_merge_core_accounts"
-    assert scripts.get_heads() == ["0492_merge_t3_v11260"]
+    assert scripts.get_revision("0498_merge_t3_v11290").down_revision == (
+        "0492_merge_t3_v11260",
+        "0497_interactions_model_api",
+    )
+    assert scripts.get_heads() == ["0498_merge_t3_v11290"]
 
 
 async def test_upgrade_downgrade_preserves_existing_proposals_and_matches_every_model_column(

@@ -129,7 +129,7 @@ router = APIRouter(dependencies=[PUBLIC])
     "/import-destinations",
     response_model=BundleDestinationList,
     dependencies=[
-        Depends(require_any(Perm.AGENTS_EDIT, Perm.WORKFLOWS_CREATE, Perm.PROJECTS_EDIT))
+        Depends(require_any(Perm.AGENTS_CREATE, Perm.WORKFLOWS_CREATE, Perm.PROJECTS_CREATE))
     ],
 )
 async def list_import_destinations(
@@ -142,7 +142,7 @@ async def list_import_destinations(
 @router.post(
     "/import-preview",
     response_model=BundlePreview,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def preview_agent_import(
     data: BundleDocumentCreate, service: PortabilitySvc, ctx: Auth
@@ -155,7 +155,7 @@ async def preview_agent_import(
     "/import",
     response_model=BundleImportRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def import_agent_bundle(data: BundleImportCreate, service: PortabilitySvc, ctx: Auth) -> Any:
     """Create the reviewed private drafts; repeat the same operation ID to replay its receipt."""
@@ -280,7 +280,7 @@ async def list_agent_templates(service: AgentRegistrySvc, ctx: Auth) -> Any:
     "/templates/install",
     response_model=TemplateInstallResult,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def install_agent_template(
     data: TemplateInstallRequest, service: AgentRegistrySvc, ctx: Auth
@@ -502,7 +502,7 @@ async def list_agents(
 @router.get(
     "/ceiling",
     response_model=AgentCeiling,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def get_agent_ceiling(service: AgentRegistrySvc, ctx: Auth) -> Any:
     """The deployment's agents-per-organization limit, and whether a create would hit it.
@@ -521,7 +521,7 @@ async def get_agent_ceiling(service: AgentRegistrySvc, ctx: Auth) -> Any:
     "",
     response_model=AgentRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def create_agent(data: AgentCreate, service: AgentRegistrySvc, ctx: Auth) -> Any:
     """Create an agent in draft. It cannot run until published."""
@@ -541,7 +541,7 @@ async def create_agent(data: AgentCreate, service: AgentRegistrySvc, ctx: Auth) 
     "/system",
     response_model=AgentRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def create_system_agent(data: SystemAgentCreate, service: EvalHelperSvc, ctx: Auth) -> Any:
     """Create a system agent of the organization's own - today, a judge.
@@ -557,7 +557,7 @@ async def create_system_agent(data: SystemAgentCreate, service: EvalHelperSvc, c
     "/promote",
     response_model=AgentRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require(Perm.AGENTS_EDIT))],
+    dependencies=[Depends(require(Perm.AGENTS_CREATE))],
 )
 async def promote_specialist(data: SpecialistPromote, service: AgentRegistrySvc, ctx: Auth) -> Any:
     """Promote a specialist into a draft agent the caller owns.

@@ -110,11 +110,11 @@ class BrowserProcedureTeachingCapture:
             tab_id=tab_id,
             call_id="unheld",
         )
-        context = AuthContext(
-            user_id=identity.user_id, organization_id=identity.organization_id, role="member"
-        )
         try:
             async with get_db_context() as db:
+                context = await _access.identity_context(
+                    db, organization_id=identity.organization_id, user_id=identity.user_id
+                )
                 admission = await _access.admit(db, context, identity, live=True)
         except BrowserProcedureTeachingRefused:
             return None

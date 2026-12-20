@@ -34,7 +34,7 @@ from app.core.exceptions import (
     ConflictError,
     NotFoundError,
 )
-from app.core.permissions import AuthContext, OrgRoleName, Perm, Scope
+from app.core.permissions import AuthContext, Perm
 from app.db.models.agent import Agent, AgentStatus
 from app.db.models.agent_run import RunStatus
 from app.db.models.organization_assistant import OrganizationAssistant
@@ -60,6 +60,8 @@ from app.schemas.assistant import (
 from app.services import agent_templates, skill_library
 from app.services.access import may_access_architect
 from app.services.agent_registry import AgentRegistryService, slugify
+from app.services.approvals import ApprovalService
+from app.services.authz import PrincipalService
 from app.services.model_profile import choosable_for_others
 from app.services.sandbox_connection import SandboxConnectionService
 from app.services.skills import LibraryRefresh, SkillService
@@ -94,7 +96,7 @@ class AssistantService:
 
     async def configuration(self, ctx: AuthContext) -> AssistantConfigurationRead:
         """Read only an existing row; install and refresh are separate explicit changes."""
-        if not ctx.has(Perm.ORG_SETTINGS):
+        if not PrincipalService.holds(ctx, Perm.ORG_SETTINGS):
             raise AuthorizationError(
                 message="Reading assistant configuration requires org:settings"
             )
@@ -150,8 +152,8 @@ class AssistantService:
         return await self._state(ctx, install=True)
 
     async def _state(self, ctx: AuthContext, *, install: bool) -> AssistantRead:
-        can_configure = ctx.has(Perm.ORG_SETTINGS)
-        can_use = may_access_architect(ctx) and ctx.has(Perm.AGENTS_RUN)
+        can_configure = PrincipalService.holds(ctx, Perm.ORG_SETTINGS)
+        can_use = may_access_architect(ctx) and PrincipalService.holds(ctx, Perm.AGENTS_RUN)
         await organization_assistant_repo.lock_for_install(self.db, ctx.organization_id)
         installed: tuple[OrganizationAssistant, Agent] | None = None
         try:
@@ -234,24 +236,13 @@ class AssistantService:
         Each is asked through the same scope its own page uses, so the bubble never
         speaks to something its page would not show.
         """
-        pending = 0
-        if ctx.has(Perm.APPROVALS_DECIDE):
-            # Counted the way the queue is read: a caller holding the
-            # permission only at `OWN` counts their own runs' approvals, not
-            # the organization's - the bubble must never speak to a queue its
-            # page would not show.
-            _rows, pending = await agent_run_repo.list_approvals(
-                self.db,
-                organization_id=ctx.organization_id,
-                filters=(
-                    ApprovalFilters(triggered_by_user_id=ctx.user_id)
-                    if ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.OWN
-                    else None
-                ),
-                limit=1,
-            )
+        # Same reach as GET /approvals and the Inbox count (F-851): the
+        # queue service scopes an `OWN` holder to their own runs.
+        _, pending = await ApprovalService(self.db).list_approvals(
+            ctx, filters=ApprovalFilters(outside_live_calls=True), limit=1
+        )
         failed_run_id = None
-        if ctx.has(Perm.RUNS_VIEW) and ctx.user_id is not None:
+        if PrincipalService.holds(ctx, Perm.RUNS_VIEW) and ctx.user_id is not None:
             runs, _total = await agent_run_repo.list_runs(
                 self.db,
                 organization_id=ctx.organization_id,
@@ -265,7 +256,8 @@ class AssistantService:
             failed_run_id = runs[0].id if runs else None
         return AssistantSignals(
             pending_approvals=pending,
-            has_agents=ctx.has(Perm.AGENTS_VIEW) and await self.registry.any_visible(ctx),
+            has_agents=PrincipalService.holds(ctx, Perm.AGENTS_VIEW)
+            and await self.registry.any_visible(ctx),
             failed_run_id=failed_run_id,
         )
 
@@ -298,7 +290,7 @@ class AssistantService:
         return self._read(
             row,
             agent,
-            can_use=may_access_architect(ctx) and ctx.has(Perm.AGENTS_RUN),
+            can_use=may_access_architect(ctx) and PrincipalService.holds(ctx, Perm.AGENTS_RUN),
             can_configure=True,
         )
 
@@ -317,7 +309,7 @@ class AssistantService:
         A missing or archived assistant is left alone. The guide is an ordinary
         shared skill: refreshing it reaches all agents bound to that copy.
         """
-        if not ctx.has(Perm.ORG_SETTINGS):
+        if not PrincipalService.holds(ctx, Perm.ORG_SETTINGS):
             raise AuthorizationError(
                 message="Changing the Architect requires organization settings access"
             )
@@ -601,8 +593,8 @@ class AssistantService:
         )
         if owner_id is None:
             raise NotFoundError(message="This organization has no owner")
-        return AuthContext(
-            user_id=owner_id, organization_id=organization_id, role=OrgRoleName.OWNER
+        return PrincipalService(self.db).for_provisioning_owner(
+            organization_id=organization_id, owner_id=owner_id
         )
 
     @staticmethod

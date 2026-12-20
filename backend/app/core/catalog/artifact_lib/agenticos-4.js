@@ -14,7 +14,7 @@
  * page has loaded; wires every [data-ao-tabs] group to its panels; fills every
  * [data-ao-initials="Name"] element with Name's initials. What it offers:
  * AO.chart, AO.format, AO.color, AO.icons, AO.tabs, AO.onData, AO.records,
- * AO.run and AO.onRun (all as in version 3), AO.series (now cycling nine
+ * AO.run, AO.onRun and AO.submit (all as in version 3), AO.series (now cycling nine
  * colours) and AO.initials (a name's initials and tone, as { text, tone }),
  * and the App task the page works in: AO.onTask, AO.saveTask, AO.chooseFiles,
  * AO.removeFile and AO.openFile (the platform's functions of the same names).
@@ -534,6 +534,17 @@
     };
   }
 
+  /*
+   * The platform's agenticos.submit, looked up when called: on a public link or an
+   * embed of a page that declares a form, it sends `values` - the form's fields - to
+   * that form and answers with a Promise of { status: "sent" }. It rejects with an
+   * Error whose message is a code: `invalid_input` (with `problems`, [{field, kind}],
+   * when the form named them), `rate_limited`, `busy`, `unavailable` (no form, the
+   * form paused, the link off, or a page in the console, which runs actions instead)
+   * or `failed`.
+   */
+  var submit = bridged("submit");
+
   var saveTask = bridged("saveTask");
   var chooseFiles = bridged("chooseFiles");
   var removeFile = bridged("removeFile");
@@ -566,6 +577,7 @@
     run: run,
     saveTask: saveTask,
     series: series,
+    submit: submit,
     tabs: tabs,
   };
 })();

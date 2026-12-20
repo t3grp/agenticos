@@ -171,9 +171,7 @@ class WorkflowTriggerSync:
         """Whether each workflow's unattended trigger is on, for those that have one."""
         # The registry supplies the authorized context's organization, or that of
         # an already-authorized workflow; callers cannot supply an ambient GUC.
-        await bind_table_access(
-            self.db, AuthContext(user_id=None, organization_id=organization_id, role="")
-        )
+        await bind_table_access(self.db, AuthContext.anonymous(organization_id))
         states = await workflow_exposure_repo.active_by_workflow(
             self.db, organization_id=organization_id, workflow_ids=workflow_ids
         )

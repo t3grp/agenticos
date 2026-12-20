@@ -25,7 +25,7 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any, NamedTuple
 from uuid import UUID
@@ -68,7 +68,7 @@ from app.db.models.agent_run import PartialReason, RunStatus, RunSurface
 from app.db.models.chat_file import ChatFile
 from app.db.models.organization import Organization
 from app.db.models.user import User
-from app.repositories import conversation_repo, member_repo
+from app.repositories import conversation_repo
 from app.schemas.conversation import ChatPageContext, HistoryCheckpointFrontier, HistoryProvenance
 from app.schemas.mention import MentionRef, MentionRequest
 from app.schemas.project_context import ProjectExecutionTarget
@@ -87,6 +87,7 @@ from app.services.agent_runner import (
 )
 from app.services.attachment_reading import turn_files
 from app.services.attachments import AttachmentRouter
+from app.services.authz import PrincipalService
 from app.services.conversation import (
     ConversationService,
     check_history_snapshot,
@@ -1219,16 +1220,11 @@ class ChatAgentRunner:
         never the organization and never nobody. A socket that outlives the
         membership stops being able to run agents at that moment.
         """
-        membership = await member_repo.get(
-            self.db, organization_id=organization_id, user_id=user.id
+        ctx = await PrincipalService(self.db).for_socket_member(
+            organization_id=organization_id, user=user
         )
-        if membership is None:
+        if ctx is None:
             raise AuthorizationError(
                 message=_NOT_A_MEMBER, details={"org_id": str(organization_id)}
             )
-        return AuthContext(
-            user_id=user.id,
-            organization_id=organization_id,
-            role=membership.role,
-            is_impersonated=current_impersonator() is not None,
-        )
+        return replace(ctx, is_impersonated=current_impersonator() is not None)

@@ -67,6 +67,7 @@ async def test_session_context_keeps_verified_impersonation(
         id=owner.user_id,
         email="owner@example.test",
         full_name="Owner",
+        is_active=True,
         is_app_admin=False,
     )
     org = Organization(id=owner.organization_id)
@@ -78,7 +79,17 @@ async def test_session_context_keeps_verified_impersonation(
 
     with (
         patch("app.api.deps._member_repo.get", new=AsyncMock(return_value=membership)),
-        patch("app.services.agent_chat.member_repo.get", new=AsyncMock(return_value=membership)),
+        # The chat surface builds its context through
+        # `PrincipalService.for_socket_member`, which re-reads the active
+        # membership and the account behind it.
+        patch(
+            "app.services.authz.principals.member_repo.get_active",
+            new=AsyncMock(return_value=membership),
+        ),
+        patch(
+            "app.services.authz.principals.user_repo.get_by_id",
+            new=AsyncMock(return_value=user),
+        ),
     ):
         if surface == "active_organization":
             ctx = await get_auth_context(request, user, org, db)

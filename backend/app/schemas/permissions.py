@@ -65,6 +65,9 @@ class MyPermissions(BaseSchema):
     organization_id: str
     user_id: str
     role: str
+    custom_role_id: UUID | None = None
+    """The custom role the caller holds when `role` is `custom`."""
+    custom_role_name: str | None = None
     is_app_admin: bool
     permissions: list[PermissionEntry]
     hidden_navigation_items: list[str] = Field(default_factory=list)
@@ -74,10 +77,16 @@ class MyPermissions(BaseSchema):
 
 
 class RoleDefinition(BaseSchema):
-    """A built-in role and the permissions it bundles."""
+    """A role and the permissions it bundles: built-in, or one of the organization's own."""
 
     name: str
     permissions: list[PermissionEntry]
+    custom_role_id: UUID | None = None
+    """Set for a custom role, whose `name` is the organization's label for it."""
+    description: str | None = None
+    version: str | None = None
+    holder_count: int | None = None
+    """How many members hold a custom role; null for a built-in one."""
 
 
 class RoleCatalog(BaseSchema):
@@ -90,6 +99,11 @@ class RoleCatalog(BaseSchema):
     all_permissions: list[str]
     resource_permissions: list[str]
     roles: list[RoleDefinition]
+    not_in_custom_roles: list[str] = []
+    """Permissions a custom role may never hold - administering roles and members, and
+    deleting the organization, stay with Owner and Admin."""
+    can_manage_roles: bool = False
+    """Whether the caller may create, change and delete custom roles here."""
 
 
 class RoleNavigationRead(BaseSchema):

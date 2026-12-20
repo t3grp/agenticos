@@ -2066,6 +2066,7 @@ class TestWhereANewAccountStarts:
             "organization_id": company,
             "user_id": user,
             "role": "viewer",
+            "custom_role_id": None,
         }
 
     @pytest.mark.anyio

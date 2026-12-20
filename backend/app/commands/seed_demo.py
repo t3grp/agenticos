@@ -60,7 +60,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.commands import command, error, info, success
-from app.core.permissions import AuthContext, OrgRoleName
 from app.db.models.conversation import Conversation, Message
 from app.db.models.organization import Organization
 from app.db.models.project import Project
@@ -69,6 +68,7 @@ from app.db.session import get_db_context
 from app.repositories import conversation as conversation_repo
 from app.repositories import member_repo, organization_repo
 from app.repositories import project as project_repo
+from app.services.authz import PrincipalService
 from app.services.project import ProjectService
 
 DEMO_PROJECT_NAME = "Demo — first-run example"
@@ -197,7 +197,9 @@ async def _run(organization: str, clear: bool, dry_run: bool) -> None:
             for conversation in conversations:
                 await db.delete(conversation)
             await db.flush()
-            ctx = AuthContext(user_id=owner_id, organization_id=org.id, role=OrgRoleName.OWNER)
+            ctx = PrincipalService(db).for_provisioning_owner(
+                organization_id=org.id, owner_id=owner_id
+            )
             service = ProjectService(db)
             for demo_project in projects:
                 await service.delete(ctx, demo_project.id)

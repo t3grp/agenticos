@@ -141,9 +141,7 @@ class TaskService:
             # The owning group/project service resolved this organization before
             # deleting its scope. Global account teardown uses the maintenance
             # connection and leaves organization_id unset.
-            await bind_table_access(
-                self.db, AuthContext(user_id=None, organization_id=organization_id, role="")
-            )
+            await bind_table_access(self.db, AuthContext.anonymous(organization_id))
             await hold_subject(
                 self.db, LockScope.TASK_BOARD, uuid5(organization_id, f"{kind}:{scope_id}")
             )
@@ -495,7 +493,7 @@ class TaskService:
 
     async def assignee_options(self, ctx: AuthContext, table_id: UUID) -> list[RecordSource] | None:
         """Managed-task people must satisfy the same live scope check as a write."""
-        from app.services.access import member_context
+        from app.services.authz import PrincipalService
 
         await self.tables.describe_table(ctx, table_id)
         board = await task_repo.for_table(self.db, table_id, ctx.organization_id)
@@ -512,8 +510,8 @@ class TaskService:
             for member, email, name, _avatar_url, avatar_color in members:
                 if board.scope_kind == "private" and member.user_id != board.scope_id:
                     continue
-                person = await member_context(
-                    self.db, organization_id=ctx.organization_id, user_id=member.user_id
+                person = await PrincipalService(self.db).for_member(
+                    organization_id=ctx.organization_id, user_id=member.user_id
                 )
                 if person is not None and await board_allows(
                     self.db, person, board, Perm.TABLES_EDIT
@@ -764,10 +762,10 @@ class TaskLifecycle:
                 TaskLink(record_id=record.id, board_id=board.id, creator_user_id=ctx.user_id),
             )
         if fields.assignee_user_id is not None:
-            from app.services.access import member_context
+            from app.services.authz import PrincipalService
 
-            reviewer = await member_context(
-                self.db, organization_id=ctx.organization_id, user_id=fields.assignee_user_id
+            reviewer = await PrincipalService(self.db).for_member(
+                organization_id=ctx.organization_id, user_id=fields.assignee_user_id
             )
             if reviewer is None or not await board_allows(
                 self.db, reviewer, board, Perm.TABLES_EDIT

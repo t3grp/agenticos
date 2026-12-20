@@ -32,6 +32,8 @@ describe("localePrefixOf", () => {
     expect(localePrefixOf("/pl/agents")).toBeNull();
     expect(localePrefixOf("/de/agents")).toBeNull();
     expect(localePrefixOf("/tr/login")).toBeNull();
+    expect(localePrefixOf("/zh-hans/login")).toBeNull();
+    expect(localePrefixOf("/ZH-Hant/login")).toBeNull();
   });
 
   it("does not mistake a route whose first segment merely starts with a locale", () => {
@@ -49,6 +51,8 @@ describe("withoutRetiredPrefix", () => {
     expect(withoutRetiredPrefix("/pl/agents")).toBe("/agents");
     expect(withoutRetiredPrefix("/DE/agents/abc")).toBe("/agents/abc");
     expect(withoutRetiredPrefix("/tr")).toBe("/");
+    expect(withoutRetiredPrefix("/zh-hans/agents")).toBe("/agents");
+    expect(withoutRetiredPrefix("/ZH-Hant/agents/abc")).toBe("/agents/abc");
   });
 
   it("answers null for every other path", () => {
@@ -70,6 +74,8 @@ describe("pickedLocale", () => {
     expect(pickedLocale("")).toBeNull();
     expect(pickedLocale("fr")).toBeNull();
     expect(pickedLocale("pl")).toBeNull();
+    expect(pickedLocale("zh-hans")).toBeNull();
+    expect(pickedLocale("zh-hant")).toBeNull();
     expect(pickedLocale("es")).toBeNull();
   });
 });

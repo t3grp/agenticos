@@ -60,8 +60,11 @@ function VaultContent() {
   const common = useTranslations("common");
   const [picking, setPicking] = useState(false);
   const [setup, setSetup] = useState<AccountSetupTarget | null>(null);
+  const { can } = usePermissions();
+  const canCreate = can(Perm.secretsCreate);
+  const canList = can(Perm.secretsView);
   const {
-    secrets,
+    secrets: storedSecrets,
     kinds,
     isLoading: secretsLoading,
     listError,
@@ -69,10 +72,9 @@ function VaultContent() {
     create: createSecret,
     rotate: rotateSecret,
     remove: removeSecret,
-  } = useSecrets();
-  const { purposes } = useSecretPurposes();
-  const { can } = usePermissions();
-  const canCreate = can(Perm.secretsEdit);
+  } = useSecrets({ enabled: canList, kindsEnabled: canList || canCreate });
+  const secrets = canList ? storedSecrets : [];
+  const { purposes } = useSecretPurposes({ enabled: canList || canCreate });
   const canViewOrganization = can(Perm.connectionsView);
   const canManageOrganization = canViewOrganization && can(Perm.mcpManage);
   const personal = useConnectedAccounts("personal", { provider: "all" });
@@ -84,7 +86,7 @@ function VaultContent() {
   const loading =
     secretsLoading || personal.isLoading || (canViewOrganization && organization.isLoading);
   const errors = [
-    listError,
+    canList && listError,
     personal.error,
     ...(canViewOrganization ? [organization.error] : []),
   ].filter(Boolean);
@@ -94,7 +96,7 @@ function VaultContent() {
   const [sharing, setSharing] = useState<Secret | null>(null);
   const [disconnecting, setDisconnecting] = useState<ConnectedAccount | null>(null);
   const canManageAccount = (account: ConnectedAccount) =>
-    account.owner === "personal" || canManageOrganization;
+    account.owner === "personal" || (canManageOrganization && account.can_manage === true);
   const connect = (account: ConnectedAccount) =>
     setSetup({ owner: account.owner, provider: account.provider, account });
   useMcpOAuthOutcome();
@@ -213,7 +215,7 @@ function VaultContent() {
             cta={{
               label: common("retry"),
               onClick: () => {
-                void retrySecrets();
+                if (canList) void retrySecrets();
                 void personal.refetch();
                 if (canViewOrganization) void organization.refetch();
               },
@@ -282,7 +284,7 @@ function VaultContent() {
           was typed before leaving; opened on arrival and kept open while the person works in it. */}
       <AddSecretDialog
         key={`${hold.generation}:${failureCount}`}
-        open={secretOpen}
+        open={canCreate && secretOpen}
         onOpenChange={(open) => {
           if (!open) {
             setSecretOpen(false);

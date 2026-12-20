@@ -34,12 +34,14 @@ from app.db.models.notification import (
     NotificationEventType,
 )
 from app.db.models.notification_delivery import DeliveryStatus, NotificationDelivery
+from app.db.models.organization import OrganizationMember
 from app.db.models.user import User
 from app.repositories import member as member_repo
 from app.repositories import notification as notification_repo
 from app.repositories import outcome as outcome_repo
 from app.repositories import user as user_repo
 from app.services.approval_authority import may_follow_decision_link, stored_starter_id
+from app.services.authz import PrincipalService
 from app.services.channels.notification_send import NotificationRateLimited
 from app.services.deployment_settings import DeploymentSettingsService
 from app.services.email.service import EmailKey, get_email_service
@@ -209,7 +211,7 @@ class NotificationDeliveryService:
                 await self._skip(delivery, claimed_at)
                 return "skipped"
 
-        reachable, role = await self._current_role(notification, recipient)
+        reachable, member = await self._current_member(notification, recipient)
         if not reachable:
             await self._skip(delivery, claimed_at)
             return "skipped"
@@ -223,11 +225,12 @@ class NotificationDeliveryService:
         # is a placeholder when the notification itself is deployment-wide
         # (`gate_for` never reads it for the branches reachable with a null
         # notification org - `is_app_admin`/`role` alone decide those).
-        ctx = AuthContext(
-            user_id=recipient.id,
+        ctx = PrincipalService(self.db).for_notification_visibility(
+            recipient=recipient,
             organization_id=notification.organization_id or uuid.UUID(int=0),
-            role=role or "",
-            is_app_admin=recipient.is_app_admin,
+            role=member.role if member else "",
+            role_perms=member.role_perms if member else None,
+            custom_role_id=member.custom_role_id if member else None,
         )
         gate = await self._center.gate_for(ctx, notification)
         if not gate.visible:
@@ -377,13 +380,13 @@ class NotificationDeliveryService:
         await self._fail(delivery, claimed_at, "every push service refused the message")
         return "failed"
 
-    async def _current_role(
+    async def _current_member(
         self, notification: Notification, recipient: User
-    ) -> tuple[bool, str | None]:
+    ) -> tuple[bool, OrganizationMember | None]:
         """The recipient's current standing, re-checked immediately before
         sending (Decision 3/7): a person no longer reachable is `skipped`, not
-        sent to. Returns `(reachable, role)` - `role` is the recipient's
-        current membership role for an org-scoped notification, or `None` for
+        sent to. Returns `(reachable, member)` - `member` is the recipient's
+        current membership for an org-scoped notification, or `None` for
         a deployment-wide one (there is no role to have, only `is_app_admin`,
         already checked)."""
         if notification.announcement_id is not None:
@@ -401,13 +404,13 @@ class NotificationDeliveryService:
             self.db, organization_id=notification.organization_id, user_id=recipient.id
         )
         if member is not None:
-            return True, member.role
+            return True, member
         # An app admin holds no membership row anywhere, but `gate_for`'s
         # `ORG_ADMIN_OR_APP_ADMIN` branch already treats one as reachable for
         # an org-scoped row regardless (`notification_center.py`) - an
         # impersonation or user-management `security_event` scoped to another
         # organization is exactly the row `_security_audience` (`notifications.py`)
-        # queues an app admin for. `role=None` here is correct either way:
+        # queues an app admin for. `None` here is correct either way:
         # an app admin's standing is `is_app_admin` alone, never a role in an
         # organization they do not belong to.
         return recipient.is_app_admin, None
@@ -418,7 +421,8 @@ class NotificationDeliveryService:
         *,
         ctx: AuthContext,
         recipient: User,
-        own_call: bool,
+        may_decide: bool = False,
+        own_call: bool = False,
     ) -> tuple[EmailKey, dict[str, Any]]:
         """What re-derives at send time is the *gate*, never the whole
         rendering (Decision 3) - `render_context`, frozen at write time, is

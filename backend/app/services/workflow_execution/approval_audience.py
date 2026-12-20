@@ -21,7 +21,9 @@ async def group_approvers(
         db, organization_id=organization_id, group_ids=group_ids
     )
     return {
-        user_id for user_id, role in members if role_has_at(role, Perm.APPROVALS_DECIDE, Scope.ALL)
+        member.user_id
+        for member in members
+        if role_has_at(member.role, Perm.APPROVALS_DECIDE, Scope.ALL, member.role_perms)
     }
 
 

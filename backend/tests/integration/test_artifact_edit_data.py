@@ -518,38 +518,36 @@ class TestItDropsWhenTheOwnerGoes:
         )
         db.add(other)
         await db.flush()
-        for recipient in (cal, world.olga):
+        for subject in (cal.user_id, world.olga.user_id):
             await resource_grant_repo.upsert(
                 db,
                 organization_id=world.org.id,
-                subject_user_id=recipient.user_id,  # type: ignore[arg-type]
+                subject_user_id=subject,  # type: ignore[arg-type]
                 resource_type="artifact",
                 resource_id=other.id,
                 level=GrantLevel.EDIT_DATA,
             )
         boss = world.org.created_by_user_id
 
-        await MemberService(db).remove(world.org.id, world.olga.user_id, boss)  # type: ignore[arg-type]
-
-        assert await _level(world, bea) == "edit"
-        kept = await resource_grant_repo.get_level(
-            db,
-            organization_id=world.org.id,
-            subject_user_id=cal.user_id,  # type: ignore[arg-type]
-            resource_type="artifact",
-            resource_id=other.id,
+        await MemberService(db).remove(
+            world.org.id,
+            world.olga.user_id,
+            AuthContext(user_id=boss, organization_id=world.org.id, role="owner"),  # type: ignore[arg-type]
         )
-        assert kept is GrantLevel.EDIT_DATA
-        assert (
-            await resource_grant_repo.get_level(
+
+        async def level_on_other(subject: object) -> GrantLevel | None:
+            return await resource_grant_repo.get_level(
                 db,
                 organization_id=world.org.id,
-                subject_user_id=world.olga.user_id,  # type: ignore[arg-type]
+                subject_user_id=subject,  # type: ignore[arg-type]
                 resource_type="artifact",
                 resource_id=other.id,
             )
-            is None
-        )
+
+        assert await _level(world, bea) == "edit"
+        # Somebody else's page keeps its edit_data grants; the leaver's own share goes (F-921).
+        assert await level_on_other(cal.user_id) is GrantLevel.EDIT_DATA
+        assert await level_on_other(world.olga.user_id) is None
 
     async def test_the_owner_leaving_does_the_same(
         self, db: AsyncSession, storage: LocalFileStorage
@@ -652,6 +650,19 @@ class TestAskingToShareFromARun:
             ["team"],
         )
 
+    @pytest.mark.security
+    async def test_a_departed_owner_s_run_finds_no_page_to_share(
+        self, db: AsyncSession, storage: LocalFileStorage
+    ) -> None:
+        """Their own page included: the membership is read before ownership (F-240)."""
+        world = await _world(db)
+        await _consented(world)
+        await MemberService(db).leave(world.org.id, world.olga.user_id)  # type: ignore[arg-type]
+
+        with pytest.raises(NotFoundError):
+            await _share(world, world.olga, visibility=Visibility.ORG)
+        assert await _pending(world, ShareRequestKind.AUDIENCE) == []
+
     async def test_what_the_page_is_shared_with_already_is_left_out_and_no_request_is_filed(
         self, db: AsyncSession, storage: LocalFileStorage
     ) -> None:
@@ -695,7 +706,7 @@ class TestAskingToShareFromARun:
 
         assert (shared.filed, shared.waiting_for) == (True, None)
 
-    async def test_a_deactivated_owner_s_run_is_refused_not_crashed(
+    async def test_a_deactivated_owner_s_run_no_longer_finds_the_page(
         self, db: AsyncSession, storage: LocalFileStorage
     ) -> None:
         world = await _world(db)
@@ -705,7 +716,7 @@ class TestAskingToShareFromARun:
         olga.is_active = False
         await db.flush()
 
-        with pytest.raises(AuthorizationError):
+        with pytest.raises(NotFoundError):
             await _share(world, world.olga, visibility=Visibility.ORG)
         assert await _pending(world, ShareRequestKind.AUDIENCE) == []
 

@@ -69,6 +69,7 @@ from app.db.models.whatsapp_personal_cleanup import WhatsAppPersonalCleanup
 from app.db.models.whatsapp_bridge_request import WhatsAppBridgeRequest
 from app.db.models.whatsapp_bridge_owner import WhatsAppBridgeOwner
 from app.db.models.whatsapp_cleanup_operation import WhatsAppCleanupOperation
+from app.db.models.custom_role import CustomRole
 from app.db.models.organization import Invitation, Organization, OrganizationMember
 from app.db.models.audit_log import AppAdminAuditLog
 from app.db.models.audit_checkpoint import AppAdminAuditCheckpoint
@@ -319,6 +320,7 @@ from app.db.models.content_report import ContentReport, MemberBlock
 __all__ = [
     "ContentReport",
     "MemberBlock",
+    "CustomRole",
     "ConversationEnvironment",
     "ConversationEnvironmentDriver",
     "ProjectResource",

@@ -554,7 +554,9 @@ describe("the chat container - answering a durable question", () => {
             permissions: [
               { permission: "agents:view", scope: "all" },
               { permission: "agents:run", scope: "all" },
-              { permission: "connections:manage", scope: "all" },
+              // Choosing another model in the header is `models:manage`:
+              // without it the selector is a read-only pill, not a button.
+              { permission: "models:manage", scope: "all" },
             ],
           });
         if (url.startsWith("/agents") && !url.includes("/dictation") && !url.includes("/voice"))

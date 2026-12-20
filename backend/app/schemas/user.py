@@ -9,10 +9,11 @@ from pydantic import ConfigDict, EmailStr, Field, field_validator, model_validat
 
 from app.schemas.base import BaseSchema, TimestampSchema
 
-ConsoleLocale = Literal["en", "pl", "de", "tr", "fr", "nl", "pt", "uk", "vi"]
+ConsoleLocale = Literal["en", "pl", "de", "tr", "fr", "nl", "pt", "uk", "vi", "zh-hans", "zh-hant"]
+"""The languages the console is translated into - `frontend/src/lib/locales.ts`."""
+
 ConsoleTheme = Literal["light", "dark", "system"]
 ConsoleLook = Literal["standard", "glass", "graphite", "midnight", "paper"]
-"""The languages the console is translated into - `frontend/src/lib/locales.ts`."""
 
 
 _CLOCK = r"^([01]\d|2[0-3]):[0-5]\d$"

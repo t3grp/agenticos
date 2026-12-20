@@ -14,7 +14,15 @@ vi.mock("@/lib/api-client", () => ({
 }));
 
 const POLICY: RoleNavigationPolicy = {
-  hidden_items: { owner: [], admin: [], builder: [], operator: [], member: [], viewer: [] },
+  hidden_items: {
+    owner: [],
+    admin: [],
+    builder: [],
+    operator: [],
+    member: [],
+    viewer: [],
+    custom: [],
+  },
   configurable_items: ["chat", "agents", "workflows"],
   editable_roles: ["admin", "builder", "operator", "member", "viewer"],
 };

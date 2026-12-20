@@ -26,14 +26,14 @@ from app.agents.failures import ASK_ALL_OWNER_LOST_CONFIGURATION
 from app.agents.tool_identity import ASK_ALL_NEEDS_CONFIGURATION
 from app.core.audit import set_impersonator
 from app.core.exceptions import AuthorizationError, RunExecutionError
-from app.core.permissions import Perm
 from app.db.models.agent_run import AgentRun, ApprovalStatus, RunStatus
 from app.db.session import get_db_context
 from app.repositories import agent_repo, agent_run_repo
 from app.services import chat_room
-from app.services.access import decider_context
 from app.services.agent_runner import AgentRunnerService, RunSegment
+from app.services.approval_authority import may_decide_approval
 from app.services.approvals import holds_approved_own_call, past_own_platform_call
+from app.services.authz import PrincipalService
 from app.services.background_jobs import enqueue
 from app.services.notifications import NotificationService
 from app.worker.jobs import NOTIFY_WEB_CHAT_COMPLETION, NotifyWebChatCompletion
@@ -109,10 +109,15 @@ async def _attempt(
         # batch last continues it as them, or the replay would refuse it.
         set_impersonator(None)
         decider_user_id = run.user_id
-    decider = await decider_context(db, organization_id=organization_id, user_id=decider_user_id)
+    decider = await PrincipalService(db).for_continuation(
+        organization_id=organization_id, user_id=decider_user_id
+    )
+    # Continuing spends as the decider, so it takes the decision's own
+    # authority re-read now: a privileged decider, or the run's starter at
+    # `OWN`. A bare hold would let a member who was demoted to `OWN` after
+    # deciding - or who never could decide this run - resume somebody else's.
     if decider is None or (
-        not decider.has(Perm.APPROVALS_DECIDE)
-        and not await past_own_platform_call(db, decider, run)
+        not may_decide_approval(decider, run) and not await past_own_platform_call(db, decider, run)
     ):
         logger.info("web_chat_continuation_refused run_id=%s", run_id)
         return
