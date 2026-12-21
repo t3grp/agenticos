@@ -165,25 +165,51 @@ describe("phone vault rows", () => {
     await user.click(row("Reconnect alex@example.test"));
     expect(reconnect).toHaveBeenCalledWith(expired);
   });
-  it("never renders a browser credential hint on phones", async ({ onTestFinished }) => {
+  it("never renders a browser credential hint on phones, and keeps managing browser use on the row", async ({
+    onTestFinished,
+  }) => {
     const phone = vi.spyOn(layout, "usePhoneLayout").mockReturnValue(true);
     onTestFinished(() => phone.mockRestore());
-    renderTable([
-      secret({
-        name: "Browser login",
-        kind: "browser_login",
-        hint: "DO-NOT-ECHO",
-        browser: {
-          allowed_origins: ["https://accounts.example"],
-          available_fields: ["username", "password"],
-          has_totp: false,
-        },
-      }),
-    ]);
+    const owner = { id: "owner-a" } as NonNullable<
+      ReturnType<typeof useAuthStore.getState>["user"]
+    >;
+    useAuthStore.setState({ user: owner });
+    onTestFinished(() => {
+      useAuthStore.setState({ user: null });
+    });
+    const browser = secret({
+      name: "Browser login",
+      kind: "browser_login",
+      hint: "DO-NOT-ECHO",
+      can_edit: true,
+      owner_user_id: owner.id,
+      browser: {
+        allowed_origins: ["https://accounts.example"],
+        available_fields: ["username", "password"],
+        has_totp: false,
+      },
+    });
+    const onShare = vi.fn();
+    render(
+      <VaultTable
+        secrets={[browser]}
+        purposes={PURPOSES}
+        onShare={onShare}
+        onRotate={noop}
+        onDelete={noop}
+      />,
+    );
     expect(screen.queryByText(/DO-NOT-ECHO/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Browser login" })).toHaveAccessibleDescription(
       /https:\/\/accounts\.example/,
     );
+    // On the row itself, before any details sheet is opened.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Manage browser use for Browser login" }),
+    );
+    expect(onShare).toHaveBeenCalledWith(browser);
+    expect(screen.queryByText(/DO-NOT-ECHO/)).not.toBeInTheDocument();
   });
 });
 

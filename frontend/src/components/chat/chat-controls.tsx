@@ -180,6 +180,7 @@ export function ChatControls({
         desktop={desktop}
         harnesses={harnesses}
         agentCapabilities={agentCapabilities}
+        onModelProfileChange={onModelProfileChange}
       />
     );
 

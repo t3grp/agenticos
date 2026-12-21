@@ -15,6 +15,7 @@ import { useThemeStore } from "@/stores/theme-store";
 const env = vi.hoisted(() => ({
   mounted: true,
   phone: false,
+  localeChoice: false,
   push: vi.fn(),
   save: vi.fn(),
   choose: vi.fn(),
@@ -32,6 +33,18 @@ vi.mock("@/hooks/use-choose-locale", () => ({ useChooseLocale: () => env.choose 
 vi.mock("@/lib/locale-navigation", () => ({
   usePathname: () => "/agents",
   useRouter: () => ({ push: env.push }),
+}));
+// The fork ships English only (T3_FORK.md), so `hasLocaleChoice` is false and
+// AccountPreferences renders no language section. One test stands a second
+// locale in to exercise that section's wiring, as start-member.test.tsx does;
+// production keeps `locales = ["en"]`.
+vi.mock("@/lib/locales", () => ({
+  locales: ["en"],
+  defaultLocale: "en",
+  retiredLocales: [],
+  get hasLocaleChoice() {
+    return env.localeChoice;
+  },
 }));
 
 /** The account menu, open, holding one submenu. */
@@ -51,6 +64,7 @@ async function openSubmenu(name: RegExp) {
 beforeEach(() => {
   env.mounted = true;
   env.phone = false;
+  env.localeChoice = false;
   env.push.mockClear();
   env.save.mockReset().mockResolvedValue({});
   env.choose.mockClear();
@@ -113,6 +127,39 @@ describe("AppearanceMenu", () => {
     expect(screen.queryByRole("menuitem", { name: /Language/ })).toBeNull();
     await openSubmenu(/Appearance/);
     expect(screen.getByRole("menuitemradio", { name: "Dark" })).toBeVisible();
+  });
+
+  it("expands and collapses its own panel on a phone when standalone", async () => {
+    env.phone = true;
+    inMenu(<AppearanceMenu />);
+    const trigger = screen.getByRole("menuitem", { name: /Appearance/ });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("menuitemradio", { name: "Dark" })).toBeNull();
+    await userEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toBeVisible();
+    await userEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("menuitemradio", { name: "Dark" })).toBeNull();
+  });
+
+  it("keeps one phone panel open at a time when a language choice exists", async () => {
+    env.phone = true;
+    env.localeChoice = true;
+    inMenu(<AccountPreferences />);
+    const language = screen.getByRole("menuitem", { name: /Language/ });
+    const appearance = screen.getByRole("menuitem", { name: /Appearance/ });
+    await userEvent.click(language);
+    expect(language).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("menuitemradio", { name: /English/ })).toBeVisible();
+    await userEvent.click(appearance);
+    expect(language).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("menuitemradio", { name: /English/ })).toBeNull();
+    expect(appearance).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toBeVisible();
+    await userEvent.click(appearance);
+    expect(appearance).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("menuitemradio", { name: "Dark" })).toBeNull();
   });
 
   it("switches the theme", async () => {

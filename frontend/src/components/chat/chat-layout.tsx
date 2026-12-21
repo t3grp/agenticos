@@ -316,6 +316,7 @@ export function ChatComposerControls({
   harnesses,
   agentCapabilities,
   floating = false,
+  onModelProfileChange,
 }: {
   /** What this chat has used, as readings. */
   usageSlot?: ReactNode;
@@ -331,6 +332,7 @@ export function ChatComposerControls({
   harnesses: readonly ("claude_code" | "codex")[];
   agentCapabilities?: readonly string[] | null;
   floating?: boolean;
+  onModelProfileChange?: (id: string | null) => void;
 }) {
   const t = useTranslations("chat.controls");
   const chat = useTranslations("chat");
@@ -442,7 +444,10 @@ export function ChatComposerControls({
           <span>{nav("settings")}</span>
           <ChevronDown className="chat-settings-chevron size-3.5" aria-hidden />
         </summary>
-        <div className="chat-settings-section-body">{settings}</div>
+        <div className="chat-settings-section-body">
+          {mainChat && <ComposerModel inMenu onModelProfileChange={onModelProfileChange} />}
+          {settings}
+        </div>
       </NativeDisclosure>
       {usage}
     </div>

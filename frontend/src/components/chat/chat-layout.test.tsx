@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { SubscriptionAccount } from "@/lib/subscription-accounts-api";
 import { ChatComposerControls, ComposerModel } from "./chat-layout";
 import { ChatComposerMenu } from "./chat-composer-menu";
+import { MainChatContext } from "./main-chat-context";
 
 const state = vi.hoisted(() => ({
   override: "chosen" as string | null,
@@ -297,6 +298,34 @@ it("opens a phone sheet with settings and usage collapsed", async () => {
   );
   await userEvent.click(within(sheet).getByRole("button", { name: "Fixture sheet action" }));
   expect(screen.queryByRole("dialog", { name: "Quarterly plan" })).not.toBeInTheDocument();
+});
+
+it("keeps the model row one tap inside the phone sheet's Settings disclosure", async () => {
+  state.phone = true;
+  const onChange = vi.fn();
+  render(
+    <MainChatContext.Provider value={true}>
+      <ChatComposerControls
+        desktop={false}
+        harnesses={[]}
+        agentCapabilities={["sandbox"]}
+        onModelProfileChange={onChange}
+      />
+    </MainChatContext.Provider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Chat controls" }));
+  const sheet = screen.getByRole("dialog", { name: "Chat controls" });
+  await userEvent.click(within(sheet).getByText("Settings"));
+  const model = within(sheet).getByRole("button", { name: "Model" });
+  expect(model).toBeVisible();
+  await userEvent.click(model);
+  const library = screen.getByRole("dialog", { name: "Model" });
+  expect(await within(library).findByText("Model catalog")).toBeInTheDocument();
+  await userEvent.click(
+    within(library).getByRole("button", { name: "Back to the agent's own model" }),
+  );
+  expect(state.update).toHaveBeenCalledWith({ modelProfileId: null });
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(null);
 });
 
 it("labels the phone model control once when the agent has no published model", () => {

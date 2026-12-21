@@ -363,6 +363,21 @@ export function VaultTable({
       phoneRow={(row) => (
         <PhoneResourceDetails
           name={row.name}
+          // The fork's row actions were visible on a phone before upstream's
+          // details sheet; managing browser use stays a swipe shortcut on the
+          // row itself, not only inside the sheet.
+          actions={
+            row.kind === "key" &&
+            isBrowserSecretKind(row.secret.kind) &&
+            canManageKey(row.secret) ? (
+              <RowAction
+                label={tb("manageBrowserUse", { name: row.name })}
+                onClick={() => onShare(row.secret)}
+              >
+                <Users className="size-4" />
+              </RowAction>
+            ) : undefined
+          }
           avatar={<PhoneResourceIcon>{providerIcon(row)}</PhoneResourceIcon>}
           access={{
             label: access(row),
