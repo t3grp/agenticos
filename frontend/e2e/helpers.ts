@@ -441,10 +441,10 @@ export async function expectNoRenderedSecret(page: Page): Promise<void> {
  * exactly the card roots, since the overlay is a direct child of one.
  */
 export function agentCard(page: Page, text: string): Locator {
-  // Phone rows wrap the card in a swipe-shortcuts container and the catalog
-  // grid itself also matches; the card is the innermost such div.
+  // The phone catalog grid itself also matches (a draft card is its direct
+  // link child); the card is the row inside it.
   const cards = page.locator(
-    'div:not(.phone-catalog):not([data-row-shortcuts]):has(> a[href^="/agents/"])',
+    'div:not(.phone-catalog):has(> a[href^="/agents/"])',
   );
   return text.startsWith("@")
     ? cards.filter({ has: page.getByTitle(text, { exact: true }) })
