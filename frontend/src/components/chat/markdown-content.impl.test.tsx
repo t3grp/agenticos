@@ -256,7 +256,7 @@ describe("rendering an answer", () => {
       vibrancy: false,
     });
     const original = window.location.href;
-    const chat = "/pl/chat?id=866b63c3-92b5-4ac7-82b9-8e97b6f09b9f";
+    const chat = "/en/chat?id=866b63c3-92b5-4ac7-82b9-8e97b6f09b9f";
     const app = "/apps/7b41bada-7fb7-43ce-b175-f6375bbf0d7b?version=v2";
     const url = window.location.origin + app;
     try {
