@@ -378,6 +378,8 @@ describe("ArtifactViewer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    // A task named in the address by an earlier test must not leak in.
+    window.history.replaceState(null, "", "/apps/a1");
     useArtifactViewMock.mockReturnValue(STATIC_VIEW);
     useArtifactDataMock.mockReturnValue(NO_DATA);
     useArtifactReasonsMock.mockReturnValue(NO_DATA);
@@ -1153,6 +1155,8 @@ describe("a live page in the viewer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    // A task named in the address by an earlier test must not leak in.
+    window.history.replaceState(null, "", "/apps/a1");
     useArtifactViewMock.mockReturnValue(LIVE_VIEW);
     useArtifactDataMock.mockReturnValue(dataQuery({ sales: bound() }));
   });
@@ -1823,6 +1827,8 @@ describe("ArtifactViewer requests", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    // A task named in the address by an earlier test must not leak in.
+    window.history.replaceState(null, "", "/apps/a1");
     useArtifactViewMock.mockReturnValue(STATIC_VIEW);
     useArtifactDataMock.mockReturnValue(NO_DATA);
     reviewMock.mockReturnValue({ data: REVIEW, isLoading: false });
