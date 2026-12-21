@@ -178,7 +178,7 @@ it.each([true, false])(
       ["Share", "Grant editor"],
       ["Link data", "Insert value"],
     ] as const) {
-      if (phone) await user.click(button("App controls"));
+      if (phone) await user.click(button("Page controls"));
       await user.click(phone ? within(screen.getByRole("menu")).getByText(name) : button(name));
       const dialog = within(await screen.findByRole("dialog"));
       expect(await dialog.findByText(child)).toBeInTheDocument();
@@ -411,7 +411,7 @@ it("keeps Link data in the same position in the phone menu during preview", asyn
   openWorkspace();
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Preview" }));
-  await user.click(button("App controls"));
+  await user.click(button("Page controls"));
   const link = screen.getByRole("menuitem", { name: "Link data" });
   expect(link).toHaveAttribute("aria-disabled", "true");
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent.trim())).toEqual([

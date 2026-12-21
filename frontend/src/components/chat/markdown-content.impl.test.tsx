@@ -267,7 +267,7 @@ describe("rendering an answer", () => {
           conversationAnswer
         />,
       );
-      const link = screen.getByRole("link", { name: "Open the app" });
+      const link = screen.getByRole("link", { name: "Open the page" });
       expect(link).toHaveAttribute("href", app + "&returnTo=" + encodeURIComponent(chat));
       expect(link).not.toHaveAttribute("target");
       expect(screen.getByRole("link", { name: "docs.example" })).toHaveAttribute(

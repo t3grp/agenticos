@@ -235,7 +235,7 @@ describe("Apps in the conversation workspace", () => {
     expect(screen.getByText("Published v3")).toBeVisible();
     expect(ui.container.querySelector("[data-app-cursor]")).toBeNull();
     expect(screen.getByTitle("Scribe")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Open the app" }).getAttribute("href")).toContain(
+    expect(screen.getByRole("link", { name: "Open the page" }).getAttribute("href")).toContain(
       "/apps/page?version=v3",
     );
     expect(screen.queryByTitle("Live preview")).toBeNull();
@@ -397,7 +397,7 @@ it("switches Apps in place, keeping the pinned version checked and each other Ap
   expect(panel).toHaveTextContent("Published v3");
   expect(first).toHaveAttribute("aria-expanded", "false");
   expect(plan).toHaveAttribute("aria-expanded", "true");
-  expect(within(panel).getByRole("link", { name: "Open the app" })).toHaveAttribute(
+  expect(within(panel).getByRole("link", { name: "Open the page" })).toHaveAttribute(
     "href",
     expect.stringContaining("/apps/plan?version=v3"),
   );
@@ -427,7 +427,7 @@ it("selects just one App when two messages reuse a provider call id", async () =
   await user.click(screen.getByRole("menuitemradio", { name: /First/ }));
   expect(first).toHaveAttribute("aria-expanded", "true");
   expect(second).toHaveAttribute("aria-expanded", "false");
-  expect(panel.getByRole("link", { name: "Open the app" })).toHaveAttribute(
+  expect(panel.getByRole("link", { name: "Open the page" })).toHaveAttribute(
     "href",
     expect.stringContaining("/apps/one?version=v1"),
   );

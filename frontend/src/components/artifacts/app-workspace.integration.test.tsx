@@ -1040,7 +1040,7 @@ describe("Coediting", () => {
         />,
         { wrapper: wrapper() },
       );
-      const controls = screen.getByRole("button", { name: "App controls" });
+      const controls = screen.getByRole("button", { name: "Page controls" });
       await waitFor(() => expect(controls).toBeEnabled());
       expect(screen.getByRole("button", { name: "Comments" })).toBeVisible();
       expect(screen.getByRole("button", { name: "Publish" })).toBeEnabled();

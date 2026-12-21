@@ -143,7 +143,14 @@ export function ArtifactCard({
         name={artifact.title}
         href={ROUTES.ARTIFACT_DETAIL(artifact.id)}
         busy={busy}
-        actions={favouriteButton || menu ? <>{favouriteButton}{menu}</> : undefined}
+        actions={
+          favouriteButton || menu ? (
+            <>
+              {favouriteButton}
+              {menu}
+            </>
+          ) : undefined
+        }
         label={tc("openNamed", { name: artifact.title })}
         avatar={
           <StatusRing

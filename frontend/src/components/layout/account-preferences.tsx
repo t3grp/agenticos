@@ -67,6 +67,16 @@ import { getResolvedTheme, useThemeStore, type Theme } from "@/stores/theme-stor
 
 type SectionProps = { expanded: boolean; toggle: () => void };
 
+/** Standalone menus (the fork's AppearanceMenu/LanguageMenu API) own their
+ *  phone expansion; AccountPreferences coordinates one panel at a time. */
+function useSection(props: Partial<SectionProps>): SectionProps {
+  const [expanded, setExpanded] = useState(false);
+  return {
+    expanded: props.expanded ?? expanded,
+    toggle: props.toggle ?? (() => setExpanded((value) => !value)),
+  };
+}
+
 export function AccountPreferences() {
   const [section, setSection] = useState<"appearance" | "language" | null>(null);
   return (
@@ -136,7 +146,8 @@ const THEME_LABEL: Record<Theme, string> = {
 };
 
 /** Theme and style share the same preferences as the full Appearance settings. */
-export function AppearanceMenu(props: SectionProps = { expanded: false, toggle: () => {} }) {
+export function AppearanceMenu(props: Partial<SectionProps> = {}) {
+  const section = useSection(props);
   const t = useTranslations("theme");
   const ta = useTranslations("appearance");
   const { theme, look, palette, setPalette, chatFont, setChatFont } = useThemeStore();
@@ -173,7 +184,7 @@ export function AppearanceMenu(props: SectionProps = { expanded: false, toggle: 
 
   return (
     <PreferenceSection
-      {...props}
+      {...section}
       width="w-72"
       trigger={
         <>
@@ -298,14 +309,15 @@ export function AppearanceMenu(props: SectionProps = { expanded: false, toggle: 
  * for their language is looking for the word they call it by, not for its
  * English name.
  */
-export function LanguageMenu(props: SectionProps = { expanded: false, toggle: () => {} }) {
+export function LanguageMenu(props: Partial<SectionProps> = {}) {
+  const section = useSection(props);
   const t = useTranslations("common");
   const locale = useLocale() as Locale;
   const choose = useChooseLocale();
 
   return (
     <PreferenceSection
-      {...props}
+      {...section}
       width="w-44"
       trigger={
         <>

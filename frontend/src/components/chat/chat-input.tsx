@@ -1558,5 +1558,5 @@ export function ChatInput({
         </div>
       </div>
     </form>
-    );
-  }
+  );
+}

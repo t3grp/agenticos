@@ -229,6 +229,8 @@ async def reset_mfa_failures(user_id: str) -> None:
         await _redis.delete(_mfa_backoff_key(user_id, "locked"))
     except Exception:
         logger.warning("mfa_backoff_redis_unavailable", exc_info=True)
+
+
 @dataclass(slots=True)
 class _LocalWindow:
     opened: float

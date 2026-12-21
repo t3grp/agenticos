@@ -824,13 +824,13 @@ for (const platform of ["ios", "android"] as const) {
         const share = page.getByRole("button", { name: "Share", exact: true });
         await expect(share).toBeHidden();
         await controls.tap();
-        await expect(page.locator('[aria-label="App controls"][aria-expanded="true"]')).toHaveCount(
+        await expect(page.locator('[aria-label="Page controls"][aria-expanded="true"]')).toHaveCount(
           1,
         );
         await expectTouchTarget(share);
         const follow = page.getByRole("button", { name: /^(Follow|Unfollow)$/ });
         await expectTouchTarget(follow);
-        const bar = page.getByRole("dialog", { name: "App controls", exact: true });
+        const bar = page.getByRole("dialog", { name: "Page controls", exact: true });
         const bounds = await bar.boundingBox();
         const action = await share.boundingBox();
         if (!bounds || !action) throw new Error("Expected the app toolbar bounds");
@@ -839,15 +839,15 @@ for (const platform of ["ios", "android"] as const) {
         expect((await follow.boundingBox())?.height).toBe(action.height);
         // The host reserves the actual expanded height. The unpadded app must
         // remain readable; adding spacing to this fixture would hide the defect.
-        const expandedPreview = await preview.boundingBox();
+        const expandedPreview = await frame.boundingBox();
         if (!expandedPreview) throw new Error("Expected the expanded app preview");
         expect(expandedPreview.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
-        expect(expandedPreview.y).toBeGreaterThan(collapsedPreview.y);
+        expect(expandedPreview.y).toBeGreaterThan(preview.y);
         await page.screenshot({ path: test.info().outputPath(`app-toolbar-${width}.png`) });
         await controls.tap();
         await expect(controls).toHaveAttribute("aria-expanded", "false");
         await expect(share).toBeHidden();
-        await expect(preview).toBeVisible();
+        await expect(frame).toBeVisible();
         await controls.tap();
         await expect(controls).toHaveAttribute("aria-expanded", "true");
         await share.tap();

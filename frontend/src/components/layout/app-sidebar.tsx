@@ -221,76 +221,78 @@ export function SidebarNav({
           {fixed.map((item) => (
             <NavLink key={item.href} item={item} onNavigate={onNavigate} collapsed={collapsed} />
           ))}
-      {sidebarSections.map((section, sectionIndex) => (
-        <div
-          key={section.labelKey ?? `unlabelled-${sectionIndex}`}
-          data-nav-section={section.labelKey ?? `unlabelled-${sectionIndex}`}
-          className={cn(
-            "flex flex-col gap-0.5",
-            section.labelKey === null && sectionIndex > 0 && !collapsed && "mt-1 border-t pt-1",
-          )}
-        >
-          {collapsed
-            ? sectionIndex > 0 && <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
-            : section.labelKey && (
-                <div
-                  role="heading"
-                  aria-level={2}
-                  className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium"
-                >
-                  {t(section.labelKey)}
-                </div>
+          {sidebarSections.map((section, sectionIndex) => (
+            <div
+              key={section.labelKey ?? `unlabelled-${sectionIndex}`}
+              data-nav-section={section.labelKey ?? `unlabelled-${sectionIndex}`}
+              className={cn(
+                "flex flex-col gap-0.5",
+                section.labelKey === null && sectionIndex > 0 && !collapsed && "mt-1 border-t pt-1",
               )}
-          {section.items.map((item) => {
-            const isCurrent = current && navItemId(item) === navItemId(current);
-            if (!isCurrent) {
-              return (
-                <NavLink
-                  key={item.href}
-                  item={item}
-                  onNavigate={onNavigate}
-                  collapsed={collapsed}
-                />
-              );
-            }
-            return (
-              <div
-                key={item.href}
-                data-unpinned
-                className={cn("relative flex items-center", collapsed ? "w-9" : "w-full")}
-              >
-                <NavLink item={item} onNavigate={onNavigate} collapsed={collapsed} />
-                <button
-                  type="button"
-                  onClick={() => toggle(navItemId(item))}
-                  disabled={!ready}
-                  aria-label={t("pinItem", { item: t(item.labelKey) })}
-                  title={t("pinItem", { item: t(item.labelKey) })}
-                  className={cn(
-                    "text-muted-foreground hover:text-foreground focus-visible:ring-ring touch:min-h-11 touch:min-w-11 absolute flex items-center justify-center rounded-md outline-none focus-visible:ring-2",
-                    collapsed ? "-top-1 -right-1 size-4" : "right-1 size-7",
+            >
+              {collapsed
+                ? sectionIndex > 0 && (
+                    <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
+                  )
+                : section.labelKey && (
+                    <div
+                      role="heading"
+                      aria-level={2}
+                      className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium"
+                    >
+                      {t(section.labelKey)}
+                    </div>
                   )}
-                >
-                  <Pin className={collapsed ? "size-3" : "size-4"} aria-hidden />
-                </button>
-              </div>
-            );
-          })}
-          {!collapsed && section.items.some((item) => item.labelKey === "explore") && (
-            <SidebarPins onNavigate={onNavigate} />
-          )}
-        </div>
-      ))}
-      <NavMore
-        sections={more}
-        pinnedIds={pinned.map(navItemId)}
-        currentId={current ? navItemId(current) : null}
-        pinsReady={ready}
-        onToggle={toggle}
-        onNavigate={onNavigate}
-        mobileDrawer={mobileDrawer}
-        collapsed={collapsed}
-      />
+              {section.items.map((item) => {
+                const isCurrent = current && navItemId(item) === navItemId(current);
+                if (!isCurrent) {
+                  return (
+                    <NavLink
+                      key={item.href}
+                      item={item}
+                      onNavigate={onNavigate}
+                      collapsed={collapsed}
+                    />
+                  );
+                }
+                return (
+                  <div
+                    key={item.href}
+                    data-unpinned
+                    className={cn("relative flex items-center", collapsed ? "w-9" : "w-full")}
+                  >
+                    <NavLink item={item} onNavigate={onNavigate} collapsed={collapsed} />
+                    <button
+                      type="button"
+                      onClick={() => toggle(navItemId(item))}
+                      disabled={!ready}
+                      aria-label={t("pinItem", { item: t(item.labelKey) })}
+                      title={t("pinItem", { item: t(item.labelKey) })}
+                      className={cn(
+                        "text-muted-foreground hover:text-foreground focus-visible:ring-ring touch:min-h-11 touch:min-w-11 absolute flex items-center justify-center rounded-md outline-none focus-visible:ring-2",
+                        collapsed ? "-top-1 -right-1 size-4" : "right-1 size-7",
+                      )}
+                    >
+                      <Pin className={collapsed ? "size-3" : "size-4"} aria-hidden />
+                    </button>
+                  </div>
+                );
+              })}
+              {!collapsed && section.items.some((item) => item.labelKey === "explore") && (
+                <SidebarPins onNavigate={onNavigate} />
+              )}
+            </div>
+          ))}
+          <NavMore
+            sections={more}
+            pinnedIds={pinned.map(navItemId)}
+            currentId={current ? navItemId(current) : null}
+            pinsReady={ready}
+            onToggle={toggle}
+            onNavigate={onNavigate}
+            mobileDrawer={mobileDrawer}
+            collapsed={collapsed}
+          />
         </>
       )}
     </nav>

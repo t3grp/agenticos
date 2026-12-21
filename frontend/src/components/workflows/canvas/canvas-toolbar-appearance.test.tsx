@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 function toolbar() {
-  render(<CanvasToolbar catalog={[]} problems={[]} readOnly empty onAdd={vi.fn()} />);
+  render(<CanvasToolbar catalog={[]} problems={[]} readOnly steps={[]} onAdd={vi.fn()} />);
 }
 
 async function choosePlainSteps() {

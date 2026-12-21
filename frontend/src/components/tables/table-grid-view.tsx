@@ -717,10 +717,7 @@ export function TableGridView({
   };
   return (
     <div
-      className={cn(
-        "relative flex min-h-0 flex-1 flex-col",
-        cards && chosen.length > 0 && "pb-16",
-      )}
+      className={cn("relative flex min-h-0 flex-1 flex-col", cards && chosen.length > 0 && "pb-16")}
     >
       {chosen.length > 0 && (
         <SelectionBar count={chosen.length} onClear={clearSelection}>
