@@ -824,9 +824,9 @@ for (const platform of ["ios", "android"] as const) {
         const share = page.getByRole("button", { name: "Share", exact: true });
         await expect(share).toBeHidden();
         await controls.tap();
-        await expect(page.locator('[aria-label="Page controls"][aria-expanded="true"]')).toHaveCount(
-          1,
-        );
+        await expect(
+          page.locator('[aria-label="Page controls"][aria-expanded="true"]'),
+        ).toHaveCount(1);
         await expectTouchTarget(share);
         const follow = page.getByRole("button", { name: /^(Follow|Unfollow)$/ });
         await expectTouchTarget(follow);

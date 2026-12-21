@@ -6,17 +6,15 @@ describe("levelOptions for network rows (#485)", () => {
   it.each(["network_connection", "network_target"] as const)(
     "offers use and edit only for %s",
     (resourceType) => {
-      expect(
-        levelOptions(resourceType).map((option) => option.value),
-      ).toEqual(["use", "edit"]);
+      expect(levelOptions(resourceType).map((option) => option.value)).toEqual(["use", "edit"]);
     },
   );
 
   it("keeps a held read level readable so it can be moved down", () => {
-    expect(
-      levelOptions("network_target", "read").map(
-        (option) => option.value,
-      ),
-    ).toEqual(["read", "use", "edit"]);
+    expect(levelOptions("network_target", "read").map((option) => option.value)).toEqual([
+      "read",
+      "use",
+      "edit",
+    ]);
   });
 });

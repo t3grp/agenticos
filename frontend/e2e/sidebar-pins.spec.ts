@@ -46,6 +46,9 @@ test.describe("Sidebar pins", () => {
     await page.reload();
     await page.getByRole("button", { name: "Toggle menu", exact: true }).click();
     await expect(sidebar).toBeVisible();
+    // The phone drawer opens in Chat mode; pins live in Developer mode.
+    const developer = page.getByRole("button", { name: "Developer", exact: true });
+    if (await developer.isVisible()) await developer.click();
     await page.screenshot({ path: testInfo.outputPath("sidebar-pins-mobile-before.png") });
 
     // Pinning does not navigate and does not close the panel.
