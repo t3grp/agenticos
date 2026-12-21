@@ -721,7 +721,7 @@ def build_artifacts_toolset(
         except (BadRequestError, ConcurrentChangeError) as fixable:
             return steer(ctx, fixable.message)
         if media_type == ArtifactMediaType.HTML:
-            warnings = lint_page(data, bound=published.bindings)
+            warnings = lint_page(data, bound=published.bindings) + warnings
         warnings = [*published.notes, *warnings]
         return PublishedArtifactResult(
             artifact_id=published.artifact_id,

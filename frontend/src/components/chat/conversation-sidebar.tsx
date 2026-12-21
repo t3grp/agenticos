@@ -104,7 +104,6 @@ import {
 import { ShareDialog } from "./share-dialog";
 import { WorkStatusIcon, WorkStatusSubmenu } from "./work-status";
 import { IconTooltip } from "@/components/ui/tooltip";
-import { BrandMark } from "@/components/branding/brand-mark";
 import { BOARD_COLUMNS, mayChangeStatus, type BoardColumn } from "@/hooks/use-conversation-board";
 import { useTurnElapsed } from "./work-fold";
 import { formatElapsed } from "@/lib/elapsed";
@@ -367,12 +366,12 @@ function ConversationItem({
           agents={agents}
           codingAgents={conversation.coding_agents}
           showName={false}
-          size="md"
+          size={inSheet ? "md" : "row"}
           compact={inSheet}
           unframed
         />
       ) : (
-        <BrandMark size={36} />
+        <PendingConversationAvatar large={inSheet} />
       )}
       {unread && (
         <span
@@ -402,12 +401,17 @@ function ConversationItem({
     <div
       data-conversation-layout={layout}
       className={cn(
-        "group relative flex min-h-14 min-w-0 items-center gap-1 rounded-lg p-1 transition-colors",
+        "group relative flex min-h-14 min-w-0 cursor-pointer items-center gap-1 rounded-lg p-1 transition-colors",
         isActive ? "bg-accent" : "hover:bg-foreground/5",
         layout === "compact" && "gap-2 rounded-lg py-2",
         layout === "comfortable" && "my-1 gap-3 rounded-xl py-3",
         inSheet && "min-h-12 py-1",
       )}
+      // The row's text is pointer-events-none over the inset button, so a
+      // click on the title lands on the row, not the button: the row itself
+      // selects, and the button is the keyboard/AT target whose click
+      // bubbles here. Menu and dialog clicks stop propagation below.
+      onClick={onSelect}
     >
       <button
         type="button"
@@ -415,7 +419,6 @@ function ConversationItem({
         aria-describedby={`${rowId}-metadata`}
         title={displayTitle}
         aria-current={isActive ? "page" : undefined}
-        onClick={onSelect}
         className="focus-visible:outline-ring absolute inset-0 rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
       />
       {avatar}
@@ -520,11 +523,14 @@ function ConversationItem({
             <MoreVertical className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
+        {/* Portalled, but React still bubbles its clicks through the row, which
+            would open the conversation. */}
         <DropdownMenuContent
           align="end"
           sideOffset={4}
           collisionPadding={12}
           className="min-w-48"
+          onClick={(e) => e.stopPropagation()}
           onCloseAutoFocus={(event) => {
             // Keep focus in the rename dialog when selecting Rename closes the menu.
             if (!renaming.current) return;

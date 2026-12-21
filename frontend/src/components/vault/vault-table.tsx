@@ -379,7 +379,11 @@ export function VaultTable({
           }}
           subtitle={
             row.kind === "key"
-              ? `····${row.secret.hint}`
+              ? // Browser credentials never render a hint (see the name cell):
+                // the phone summary shows where the login is allowed instead.
+                isBrowserSecretKind(row.secret.kind)
+                ? row.secret.browser?.allowed_origins.join(", ") || undefined
+                : `····${row.secret.hint}`
               : row.account.needs_reconnect
                 ? ta("needsReconnect")
                 : row.account.polling_failed

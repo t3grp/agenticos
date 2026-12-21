@@ -165,6 +165,26 @@ describe("phone vault rows", () => {
     await user.click(row("Reconnect alex@example.test"));
     expect(reconnect).toHaveBeenCalledWith(expired);
   });
+  it("never renders a browser credential hint on phones", async ({ onTestFinished }) => {
+    const phone = vi.spyOn(layout, "usePhoneLayout").mockReturnValue(true);
+    onTestFinished(() => phone.mockRestore());
+    renderTable([
+      secret({
+        name: "Browser login",
+        kind: "browser_login",
+        hint: "DO-NOT-ECHO",
+        browser: {
+          allowed_origins: ["https://accounts.example"],
+          available_fields: ["username", "password"],
+          has_totp: false,
+        },
+      }),
+    ]);
+    expect(screen.queryByText(/DO-NOT-ECHO/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Browser login" })).toHaveAccessibleDescription(
+      /https:\/\/accounts\.example/,
+    );
+  });
 });
 
 describe("the keys", () => {

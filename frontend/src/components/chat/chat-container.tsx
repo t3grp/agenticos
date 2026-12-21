@@ -3459,7 +3459,19 @@ function ChatUIContent({
                                 actionsSlot={
                                   mainChat ? (
                                     phoneLayout ? (
-                                      onCall && callButton
+                                      <>
+                                        {/* The model chip stays in the phone
+                                            composer's row (the fork's
+                                            placement); the header sheet owns
+                                            the agent picker, and the Add sheet
+                                            keeps its Model row for when the
+                                            chip yields to dictation (see the
+                                            max-width rule in chat-layout.css). */}
+                                        <ComposerModel
+                                          onModelProfileChange={onModelProfileChange}
+                                        />
+                                        {onCall && callButton}
+                                      </>
                                     ) : (
                                       <>
                                         <ComposerModel

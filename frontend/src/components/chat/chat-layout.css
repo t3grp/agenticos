@@ -761,6 +761,19 @@
 }
 
 @media (max-width: 767px) {
+  /* The fork keeps the model chip and the workspace toggles in the phone
+     composer's single line, where upstream's line holds neither. When
+     dictation takes its seat (a draft, or a call on offer) those two yield:
+     otherwise the editor is squeezed until a short draft wraps and the
+     composer grows under the reader. Both stay reachable - Model in the
+     Add sheet, Workspace in the header sheet. */
+  @container chat (max-width: 420px) {
+    .chat-layout
+      [data-main-composer]:has(.chat-input-dictate)
+      :is([data-chat-model], [data-tour="chat-workspace-open"]) {
+      display: none;
+    }
+  }
   .chat-layout [data-main-composer] :is([data-chat-attach-trigger], .chat-input-dictate) {
     min-inline-size: 2.75rem;
     min-block-size: 2.75rem;
