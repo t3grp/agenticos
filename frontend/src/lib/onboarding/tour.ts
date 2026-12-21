@@ -559,6 +559,13 @@ export const TOUR_STEPS: readonly TourStep[] = [
     permission: Perm.connectionsManage,
     optional: true,
   },
+  {
+    id: "chat-choice",
+    page: ROUTES.CHAT,
+    target: "chat-choice",
+    permission: Perm.artifactsCreate,
+    optional: true,
+  },
   { id: "chat-mcp-app", page: ROUTES.CHAT, target: "chat-mcp-app", optional: true },
   { id: "chat-environments", page: ROUTES.CHAT, target: "chat-environments", optional: true },
   {
@@ -1293,9 +1300,9 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
 
   { id: "explore", page: ROUTES.EXPLORE, target: "explore" },
-  // Published artifacts - pages agents wrote. Nothing to create here (a run
-  // publishes one), so a single describing stop on the list, view-gated, and
-  // one on the hand-off that asks an agent to publish one, in the header.
+  // Published artifacts - pages agents wrote: a describing stop on the list,
+  // view-gated, one on the hand-off that asks an agent to publish one, and
+  // upstream's create stop for editors who may start a private draft.
   {
     id: "artifacts-list",
     page: ROUTES.ARTIFACTS,
@@ -1307,6 +1314,13 @@ export const TOUR_STEPS: readonly TourStep[] = [
     page: ROUTES.ARTIFACTS,
     target: "apps-make",
     permission: Perm.artifactsView,
+  },
+  {
+    id: "app-create",
+    page: ROUTES.ARTIFACTS,
+    target: "app-create",
+    permission: Perm.artifactsCreate,
+    optional: true,
   },
   // The reader's starred apps in the sidebar, present once at least one app is
   // starred. The Pages heading and All pages link remain available when empty.

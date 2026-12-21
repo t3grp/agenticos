@@ -4,7 +4,7 @@ import { NativeDisclosure } from "@/components/ui/native-disclosure";
 
 import { toolLookupName } from "@/lib/tool-identity";
 
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { Bot, ChartNoAxesColumn, Lightbulb, UserRound } from "lucide-react";
 import { BubbleVoiceProvider, personBubble, useBubbleVoice } from "./chat-bubble";
 import { useTranslations } from "next-intl";
@@ -13,7 +13,13 @@ import { useSmoothText } from "@/hooks/use-smooth-text";
 import { BROWSER_TOOLS, DESKTOP_TOOLS } from "@/lib/browse";
 import { TurnProducedOutputs, producedCalls } from "./turn-produced-outputs";
 import type { TurnFileSource } from "@/types/chat";
-import { groupWorkParts, isQuestionRun, runsOf, type PartRun } from "@/lib/turn-timeline";
+import {
+  settleText,
+  groupWorkParts,
+  isQuestionRun,
+  runsOf,
+  type PartRun,
+} from "@/lib/turn-timeline";
 export { runsOf } from "@/lib/turn-timeline";
 export type { PartRun } from "@/lib/turn-timeline";
 import { draftOf } from "@/lib/drafts";
@@ -27,10 +33,13 @@ import type { Mentionable } from "@/types/mention";
 import type { RoomMessageMention } from "@/types/conversation";
 import { roomMentionSegments } from "@/lib/room-mentions";
 import { AgentSteps } from "./agent-step";
+import { AnswerPart } from "./answer-context";
 import { TurnDrafts } from "./draft-card";
 import { TurnMcpApps } from "./mcp-app-frame";
 import { TurnBrowses } from "./browser-card";
 import { TurnFileLinks } from "./turn-file-links";
+import { withoutLeadingRule } from "@/lib/markdown-text";
+import { useMainChat } from "./main-chat-context";
 import { MarkdownContent } from "./markdown-content";
 import { RichText } from "./mention-chip";
 import { ToolCallCard } from "./tool-call-card";
@@ -118,7 +127,9 @@ export function TurnParts({
   lastHeartbeatAt?: Date;
 }) {
   const interaction = useQuestionInteraction();
-  const runs = runsOf(parts);
+  const runs = runsOf(
+    !isUser && (stopped || failed) ? settleText(parts, "", "partial", messageId ?? "") : parts,
+  );
   // A saved turn in the person's own chat; a shared transcript and a live turn stay read-only.
   const draftConversation =
     allowSetupActions && messageSaved && !isStreaming && fileSource?.kind === "conversation"
@@ -176,7 +187,15 @@ export function TurnParts({
     ) : run.kind === "tools" ? (
       <div key={run.parts[0].id} className="w-full">
         <ToolGroup
-          collapsible={visuals}
+          collapsible={
+            visuals ||
+            (run.parts.length >= 3 &&
+              run.parts.every(
+                (p) =>
+                  p.toolCall?.status === "completed" &&
+                  toolLookupName(p.toolCall) === toolLookupName(run.parts[0].toolCall!),
+              ))
+          }
           calls={run.parts.map((part) => part.toolCall!)}
           mcpServers={mcpServers}
         >
@@ -194,6 +213,8 @@ export function TurnParts({
         {visuals && <TurnVisuals calls={visualCalls([run])} />}
         {visuals && <TurnDrafts calls={draftCalls([run])} conversationId={draftConversation} />}
       </div>
+    ) : run.part.phase === "partial" && run.isLast ? (
+      <PartialText key={run.part.id} text={run.content} onCiteClick={onCiteClick} />
     ) : run.part.type === "thinking" ? (
       <ThinkingBlock
         key={run.part.id}
@@ -228,21 +249,32 @@ export function TurnParts({
         }))}
       />
     ) : (
-      <TextBubble
-        key={run.part.id}
-        text={run.content}
-        showCursor={isStreaming && run.isLast}
-        isUser={isUser}
-        quoteable={allowQuotes && !isStreaming && run.part.type === "text"}
-        quoteSourceMessageId={run.part.sourceMessageId}
-        onCiteClick={onCiteClick}
-        afterWork={afterWork}
-      />
+      <AnswerPart key={run.part.id} value={runs.indexOf(run)}>
+        <TextBubble
+          text={run.content}
+          showCursor={isStreaming && run.isLast}
+          isUser={isUser}
+          quoteable={allowQuotes && !isStreaming && run.part.type === "text"}
+          quoteSourceMessageId={run.part.sourceMessageId}
+          onCiteClick={onCiteClick}
+          afterWork={afterWork}
+        />
+      </AnswerPart>
     );
 
   const active = !failed && (isStreaming || waiting !== undefined);
   const browserCalls = browseCalls(runs);
-  const groups = groupWorkParts(runs, { foldProgress: browserCalls.length > 0 });
+  // Keep ambiguous legacy transcripts intact. Explicit output, active
+  // streams and interrupted turns all have a known presentation state.
+  const groups = groupWorkParts(runs, {
+    foldProgress:
+      !isUser &&
+      (isStreaming ||
+        stopped ||
+        failed ||
+        parts.some((p) => p.phase === "final") ||
+        browserCalls.length > 0),
+  });
   const workCount = groups.filter((group) => group.kind === "work").length;
   const lastWork = groups.findLast((group) => group.kind === "work");
   const firstBrowserWork = groups.find(
@@ -265,6 +297,10 @@ export function TurnParts({
     }
     const latestWork = group === lastWork;
     const live = latestWork && active && (waiting !== undefined || index === groups.length - 1);
+    const current =
+      live && index === groups.length - 1
+        ? group.runs.findLast((r) => r.kind === "other" && r.part.type === "text")
+        : undefined;
     const first = group.runs[0];
     const steps = group.runs.reduce(
       (count, run) => count + (run.kind === "tools" ? run.parts.length : 0),
@@ -286,6 +322,7 @@ export function TurnParts({
         className="space-y-2"
       >
         <WorkFold
+          current={current ? render(current) : undefined}
           steps={steps}
           durationMs={workCount === 1 && !hasQuestion ? (durationMs ?? elapsed) : null}
           stopped={latestWork && stopped}
@@ -426,6 +463,37 @@ export const ThinkingBlock = memo(function ThinkingBlock({
   );
 });
 
+function PartialText({
+  text,
+  onCiteClick,
+}: {
+  text: string;
+  onCiteClick?: (index: number) => void;
+}) {
+  const t = useTranslations("chat");
+  const [expanded, setExpanded] = useState(false);
+  const long = text.length > 360 || text.split("\n").length > 5;
+  return (
+    <div className="space-y-1">
+      <p className="text-muted-foreground text-xs">{t("steps.partialText")}</p>
+      <div className={cn(long && !expanded && "line-clamp-4")}>
+        <TextBubble text={text} showCursor={false} isUser={false} onCiteClick={onCiteClick} />
+      </div>
+      {long && (
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground py-1 text-sm"
+          data-partial-toggle
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? t("showLess") : t("showMore")}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * What the person sent into the running task (#2087), drawn as their every other
  * message is - their face, "You", a filled bubble on the right - at the point in
@@ -507,7 +575,9 @@ export function TextBubble({
   /** It follows the turn's steps or thoughts, so it opens the answer. */
   afterWork?: boolean;
 }) {
-  const visible = useSmoothText(text, showCursor && !isUser);
+  const mainAnswer = useMainChat() && !isUser;
+  const liveCode = mainAnswer && showCursor && /^ {0,3}(?:`{3,}|~{3,})/m.test(text);
+  const visible = useSmoothText(text, showCursor && !isUser && !liveCode);
   // The narrow chat beside a page reads at the size of the page around it.
   const compact = useInChatScope();
   const voice = useBubbleVoice();
@@ -530,6 +600,7 @@ export function TextBubble({
       >
         {replyTo && <ReplyQuote reply={replyTo} agents={replyAgents} embedded />}
         <p
+          data-message-text
           data-quoteable-content={quoteable ? "" : undefined}
           data-quote-source-message-id={
             quoteable && quoteSourceMessageId !== undefined
@@ -538,7 +609,7 @@ export function TextBubble({
           }
           className={cn(
             "[overflow-wrap:anywhere] break-words whitespace-pre-wrap",
-            compact ? "text-[13px]" : "text-sm",
+            compact ? "text-[13px]" : "text-[0.9375rem] leading-relaxed font-normal",
           )}
         >
           {roomMentions && roomMentions.length > 0 ? (
@@ -553,6 +624,7 @@ export function TextBubble({
 
   return (
     <div
+      data-message-text
       data-quoteable-content={quoteable ? "" : undefined}
       data-quote-source-message-id={
         quoteable && quoteSourceMessageId !== undefined ? (quoteSourceMessageId ?? "") : undefined
@@ -565,7 +637,12 @@ export function TextBubble({
         afterWork && !compact && "pt-1",
       )}
     >
-      <MarkdownContent content={visible} onCiteClick={onCiteClick} streaming={showCursor} />
+      <MarkdownContent
+        conversationAnswer={mainAnswer}
+        content={afterWork ? withoutLeadingRule(visible) : visible}
+        onCiteClick={onCiteClick}
+        streaming={showCursor}
+      />
       {showCursor && (
         <span className="stream-cursor ml-1 inline-block h-4 w-1.5 animate-pulse rounded-full bg-current" />
       )}

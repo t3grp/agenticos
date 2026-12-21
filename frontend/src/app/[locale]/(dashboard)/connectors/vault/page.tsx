@@ -161,6 +161,7 @@ function VaultContent() {
           canCreate ? (
             <>
               <Button
+                data-phone-create
                 data-tour="vault-new"
                 disabled={secretsLoading}
                 onClick={() => {
@@ -169,7 +170,7 @@ function VaultContent() {
                 }}
               >
                 <Plus className="size-4" />
-                {t("addKey")}
+                <span className="max-md:sr-only">{t("addKey")}</span>
               </Button>
               {kinds.some((kind) => isBrowserSecretKind(kind.kind)) && (
                 <DropdownMenu>
@@ -206,7 +207,7 @@ function VaultContent() {
       />
       <div
         data-tour="vault-keys"
-        className="bg-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border"
+        className="md:bg-card flex min-h-0 flex-1 flex-col md:overflow-hidden md:rounded-xl md:border"
       >
         {errors.map((error, index) => (
           <ErrorState

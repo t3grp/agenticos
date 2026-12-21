@@ -1,8 +1,10 @@
 import { ViewerAssistantWidget } from "@/components/assistant/viewer-assistant-widget";
 import { DeploymentGate, DeploymentNotices } from "@/components/branding/deployment-gate";
 import { AccountAppearance } from "@/components/layout/account-appearance";
+import { UnsavedChangesGuard } from "@/components/layout/unsaved-changes-guard";
 import { ActiveOrgGuard } from "@/components/layout/active-org-guard";
 import { AuthGuard } from "@/components/layout/auth-guard";
+import { OnScreenKeyboard } from "@/components/layout/on-screen-keyboard";
 import { ImpersonationBanner } from "@/components/layout/impersonation-banner";
 import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
 
@@ -23,21 +25,24 @@ export default function ViewerLayout({ children }: { children: React.ReactNode }
     <AuthGuard>
       <AccountAppearance />
       <ActiveOrgGuard />
+      <UnsavedChangesGuard />
       <OnboardingTour />
-      {/* Less the phone app's status bar, which `body` leaves room for
-          (`desktop.css`): a full-height box under that padding makes the
-          page scrollable by the inset, and a tap then smooth-scrolls the
-          floating controls up under it. Zero everywhere else. */}
-      <div className="bg-background flex h-[calc(var(--app-height,100dvh)-var(--shell-inset-top,0px))] flex-col">
-        {/* This layout replaces the sidebar, including its native controls row.
+      <OnScreenKeyboard />
+      <div data-drawer-viewport>
+        <div
+          data-phone-back-surface
+          className="bg-background h-app-view relative top-[var(--app-top,0px)] flex flex-col pb-[max(0px,calc(var(--safe-bottom,0px)-var(--keyboard-lift,0px)))]"
+        >
+          {/* This layout replaces the sidebar, including its native controls row.
             Keep the traffic lights above the viewer's back button and title. */}
-        <div aria-hidden className="macos-window-controls" data-tauri-drag-region />
-        <ImpersonationBanner />
-        <DeploymentNotices />
-        <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
-          <DeploymentGate>{children}</DeploymentGate>
-        </main>
-        <ViewerAssistantWidget />
+          <div aria-hidden className="macos-window-controls" data-tauri-drag-region />
+          <ImpersonationBanner />
+          <DeploymentNotices />
+          <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
+            <DeploymentGate>{children}</DeploymentGate>
+          </main>
+          <ViewerAssistantWidget />
+        </div>
       </div>
     </AuthGuard>
   );

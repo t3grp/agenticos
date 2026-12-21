@@ -320,6 +320,8 @@ export interface MessagePart {
   setupAgentId?: string;
   id: string;
   type: MessagePartType;
+  /** Derived for display. Only a settled output can identify the answer. */
+  phase?: "progress" | "final" | "partial";
   /** Text for "thinking"/"text" parts, and what the person added for a "steer" (#2087). */
   content?: string;
   /** Saved message the words came from when a visible turn coalesces several rows. */
@@ -342,8 +344,14 @@ export interface MessagePart {
 
 export type ChartType = "line" | "bar" | "pie" | "area" | "scatter";
 
+export interface ChartSource {
+  name: string;
+  retrieved_at?: string | null;
+}
+
 export interface ChartSeries {
   key: string;
+  sources?: Array<ChartSource | null> | null;
   label?: string | null;
   color?: string | null;
 }

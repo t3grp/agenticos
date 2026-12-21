@@ -128,6 +128,7 @@ class ResourceGrant(Base, TimestampMixin):
         String(16), nullable=False, default=GrantLevel.READ.value
     )
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    discussion: Mapped[str | None] = mapped_column(String(8), nullable=True)
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -147,6 +148,10 @@ class ResourceGrant(Base, TimestampMixin):
             name="fk_resource_grants_table_member",
             ondelete="CASCADE",
             match="SIMPLE",
+        ),
+        CheckConstraint(
+            "discussion IS NULL OR (resource_type='artifact' AND level='read' AND discussion IN ('view','comment'))",
+            name="ck_artifact_discussion",
         ),
         UniqueConstraint(
             "resource_type",

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AppearanceMenu, LanguageMenu } from "./account-preferences";
+import { AccountPreferences, AppearanceMenu, LanguageMenu } from "./account-preferences";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,7 +12,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useThemeStore } from "@/stores/theme-store";
 
-const env = vi.hoisted(() => ({ mounted: true, push: vi.fn(), save: vi.fn(), choose: vi.fn() }));
+const env = vi.hoisted(() => ({
+  mounted: true,
+  phone: false,
+  push: vi.fn(),
+  save: vi.fn(),
+  choose: vi.fn(),
+}));
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
@@ -20,6 +26,7 @@ vi.mock("@/hooks/use-user-appearance", () => ({
   useUserAppearance: () => ({ preferences: {}, pending: false, save: env.save }),
 }));
 
+vi.mock("@/hooks/use-phone-layout", () => ({ usePhoneLayout: () => env.phone }));
 vi.mock("@/hooks/use-mounted", () => ({ useMounted: () => env.mounted }));
 vi.mock("@/hooks/use-choose-locale", () => ({ useChooseLocale: () => env.choose }));
 vi.mock("@/lib/locale-navigation", () => ({
@@ -43,16 +50,73 @@ async function openSubmenu(name: RegExp) {
 
 beforeEach(() => {
   env.mounted = true;
+  env.phone = false;
   env.push.mockClear();
   env.save.mockReset().mockResolvedValue({});
   env.choose.mockClear();
   vi.mocked(toast.error).mockClear();
-  useThemeStore.setState({ theme: "system", look: "standard" });
+  useThemeStore.setState({ theme: "system", look: "standard", palette: "soft", chatFont: "sans" });
 });
 
 describe("AppearanceMenu", () => {
+  it.each([true, false])(
+    "allows repeated palette and mode changes without closing Appearance (phone %s)",
+    async (phone) => {
+      env.phone = phone;
+      inMenu(<AccountPreferences />);
+      await openSubmenu(/Appearance/);
+      const option = (name: string) => screen.getByRole("menuitemradio", { name });
+      expect(screen.queryByRole("menuitem", { name: /Compare shades/i })).not.toBeInTheDocument();
+      expect(option("Soft")).toBeChecked();
+      await userEvent.click(option("Classic"));
+      expect(option("Classic")).toBeChecked();
+      await userEvent.click(option("Deep"));
+      await userEvent.click(option("Dark"));
+      expect(option("Deep")).toBeChecked();
+      await userEvent.click(option("Soft"));
+      expect(option("Soft")).toBeChecked();
+      expect(useThemeStore.getState()).toMatchObject({
+        palette: "soft",
+        look: "standard",
+        theme: "dark",
+      });
+    },
+  );
+
+  it.each([false, true])("changes the reply font in the open menu (phone %s)", async (phone) => {
+    env.phone = phone;
+    inMenu(<AccountPreferences />);
+    await openSubmenu(/Appearance/);
+    expect(screen.getByRole("menuitemradio", { name: "Inter" })).toBeChecked();
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Serif" }));
+    expect(screen.getByRole("menuitemradio", { name: "Serif" })).toBeChecked();
+    expect(useThemeStore.getState().chatFont).toBe("serif");
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Mono" }));
+    expect(useThemeStore.getState().chatFont).toBe("mono");
+  });
+
+  it("keeps the phone theme choices inside the account menu", async () => {
+    env.phone = true;
+    inMenu(<AccountPreferences />);
+    await openSubmenu(/Appearance/);
+    expect(screen.getAllByRole("menu")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Dark" }));
+    expect(useThemeStore.getState().theme).toBe("dark");
+  });
+
+  it("shows the appearance panel inline on a phone, with no language panel", async () => {
+    // English-only deployment: hasLocaleChoice is false, so AccountPreferences
+    // offers no Language section at all (upstream's one-panel-at-a-time test
+    // assumed a second panel to switch to).
+    env.phone = true;
+    inMenu(<AccountPreferences />);
+    expect(screen.queryByRole("menuitem", { name: /Language/ })).toBeNull();
+    await openSubmenu(/Appearance/);
+    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toBeVisible();
+  });
+
   it("switches the theme", async () => {
-    inMenu(<AppearanceMenu />);
+    inMenu(<AccountPreferences />);
     expect(screen.getByRole("menuitem", { name: /Appearance/ })).toHaveTextContent("Standard");
     await openSubmenu(/Appearance/);
 
@@ -76,7 +140,7 @@ describe("AppearanceMenu", () => {
   it("names no theme before mount", () => {
     env.mounted = false;
     useThemeStore.setState({ theme: "dark" });
-    inMenu(<AppearanceMenu />);
+    inMenu(<AccountPreferences />);
 
     expect(screen.getByRole("menuitem", { name: /Appearance/ })).not.toHaveTextContent("Dark");
   });
@@ -85,7 +149,7 @@ describe("AppearanceMenu", () => {
     "selects %s without changing the light/dark preference",
     async (name) => {
       useThemeStore.setState({ theme: "dark", look: "paper" });
-      inMenu(<AppearanceMenu />);
+      inMenu(<AccountPreferences />);
       expect(screen.getByRole("menuitem", { name: /Appearance/ })).toHaveTextContent("Paper");
       await openSubmenu(/Appearance/);
       expect(screen.getByRole("menuitemradio", { name: "Paper" })).toBeChecked();
@@ -98,7 +162,7 @@ describe("AppearanceMenu", () => {
   );
 
   it("lets the keyboard select a style", async () => {
-    inMenu(<AppearanceMenu />);
+    inMenu(<AccountPreferences />);
     await openSubmenu(/Appearance/);
     screen.getByRole("menuitemradio", { name: "Standard" }).focus();
     await userEvent.keyboard("{ArrowDown}{Enter}");
@@ -108,7 +172,7 @@ describe("AppearanceMenu", () => {
   it("checks no style before mount", async () => {
     env.mounted = false;
     useThemeStore.setState({ look: "midnight" });
-    inMenu(<AppearanceMenu />);
+    inMenu(<AccountPreferences />);
     await openSubmenu(/Appearance/);
     for (const item of screen.getAllByRole("menuitemradio")) expect(item).not.toBeChecked();
   });

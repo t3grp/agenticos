@@ -6,6 +6,7 @@ import { Lock, Plus } from "lucide-react";
 import { AppIcon as PanelsTopLeft } from "@/components/icons/product-icons";
 import { useTranslations } from "next-intl";
 
+import { CreateApp } from "@/components/artifacts/create-app";
 import { AgentFilter } from "@/components/artifacts/agent-filter";
 import {
   ArchiveArtifactDialog,
@@ -49,10 +50,9 @@ const SHOWN: readonly Shown[] = ["live", "all"];
 /**
  * The pages agents published that the caller may open.
  *
- * No create control of its own: an artifact is written by an agent's run,
- * through the Artifacts capability. "Make a page" hands that off to chat
- * instead - a fresh conversation with the ask already started, so the reader
- * finishes the sentence and an agent publishes the page here.
+ * "Make a page" hands off to chat - a fresh conversation with the ask already
+ * started, so the reader finishes the sentence and an agent publishes the page
+ * here. Whoever may create apps also gets upstream's direct editor entry.
  */
 export default function ArtifactsPage() {
   const t = useTranslations("artifacts");
@@ -102,18 +102,25 @@ export default function ArtifactsPage() {
   const makeApp = () =>
     router.push(`${ROUTES.CHAT}?new=1&prompt=${encodeURIComponent(t("makeAppPrompt"))}`);
   const header = <PageHeader title={t("title")} description={t("description")} />;
-  // The header a reader who can see apps gets: the same title, with the
-  // hand-off to chat beside it. A reader who cannot see them gets the plain
-  // header and the ask-for-access state instead.
+  // The header a reader who can see apps gets: the chat hand-off beside the
+  // direct create control for whoever may create. A reader who cannot see
+  // apps gets the plain header and the ask-for-access state instead.
   const headerWithMakeApp = (
     <PageHeader
       title={t("title")}
       description={t("description")}
       actions={
-        <Button data-tour="apps-make" onClick={makeApp}>
-          <Plus className="h-4 w-4" />
-          {t("makeApp")}
-        </Button>
+        <>
+          <Button
+            data-tour="apps-make"
+            variant={can(Perm.artifactsCreate) ? "outline" : undefined}
+            onClick={makeApp}
+          >
+            <Plus className="h-4 w-4" />
+            {t("makeApp")}
+          </Button>
+          {can(Perm.artifactsCreate) && <CreateApp />}
+        </>
       }
     />
   );
@@ -140,7 +147,10 @@ export default function ArtifactsPage() {
         // Which pages to show is always offered: when every page is archived the
         // live list is empty, and this is the one way to reach them.
         controls={
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div
+            data-phone-search={isFiltering || total > 0 || undefined}
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+          >
             {(isFiltering || total > 0) && (
               <SearchInput
                 value={query}
@@ -155,7 +165,7 @@ export default function ArtifactsPage() {
             {/* Group, agent and archived behind one control, as on the other
                 catalogs: three selects in a row wrapped to three lines on a phone. */}
             <ListFilters
-              compact
+              compact={isFiltering || total > 0}
               mobilePopover
               active={Number(groupId !== null) + Number(agentId !== null) + Number(shown === "all")}
             >
@@ -235,7 +245,7 @@ export default function ArtifactsPage() {
           />
         ) : (
           <div className="space-y-4">
-            <div className="rise-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <div className="phone-catalog rise-in grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {artifacts.map((artifact) => (
                 <ArtifactCard
                   key={artifact.id}

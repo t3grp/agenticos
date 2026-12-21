@@ -414,6 +414,7 @@ describe("stepsForPage", () => {
       "chat-visual",
       "chat-trace-filter",
       "chat-model-selector",
+      "chat-choice",
       "chat-mcp-app",
       "chat-environments",
       "chat-workspace-tabs",
@@ -848,6 +849,23 @@ describe("the Routines page", () => {
 });
 
 describe("an artifact's page", () => {
+  it("only guides editors through creating private drafts in Apps and chat", () => {
+    for (const [page, id] of [
+      [ROUTES.CHAT, "chat-choice"],
+      [ROUTES.ARTIFACTS, "app-create"],
+    ] as const) {
+      expect(
+        stepsForPage(page, (permission) => permission === Perm.artifactsView).some(
+          (step) => step.id === id,
+        ),
+      ).toBe(false);
+      expect(stepsForPage(page, () => true).find((step) => step.id === id)).toMatchObject({
+        optional: true,
+        permission: Perm.artifactsCreate,
+      });
+    }
+  });
+
   it("collapses every artifact route onto one identity, apart from the list", () => {
     expect(pageKey("/apps/some-id")).toBe(ARTIFACT_DETAIL);
     expect(pageKey(ROUTES.ARTIFACTS)).toBe(ROUTES.ARTIFACTS);

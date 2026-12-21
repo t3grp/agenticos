@@ -163,6 +163,22 @@ def _current_record_member(organization_id: UUID, subject_user_id: UUID) -> Colu
     )
 
 
+async def discussion_access(
+    db: AsyncSession, organization_id: UUID, user_id: UUID, artifact_id: UUID
+) -> set[str]:
+    """Combine the member's direct and current group permissions, just like access to the page."""
+    rows = await db.scalars(
+        select(ResourceGrant.discussion).where(
+            ResourceGrant.organization_id == organization_id,
+            ResourceGrant.resource_type == "artifact",
+            ResourceGrant.resource_id == artifact_id,
+            _unexpired(),
+            _reaches_member(organization_id, user_id),
+        )
+    )
+    return {value for value in rows if value}
+
+
 async def list_shared_ids(
     db: AsyncSession,
     *,
@@ -228,6 +244,7 @@ async def upsert(
     created_by_user_id: UUID | None = None,
     expires_at: datetime | None = None,
     clear_expiry: bool = False,
+    discussion: str | None = None,
 ) -> ResourceGrant:
     """Share a resource with a member, replacing any existing level.
 
@@ -262,6 +279,7 @@ async def upsert(
         grant.level = level.value
         if expires_at is not None or clear_expiry:
             grant.expires_at = expires_at
+    grant.discussion = discussion
     await db.flush()
     await db.refresh(grant)
     return grant
@@ -298,6 +316,7 @@ async def upsert_for_group(
     level: GrantLevel,
     expires_at: datetime,
     created_by_user_id: UUID | None = None,
+    discussion: str | None = None,
 ) -> ResourceGrant:
     """Share a resource with a group, replacing any existing level.
 
@@ -326,6 +345,7 @@ async def upsert_for_group(
     else:
         grant.level = level.value
         grant.expires_at = expires_at
+    grant.discussion = discussion
     await db.flush()
     await db.refresh(grant)
     return grant

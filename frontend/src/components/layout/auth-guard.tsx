@@ -177,7 +177,7 @@ export function AuthGuard({
   ) {
     if (pending !== undefined && !needsProof) return pending;
     return (
-      <div className="flex h-dvh items-center justify-center" role="status" aria-live="polite">
+      <div className="h-app-view flex items-center justify-center" role="status" aria-live="polite">
         <Spinner className="text-muted-foreground h-6 w-6" />
         <span className="sr-only">{t("checkingAuthentication")}</span>
       </div>
@@ -186,7 +186,7 @@ export function AuthGuard({
 
   if ((unavailable && !isAuthenticated) || needsProof) {
     return (
-      <div className="flex min-h-dvh items-center justify-center p-4">
+      <div className="min-h-app-view flex items-center justify-center p-4">
         <ErrorState
           className="w-full max-w-md"
           title={t("sessionUnavailable")}
@@ -207,7 +207,7 @@ export function AuthGuard({
 
   if (refusedLink && !isAuthenticated) {
     return (
-      <div className="flex min-h-dvh items-center justify-center p-4">
+      <div className="min-h-app-view flex items-center justify-center p-4">
         <ErrorState
           className="w-full max-w-md"
           title={invitationFailure("refusedTitle")}
@@ -220,7 +220,7 @@ export function AuthGuard({
 
   if (unstagedToken && !isAuthenticated) {
     return (
-      <div className="flex min-h-dvh items-center justify-center p-4">
+      <div className="min-h-app-view flex items-center justify-center p-4">
         <ErrorState
           className="w-full max-w-md"
           title={t("invitationNotStaged")}

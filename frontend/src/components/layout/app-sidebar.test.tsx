@@ -145,6 +145,25 @@ describe("isActive", () => {
 });
 
 describe("SidebarNav", () => {
+  it("limits the phone chat menu to conversations and inbox until Developer is selected", () => {
+    can.mockReturnValue(true);
+    const { rerender } = render(<SidebarNav chatOnly />);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/chat",
+      "/inbox",
+    ]);
+    rerender(<SidebarNav chatOnly embeddedChats />);
+    expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/inbox",
+    ]);
+    rerender(<SidebarNav chatOnly={false} />);
+    // Developer mode is the fork's pinned column again: the current page in
+    // the column, everything else behind More.
+    expect(screen.getByRole("button", { name: "more" })).toBeVisible();
+    openMore();
+    expect(within(panel()).getByRole("link", { name: "agents" })).toBeVisible();
+  });
+
   it("shows the current page and More when no entries are pinned", () => {
     render(<SidebarNav />);
 
