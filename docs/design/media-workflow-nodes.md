@@ -1,10 +1,15 @@
 # Media generation nodes for workflows
 
-**Status: locally implemented, unavailable by default.** Asset inspection,
-strict shared provider execution, durable image/video workflow operations and
-the companion canvas controls have focused synthetic validation. The runtime
-checkpoint remains subject to its final scoped regression/coverage gates,
-combined release validation and separately authorized deployment acceptance.
+**Status: implemented and shipped disabled; image live acceptance passed for
+one provider, video live acceptance and staged enablement pending.** Asset
+inspection, strict shared provider execution, durable image/video workflow
+operations and the companion canvas controls merged in
+[#140](https://github.com/t3grp/agenticos/pull/140)
+(`658a0398d16f3d9736b6fed6be24ec5d3fc76ce0`) and shipped in t3.3 with all
+three flags off by default. Bounded live image acceptance passed on
+24 November 2026 (record below). No video provider has live acceptance yet,
+and no stage has been enabled for users. Tracking:
+[#116](https://github.com/t3grp/agenticos/issues/116).
 
 Baseline: T3OS `080c12941ed06cce2e92b6b03910e94ace36469e`, inspected on
 14 November 2026. Benchmark:
@@ -157,7 +162,8 @@ workflow crash recovery, current authority, budget holds or atomic file storage.
 Focused tests use the actual image SDKs against synthetic HTTP transports and
 the video facade against synthetic provider/pinned-download transports. The
 workflow tests additionally use real PostgreSQL claims and isolated local file
-storage. They make no paid requests. Combined release and live acceptance remain pending.
+storage. They make no paid requests. Live acceptance is recorded separately
+below; synthetic tests alone never establish it.
 
 ### Workflow integration contract
 
@@ -364,11 +370,93 @@ Add registry/layout tests, schema round-trip tests, resource-check tests and
 focused workflow/budget/file tests. Update generated node references, onboarding,
 palette translations and run-file previews in implementation PRs.
 
+## Acceptance record and remaining gates
+
+Evidence is recorded on
+[#116](https://github.com/t3grp/agenticos/issues/116); this section is the
+summary an operator needs before changing any flag. A passed stage covers
+only the provider, model and surface actually exercised.
+
+### Image: passed for OpenAI, 24 November 2026
+
+- Attempt 1 (Google `gemini-3.1-flash-lite-image`, 1K): provider returned
+  429 `RESOURCE_EXHAUSTED` because the key's Google project had no billing
+  enabled; no image, no booked charge. Recorded at the time as an unknown
+  outcome with the hold retained; tracked in
+  [#263](https://github.com/t3grp/agenticos/issues/263). A Google image
+  adapter is therefore **not** live-accepted.
+- Attempt 2 (OpenAI `gpt-image-1-mini`, 1024x1024, low quality), under an
+  owner-approved cap of US$6 and at most 3 image generations with no
+  retries: run `158cfc2b` succeeded in about 30 s. Receipt operation
+  `a7f57b68`, `cost_source=catalog_estimate`, cost US$0.009603, estimate
+  hold US$5.696320. Output was one `image/png` file of 1,124,601 bytes,
+  downloaded through the authorized run-file route and visually checked
+  against the prompt. `accounting_complete` was false with US$0.256 still
+  held, matching the documented OpenAI tool-input hold.
+- `WORKFLOW_IMAGE_GENERATION_ENABLED` was on for api and worker only from
+  13:56 to 14:00 UTC, then off again; health and login returned 200 after
+  each restart.
+- Not checked: the provider's own billing figure, and the canvas UI (the
+  test ran through the API). Neither may be claimed from this record.
+
+### Video: not live-accepted
+
+Video was explicitly removed from the November test scope and needs its own
+owner approval and paid cap before any run. Until then
+`WORKFLOW_VIDEO_GENERATION_ENABLED` stays off everywhere, and no video
+provider is described as supported for workflow generation. The acceptance
+run, when approved, must state its caps before starting and follow the same
+shape as the image test:
+
+1. Cap stated up front: at most 2 video generations including failures, no
+   automatic retries, cheapest catalog model, at most 5 s, lowest
+   resolution, no sound, and a total provider-spend ceiling enforced as the
+   workflow run budget.
+2. One flag (`WORKFLOW_VIDEO_GENERATION_ENABLED`) on api and worker for the
+   test window only, then off, with health and login checked after each
+   restart. The other two flags stay in their prior state.
+3. Verify the durable receipt: submission records a known provider job,
+   collection resumes that same job (including after an api/worker restart
+   during the window if the Lead approves one), and the output is one
+   inspected video `FileRef` downloaded through the run-file route.
+4. Record on #116: run id, receipt operation id, `cost_source`, booked
+   cost, any retained hold and `accounting_complete`, the flag window, and
+   explicitly what was not checked (for example provider billing or canvas
+   UI). A failure counts against the cap and is not repeated without a new
+   approval; an ambiguous submission stays unknown and is never
+   automatically resubmitted.
+5. Clean up test workflows and keys, or record why cleanup is blocked, as
+   the image test did.
+
+### Staged enablement: Lead decision, not yet taken
+
+Enablement is separate from acceptance and from merging this document.
+Each stage needs its own Lead decision recorded on #116, in this order, and
+a stage is not skipped because a later one passed acceptance:
+
+| Stage | Flag | Preconditions | Exit check before the next stage |
+|---|---|---|---|
+| 1. Asset | `WORKFLOW_ASSET_INPUT_ENABLED` | Synthetic validation on the target release; no provider spend involved | Asset node usable in canvas, forged/expired references still refused, no error-rate or quota surprise over an agreed observation window |
+| 2. Image | `WORKFLOW_IMAGE_GENERATION_ENABLED` | Stage 1 stable; only live-accepted providers described as supported (OpenAI per the record above; Google only after its own acceptance) | Budget reservations, holds and booked costs reconcile on real runs; unknown outcomes are reconcilable by an operator |
+| 3. Video | `WORKFLOW_VIDEO_GENERATION_ENABLED` | Stage 2 stable **and** the video live acceptance above passed for each provider to be described as supported | Known jobs resume by receipt in production use; no automatic resubmission observed |
+
+Flags are deployment-wide, so enabling a stage exposes it to every
+organization on that deployment; there is no per-organization rollout
+switch. Enabling a flag requires an api/worker restart, and the restart,
+health/login checks and final flag state are recorded on #116.
+
 ## Rollout and rollback
 
 Register the nodes behind a disabled deployment flag and expose them first to
 synthetic test workflows. Enable Asset, then Image, then supported Video
-providers. Old published graphs retain their exact node versions.
+providers, per the staged procedure above. Old published graphs retain their
+exact node versions.
+
+Rollback for any stage is setting that stage's flag back to false and
+restarting api and worker, then confirming health and login. Rollback does
+not delete stored files, receipts or unresolved holds, and it must not be
+used to strand a known provider job without recording how it will be
+collected or reconciled once the node is re-enabled.
 
 `WORKFLOW_ASSET_INPUT_ENABLED`, `WORKFLOW_IMAGE_GENERATION_ENABLED` and
 `WORKFLOW_VIDEO_GENERATION_ENABLED` are separate default-false flags. Disabling
