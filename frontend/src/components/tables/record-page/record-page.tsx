@@ -12,6 +12,7 @@ import { ResourceIcon } from "@/components/ui/resource-icon";
 import { useTable, useTableRecord } from "@/hooks/use-tables";
 import { getErrorMessage } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
+import { canWriteRecord } from "@/lib/table-record-access";
 import { recordCellText } from "@/lib/format-cell-value";
 import type { RecordRead } from "@/types/tables";
 import { cardHeading } from "../kanban-card";
@@ -115,7 +116,7 @@ export function RecordPage({ tableId, recordId }: { tableId: string; recordId: s
             tableId={tableId}
             columns={table.columns}
             record={record}
-            canEdit={table.can_edit}
+            canEdit={canWriteRecord(record, table.can_edit)}
             editing={editing}
             layout="properties"
           />
@@ -123,7 +124,7 @@ export function RecordPage({ tableId, recordId }: { tableId: string; recordId: s
             key={record.id}
             tableId={tableId}
             recordId={record.id}
-            canEdit={table.can_edit}
+            canEdit={canWriteRecord(record, table.can_edit)}
           />
         </div>
         <RecordComments tableId={tableId} recordId={record.id} />
@@ -132,7 +133,7 @@ export function RecordPage({ tableId, recordId }: { tableId: string; recordId: s
             tableId={tableId}
             record={record}
             columns={table.columns}
-            canEdit={table.can_edit}
+            canEdit={canWriteRecord(record, table.can_edit)}
           />
         </div>
         <RecordLinkedFrom tableId={tableId} recordId={record.id} />

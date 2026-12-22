@@ -15,9 +15,11 @@ const env = vi.hoisted(() => ({
   reset: vi.fn(),
   refetch: vi.fn(),
   reduced: false,
+  mounted: true,
 }));
 vi.mock("@/hooks/use-user-appearance", () => ({ useUserAppearance: () => env }));
 vi.mock("@/hooks/use-reduced-motion", () => ({ useReducedMotion: () => env.reduced }));
+vi.mock("@/hooks/use-mounted", () => ({ useMounted: () => env.mounted }));
 
 function group(name: string) {
   return screen.getByRole("radiogroup", { name });
@@ -29,9 +31,10 @@ beforeEach(() => {
   env.error = null;
   env.pending = false;
   env.reduced = false;
+  env.mounted = true;
   env.save.mockReset().mockResolvedValue({});
   env.reset.mockReset().mockResolvedValue({});
-  useThemeStore.setState({ theme: "system", look: "standard" });
+  useThemeStore.setState({ theme: "system", look: "standard", palette: "soft", chatFont: "sans" });
 });
 
 describe("AppearanceSettings", () => {
@@ -47,6 +50,53 @@ describe("AppearanceSettings", () => {
     expect(env.save).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(env.save).toHaveBeenCalledWith({ theme: "dark", accent: "blue" });
+  });
+
+  it("shows a separate palette picker with keyboard navigation and a reset", async () => {
+    render(<AppearanceSettings />);
+    expect(screen.queryByRole("button", { name: /Compare shades/i })).not.toBeInTheDocument();
+    const picker = within(group("Shades"));
+    const initial = picker.getByRole("radio", { name: "Soft" });
+    expect(initial).toBeChecked();
+    expect(picker.getAllByRole("radio")).toHaveLength(4);
+    initial.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(picker.getByRole("radio", { name: "Deep" })).toBeChecked();
+    await userEvent.click(picker.getByRole("radio", { name: "Contrast" }));
+    expect(useThemeStore.getState()).toMatchObject({
+      theme: "system",
+      look: "standard",
+      palette: "contrast",
+    });
+    await userEvent.click(picker.getByRole("radio", { name: "Classic" }));
+    expect(useThemeStore.getState().palette).toBe("classic");
+    await userEvent.click(initial);
+    expect(useThemeStore.getState().palette).toBe("soft");
+  });
+
+  it("lets a reader preview and pick a reply font with the keyboard", async () => {
+    render(<AppearanceSettings />);
+    const picker = within(group("Reply font"));
+    const initial = picker.getByRole("radio", { name: "Inter" });
+    expect(initial).toBeChecked();
+    initial.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(picker.getByRole("radio", { name: "Serif" })).toBeChecked();
+    expect(useThemeStore.getState().chatFont).toBe("serif");
+    await userEvent.click(picker.getByRole("radio", { name: "Mono" }));
+    expect(useThemeStore.getState().chatFont).toBe("mono");
+  });
+
+  it("switches the theme the account menu also switches, on Apply", async () => {
+    render(<AppearanceSettings />);
+    expect(within(group("Theme")).getByRole("radio", { name: "System" })).toBeChecked();
+
+    await userEvent.click(within(group("Theme")).getByRole("radio", { name: "Dark" }));
+
+    expect(within(group("Theme")).getByRole("radio", { name: "Dark" })).toBeChecked();
+    expect(useThemeStore.getState().theme).toBe("system");
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(env.save).toHaveBeenCalledWith({ theme: "dark" });
   });
 
   it("keeps the voice glow style the person picks, and says what it is", async () => {

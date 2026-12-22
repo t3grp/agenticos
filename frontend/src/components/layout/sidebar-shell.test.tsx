@@ -162,6 +162,10 @@ describe("SidebarShell", () => {
   });
   it("leaves the bell to the phone's top bar in the drawer", () => {
     renderShell({ drawer: true });
+    expect(screen.getByRole("link", { name: /Guided setup/ })).toHaveAttribute(
+      "href",
+      "/onboarding",
+    );
     expect(screen.queryByRole("button", { name: "the bell" })).not.toBeInTheDocument();
   });
   it("hands the account its compact shape on the rail", () => {

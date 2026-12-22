@@ -257,9 +257,29 @@ def mirage_exceptions(lock: Path) -> list[str]:
     return ["PYSEC-2026-4403", "PYSEC-2026-4404", "PYSEC-2026-4405", "PYSEC-2026-4406"]
 
 
+def pillow_exceptions(lock: Path) -> list[str]:
+    """Expire the GHSA-rr9w-vmjp-9cg9 exception on any pillow version change.
+
+    CVE-2026-137940 is an ImageMath crash in pillow 13.0.0; the fix is in
+    13.1.0, unreleased when Sherman approved this exception on 2026-12-22.
+    ImageMath is not used anywhere in backend/app. The exception applies only
+    while the lock pins exactly pillow 13.0.0, so upgrading the lock removes
+    it and the advisory is audited again.
+    """
+    with lock.open("rb") as source:
+        packages = tomllib.load(source)["package"]
+    versions = [package["version"] for package in packages if package["name"] == "pillow"]
+    if versions != ["13.0.0"]:
+        return []
+    return ["GHSA-rr9w-vmjp-9cg9"]
+
+
 def main() -> int:
     if len(sys.argv) == 3 and sys.argv[1] == "--mirage-exceptions":
         print(*mirage_exceptions(Path(sys.argv[2])))
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "--pillow-exceptions":
+        print(*pillow_exceptions(Path(sys.argv[2])))
         return 0
     parser = argparse.ArgumentParser(
         description="Audit the locked dependency set for known vulnerabilities."

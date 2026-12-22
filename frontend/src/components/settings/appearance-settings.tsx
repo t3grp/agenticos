@@ -9,12 +9,15 @@ import { NativeDisclosure } from "@/components/ui/native-disclosure";
 import { ChoiceGroup } from "@/components/ui/choice-group";
 import { LookPicker } from "@/components/settings/look-picker";
 import { LOOK_PREVIEW } from "@/components/settings/look-preview";
+import { PalettePicker } from "@/components/settings/palette-picker";
 import { SectionCard } from "@/components/settings/settings-section";
 import { Button } from "@/components/ui/button";
 import { useUserAppearance } from "@/hooks/use-user-appearance";
 import { useResolvedTheme } from "@/hooks/use-resolved-theme";
+import { useMounted } from "@/hooks/use-mounted";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { CHAT_FONT_FAMILY, CHAT_FONTS } from "@/lib/appearance";
 import { getErrorMessage } from "@/lib/api-error";
 import {
   ACCENTS,
@@ -24,6 +27,7 @@ import {
   TEXT_SIZES,
   type UserAppearance,
 } from "@/lib/user-appearance";
+import { useThemeStore } from "@/stores/theme-store";
 
 const THEMES = ["light", "dark", "system"] as const;
 const GLOW_STYLES = ["vivid", "subtle", "off"] as const;
@@ -55,7 +59,12 @@ function Setting({
   );
 }
 
-/** Preview is confined to a sample; only an acknowledged save changes the console. */
+/**
+ * Preview is confined to a sample; only an acknowledged save changes the
+ * console. Shades and the reply font are the exception: upstream keeps them
+ * on this device, outside the account preferences API, so they apply at
+ * once and are not part of the draft, Apply, Discard or Reset.
+ */
 function AppearanceEditor({
   saved,
   account,
@@ -70,6 +79,8 @@ function AppearanceEditor({
   const [changes, setChanges] = useState<Partial<UserAppearance>>({});
   const draft = { ...saved, ...changes };
   const resolved = useResolvedTheme(draft.theme);
+  const mounted = useMounted();
+  const { palette, setPalette, chatFont, setChatFont } = useThemeStore();
   // Applied motion, not the draft: choosing Reduce and Vivid in one preview
   // still saves both; the glow goes off once reduced motion is applied.
   const reduced = useReducedMotion();
@@ -120,6 +131,28 @@ function AppearanceEditor({
             value={draft.look}
             dark={dark}
             onChange={(value) => choose("look", value)}
+          />
+        </Setting>
+        <Setting id="appearance-palette" label={t("palette")} hint={t("paletteHint")}>
+          <PalettePicker
+            labelledBy="appearance-palette"
+            value={mounted ? palette : undefined}
+            onChange={setPalette}
+          />
+        </Setting>
+        <Setting id="appearance-chat-font" label={t("chatFont")}>
+          <ChoiceGroup
+            labelledBy="appearance-chat-font"
+            value={mounted ? chatFont : undefined}
+            options={CHAT_FONTS.map((value) => ({
+              value,
+              label: (
+                <span style={{ fontFamily: CHAT_FONT_FAMILY[value] }}>
+                  {t(`chatFonts.${value}`)}
+                </span>
+              ),
+            }))}
+            onChange={setChatFont}
           />
         </Setting>
         <Setting id="appearance-accent" label={t("accent")}>

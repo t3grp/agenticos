@@ -30,7 +30,7 @@ import { scrollWithin } from "@/lib/scroll-within";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Loader2, PanelLeftClose, PanelLeftOpen, Pin } from "lucide-react";
+import { Check, Loader2, PanelLeftClose, PanelLeftOpen, Pin } from "lucide-react";
 
 import { ConnectionHealthCount } from "@/components/layout/connection-health-count";
 import { NavMore } from "@/components/layout/nav-more";
@@ -41,17 +41,15 @@ import { SidebarSearch } from "@/components/layout/sidebar-search";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { useResponsiveChatShell } from "./responsive-chat-shell";
 import { useMounted } from "@/hooks/use-mounted";
+import { usePhoneLayout } from "@/hooks/use-phone-layout";
 import { useMotionReady } from "@/hooks/use-motion-ready";
-import { useSuggestions } from "@/hooks/use-suggestions";
-import { usePendingApprovals } from "@/hooks/use-pending-approvals";
-import { useWaitingChatQuestions } from "@/hooks/use-waiting-chat-questions";
+import { InboxCount } from "@/components/inbox/inbox-count";
 import { useNavPins } from "@/hooks/use-nav-pins";
-import { useWaitingWorkflowQuestions } from "@/hooks/use-waiting-workflow-questions";
 import { usePermissions } from "@/hooks/use-permissions";
 import { buildNavLayout, navItemId } from "@/lib/nav-pins";
 import { cn, isAppAdmin } from "@/lib/utils";
 import { useAuthStore, useSidebarStore } from "@/stores";
-import { isActive, navItemVisible, type NavItem } from "@/lib/nav-sections";
+import { NAV_GROUPS, isActive, navItemVisible, type NavItem } from "@/lib/nav-sections";
 
 export { NAV_GROUPS, isActive, navSectionFor, type NavDomain } from "@/lib/nav-sections";
 
@@ -94,35 +92,11 @@ function NavLink({
       )}
     >
       <NavIcon icon={item.icon} />
-      {collapsed ? null : <span className="truncate">{label}</span>}
+      {collapsed ? null : <span className="flex-1 truncate">{label}</span>}
       {item.count === "inbox" && <InboxCount collapsed={collapsed} />}
       {item.count === "connectionHealth" && <ConnectionHealthCount collapsed={collapsed} />}
+      {active && !collapsed && <Check className="phone-choice-check hidden" aria-hidden />}
     </Link>
-  );
-}
-
-/** How many open items wait in the inbox: a number in the column, a dot on the rail. */
-function InboxCount({ collapsed }: { collapsed: boolean }) {
-  const t = useTranslations("nav");
-  const { suggestions } = useSuggestions();
-  const approvals = usePendingApprovals();
-  const questions = useWaitingChatQuestions();
-  const workflowQuestions = useWaitingWorkflowQuestions();
-  const waiting = suggestions.length + approvals.count + questions.count + workflowQuestions.count;
-  if (waiting === 0) return null;
-  const label = t("inboxCount", { count: waiting });
-  return collapsed ? (
-    <span
-      className="bg-muted-foreground absolute top-1 right-1 h-1.5 w-1.5 rounded-full"
-      aria-label={label}
-    />
-  ) : (
-    <span
-      className="text-muted-foreground ml-auto px-1 text-xs font-medium tabular-nums"
-      aria-label={label}
-    >
-      {waiting}
-    </span>
   );
 }
 
@@ -146,6 +120,8 @@ function NavIcon({ icon: Icon }: { icon: NavItem["icon"] }) {
  * Pins and the current page are grouped by the More-panel sections, then More.
  */
 export function SidebarNav({
+  chatOnly = false,
+  embeddedChats = false,
   onNavigate,
   mobileDrawer = false,
   collapsed = false,
@@ -153,6 +129,8 @@ export function SidebarNav({
   onNavigate?: () => void;
   mobileDrawer?: boolean;
   collapsed?: boolean;
+  chatOnly?: boolean;
+  embeddedChats?: boolean;
 }) {
   const nav = useRef<HTMLElement>(null);
   const pathname = usePathname();
@@ -180,7 +158,7 @@ export function SidebarNav({
       grows.disconnect();
       for (const name of events) list.removeEventListener(name, stop);
     };
-  }, [collapsed, pathname]);
+  }, [chatOnly, collapsed, pathname]);
   const { can, hiddenNavigationItems, isLoaded } = usePermissions();
   const { user } = useAuthStore();
   const { pinnedIds, ready, toggle } = useNavPins();
@@ -202,14 +180,25 @@ export function SidebarNav({
   // presentation narrows the group list upstream: an entry the role may not
   // see is not pinnable, not current, and not in More.
   const allowed = navigation === null ? null : new Set(navigation);
+  const isVisible = (item: NavItem) =>
+    (allowed === null || allowed.has(item.labelKey)) &&
+    navItemVisible(item, can, hiddenNavigationItems, isLoaded);
   const { fixed, pinned, current, sidebarSections, more } = buildNavLayout({
     pinnedIds,
     pathname,
     isAdmin: isAppAdmin(user),
-    isVisible: (item) =>
-      (allowed === null || allowed.has(item.labelKey)) &&
-      navItemVisible(item, can, hiddenNavigationItems, isLoaded),
+    isVisible,
   });
+  // Phone chat mode (upstream): only conversations and the inbox, whatever
+  // is pinned - the drawer switch is how the rest comes back. Embedded
+  // chats already list conversations below, so only the inbox row remains.
+  const chatItems = chatOnly
+    ? NAV_GROUPS.flatMap((group) => group.items).filter(
+        (item) =>
+          ((!embeddedChats && item.labelKey === "chat") || item.labelKey === "inbox") &&
+          isVisible(item),
+      )
+    : null;
 
   return (
     <nav
@@ -218,83 +207,94 @@ export function SidebarNav({
       // On a touch screen a folded heading is already a 40px row; the gap on
       // top of it spaced headings 54px apart against 42px links.
       className={cn(
-        "touch:gap-0 flex flex-col gap-3 py-3",
+        "touch:gap-0 flex flex-col gap-3",
+        chatOnly ? "shrink-0 pb-2" : "py-3",
         collapsed ? "items-center px-2" : "px-3",
       )}
     >
-      {fixed.map((item) => (
-        <NavLink key={item.href} item={item} onNavigate={onNavigate} collapsed={collapsed} />
-      ))}
-      {sidebarSections.map((section, sectionIndex) => (
-        <div
-          key={section.labelKey ?? `unlabelled-${sectionIndex}`}
-          data-nav-section={section.labelKey ?? `unlabelled-${sectionIndex}`}
-          className={cn(
-            "flex flex-col gap-0.5",
-            section.labelKey === null && sectionIndex > 0 && !collapsed && "mt-1 border-t pt-1",
-          )}
-        >
-          {collapsed
-            ? sectionIndex > 0 && <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
-            : section.labelKey && (
-                <div
-                  role="heading"
-                  aria-level={2}
-                  className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium"
-                >
-                  {t(section.labelKey)}
-                </div>
+      {chatItems ? (
+        chatItems.map((item) => (
+          <NavLink key={item.href} item={item} onNavigate={onNavigate} collapsed={collapsed} />
+        ))
+      ) : (
+        <>
+          {fixed.map((item) => (
+            <NavLink key={item.href} item={item} onNavigate={onNavigate} collapsed={collapsed} />
+          ))}
+          {sidebarSections.map((section, sectionIndex) => (
+            <div
+              key={section.labelKey ?? `unlabelled-${sectionIndex}`}
+              data-nav-section={section.labelKey ?? `unlabelled-${sectionIndex}`}
+              className={cn(
+                "flex flex-col gap-0.5",
+                section.labelKey === null && sectionIndex > 0 && !collapsed && "mt-1 border-t pt-1",
               )}
-          {section.items.map((item) => {
-            const isCurrent = current && navItemId(item) === navItemId(current);
-            if (!isCurrent) {
-              return (
-                <NavLink
-                  key={item.href}
-                  item={item}
-                  onNavigate={onNavigate}
-                  collapsed={collapsed}
-                />
-              );
-            }
-            return (
-              <div
-                key={item.href}
-                data-unpinned
-                className={cn("relative flex items-center", collapsed ? "w-9" : "w-full")}
-              >
-                <NavLink item={item} onNavigate={onNavigate} collapsed={collapsed} />
-                <button
-                  type="button"
-                  onClick={() => toggle(navItemId(item))}
-                  disabled={!ready}
-                  aria-label={t("pinItem", { item: t(item.labelKey) })}
-                  title={t("pinItem", { item: t(item.labelKey) })}
-                  className={cn(
-                    "text-muted-foreground hover:text-foreground focus-visible:ring-ring touch:min-h-11 touch:min-w-11 absolute flex items-center justify-center rounded-md outline-none focus-visible:ring-2",
-                    collapsed ? "-top-1 -right-1 size-4" : "right-1 size-7",
+            >
+              {collapsed
+                ? sectionIndex > 0 && (
+                    <div aria-hidden className="bg-border mx-auto my-1 h-px w-6" />
+                  )
+                : section.labelKey && (
+                    <div
+                      role="heading"
+                      aria-level={2}
+                      className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium"
+                    >
+                      {t(section.labelKey)}
+                    </div>
                   )}
-                >
-                  <Pin className={collapsed ? "size-3" : "size-4"} aria-hidden />
-                </button>
-              </div>
-            );
-          })}
-          {!collapsed && section.items.some((item) => item.labelKey === "explore") && (
-            <SidebarPins onNavigate={onNavigate} />
-          )}
-        </div>
-      ))}
-      <NavMore
-        sections={more}
-        pinnedIds={pinned.map(navItemId)}
-        currentId={current ? navItemId(current) : null}
-        pinsReady={ready}
-        onToggle={toggle}
-        onNavigate={onNavigate}
-        mobileDrawer={mobileDrawer}
-        collapsed={collapsed}
-      />
+              {section.items.map((item) => {
+                const isCurrent = current && navItemId(item) === navItemId(current);
+                if (!isCurrent) {
+                  return (
+                    <NavLink
+                      key={item.href}
+                      item={item}
+                      onNavigate={onNavigate}
+                      collapsed={collapsed}
+                    />
+                  );
+                }
+                return (
+                  <div
+                    key={item.href}
+                    data-unpinned
+                    className={cn("relative flex items-center", collapsed ? "w-9" : "w-full")}
+                  >
+                    <NavLink item={item} onNavigate={onNavigate} collapsed={collapsed} />
+                    <button
+                      type="button"
+                      onClick={() => toggle(navItemId(item))}
+                      disabled={!ready}
+                      aria-label={t("pinItem", { item: t(item.labelKey) })}
+                      title={t("pinItem", { item: t(item.labelKey) })}
+                      className={cn(
+                        "text-muted-foreground hover:text-foreground focus-visible:ring-ring touch:min-h-11 touch:min-w-11 absolute flex items-center justify-center rounded-md outline-none focus-visible:ring-2",
+                        collapsed ? "-top-1 -right-1 size-4" : "right-1 size-7",
+                      )}
+                    >
+                      <Pin className={collapsed ? "size-3" : "size-4"} aria-hidden />
+                    </button>
+                  </div>
+                );
+              })}
+              {!collapsed && section.items.some((item) => item.labelKey === "explore") && (
+                <SidebarPins onNavigate={onNavigate} />
+              )}
+            </div>
+          ))}
+          <NavMore
+            sections={more}
+            pinnedIds={pinned.map(navItemId)}
+            currentId={current ? navItemId(current) : null}
+            pinsReady={ready}
+            onToggle={toggle}
+            onNavigate={onNavigate}
+            mobileDrawer={mobileDrawer}
+            collapsed={collapsed}
+          />
+        </>
+      )}
     </nav>
   );
 }
@@ -341,6 +341,8 @@ export function AppSidebar() {
   const toggleCollapsed = useSidebarStore((state) => state.toggleCollapsed);
   const toggleChatNavigation = useSidebarStore((state) => state.toggleChatNavigation);
   useMenuSidebarToggle(automatic, preferRail);
+  const phone = usePhoneLayout();
+  if (phone) return null;
   const collapseControl = (
     <button
       type="button"

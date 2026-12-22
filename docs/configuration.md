@@ -1023,7 +1023,7 @@ are only for a container-backed one.
 | `SANDBOX_STATE_MAX_BYTES` | 160 MiB | Per **stored** workspace. Past it a write is refused with a message the model reads |
 | `SANDBOX_INLINE_IMAGE_MAX_BYTES` | 5 MiB | Above this an attached image is written to the workspace and not also sent inline |
 | `SANDBOX_LOCAL_AUTOPROVISION_ORGS` | empty (every organization) | Comma-separated organization ids or slugs that may be given this deployment's own sandbox automatically. Naming organizations scopes the auto-created “This deployment's sandbox” connection — and the copy of `SANDBOXD_TOKEN` stored in that organization's vault — to them; any other organization gets neither and registers a sandbox of its own instead. It does not remove a connection or vault entry an organization already has. Read at startup, so changing it takes a restart |
-| `PROJECT_STALE_FILE_NOTICES` | `false` | Before each model request, check the project files the run read and name those another member changed ([projects](projects.md#when-a-shared-file-changes-during-a-run)). Checks stop after two seconds |
+| `PROJECT_STALE_FILE_NOTICES` | `false` | Before each model request, check the project files the run read and name those another member changed ([projects](projects.md#when-a-shared-file-changes-during-a-run)). Checks stop after two seconds. Off by default: each check adds 20-400 ms to a model request ([measured](projects.md#what-a-check-costs)) |
 
 **The percentage in the chat is two different ceilings, and it says which.** A
 stored workspace fills up against `SANDBOX_STATE_MAX_BYTES` above — bytes, and

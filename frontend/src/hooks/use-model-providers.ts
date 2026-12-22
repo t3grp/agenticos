@@ -391,6 +391,7 @@ export const KEYED_LISTINGS = [
   "atlara",
   "straitly",
   "bf16",
+  "worldrouter",
   "cheaper_inference",
   ...KEYED_PLAN_ENDPOINTS,
 ];

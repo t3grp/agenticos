@@ -59,7 +59,7 @@ describe("the two sidebars", () => {
     expect(useSidebarStore.getState().isCollapsed).toBe(false);
   });
 
-  it("remembers both desktop sidebar preferences, never the drawer", () => {
+  it("remembers the phone mode and both desktop sidebar preferences, never the drawer", () => {
     // A preference that resets on every load is one nobody sets twice - but
     // restoring `isOpen` would open a drawer over a page somebody just
     // loaded, so it is the one thing not persisted.
@@ -70,9 +70,12 @@ describe("the two sidebars", () => {
     });
     useSidebarStore.getState().toggleChatNavigation();
 
+    expect(useSidebarStore.getState().drawerMode).toBe("chat");
+    useSidebarStore.getState().setDrawerMode("developer");
     const persisted = JSON.parse(window.localStorage.getItem("agenticos.sidebar") ?? "{}");
 
     expect(persisted.state).toEqual({
+      drawerMode: "developer",
       isCollapsed: true,
       chatNavigationExpanded: true,
     });

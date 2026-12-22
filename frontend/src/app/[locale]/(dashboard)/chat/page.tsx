@@ -14,6 +14,9 @@ import { suggestionChatPrompt } from "@/lib/suggestion-chat-prompt";
 import { useChatWith } from "@/hooks/use-chat-with";
 import { useLinkedMessage } from "@/hooks/use-linked-message";
 import { useModelPickerPrefetch } from "@/hooks/use-model-picker-prefetch";
+import { useMounted } from "@/hooks/use-mounted";
+import { usePhoneLayout } from "@/hooks/use-phone-layout";
+import { useSidebarStore } from "@/stores/sidebar-store";
 import { SAFE_AREA_CLEARANCE } from "@/lib/page-clearance";
 import { StartExample } from "@/components/onboarding/start-example";
 import { startGoal } from "@/lib/onboarding-api";
@@ -22,7 +25,15 @@ import { usePathname, useRouter } from "@/lib/locale-navigation";
 import { useConversationStore } from "@/stores";
 import { useAgenticOSAskStore } from "@/stores/agenticos-ask-store";
 
+function WarmModelPicker() {
+  useModelPickerPrefetch();
+  return null;
+}
+
 export default function ChatPage() {
+  const mounted = useMounted();
+  const phone = usePhoneLayout();
+  const developer = useSidebarStore((state) => state.drawerMode === "developer");
   const params = useSearchParams();
   const t = useTranslations("inbox.chatDraft");
   const discuss = params.get("discuss");
@@ -90,19 +101,20 @@ export default function ChatPage() {
   const promptDraft = useChatPrompt();
   // A mention's notice opens the chat at the message that named the reader.
   useLinkedMessage(params.get("message"));
-  // The model picker opens on what it would otherwise wait for.
-  useModelPickerPrefetch();
   // The ?id= query param is read by useConversations.fetchConversations on mount;
   // it sets currentConversationId AND loads messages atomically. Pre-setting the
   // id here would short-circuit that loader and leave the chat empty on refresh.
   return (
     <PhoneChatBarProvider>
+      {/* Keep the conversation mounted when the drawer changes mode. A phone
+          in Chat can wait for the user to open the provider/key library. */}
+      {mounted && (!phone || developer) && <WarmModelPicker />}
       <div className={cn("flex min-h-0 min-w-0 flex-1 overflow-hidden", SAFE_AREA_CLEARANCE)}>
         <ConversationSidebar onSelectSearchResult={openMessage} />
         {/* Room at the top of the transcript for
           the buttons floating over it on a phone. */}
         <div className="relative min-h-0 min-w-0 flex-1 max-lg:[&_[data-chat-model-header]~[data-chat-scroller]_[data-transcript]]:pt-4 max-lg:[&_[data-chat-scroller]]:scroll-pt-20 max-lg:[&_[data-transcript]]:pt-20">
-          <PhoneChatBar />
+          {phone && <PhoneChatBar />}
           <ChatLayout>
             <ChatContainer
               composerDraft={composerDraft ?? promptDraft}

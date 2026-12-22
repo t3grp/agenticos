@@ -35,6 +35,18 @@ export const OWNER_PASSWORD = process.env.E2E_OWNER_PASSWORD ?? "admin123";
 
 /** The published agent bootstrap leaves behind, by name and by handle. */
 export const SEEDED_AGENT_NAME = "AgenticOS";
+
+/** The phone title combines the selected agent and the chat menu. */
+export function seededChatAgent(page: Page): Locator {
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width < 768) {
+    return page.locator("[data-phone-chat-bar]").getByRole("button", {
+      name: `${SEEDED_AGENT_NAME} · Chat controls`,
+      exact: true,
+    });
+  }
+  return page.getByRole("button", { name: `Agent: ${SEEDED_AGENT_NAME}`, exact: true });
+}
 export const SEEDED_AGENT_HANDLE = "@agenticos";
 /** The default model profile bootstrap creates, and the model it points at. */
 export const SEEDED_MODEL_LABEL = "openai default";
@@ -429,10 +441,15 @@ export async function expectNoRenderedSecret(page: Page): Promise<void> {
  * exactly the card roots, since the overlay is a direct child of one.
  */
 export function agentCard(page: Page, text: string): Locator {
+  // On phones the catalog grid and the swipe-shortcuts row also match, as
+  // ancestors of the card; the card itself is the last match in document
+  // order.
   const cards = page.locator('div:has(> a[href^="/agents/"])');
-  return text.startsWith("@")
-    ? cards.filter({ has: page.getByTitle(text, { exact: true }) })
-    : cards.filter({ hasText: text });
+  return (
+    text.startsWith("@")
+      ? cards.filter({ has: page.getByTitle(text, { exact: true }) })
+      : cards.filter({ hasText: text })
+  ).last();
 }
 
 /**
@@ -817,11 +834,14 @@ export async function walkPageTour(
   const title = page.locator(".driver-popover-title");
   const next = page.locator(".driver-popover-next-btn");
   const back = page.locator(".driver-popover-prev-btn");
-  await page
-    .getByRole("heading", { level: 1 })
-    .locator("..")
-    .getByRole("button", { name: "More information", exact: true })
-    .click();
+  const viewport = page.viewportSize();
+  if (!viewport || viewport.width >= 768) {
+    await page
+      .getByRole("heading", { level: 1 })
+      .locator("..")
+      .getByRole("button", { name: "More information", exact: true })
+      .click();
+  }
   await page.getByRole("button", { name: "Show tips for this page", exact: true }).click();
   const seen: string[] = [];
   for (let stop = 0; stop < 40; stop += 1) {

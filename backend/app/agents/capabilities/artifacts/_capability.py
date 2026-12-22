@@ -33,10 +33,12 @@ class Artifacts(AbstractCapability[AgentDepsT]):
     def get_instructions(self) -> str:
         """The page contract: skeleton, classes, icons and bound data, before the first page.
 
-        The tool text alone reached a model that skipped the `artifact-pages` skill,
-        and every page it wrote looked broken; this reaches it whether or not the
-        skill is bound. Deployment-static (the builder flag does not change
-        mid-run), so the cached prompt prefix keeps it either way.
+        This static prefix gives every Apps agent the same authoring rules,
+        including runs with no page skill or with deferred tools: the tool
+        text alone reached a model that skipped the `artifact-pages` skill,
+        and every page it wrote looked broken. Deployment-static (the
+        builder flag does not change mid-run), so the cached prompt prefix
+        keeps it either way.
         """
         return page_contract(react_builder_enabled=settings.ARTIFACT_REACT_BUILDER_ENABLED)
 

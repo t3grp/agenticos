@@ -1,7 +1,10 @@
 "use client";
 
+import { PhoneResourceIcon } from "@/components/ui/phone-resource-row";
+import { PhoneResourceDetails, PhoneTableDetails } from "@/components/ui/phone-resource-details";
+
 import type { ReactNode } from "react";
-import { LogIn, RotateCw, Trash2, Users } from "lucide-react";
+import { Lock, Building2, LogIn, RotateCw, Trash2, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { ProviderIcon } from "./provider-icon";
 import {
@@ -99,6 +102,16 @@ export function VaultTable({
       account,
     })),
   ];
+  const providerIcon = (row: VaultEntry) => (
+    <ProviderIcon
+      provider={row.kind === "key" ? (row.secret.purpose ?? "custom") : row.account.provider}
+      brand={
+        row.kind === "key"
+          ? purposes.find((p) => p.id === row.secret.purpose)?.icon || undefined
+          : row.account.provider
+      }
+    />
+  );
   const access = (row: VaultEntry) =>
     row.kind === "account"
       ? t(row.account.owner === "personal" ? "visibilityPrivate" : "visibilityOrg")
@@ -127,14 +140,7 @@ export function VaultTable({
       sortValue: (row) => row.name,
       cell: (row) => (
         <div className="flex min-w-0 items-center gap-3">
-          <ProviderIcon
-            provider={row.kind === "key" ? (row.secret.purpose ?? "custom") : row.account.provider}
-            brand={
-              row.kind === "key"
-                ? purposes.find((p) => p.id === row.secret.purpose)?.icon || undefined
-                : row.account.provider
-            }
-          />
+          {providerIcon(row)}
           <div className="min-w-0 space-y-0.5">
             <p title={row.name} className="truncate text-sm font-medium">
               {row.name}
@@ -175,7 +181,6 @@ export function VaultTable({
                     : ta("scopes", { count: row.account.scopes.length })}
               </p>
             )}
-            <span className="text-muted-foreground text-xs sm:hidden">{access(row)}</span>
           </div>
         </div>
       ),
@@ -355,6 +360,57 @@ export function VaultTable({
       clientPagination
       fillHeight
       columns={columns}
+      phoneRow={(row) => (
+        <PhoneResourceDetails
+          name={row.name}
+          // The fork's row actions were visible on a phone before upstream's
+          // details sheet; managing browser use stays a swipe shortcut on the
+          // row itself, not only inside the sheet.
+          actions={
+            row.kind === "key" &&
+            isBrowserSecretKind(row.secret.kind) &&
+            canManageKey(row.secret) ? (
+              <RowAction
+                label={tb("manageBrowserUse", { name: row.name })}
+                onClick={() => onShare(row.secret)}
+              >
+                <Users className="size-4" />
+              </RowAction>
+            ) : undefined
+          }
+          avatar={<PhoneResourceIcon>{providerIcon(row)}</PhoneResourceIcon>}
+          access={{
+            label: access(row),
+            icon:
+              row.kind === "account"
+                ? row.account.owner === "personal"
+                  ? Lock
+                  : Building2
+                : row.secret.visibility === "private"
+                  ? Lock
+                  : row.secret.visibility === "team"
+                    ? Users
+                    : Building2,
+          }}
+          subtitle={
+            row.kind === "key"
+              ? // Browser credentials never render a hint (see the name cell):
+                // the phone summary shows where the login is allowed instead.
+                isBrowserSecretKind(row.secret.kind)
+                ? row.secret.browser?.allowed_origins.join(", ") || undefined
+                : `····${row.secret.hint}`
+              : row.account.needs_reconnect
+                ? ta("needsReconnect")
+                : row.account.polling_failed
+                  ? ta("pollingFailed")
+                  : row.account.label && row.account.label !== row.account.email
+                    ? row.account.email
+                    : undefined
+          }
+        >
+          <PhoneTableDetails row={row} columns={columns} />
+        </PhoneResourceDetails>
+      )}
       rows={rows}
       loading={loading}
       empty={empty}

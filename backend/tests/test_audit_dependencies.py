@@ -324,3 +324,19 @@ version = "3.13.0"
     ):
         lock.write_text(pair.replace(original, updated))
         assert not audit_dependencies.mirage_exceptions(lock)
+
+
+def test_pillow_exception_expires_on_a_version_change(tmp_path: Path) -> None:
+    lock = tmp_path / "uv.lock"
+    entry = """[[package]]
+name = "pillow"
+version = "13.0.0"
+"""
+    lock.write_text(entry)
+    assert audit_dependencies.pillow_exceptions(lock) == ["GHSA-rr9w-vmjp-9cg9"]
+    for original, updated in (
+        ("13.0.0", "13.1.0"),
+        ("pillow", "another-package"),
+    ):
+        lock.write_text(entry.replace(original, updated))
+        assert not audit_dependencies.pillow_exceptions(lock)

@@ -2,7 +2,9 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { SubscriptionAccount } from "@/lib/subscription-accounts-api";
-import { ChatComposerControls, ChatLayout, ComposerModel } from "./chat-layout";
+import { ChatComposerControls, ComposerModel } from "./chat-layout";
+import { ChatComposerMenu } from "./chat-composer-menu";
+import { MainChatContext } from "./main-chat-context";
 
 const state = vi.hoisted(() => ({
   override: "chosen" as string | null,
@@ -298,26 +300,49 @@ it("opens a phone sheet with settings and usage collapsed", async () => {
   expect(screen.queryByRole("dialog", { name: "Quarterly plan" })).not.toBeInTheDocument();
 });
 
-it("keeps the main chat's model picker reachable from the phone settings sheet", async () => {
+it("keeps the model row one tap inside the phone sheet's Settings disclosure", async () => {
   state.phone = true;
   const onChange = vi.fn();
   render(
-    <ChatLayout>
+    <MainChatContext.Provider value={true}>
       <ChatComposerControls
-        floating
         desktop={false}
         harnesses={[]}
+        agentCapabilities={["sandbox"]}
         onModelProfileChange={onChange}
       />
-    </ChatLayout>,
+    </MainChatContext.Provider>,
   );
   await userEvent.click(screen.getByRole("button", { name: "Chat controls" }));
   const sheet = screen.getByRole("dialog", { name: "Chat controls" });
   await userEvent.click(within(sheet).getByText("Settings"));
-  const modelButton = within(sheet).getByRole("button", { name: "Model" });
+  const model = within(sheet).getByRole("button", { name: "Model" });
+  expect(model).toBeVisible();
+  await userEvent.click(model);
+  const library = screen.getByRole("dialog", { name: "Model" });
+  expect(await within(library).findByText("Model catalog")).toBeInTheDocument();
+  await userEvent.click(
+    within(library).getByRole("button", { name: "Back to the agent's own model" }),
+  );
+  expect(state.update).toHaveBeenCalledWith({ modelProfileId: null });
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+it("labels the phone model control once when the agent has no published model", () => {
+  state.override = null;
+  state.hasDefault = false;
+  render(<ComposerModel inMenu />);
+  expect(screen.getByRole("button", { name: "Model" }).textContent).toBe("Model");
+});
+
+it("keeps the model library usable inside a phone menu", async () => {
+  state.phone = true;
+  const onChange = vi.fn();
+  render(<ComposerModel inMenu onModelProfileChange={onChange} />);
+  const modelButton = screen.getByRole("button", { name: "Model" });
   await userEvent.click(modelButton);
   const library = screen.getByRole("dialog", { name: "Model" });
-  expect(library).toHaveTextContent("Model catalog");
+  expect(await within(library).findByText("Model catalog")).toBeInTheDocument();
   await userEvent.click(
     within(library).getByRole("button", { name: "Back to the agent's own model" }),
   );
@@ -325,6 +350,30 @@ it("keeps the main chat's model picker reachable from the phone settings sheet",
   expect(onChange).toHaveBeenCalledExactlyOnceWith(null);
   expect(screen.queryByRole("dialog", { name: "Model" })).not.toBeInTheDocument();
   expect(modelButton).toHaveFocus();
+});
+
+it("returns from the model sheet to the open attachment menu without changing the model", async () => {
+  state.phone = true;
+  const user = userEvent.setup();
+  render(
+    <ChatComposerMenu actions={[]}>
+      <ComposerModel inMenu />
+    </ChatComposerMenu>,
+  );
+  const plus = screen.getByRole("button", { name: "Add to message" });
+  await user.click(plus);
+  const model = screen.getByRole("button", { name: "Model" });
+  await user.click(model);
+  expect(screen.getByRole("dialog", { name: "Model" })).toHaveAttribute("data-side", "bottom");
+  expect(document.getElementsByClassName("bg-black/40")).toHaveLength(1);
+  await user.click(await screen.findByRole("textbox", { name: "Fixture model search" }));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  expect(state.update).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", { name: "Add to message" })).toBeVisible();
+  expect(model).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(plus).toHaveFocus();
 });
 
 it("offers the workspace as the phone sheet's first row, closing the sheet to open it", async () => {

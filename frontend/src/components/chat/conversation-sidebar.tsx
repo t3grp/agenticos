@@ -1,5 +1,9 @@
 "use client";
 
+import { createPortal } from "react-dom";
+import { useResponsiveChatShell } from "@/components/layout/responsive-chat-shell";
+import { usePhoneLayout } from "@/hooks/use-phone-layout";
+
 import { ProjectAvatar } from "@/components/projects/project-avatar";
 
 import {
@@ -37,7 +41,6 @@ import {
   Skeleton,
 } from "@/components/ui";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetClose } from "@/components/ui";
-import { useResponsiveChatShell } from "@/components/layout/responsive-chat-shell";
 import { IconButton } from "@/components/ui";
 import { useConversationAgentLabel } from "@/hooks/use-conversation-agent-label";
 import { ConversationAgents } from "@/components/agents/conversation-agents";
@@ -48,6 +51,7 @@ import {
   useChatBandsStore,
   useChatListModeStore,
   useChatSidebarStore,
+  useSidebarStore,
   useWorkingStore,
   type ChatListMode,
 } from "@/stores";
@@ -100,7 +104,6 @@ import {
 import { ShareDialog } from "./share-dialog";
 import { WorkStatusIcon, WorkStatusSubmenu } from "./work-status";
 import { IconTooltip } from "@/components/ui/tooltip";
-import { BrandMark } from "@/components/branding/brand-mark";
 import { BOARD_COLUMNS, mayChangeStatus, type BoardColumn } from "@/hooks/use-conversation-board";
 import { useTurnElapsed } from "./work-fold";
 import { formatElapsed } from "@/lib/elapsed";
@@ -194,6 +197,18 @@ export function RenameConversationForm({
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+// An empty participant list can also be permanent. Reserve a face without
+// a looping animation or borrowing the current composer's identity.
+function PendingConversationAvatar({ large = false }: { large?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      data-conversation-placeholder
+      className={cn("bg-foreground/5 inline-flex rounded-full", large ? "size-9" : "size-7")}
+    />
   );
 }
 
@@ -351,12 +366,12 @@ function ConversationItem({
           agents={agents}
           codingAgents={conversation.coding_agents}
           showName={false}
-          size="md"
+          size={inSheet ? "md" : "row"}
           compact={inSheet}
           unframed
         />
       ) : (
-        <BrandMark size={36} />
+        <PendingConversationAvatar large={inSheet} />
       )}
       {unread && (
         <span
@@ -386,12 +401,17 @@ function ConversationItem({
     <div
       data-conversation-layout={layout}
       className={cn(
-        "group relative flex min-h-14 min-w-0 items-center gap-1 rounded-lg p-1 transition-colors",
+        "group relative flex min-h-14 min-w-0 cursor-pointer items-center gap-1 rounded-lg p-1 transition-colors",
         isActive ? "bg-accent" : "hover:bg-foreground/5",
         layout === "compact" && "gap-2 rounded-lg py-2",
         layout === "comfortable" && "my-1 gap-3 rounded-xl py-3",
         inSheet && "min-h-12 py-1",
       )}
+      // The row's text is pointer-events-none over the inset button, so a
+      // click on the title lands on the row, not the button: the row itself
+      // selects, and the button is the keyboard/AT target whose click
+      // bubbles here. Menu and dialog clicks stop propagation below.
+      onClick={onSelect}
     >
       <button
         type="button"
@@ -399,75 +419,87 @@ function ConversationItem({
         aria-describedby={`${rowId}-metadata`}
         title={displayTitle}
         aria-current={isActive ? "page" : undefined}
-        onClick={onSelect}
-        className="focus-visible:ring-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset"
+        className="focus-visible:outline-ring absolute inset-0 rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+      />
+      {avatar}
+      {/* Titles lead scanning; identity and activity share the quieter second line.
+          The actions take no width of their own: they show over the row's end,
+          and the text fades out beneath them while they do. */}
+      <div
+        className={cn(
+          "pointer-events-none relative min-w-0 flex-1",
+          inSheet
+            ? "pr-11"
+            : "touch:row-actions-fade group-focus-within:row-actions-fade group-hover:row-actions-fade group-has-data-[state=open]:row-actions-fade",
+        )}
       >
-        {avatar}
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1">
-            {/* A fork keeps its source's title and agent, so without this the
-                  two rows differ only in their time. */}
-            {conversation.forked_from && (
-              <span
-                role="img"
-                aria-label={t("sidebar.forkOf", {
-                  title: conversation.forked_from.title || t("untitledFork"),
-                })}
-                title={t("sidebar.forkOf", {
-                  title: conversation.forked_from.title || t("untitledFork"),
-                })}
-                className="text-muted-foreground shrink-0"
-              >
-                <GitBranch className="h-3 w-3" aria-hidden />
-              </span>
-            )}
+        <div className="flex min-w-0 items-center gap-1.5">
+          {/* A fork keeps its source's title and agent, so without this the
+                two rows differ only in their time. */}
+          {conversation.forked_from && (
             <span
-              id={`${rowId}-title`}
-              className={cn(
-                "truncate text-sm leading-5",
-                unread ? "text-foreground font-semibold" : "font-medium",
-                !unread && (isActive ? "text-foreground" : "text-foreground/80"),
-              )}
+              role="img"
+              aria-label={t("sidebar.forkOf", {
+                title: conversation.forked_from.title || t("untitledFork"),
+              })}
+              title={t("sidebar.forkOf", {
+                title: conversation.forked_from.title || t("untitledFork"),
+              })}
+              className="text-muted-foreground shrink-0"
             >
-              {displayTitle}
+              <GitBranch className="h-3 w-3" aria-hidden />
             </span>
-            {conversation.origin === "api" && (
-              <span className="border-border text-muted-foreground shrink-0 rounded border px-1 font-mono text-[10px] leading-4">
-                {t("sidebar.apiBadge")}
-              </span>
-            )}
-            {/* Only work under way is marked: To do drawn as a hollow circle read as
-                a radio button, and the Done band already says what its rows are. */}
-            {conversation.work_status === "in_progress" && (
-              <span
-                role="img"
-                aria-label={t("workStatus.mark", {
-                  status: t(`workStatus.${conversation.work_status}`),
-                })}
-                title={t(`workStatus.${conversation.work_status}`)}
-                className="shrink-0"
-              >
-                <WorkStatusIcon status={conversation.work_status} className="size-3.5" />
-              </span>
-            )}
-          </span>
+          )}
+          {/* Only work under way is marked: To do drawn as a hollow circle read as
+              a radio button, and the Done band already says what its rows are. */}
+          {conversation.work_status === "in_progress" && (
+            <span
+              role="img"
+              aria-label={t("workStatus.mark", {
+                status: t(`workStatus.${conversation.work_status}`),
+              })}
+              title={t(`workStatus.${conversation.work_status}`)}
+              className="shrink-0"
+            >
+              <WorkStatusIcon status={conversation.work_status} className="size-3.5" />
+            </span>
+          )}
           <span
-            id={`${rowId}-metadata`}
-            className="text-muted-foreground block truncate text-xs leading-4"
-          >
-            {waitingStatus ? (
-              tTools("toolState", { status: waitingStatus })
-            ) : running ? (
-              <RunningFor key={runningSince} since={runningSince} />
-            ) : (
-              <>
-                {agentLabel && <>{agentLabel} · </>}
-                {timeAgo(conversation.updated_at || conversation.created_at, tTime, locale)}
-              </>
+            id={`${rowId}-title`}
+            className={cn(
+              "text-sm leading-5",
+              layout === "comfortable" || inSheet ? "line-clamp-2" : "truncate",
+              unread ? "text-foreground font-semibold" : "font-normal",
+              !unread && (isActive ? "text-foreground" : "text-foreground/80"),
             )}
+          >
+            {displayTitle}
           </span>
-        </span>
-      </button>
+          {conversation.origin === "api" && (
+            <span className="border-border text-muted-foreground shrink-0 rounded border px-1 font-mono text-[10px] leading-4">
+              {t("sidebar.apiBadge")}
+            </span>
+          )}
+        </div>
+        <p
+          id={`${rowId}-metadata`}
+          className={cn(
+            "text-muted-foreground mt-0.5 truncate text-xs leading-4",
+            layout === "compact" && !waitingStatus && !running && "hidden",
+          )}
+        >
+          {waitingStatus ? (
+            tTools("toolState", { status: waitingStatus })
+          ) : running ? (
+            <RunningFor key={runningSince} since={runningSince} />
+          ) : (
+            <>
+              {agentLabel && <>{agentLabel} · </>}
+              {timeAgo(conversation.updated_at || conversation.created_at, tTime, locale)}
+            </>
+          )}
+        </p>
+      </div>
 
       <DropdownMenu open={showMenu} onOpenChange={setShowMenu} modal={false}>
         <DropdownMenuTrigger asChild>
@@ -491,11 +523,14 @@ function ConversationItem({
             <MoreVertical className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
+        {/* Portalled, but React still bubbles its clicks through the row, which
+            would open the conversation. */}
         <DropdownMenuContent
           align="end"
           sideOffset={4}
           collisionPadding={12}
           className="min-w-48"
+          onClick={(e) => e.stopPropagation()}
           onCloseAutoFocus={(event) => {
             // Keep focus in the rename dialog when selecting Rename closes the menu.
             if (!renaming.current) return;
@@ -1233,6 +1268,8 @@ function ConversationList({
 }
 
 interface ConversationSidebarProps {
+  /** Outside chat, the drawer owns no URL parameters or active thread. */
+  drawerVisit?: (key: "id" | "with", id: string) => void;
   className?: string;
   /** Opens a specific search hit, paging to its message when necessary. */
   onSelectSearchResult?: (target: ConversationMessageSearchTarget) => void;
@@ -1277,10 +1314,15 @@ function ListModeToggle({
   );
 }
 
-export function ConversationSidebar({ className, onSelectSearchResult }: ConversationSidebarProps) {
+export function ConversationSidebar({
+  className,
+  drawerVisit,
+  onSelectSearchResult,
+}: ConversationSidebarProps) {
   const ts = useTranslations("chat.sidebar");
   const tr = useTranslations("chat.rooms");
   const tc = useTranslations("common");
+  const phone = usePhoneLayout();
   const mode = useChatListModeStore((state) => state.mode);
   const setMode = useChatListModeStore((state) => state.setMode);
   const sourcesOpen = useSourcesPanelStore((state) => state.isOpen);
@@ -1306,6 +1348,8 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
+  const shell = useResponsiveChatShell();
+  const automatic = shell?.collapseConversations ?? false;
   // The list starts folded to its rail: the conversation is what a person
   // came for, and somebody with no chats yet opened /chat onto an empty
   // column. Opening it is remembered until they fold it again.
@@ -1316,7 +1360,6 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
   const isCollapsed = !expanded || (panelOpen && tight && !sourcesOverride);
   // The shell folds the list when the workspace leaves no room for it: the
   // rail stands in, and the rail's Expand opens the list as a drawer.
-  const automatic = useResponsiveChatShell()?.collapseConversations ?? false;
   const grouped = useChatListPreferencesStore((state) =>
     userId ? (state.groupedByUser[userId] ?? true) : true,
   );
@@ -1343,7 +1386,11 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
   // somebody was reading rather than on the default one. Written with
   // `setUrlParam` - a `replaceState`, like `?id=` beside it - because a router
   // navigation per keystroke would re-render the whole chat.
-  const searchParams = useSearchParams();
+  const pageParams = useSearchParams();
+  const searchParams = drawerVisit ? new URLSearchParams() : pageParams;
+  const syncParam = (key: string, value: string | null) => {
+    if (!drawerVisit) setUrlParam(key, value);
+  };
   const [view, setView] = useState<ConversationView>(
     searchParams.get("view") === "archived" ? "archived" : "active",
   );
@@ -1415,10 +1462,12 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
   }, [fetchMoreConversations, projectList.fetchMoreConversations, view, grouped]);
 
   useEffect(() => {
+    // The list query runs everywhere. Only chat hydrates a thread from ?id=.
+    if (drawerVisit) return;
     const controller = new AbortController();
     void fetchConversations(controller.signal);
     return () => controller.abort();
-  }, [fetchConversations]);
+  }, [drawerVisit, fetchConversations]);
 
   // Only on the plain active list: an agent or status filter narrows the
   // reader's own threads, and a shared band beside it would ignore that filter.
@@ -1429,7 +1478,7 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
   const leaveShared = useLeaveSharedConversation();
   const leave = async (id: string) => {
     // A thread left while it is open is one the reader can no longer read.
-    if ((await leaveShared(id)) && id === currentConversationId) startNewChat();
+    if ((await leaveShared(id)) && !drawerVisit && id === currentConversationId) startNewChat();
   };
 
   // A link to another thread followed from this page - the inbox's "answered
@@ -1447,23 +1496,23 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
 
   const changeView = (next: ConversationView) => {
     setView(next);
-    setUrlParam("view", next === "active" ? null : next);
+    syncParam("view", next === "active" ? null : next);
   };
   const changeAgent = (next: string | null) => {
     setAgentId(next);
-    setUrlParam("agent", next);
+    syncParam("agent", next);
   };
   const changeSort = (next: ConversationSort) => {
     setSort(next);
-    setUrlParam("sort", next === DEFAULT_SORT ? null : next);
+    syncParam("sort", next === DEFAULT_SORT ? null : next);
   };
   const changeHideApi = (next: boolean) => {
     setHideApi(next);
-    setUrlParam("api", next ? null : "show");
+    syncParam("api", next ? null : "show");
   };
   const changeWorkStatus = (next: BoardColumn | null) => {
     setWorkStatus(next);
-    setUrlParam("status", next);
+    syncParam("status", next);
   };
   const clearFilters = () => {
     changeAgent(null);
@@ -1538,6 +1587,19 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
       </button>
     </p>
   ) : null;
+  if (drawerVisit) {
+    return (
+      <ConversationSheetContext.Provider value={true}>
+        {sharedNotice}
+        <ConversationList
+          {...listProps}
+          currentConversationId={null}
+          onSelect={(id) => drawerVisit("id", id)}
+          onStartWith={(id) => drawerVisit("with", id)}
+        />
+      </ConversationSheetContext.Provider>
+    );
+  }
   // Folded to its rail, the list keeps only a new chat: search, rooms and the
   // board are a click away once it is opened, and icons over the faces crowded them.
   const toolbar = (afterNewChat?: () => void, column = false) => (
@@ -1635,7 +1697,7 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
 
   return (
     <>
-      {(isCollapsed || automatic) && (
+      {!phone && (isCollapsed || automatic) && (
         <CollapsedSidebar
           {...listProps}
           toolbar={toolbar(undefined, true)}
@@ -1650,7 +1712,7 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
           className={cn(moved === "folded" && !automatic && "chat-list-fold", className)}
         />
       )}
-      {!isCollapsed && (
+      {!phone && !isCollapsed && (
         <aside
           ref={sidebar}
           data-conversation-sidebar={layout}
@@ -1691,6 +1753,17 @@ export function ConversationSidebar({ className, onSelectSearchResult }: Convers
       )}
 
       {searchDialog}
+      {shell?.drawerList &&
+        createPortal(
+          <ConversationSheetContext.Provider value={true}>
+            {sharedNotice}
+            <ConversationList
+              {...listProps}
+              onNavigate={() => useSidebarStore.getState().close()}
+            />
+          </ConversationSheetContext.Provider>,
+          shell.drawerList,
+        )}
 
       {roomDirectoryOpen && (
         <RoomDirectoryDialog
@@ -1987,7 +2060,7 @@ function RailFace({
               unframed
             />
           ) : (
-            <BrandMark size={36} />
+            <PendingConversationAvatar large />
           )}
           {unread ? (
             <span

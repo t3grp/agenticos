@@ -132,6 +132,7 @@ def build_sharing_router(
                 level=GrantLevel(data.level),
                 confirmed=data.confirmed,
                 expires_at=data.expires_at,
+                discussion=data.discussion,
             )
         else:
             # `ResourceGrantUpsert` guarantees exactly one subject, so with no
@@ -145,6 +146,7 @@ def build_sharing_router(
                 level=GrantLevel(data.level),
                 confirmed=data.confirmed,
                 expires_at=data.expires_at,
+                discussion=data.discussion,
             )
         if isinstance(grant, Deferred):
             return _requested(grant)

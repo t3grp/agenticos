@@ -105,6 +105,7 @@ export function BuiltInIntegrationCards({
     <>
       {catalog.entries.map(({ provider, name, description, connections }, index) => (
         <McpServerCard
+          presentation="catalog"
           key={provider}
           name={name}
           icon={null}
