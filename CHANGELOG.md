@@ -19,6 +19,17 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.131.0-t3.1] - 2026-12-22
+
+Upstream 1.130.0 and 1.131.0 (below), with fork policy preserved:
+workflow approvals stay privileged-only, own-run decide stays,
+operator-only trust unchanged, console stays English-only, sidebar
+pins and auto-unfold stay. Upstream migrations are additive only;
+fork merge revision `0500_merge_t3_v11310` joins the chains. The
+pillow 13.0.0 advisory GHSA-rr9w-vmjp-9cg9 (fix in unreleased
+13.1.0, ImageMath unused) carries a documented audit exception that
+expires when the locked pillow version changes.
+
 ## [1.131.0] - 2026-12-21
 
 ### Added
@@ -26078,7 +26089,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.129.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.131.0-t3.1...HEAD
+[1.131.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.129.0-t3.1...v1.131.0-t3.1
 [1.131.0]: https://github.com/vstorm-co/agenticos/compare/v1.130.0...v1.131.0
 [1.130.0]: https://github.com/vstorm-co/agenticos/compare/v1.129.0...v1.130.0
 [1.129.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.127.0-t3.1...v1.129.0-t3.1
