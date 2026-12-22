@@ -1,6 +1,6 @@
 """Map tiles fetched by the deployment for a page, by three checked numbers (#2302)."""
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
@@ -116,3 +116,46 @@ class TestFetching:
         with pytest.raises(ExternalServiceError):
             await tile_proxy.tile(0, 0, 0)
         assert "secret" not in caplog.text
+
+    @pytest.mark.security
+    async def test_oversized_stream_is_closed_without_reading_the_rest(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        class Oversized(httpx.AsyncByteStream):
+            closed = False
+            chunks = 0
+
+            async def __aiter__(self) -> AsyncIterator[bytes]:
+                for _ in range(20):
+                    self.chunks += 1
+                    yield b"x" * 65536
+
+            async def aclose(self) -> None:
+                self.closed = True
+
+        stream = Oversized()
+        asked = _server(monkeypatch, httpx.Response(200, stream=stream))
+        with pytest.raises(ExternalServiceError):
+            await tile_proxy.tile(0, 0, 0)
+        assert stream.closed
+        assert stream.chunks == 9
+        assert asked[0].headers["accept-encoding"] == "identity"
+        assert tile_proxy._cache == {}
+
+    @pytest.mark.security
+    async def test_transport_encoding_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        class Encoded(httpx.AsyncByteStream):
+            read = False
+
+            async def __aiter__(self) -> AsyncIterator[bytes]:
+                self.read = True
+                yield b""
+
+        stream = Encoded()
+        _server(
+            monkeypatch, httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=stream)
+        )
+        with pytest.raises(ExternalServiceError):
+            await tile_proxy.tile(0, 0, 0)
+        assert not stream.read
+        assert tile_proxy._cache == {}
