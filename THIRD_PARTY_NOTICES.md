@@ -129,7 +129,7 @@ names no author is in the evidence column below.
 | greenlet | 3.5.6 | MIT AND PSF-2.0 | https://github.com/python-greenlet/greenlet | License-Expression |
 | griffelib | 2.4.1 | ISC | https://github.com/mkdocstrings/griffe | License-Expression |
 | groq | 1.7.0 | Apache-2.0 | https://github.com/groq/groq-python | License field |
-| grpcio | 1.85.4 | Apache-2.0 | https://github.com/grpc/grpc | License-Expression |
+| grpcio | 1.85.5 | Apache-2.0 | https://github.com/grpc/grpc | License-Expression |
 | h11 | 0.16.0 | MIT | https://github.com/python-hyper/h11 | License field |
 | h2 | 4.4.1 | MIT | https://github.com/python-hyper/h2/ | License-Expression |
 | hf-xet | 1.4.3 | Apache-2.0 | https://github.com/huggingface/xet-core.git | License-Expression |

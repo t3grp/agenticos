@@ -1,11 +1,12 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.15"
 
 [manifest]
 constraints = [
     { name = "dnspython", specifier = ">=2.9.2" },
     { name = "filelock", specifier = ">=4.4.2" },
+    { name = "grpcio", specifier = ">=1.85.5,!=1.86.0" },
     { name = "opentelemetry-api", specifier = ">=1.45.2" },
 ]
 overrides = [
@@ -1653,23 +1654,23 @@ wheels = [
 
 [[package]]
 name = "grpcio"
-version = "1.85.4"
+version = "1.85.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/90/c7/37a4a43210ef2ecbf570a84e66c61c8a197db3c4057dc23b20263875f9af/grpcio-1.85.4.tar.gz", hash = "sha256:45c4efd77dbfbb92cfebe493518c7e2a97ef3f4da2673508f81214b7493d7cca", size = 14119566, upload-time = "2026-11-24T10:08:14.94Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/dc/a8/b029eedf052fd474bcaec31af6136b56d7597126ae0f132fcf52b7e6a9f8/grpcio-1.85.5.tar.gz", hash = "sha256:9ada0c63e8c8fbe7110f3b75bd15a84a5a67c1006d99f52af33912d1837dafff", size = 14087493, upload-time = "2026-12-14T19:14:31.06Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/66/ad/4479b83f46fb6c7dc220f5a150b55d7b9db7b942efb0112a79683ebdd199/grpcio-1.85.4-cp315-cp315-linux_armv7l.whl", hash = "sha256:079ff0804bef1620e68fa5e0e071b9af1cb3fa83eb6949a2749a54114078a6c7", size = 6803551, upload-time = "2026-11-24T10:07:51.547Z" },
-    { url = "https://files.pythonhosted.org/packages/51/40/ea0f1e9dfa851abeb43598b33c0446d3d4c36b1c2ad0bd0ac1dae105eaa4/grpcio-1.85.4-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:9d90638d13d8fa2cf32eda5ab8ad648ddcb1ba32dd6c05a57a52f1c98903b778", size = 12658332, upload-time = "2026-11-24T10:07:54.064Z" },
-    { url = "https://files.pythonhosted.org/packages/35/67/53b25eb776a84b55874e0406d780d776a5dd12f58f21ae117240c27d025f/grpcio-1.85.4-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:74a09c600c533d2c958a84f1f7b681668183b8b26779b3e93d60d53e98ed5a46", size = 7209516, upload-time = "2026-11-24T10:07:56.491Z" },
-    { url = "https://files.pythonhosted.org/packages/e3/da/4a94abfc3d128b9e2b54bb93bb76c21902eb95a7d1f6d2fa9275debed1c8/grpcio-1.85.4-cp315-cp315-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:473e1094f86b0969b79ef26d68036c53a3027bb592df2bc459862303a8a5a529", size = 7510038, upload-time = "2026-11-24T10:07:58.611Z" },
-    { url = "https://files.pythonhosted.org/packages/48/11/60c9854e23752e59c712aa96db1ea442eb6d10441fbb865209839d337c90/grpcio-1.85.4-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:39a5ec3806267c429612830990439c0998b908b0b06af9117e1feb2ff165d982", size = 7409708, upload-time = "2026-11-24T10:08:00.68Z" },
-    { url = "https://files.pythonhosted.org/packages/43/59/23713cae9d8ed4fb08b957d999d6f148ef3c451d0afb8a84c57fd80ac65b/grpcio-1.85.4-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:f1c2213e59e45a342ee71bb593265fffa9027a4c8cf00f8cf3cc217bc3c75a78", size = 7963802, upload-time = "2026-11-24T10:08:03.006Z" },
-    { url = "https://files.pythonhosted.org/packages/f4/8f/31b21b2d19afbc0e9b1c59167172429f268230853a88a44046efc78286cf/grpcio-1.85.4-cp315-cp315-musllinux_1_2_i686.whl", hash = "sha256:d9b21ccb14c89638504a9e1ec23d970d2ba761a400a4e1722cac52b8f570c5e2", size = 8502441, upload-time = "2026-11-24T10:08:05.355Z" },
-    { url = "https://files.pythonhosted.org/packages/a3/53/70a3cdc838158eb911f77769ac75b23ad44f52a32101039ec76be49ad73d/grpcio-1.85.4-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:077c1cf5709fa6050b45e3aa58084c199442110c6172dfb42ef8a42104f92183", size = 8346315, upload-time = "2026-11-24T10:08:08.154Z" },
-    { url = "https://files.pythonhosted.org/packages/99/83/77c4c96a8ce080282273b4751faba67f1f8721db820d7767d06bbdab7c55/grpcio-1.85.4-cp315-cp315-win32.whl", hash = "sha256:435706a011b14c4c1837f113de5e4c088cdcd8bfe417c2aecfb978242a7ac70f", size = 4853749, upload-time = "2026-11-24T10:08:09.885Z" },
-    { url = "https://files.pythonhosted.org/packages/0d/a8/19612c90d012e82ef04badc429f50087f7747b5a00215b9402c53c51eb40/grpcio-1.85.4-cp315-cp315-win_amd64.whl", hash = "sha256:893ab605f59a97056d8dfbd648439cd8aaf1ce3c8720b099978efa9bff574099", size = 5758567, upload-time = "2026-11-24T10:08:12.137Z" },
+    { url = "https://files.pythonhosted.org/packages/cf/2d/7ed63c949c18378a3148c9bf96240720b0f68eefab4ee0e861266f0da8cf/grpcio-1.85.5-cp315-cp315-linux_armv7l.whl", hash = "sha256:a4e675c644cac594825463c85cd4f15a133ccaef21c17c7a2605ae599b9b067f", size = 6804284, upload-time = "2026-12-14T19:14:08.456Z" },
+    { url = "https://files.pythonhosted.org/packages/39/10/460698388ccd533b5568432f54ecc0b6493a718565cf819a220d39429423/grpcio-1.85.5-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:c0b77547cc4296ee136450d8c8612e0632605081d9cf09b88f4bc55da2d9932b", size = 12659308, upload-time = "2026-12-14T19:14:10.682Z" },
+    { url = "https://files.pythonhosted.org/packages/04/e1/1115e27649d4273d04de9e49689bebd8c14db4df1729b4a88f2b22be00cf/grpcio-1.85.5-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:a56e7b3ad8a41485d60e5184f6df1f74ef221d81637b9d7d7ca9a4cb29a959d0", size = 7209762, upload-time = "2026-12-14T19:14:13.242Z" },
+    { url = "https://files.pythonhosted.org/packages/f5/08/1b9b6dedcc2576ea956a5ae9227401a9f193201065d4211e3676c2fe6ca9/grpcio-1.85.5-cp315-cp315-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:738d97ae9ea2850a37a84ba4733aa0880fdc244c3ef56885f74e8c2b631be7c9", size = 7511233, upload-time = "2026-12-14T19:14:15.691Z" },
+    { url = "https://files.pythonhosted.org/packages/e8/b3/25e46be2fd2837eae5eee55026da003f5478b8892cda03a16fdbb560c474/grpcio-1.85.5-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:aac97af81f6af7bd40c48dabb4675185e586eef2b387327ad2ee35dee1968c41", size = 7410353, upload-time = "2026-12-14T19:14:17.759Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/13/3ff1a78b76f9d6f58db850ade9cf3dbacb9db4f9e85deb35386c9af35094/grpcio-1.85.5-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:30672b7f7f575e252fd1dc2b98e636b933a318cf178da3bc45ade60c0dea09cc", size = 7963733, upload-time = "2026-12-14T19:14:19.744Z" },
+    { url = "https://files.pythonhosted.org/packages/44/e7/9e274c677abdd869bd2a894eff62942be8c881e55b30b7c37e022a789c67/grpcio-1.85.5-cp315-cp315-musllinux_1_2_i686.whl", hash = "sha256:9b196cbda0fae0861f8a72086bc14e03d55a5667b2a07f138f99925dbf131854", size = 8502380, upload-time = "2026-12-14T19:14:21.902Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/2f/7ef09349eee45217dd0ec5185991729dc4cc4e980b22a39d64d380983876/grpcio-1.85.5-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:b2bb9551d4866db1ff06e6dd6ed5c1f822fba37acf7145f44e745c089d39953a", size = 8347164, upload-time = "2026-12-14T19:14:24.555Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/7d/96f7f6c24efeeed4acbd41189418a5b0e48fdd79a26106d0689eca65810a/grpcio-1.85.5-cp315-cp315-win32.whl", hash = "sha256:f77abd0b3488567f9c7ee92a4aab46511fc2c6ee629a3464dacf67f74a65bffc", size = 4854205, upload-time = "2026-12-14T19:14:26.551Z" },
+    { url = "https://files.pythonhosted.org/packages/70/5f/d541eb3cfc576bb9075b4703c04f25f429f5c8134e9cd366f5af35fe957f/grpcio-1.85.5-cp315-cp315-win_amd64.whl", hash = "sha256:3cdca7f4dc0229eae1be20efb06b7fabc508aa954437afaaf4f1c1632b64aa7f", size = 5759681, upload-time = "2026-12-14T19:14:28.582Z" },
 ]
 
 [[package]]
@@ -3533,7 +3534,7 @@ name = "protobuf-py"
 version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "protobuf-py-ext", marker = "platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin' or (platform_machine == 'aarch64' or platform_machine == 'x86_64') and platform_python_implementation == 'CPython' and sys_platform == 'linux' or (platform_machine == 'AMD64' or platform_machine == 'ARM64') and platform_python_implementation == 'CPython' and sys_platform == 'win32'" },
+    { name = "protobuf-py-ext", marker = "(platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux') or (platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython' and sys_platform == 'win32')" },
     { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/71/2a/6a08d3a3ddbfd745f987c5ff22129a979ea74319fbfe5b9d59c7a6730d25/protobuf_py-0.6.0.tar.gz", hash = "sha256:be6b8d84ba54380ca5e5e50f20e4dd42df81c845cf9dc8c021f147d8c516b341", size = 161533, upload-time = "2026-09-30T06:45:41.388Z" }

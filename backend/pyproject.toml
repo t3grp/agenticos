@@ -3332,6 +3332,7 @@ exclude-dependencies = ["orjson"]
 constraint-dependencies = [
     "dnspython>=2.9.2", # GHSA-vvf4-9x63-8xvv: bound WKS service bitmaps.
     "filelock>=4.4.2", # GHSA-wr33-425q-xc9r and GHSA-fc9f-wpf7-548x.
+    "grpcio>=1.85.5,!=1.86.0", # GHSA-7cp4-9h55-9589: AsyncIO server safety.
     "opentelemetry-api>=1.45.2", # GHSA-mf5v-w3w3-f6cg: bound traceparent parsing.
 ]
 
