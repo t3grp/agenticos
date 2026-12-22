@@ -837,14 +837,21 @@ for (const platform of ["ios", "android"] as const) {
         expect(action.y - bounds.y).toBeGreaterThanOrEqual(8);
         expect(bounds.y + bounds.height - action.y - action.height).toBeGreaterThanOrEqual(8);
         expect((await follow.boundingBox())?.height).toBe(action.height);
-        // The host reserves the actual expanded height. The unpadded app must
-        // remain readable; adding spacing to this fixture would hide the defect.
+        // Upstream presents the expanded controls as a bottom sheet over the
+        // preview, not an in-flow row pushing it down (the fork's pre-sync
+        // layout). The preview stays put and, once the sheet has slid in,
+        // the sheet itself sits inside the phone.
         const expandedPreview = await frame.boundingBox();
         if (!expandedPreview) throw new Error("Expected the expanded app preview");
-        expect(expandedPreview.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
-        expect(expandedPreview.y).toBeGreaterThan(preview.y);
+        expect(expandedPreview.y).toBe(preview.y);
+        await expect(async () => {
+          const settled = await bar.boundingBox();
+          if (!settled) throw new Error("Expected the app toolbar bounds");
+          expect(settled.y).toBeGreaterThanOrEqual(0);
+          expect(settled.y + settled.height).toBeLessThanOrEqual(845);
+        }).toPass({ timeout: 2000 });
         await page.screenshot({ path: test.info().outputPath(`app-toolbar-${width}.png`) });
-        await controls.tap();
+        await bar.getByRole("button", { name: "Close", exact: true }).tap();
         await expect(controls).toHaveAttribute("aria-expanded", "false");
         await expect(share).toBeHidden();
         await expect(frame).toBeVisible();

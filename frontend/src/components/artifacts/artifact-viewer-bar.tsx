@@ -116,9 +116,10 @@ interface ArtifactViewerBarProps {
  * has nothing to share - it serves nobody - so only the menu is left, without
  * Archive.
  *
- * Keep the floating phone controls in the layout flow, including their expanded
- * row, so the app frame always starts below them. Native shells already reserve
- * their top inset on body; only any remaining browser safe area belongs here.
+ * The collapsed strip stays in the layout flow, so the app frame always starts
+ * below it; on a phone the expanded controls are a bottom sheet over the frame,
+ * not a row pushing it down. Native shells already reserve their top inset on
+ * body; only any remaining browser safe area belongs here.
  */
 export function ArtifactViewerBar({
   artifact,
