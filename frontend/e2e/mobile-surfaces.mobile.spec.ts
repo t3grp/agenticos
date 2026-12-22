@@ -856,7 +856,11 @@ for (const platform of ["ios", "android"] as const) {
         await expect(share).toBeHidden();
         await expect(frame).toBeVisible();
         await controls.tap();
-        await expect(controls).toHaveAttribute("aria-expanded", "true");
+        // The open sheet aria-hides the toggle behind it; read the attribute
+        // off the DOM node instead of through the accessibility tree.
+        await expect(
+          page.locator('[aria-label="Page controls"][aria-expanded="true"]'),
+        ).toHaveCount(1);
         await share.tap();
         await expect(bar).toBeHidden();
         await expect(page.getByRole("dialog")).toBeVisible();
