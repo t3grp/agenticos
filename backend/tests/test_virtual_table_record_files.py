@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.core.background import drain, start_after_rollback, start_deferred
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext
 from app.repositories import deployment_settings_repo, organization_repo, virtual_table_repo
@@ -411,6 +412,9 @@ async def test_org_policy_reads_the_org_caps_and_the_resolved_retention(monkeypa
 
 
 class _Db:
+    def __init__(self):
+        self.info = {}
+
     @asynccontextmanager
     async def begin_nested(self):
         yield
@@ -463,8 +467,9 @@ def _operations(
 
     create_file = AsyncMock(side_effect=create)
     monkeypatch.setattr(files_module.virtual_table_repo, "create_record_file", create_file)
-    storage = MagicMock(save_stream_at=AsyncMock())
+    storage = MagicMock(save_stream_at=AsyncMock(), delete=AsyncMock())
     monkeypatch.setattr(files_module, "get_file_storage", lambda: storage)
+    monkeypatch.setattr("app.services.file_storage.get_file_storage", lambda: storage)
     return SimpleNamespace(
         service=service,
         ctx=ctx,
@@ -506,6 +511,9 @@ async def test_an_upload_is_admitted_before_its_bytes_land(monkeypatch):
     assert before + timedelta(days=30) <= row.expires_at <= datetime.now(UTC) + timedelta(days=30)
     setup.enforce.assert_awaited_once()
     setup.storage.save_stream_at.assert_awaited_once_with(row.storage_path, source)
+    start_deferred(setup.service.db)
+    await drain()
+    setup.storage.delete.assert_not_awaited()
 
 
 async def test_an_upload_without_a_stated_retention_keeps_with_the_record(monkeypatch):
@@ -521,6 +529,37 @@ async def test_an_upload_without_a_stated_retention_keeps_with_the_record(monkey
     )
 
     assert row.expires_at is None
+    start_deferred(setup.service.db)
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("write_fails", [False, True])
+async def test_upload_rollback_removes_only_the_reserved_object(monkeypatch, write_fails):
+    setup = _operations(monkeypatch)
+    if write_fails:
+        setup.storage.save_stream_at.side_effect = OSError("write failed")
+
+    async def upload():
+        return await setup.service.upload_record_file(
+            setup.ctx,
+            setup.table.id,
+            setup.record.id,
+            setup.column.id,
+            filename="invoice.pdf",
+            source=io.BytesIO(PDF),
+        )
+
+    if write_fails:
+        with pytest.raises(OSError, match="write failed"):
+            await upload()
+    else:
+        await upload()
+
+    path = setup.create_file.await_args.kwargs["storage_path"]
+    setup.storage.delete.assert_not_awaited()
+    start_after_rollback(setup.service.db)
+    await drain()
+    setup.storage.delete.assert_awaited_once_with(path)
 
 
 @pytest.mark.security
