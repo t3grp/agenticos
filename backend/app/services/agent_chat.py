@@ -399,6 +399,7 @@ _CONSOLE_ROUTES = frozenset(
         "onboarding",
         "organizations",
         "orgs",
+        "overview",
         "pair",
         "pending",
         "privacy",
