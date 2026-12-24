@@ -127,18 +127,18 @@ export function SidebarUser({
             `/settings` opens on the same tab, so the menu offered a choice
             between two labels for one destination - which reads as two places
             until you click both. */}
-        <DropdownMenuItem asChild>
-          <Link href={ROUTES.SETTINGS_PROFILE} onClick={onNavigate}>
-            <UserCircle className="h-4 w-4" />
-            {t("profileAndSettings")}
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link href={ROUTES.ONBOARDING}>
-            <Compass className="mr-2 h-4 w-4" aria-hidden />
-            {t("onboarding")}
-          </Link>
-        </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={ROUTES.SETTINGS_PROFILE} onClick={onNavigate}>
+              <UserCircle className="h-4 w-4" />
+              {t("profileAndSettings")}
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link href={ROUTES.ONBOARDING}>
+              <Compass className="mr-2 h-4 w-4" aria-hidden />
+              {t("onboarding")}
+            </Link>
+          </DropdownMenuItem>
           {isAppAdmin(user) && (
             <DropdownMenuItem asChild>
               <Link href={ROUTES.ADMIN} onClick={onNavigate}>

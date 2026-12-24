@@ -259,7 +259,7 @@ it("leaves the previous organization's room behind when the organization changes
   expect(screen.queryByText(/Hello from/)).toBeNull();
 });
 
-it("shows a phone the list or the room, with the way back in the reader's language", async () => {
+it("shows a phone the list or the room, with the way back in English", async () => {
   env.phone = true;
   const list = open("/pl/room");
   const rows = await screen.findByRole("list", { name: "Rooms" });
@@ -270,5 +270,5 @@ it("shows a phone the list or the room, with the way back in the reader's langua
   open("/pl/room?id=r-launch");
   await waitFor(async () => expect(await transcript()).toHaveTextContent("Hello from r-launch"));
   expect(screen.queryByRole("list", { name: "Rooms" })).toBeNull();
-  expect(screen.getByRole("link", { name: "Rooms" })).toHaveAttribute("href", "/pl/room");
+  expect(screen.getByRole("link", { name: "Rooms" })).toHaveAttribute("href", "/room");
 });

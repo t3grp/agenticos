@@ -178,7 +178,10 @@ export function BrowserPanelFrame({
         <div data-native-browser-blocked className="fixed inset-0 z-40 cursor-col-resize" />
       )}
       {typeof children === "function"
-        ? children({ fullscreen: effectiveFullscreen, toggleFullscreen: () => setFullscreen((current) => !current) })
+        ? children({
+            fullscreen: effectiveFullscreen,
+            toggleFullscreen: () => setFullscreen((current) => !current),
+          })
         : children}
     </aside>
   );

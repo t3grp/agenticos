@@ -229,9 +229,10 @@ class TestReadingWhatARoomRunWaitsOn:
 
         [seen] = await service.parked_calls(grace, run, for_decision=True)
         assert (seen.may_decide, seen.waits_for) == (False, None)
-        # The person who asked holds no `approvals:decide`, so they wait too.
+        # Fork policy: the person who asked holds `approvals:decide` at OWN, so
+        # they decide their own run; another member (Grace, above) still may not.
         [asked] = await service.parked_calls(ada, run, for_decision=True)
-        assert asked.may_decide is False
+        assert (asked.may_decide, asked.may_approve) == (True, True)
         [decided] = await service.parked_calls(linus, run, for_decision=True)
         assert (decided.may_decide, decided.may_approve) == (True, True)
 

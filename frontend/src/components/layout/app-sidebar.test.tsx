@@ -627,6 +627,7 @@ describe("daily-work navigation", () => {
       "dashboard",
       "today",
       "chat",
+      "rooms",
       "explore",
       "inbox",
       "agents",

@@ -23,11 +23,9 @@ export function ChatSidePanel({
   layout?: "browser" | "sources";
   contained: boolean;
   onClose: () => void;
-  children: ReactNode | ((layout: { fullscreen: boolean; toggleFullscreen: () => void }) => ReactNode);
-} & Pick<
-  ComponentProps<typeof BrowserPanelFrame>,
-  "savedWidth" | "onWidthChange" | "fullScreen"
->) {
+  children:
+    ReactNode | ((layout: { fullscreen: boolean; toggleFullscreen: () => void }) => ReactNode);
+} & Pick<ComponentProps<typeof BrowserPanelFrame>, "savedWidth" | "onWidthChange" | "fullScreen">) {
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previousFocus = document.activeElement;

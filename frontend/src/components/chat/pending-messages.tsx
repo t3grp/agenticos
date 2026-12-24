@@ -166,17 +166,17 @@ export function PendingMessages({
                     ? t("sendNowNotWithMentions")
                     : message.thread !== undefined
                       ? t("sendNowNotInThread")
-                    : message.replyTo !== undefined
-                      ? t("sendNowNotWithQuote")
-                      : sendNowWrongAgent
-                        ? t("sendNowWrongAgent")
-                        : (
-                              queueReceiptsEnabled
-                                ? hasFrozenContext
-                                : message.submission !== undefined
-                            )
-                          ? t("sendNowNotWithPageContext")
-                          : t("sendNowHint");
+                      : message.replyTo !== undefined
+                        ? t("sendNowNotWithQuote")
+                        : sendNowWrongAgent
+                          ? t("sendNowWrongAgent")
+                          : (
+                                queueReceiptsEnabled
+                                  ? hasFrozenContext
+                                  : message.submission !== undefined
+                              )
+                            ? t("sendNowNotWithPageContext")
+                            : t("sendNowHint");
               const taskUnavailable = queueTaskUnavailableReason(message);
               const taskDisabled =
                 message.receiptState !== "pending" ||

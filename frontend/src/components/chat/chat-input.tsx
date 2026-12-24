@@ -1124,7 +1124,9 @@ export function ChatInput({
   }, [dictateNow]);
 
   // File upload to backend - shared by the file picker, drag-and-drop and paste.
-  const accept = roomId ? CHAT_FILE_ACCEPT + ",.mp4,.webm,.mp3,.m4a,.wav,.ogg,.opus" : CHAT_FILE_ACCEPT;
+  const accept = roomId
+    ? CHAT_FILE_ACCEPT + ",.mp4,.webm,.mp3,.m4a,.wav,.ogg,.opus"
+    : CHAT_FILE_ACCEPT;
   const containerEndpoint = roomId
     ? null
     : containerProjectId

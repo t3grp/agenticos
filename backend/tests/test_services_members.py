@@ -626,6 +626,8 @@ class TestAccessChangeAudit:
                 new=AsyncMock(return_value=0),
             ),
             patch("app.services.member.member_repo.delete", new=AsyncMock()),
+            patch("app.services.member.member_repo.get", new=AsyncMock()),
+            patch("app.services.member.RoomService.leave_organization", new=AsyncMock()),
             patch("app.services.member.resource_grant_repo.lower_edit_data", new=AsyncMock()),
             patch(
                 "app.services.whatsapp_personal_linking.WhatsAppPersonalLinkingService.prepare_owner_removal",
@@ -820,6 +822,7 @@ class TestAccessChangeAudit:
                 new=AsyncMock(),
             ),
             patch("app.services.member.member_repo.update_role", new=AsyncMock()),
+            patch("app.services.member.RoomService.hand_over_global", new=AsyncMock()),
             patch("app.services.member.record_audit", new=AsyncMock()) as audit,
         ):
             await member_service.transfer_ownership(

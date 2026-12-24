@@ -80,7 +80,6 @@ export function useChatViewport(options: ViewportOptions) {
     sent: (id: string) => void;
     reveal: () => void;
     latest: () => void;
-    latest: () => void;
     readFrom: (element: HTMLElement) => void;
   } | null>(null);
   const previousSent = useRef<string | null>(null);

@@ -44,6 +44,7 @@ from app.main import app
 from app.repositories.agent_run import ApprovalRow, WindowAggregates, WindowBreakdown
 from app.schemas.agent import AgentRunResult, ParkedCall, ParkedQuestion
 from app.services.agent_runner import RunSegment
+from app.services.approval_authority import may_decide_approval
 from app.services.ml import MLService
 from app.services.parked_runs import Continued, DecidedApproval
 from app.services.sharing import SharingService
@@ -1858,6 +1859,9 @@ class TestReadingWhatARunIsParkedOn:
             async def get_run(self, *args: Any, **kwargs: Any) -> Any:
                 return run
 
+            async def may_read_parked(self, ctx: AuthContext, run: Any) -> bool:
+                return may_decide_approval(ctx, run)
+
             async def parked_calls(self, *args: Any, **kwargs: Any) -> list[ParkedCall]:
                 return [
                     ParkedCall(
@@ -1965,6 +1969,9 @@ class TestReadingWhatARunIsParkedOn:
         class _Parked:
             async def get_run(self, *args: Any, **kwargs: Any) -> Any:
                 return run
+
+            async def may_read_parked(self, ctx: AuthContext, run: Any) -> bool:
+                return may_decide_approval(ctx, run)
 
             async def parked_calls(self, *args: Any, **kwargs: Any) -> list[ParkedCall]:
                 return []

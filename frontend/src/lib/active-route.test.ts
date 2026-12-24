@@ -92,7 +92,10 @@ describe("useActiveRoute", () => {
 
 it.each([
   ["/chat", true],
-  ["/pl/room", true],
+  ["/en/room", true],
+  // English only in this fork: a retired locale prefix is redirected away
+  // by middleware, so it never shows a conversation itself.
+  ["/pl/room", false],
   ["/room/", true],
   ["/chat/board", false],
   ["/inbox", false],

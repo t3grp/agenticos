@@ -282,7 +282,7 @@ describe("a reaction's faces", () => {
         value={{ replies: () => [], people: new Map(people.map((one) => [one.user_id, one])) }}
       >
         <ReactionChips
-          groups={[{ emoji: "👍", count: 1, people: ["Grace"], mine: false }]}
+          groups={[{ emoji: "👍", count: 1, people: ["Grace"], mine: false, reacted_by_me: false }]}
           onToggle={null}
         />
       </RoomThreadsContext.Provider>,

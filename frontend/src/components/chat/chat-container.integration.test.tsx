@@ -4059,7 +4059,14 @@ describe("the chat container - a conversation shared with the reader", () => {
       return read(url);
     });
     window.history.replaceState(null, "", "/chat?id=c-room");
-    const { container } = mount(room.id, true, <ConversationSidebar />);
+    const { container } = mount(
+      room.id,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      <ConversationSidebar />,
+    );
 
     await waitFor(() =>
       expect(container.querySelector("[data-room-transcript]")).toHaveAttribute(
@@ -4080,7 +4087,7 @@ describe("the chat container - a conversation shared with the reader", () => {
     expect(screen.getByRole("textbox")).not.toHaveAttribute("aria-disabled", "true");
   });
 
-  it("sends an old chat link to a room on to the room, answer and language kept", async () => {
+  it("sends an old chat link to a room on to the room, answer kept and retired language dropped", async () => {
     openShared({ user_id: null, kind: "room", is_archived: false });
     window.history.replaceState(null, "", "/pl/chat?id=c-theirs&message=m-9#reply");
     render(
@@ -4092,7 +4099,7 @@ describe("the chat container - a conversation shared with the reader", () => {
     );
 
     await waitFor(
-      () => expect(router.replace).toHaveBeenCalledWith("/pl/room?id=c-theirs&message=m-9#reply"),
+      () => expect(router.replace).toHaveBeenCalledWith("/room?id=c-theirs&message=m-9#reply"),
       SETTLE,
     );
     // A bare /chat afterwards starts clean instead of coming back here.
@@ -4191,10 +4198,22 @@ describe("the chat container - a conversation shared with the reader", () => {
         url === "/agents"
           ? Promise.resolve({
               items: [
-                { id: "a-1", name: "AgenticOS", slug: "agenticos", status: "published" },
-                { id: "a-2", name: "Writer", slug: "writer", status: "published" },
+                {
+                  id: "a-1",
+                  name: "AgenticOS",
+                  slug: "agenticos",
+                  status: "published",
+                  can_run: true,
+                },
+                { id: "a-2", name: "Writer", slug: "writer", status: "published", can_run: true },
                 { id: "a-3", name: "Unavailable", status: "published", can_run: false },
-                { id: "a-4", name: "Personal", status: "published", personal_model_key: true },
+                {
+                  id: "a-4",
+                  name: "Personal",
+                  status: "published",
+                  can_run: true,
+                  personal_model_key: true,
+                },
               ],
               total: 4,
             })
@@ -4277,7 +4296,15 @@ describe("the chat container - a conversation shared with the reader", () => {
       get.mockImplementation((url: string) =>
         url === "/agents"
           ? Promise.resolve({
-              items: [{ id: "artist", name: "Artist", slug: "artist", status: "published" }],
+              items: [
+                {
+                  id: "artist",
+                  name: "Artist",
+                  slug: "artist",
+                  status: "published",
+                  can_run: true,
+                },
+              ],
               total: 1,
             })
           : read(url),
@@ -4612,7 +4639,7 @@ describe("the chat container - a conversation shared with the reader", () => {
       created_at: "2026-11-06T10:00:00Z",
     };
     const started = "2026-11-06T10:01:00Z";
-    useConversationStore.getState().setCurrentMessages([
+    loadTranscript([
       root,
       {
         id: "reply",
@@ -4634,7 +4661,7 @@ describe("the chat container - a conversation shared with the reader", () => {
         ],
       },
     ]);
-    mount("c-theirs", true);
+    mount("c-theirs", undefined, undefined, undefined, true);
     await userEvent.click(await screen.findByRole("button", { name: "1 reply" }, SETTLE));
     return screen.findByRole("complementary", { name: "Thread" });
   }
@@ -4707,7 +4734,7 @@ describe("the chat container - a conversation shared with the reader", () => {
       created_at: "2026-11-06T10:00:00Z",
     };
     const published = "2026-11-06T10:01:00Z";
-    useConversationStore.getState().setCurrentMessages([
+    loadTranscript([
       root,
       {
         id: "reply",
@@ -4736,7 +4763,7 @@ describe("the chat container - a conversation shared with the reader", () => {
         ],
       },
     ]);
-    mount("c-theirs", true);
+    mount("c-theirs", undefined, undefined, undefined, true);
 
     await userEvent.click(await screen.findByRole("button", { name: "1 reply" }, SETTLE));
     const thread = await screen.findByRole("complementary", { name: "Thread" });
@@ -4758,7 +4785,7 @@ describe("the chat container - a conversation shared with the reader", () => {
   it("opens the thread a linked reply is in, so a mention's notice lands on it", async () => {
     openShared({ user_id: null, kind: "room", is_archived: false });
     const anna = { user_id: "u-anna", name: "Anna", has_avatar: false, avatar_color: null };
-    useConversationStore.getState().setCurrentMessages([
+    loadTranscript([
       {
         id: "m-2",
         conversation_id: "c-theirs",
@@ -4801,7 +4828,7 @@ describe("the chat container - a conversation shared with the reader", () => {
       created_at: "2026-11-06T10:05:00Z",
       sender: anna,
     };
-    useConversationStore.getState().setCurrentMessages(
+    loadTranscript(
       [
         {
           id: "m-3",
@@ -4850,7 +4877,7 @@ describe("the chat container - a conversation shared with the reader", () => {
     const user = userEvent.setup();
     openShared({ user_id: null, kind: "room", is_archived: false });
     const anna = { user_id: "u-anna", name: "Anna", has_avatar: false, avatar_color: null };
-    useConversationStore.getState().setCurrentMessages([
+    loadTranscript([
       {
         id: "m-1",
         conversation_id: "c-theirs",
@@ -4894,7 +4921,7 @@ describe("the chat container - a conversation shared with the reader", () => {
   it("asks the agent whose message heads a thread, unnamed, from the thread", async () => {
     const user = userEvent.setup();
     openShared({ user_id: null, kind: "room", is_archived: false });
-    useConversationStore.getState().setCurrentMessages([
+    loadTranscript([
       {
         id: "m-1",
         conversation_id: "c-theirs",
@@ -4963,7 +4990,7 @@ describe("the chat container - a conversation shared with the reader", () => {
     shell.consented = false;
     const user = userEvent.setup();
     openShared({ user_id: null, kind: "room", is_archived: false });
-    useConversationStore.getState().setCurrentMessages([
+    loadTranscript([
       {
         id: "m-1",
         conversation_id: "c-theirs",
@@ -5015,7 +5042,15 @@ describe("the chat container - a conversation shared with the reader", () => {
           })
         : url === "/agents"
           ? Promise.resolve({
-              items: [{ id: "a-1", name: "AgenticOS", slug: "agenticos", status: "published" }],
+              items: [
+                {
+                  id: "a-1",
+                  name: "AgenticOS",
+                  slug: "agenticos",
+                  status: "published",
+                  can_run: true,
+                },
+              ],
               total: 1,
             })
           : read(url),
@@ -5068,7 +5103,7 @@ describe("the chat container - a conversation shared with the reader", () => {
 
   it("asks for the first message in an empty room, not for a question to an agent", async () => {
     openShared({ user_id: null, kind: "room", is_archived: false });
-    useConversationStore.getState().setCurrentMessages([]);
+    loadTranscript([]);
     const view = mount();
 
     expect(
@@ -5085,7 +5120,7 @@ describe("the chat container - a conversation shared with the reader", () => {
 
   it("puts what an agent waits on under its message in a room, then who answered it", async () => {
     openShared({ user_id: null, kind: "room", is_archived: false });
-    useConversationStore.getState().setCurrentMessages([
+    loadTranscript([
       {
         id: "m-1",
         conversation_id: "c-theirs",
@@ -5260,7 +5295,7 @@ describe("the chat container - a conversation shared with the reader", () => {
       sender: anna,
       ...more,
     });
-    useConversationStore.getState().setCurrentMessages([
+    loadTranscript([
       said("m-1", 1, "Morning"),
       said("m-2", 2, "Mine", { sender: { ...anna, user_id: SIGNED_IN.id, name: "Kacper" } }),
       said("m-3", 3, "@Kacper look", {
@@ -5662,6 +5697,7 @@ it("resolves an access request against the requesting agent even after the picke
               slug: "asking-agent",
               name: "Asking agent",
               status: "published",
+              can_run: true,
               local_workspace: true,
             },
             { id: "other-agent", slug: "other-agent", name: "Other agent", status: "published" },
@@ -6108,9 +6144,10 @@ it("sends a message naming another agent as that agent, past this computer's che
               name: "AgenticOS",
               slug: "agenticos",
               status: "published",
+              can_run: true,
               local_workspace: true,
             },
-            { id: "a-2", name: "Writer", slug: "writer", status: "published" },
+            { id: "a-2", name: "Writer", slug: "writer", status: "published", can_run: true },
           ],
           total: 2,
         })

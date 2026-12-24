@@ -37,7 +37,12 @@ import {
   useWorkflowChat,
   useWorkflows,
 } from "@/hooks";
-import { askedAgent, type ChatTesting, type SavedTurnScope, type SteerDraft } from "@/hooks/use-chat";
+import {
+  askedAgent,
+  type ChatTesting,
+  type SavedTurnScope,
+  type SteerDraft,
+} from "@/hooks/use-chat";
 import type { AssistantPageContext } from "@/lib/assistant-page-context";
 import { AgentPicker, isChattable, isRunnable } from "./agent-picker";
 import { ChatApprovalSelector } from "./chat-approval-selector";
@@ -982,7 +987,8 @@ export function ChatContainer({
       if (sendDisabled || isRoom || compactionStatus === "running") return;
       const submission = pageContext ? captureSubmission() : undefined;
       setLostIn(null);
-      if (submission) sendMessage(question, undefined, undefined, undefined, submission);
+      if (submission)
+        sendMessage(question, undefined, undefined, undefined, undefined, undefined, submission);
       else sendMessage(question);
     },
     [sendMessage, sendDisabled, pageContext, captureSubmission, isRoom],
@@ -1200,7 +1206,7 @@ export function ChatContainer({
       const submission = pageContext ? captureSubmission() : undefined;
       if (inRoom) {
         const post = askedAgent(mentions, thread) === undefined ? sendChatMessage : askInRoom;
-        post(content, fileIds, files, mentions, undefined, undefined, thread);
+        post(content, fileIds, files, mentions, undefined, thread);
         return;
       }
       // An agent brought in with `@` answers this message and the ones after it,
@@ -1210,12 +1216,13 @@ export function ChatContainer({
         selectAgent(named.id);
         // `sendMessage` checks this computer's access for the agent picked
         // until now; the named one's check takes the message once it is picked.
-        held.current = [content, fileIds, files, mentions, submission, retryOf];
+        held.current = [content, fileIds, files, mentions, retryOf, undefined, submission];
         return;
       }
       if (selectedWorkflow && !named && !retryOf) void workflowChat.send(selectedWorkflow, content);
-      else if (holdSending) held.current = [content, fileIds, files, mentions, submission, retryOf];
-      else sendMessage(content, fileIds, files, mentions, submission, retryOf);
+      else if (holdSending)
+        held.current = [content, fileIds, files, mentions, retryOf, undefined, submission];
+      else sendMessage(content, fileIds, files, mentions, retryOf, undefined, submission);
     },
     [
       inRoom,
@@ -1280,7 +1287,7 @@ export function ChatContainer({
       return;
     const waiting = held.current;
     // A held contextual question must pass the gate for its chosen agent.
-    if (waiting[4] && waiting[4].agentId !== selectedAgentId) return;
+    if (waiting[6] && waiting[6].agentId !== selectedAgentId) return;
     held.current = null;
     sendMessage(...waiting);
   }, [holdSending, sendMessage, sendDisabled, selectedAgentId, isRoom, compactionStatus]);
@@ -1316,7 +1323,15 @@ export function ChatContainer({
             selectAgent(target);
             dismissCall();
             const submission = pageContext ? captureSubmission() : undefined;
-            held.current = [m.content, m.fileIds, m.files, mentions, submission, retryOf];
+            held.current = [
+              m.content,
+              m.fileIds,
+              m.files,
+              mentions,
+              retryOf,
+              undefined,
+              submission,
+            ];
           } else {
             // Regeneration is a new request to the selected agent and current page.
             send(m.content, m.fileIds, m.files, mentions, undefined, retryOf);
@@ -2552,8 +2567,10 @@ function ChatUIContent({
     [],
   );
   // Keep old threads reachable without fetching a room's entire history just
-  // because a recent reply points outside the current page. Linked replies are
-  // already handled by useLinkedMessage. Only an explicit click pages back here.
+  // because a recent reply points outside the current page. Only an explicit
+  // click pages back here - or a link naming the reply, whose own paging
+  // (useLinkedMessage) can settle before access is known and the room's
+  // thread is the thing that still needs its root read.
   const earlierThreads = useMemo(() => {
     if (!threads || !hasEarlierMessages) return [];
     const loaded = new Set(transcript.map((message) => message.id));
@@ -2566,7 +2583,6 @@ function ChatUIContent({
       !openThread ||
       openThread.conversationId !== conversationId ||
       threadRoot ||
-      linkedRoot === openThread.rootId ||
       isLoadingEarlier ||
       isLoadingConversation ||
       !hasEarlierMessages
@@ -2581,7 +2597,6 @@ function ChatUIContent({
     openThread,
     conversationId,
     threadRoot,
-    linkedRoot,
     isLoadingEarlier,
     isLoadingConversation,
     hasEarlierMessages,
@@ -3173,15 +3188,15 @@ function ChatUIContent({
                 !inRoom &&
                 !isLoadingConversation &&
                 (isRoom || !compact) && (
-                <ChatRoomBar
-                  conversationId={conversationId}
-                  conversation={conversation}
-                  present={present}
-                  meId={authUser?.id}
-                  canShare={ownsOpenConversation}
-                  className="sticky top-2 z-20 mb-3"
-                />
-              )}
+                  <ChatRoomBar
+                    conversationId={conversationId}
+                    conversation={conversation}
+                    present={present}
+                    meId={authUser?.id}
+                    canShare={ownsOpenConversation}
+                    className="sticky top-2 z-20 mb-3"
+                  />
+                )}
               {isRoom && canStartThread && conversationId && !isLoadingConversation && (
                 <RoomThreadContextPanel
                   key={`${activeOrgId}:${authUser?.id}:${conversationId}:create-context`}
@@ -3404,23 +3419,21 @@ function ChatUIContent({
             )}
             {/* Back to the newest message, floating over the transcript just
                 above the composer, round as the phone app's own chrome is. */}
-            {behindLatest &&
-              onJumpToLatest &&
-              !(mainApproval && onResumeDecisions && !inRoom) && (
-                <button
-                  type="button"
-                  onClick={onJumpToLatest}
-                  aria-label={t("jumpToLatest")}
-                  title={t("jumpToLatest")}
-                  data-chat-jump-latest
-                  className={cn(
-                    ROUND_CHROME,
-                    "absolute bottom-full left-1/2 mb-2 size-9 -translate-x-1/2 [&_svg]:size-4",
-                  )}
-                >
-                  <ArrowDown aria-hidden />
-                </button>
-              )}
+            {behindLatest && onJumpToLatest && !(mainApproval && onResumeDecisions && !inRoom) && (
+              <button
+                type="button"
+                onClick={onJumpToLatest}
+                aria-label={t("jumpToLatest")}
+                title={t("jumpToLatest")}
+                data-chat-jump-latest
+                className={cn(
+                  ROUND_CHROME,
+                  "absolute bottom-full left-1/2 mb-2 size-9 -translate-x-1/2 [&_svg]:size-4",
+                )}
+              >
+                <ArrowDown aria-hidden />
+              </button>
+            )}
             <div data-chat-composer-region className="mx-(--chat-scroll-gutter)">
               {/* Findings sit beside the composer. */}
               {conversationId && !compact && (
@@ -3787,37 +3800,37 @@ function ChatUIContent({
                                 onDictateStarted={clearIntent}
                                 controlsSlot={
                                   inRoom ? null : (
-                                  <>
-                                    {!agentFixed && !(mainChat && phoneLayout) && (
-                                      <fieldset disabled={manualCompacting} className="contents">
-                                        <AgentPicker />
-                                      </fieldset>
-                                    )}
-                                    {mainChat && (
-                                      <span
-                                        ref={setComposerFilesSlot}
-                                        data-chat-files
-                                        className="contents"
-                                      />
-                                    )}
-                                    {!mainChat && !minimalComposer && (
-                                      <ChatApprovalSelector
-                                        askAllLocked={askAllLocked}
-                                        onChange={onApprovalModeChange}
-                                        disabled={isProcessing || readOnly || manualCompacting}
-                                      />
-                                    )}
-                                    {!agentFixed && (
-                                      <span className="contents max-md:hidden">
-                                        <ProjectChip
-                                          conversationId={conversationId}
-                                          pickerOpen={projectPickerOpen}
-                                          onPickerOpenChange={setProjectPickerOpen}
-                                          readOnly={projectReadOnly || manualCompacting}
+                                    <>
+                                      {!agentFixed && !(mainChat && phoneLayout) && (
+                                        <fieldset disabled={manualCompacting} className="contents">
+                                          <AgentPicker />
+                                        </fieldset>
+                                      )}
+                                      {mainChat && (
+                                        <span
+                                          ref={setComposerFilesSlot}
+                                          data-chat-files
+                                          className="contents"
                                         />
-                                      </span>
-                                    )}
-                                  </>
+                                      )}
+                                      {!mainChat && !minimalComposer && (
+                                        <ChatApprovalSelector
+                                          askAllLocked={askAllLocked}
+                                          onChange={onApprovalModeChange}
+                                          disabled={isProcessing || readOnly || manualCompacting}
+                                        />
+                                      )}
+                                      {!agentFixed && (
+                                        <span className="contents max-md:hidden">
+                                          <ProjectChip
+                                            conversationId={conversationId}
+                                            pickerOpen={projectPickerOpen}
+                                            onPickerOpenChange={setProjectPickerOpen}
+                                            readOnly={projectReadOnly || manualCompacting}
+                                          />
+                                        </span>
+                                      )}
+                                    </>
                                   )
                                 }
                                 onProject={

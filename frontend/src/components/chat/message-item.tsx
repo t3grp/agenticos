@@ -357,7 +357,12 @@ export const MessageItem = memo(function MessageItem({
   // through the room surface only, a chat through the chips only.
   const upstreamReact = useToggleReaction(message);
   const react = roomReactionsEnabled ? null : upstreamReact;
-  const { actions, dialogs, reply: roomReply, copyInline } = useMessageActions({
+  const {
+    actions,
+    dialogs,
+    reply: roomReply,
+    copyInline,
+  } = useMessageActions({
     message: visibleText === message.content ? message : { ...message, content: visibleText },
     isUser,
     teammate,

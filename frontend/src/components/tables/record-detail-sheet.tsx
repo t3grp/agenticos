@@ -296,20 +296,20 @@ export function RecordDetailSheet({
         </SheetHeader>
         {record && (
           <>
-          <div className="flex items-center gap-3 border-b px-5 py-3">
-            {record.access && (
-              <span className="text-muted-foreground text-xs">{tAccess(record.access)}</span>
-            )}
-            {record.can_manage_access && (
-              <RecordAccessDialog tableId={tableId} recordId={record.id} />
-            )}
-          </div>
-          <TableViewersBar
-            tableId={tableId}
-            recordId={record.id}
-            columns={columns}
-            className="px-4 pt-3 sm:px-6"
-          />
+            <div className="flex items-center gap-3 border-b px-5 py-3">
+              {record.access && (
+                <span className="text-muted-foreground text-xs">{tAccess(record.access)}</span>
+              )}
+              {record.can_manage_access && (
+                <RecordAccessDialog tableId={tableId} recordId={record.id} />
+              )}
+            </div>
+            <TableViewersBar
+              tableId={tableId}
+              recordId={record.id}
+              columns={columns}
+              className="px-4 pt-3 sm:px-6"
+            />
           </>
         )}
         {record && (

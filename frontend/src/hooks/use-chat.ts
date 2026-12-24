@@ -1609,8 +1609,22 @@ export function useChat(options: UseChatOptions = {}) {
           break;
         }
         case "room_message": {
-          const data = wsEvent.data as { conversation_id: string; message: RawMessage };
+          const data = wsEvent.data as {
+            conversation_id: string;
+            message?: RawMessage;
+            message_id?: string | null;
+          };
+          // The fork's room hooks refetch on this announcement; the upstream
+          // frame below also carries the message itself. A frame with only
+          // `message_id` is the fork backend's invalidation for the same event.
+          if (conversationApi.getState().currentConversationId === data.conversation_id)
+            announceRoomChange({
+              conversationId: data.conversation_id,
+              accountId: useAuthStore.getState().user?.id,
+              organizationId: useOrgStore.getState().activeOrgId,
+            });
           const wire = data.message;
+          if (!wire) break;
           const writer = wire.sender?.user_id;
           // Their message is here, so they are no longer writing it.
           if (writer) setTyping((list) => list.filter((entry) => entry.person.user_id !== writer));
@@ -1670,7 +1684,6 @@ export function useChat(options: UseChatOptions = {}) {
             reply_to?: WireReply | null;
             agent_id?: string;
             room_mentions?: { kind: "user" | "agent"; id: string; name: string }[];
-            files?: ChatMessageFile[];
           };
           // Their message is here, so they are no longer writing it.
           setTyping((list) => list.filter((entry) => entry.person.user_id !== data.sender.user_id));
@@ -1767,7 +1780,6 @@ export function useChat(options: UseChatOptions = {}) {
 
         // Who has this conversation open now: its room says so whenever somebody
         // comes or goes.
-        case "room_message":
         case "room_request":
         case "room_reaction":
         case "room_thread": {
@@ -4086,7 +4098,7 @@ export function useChat(options: UseChatOptions = {}) {
       const replyTo = retryOf
         ? (thread?.root ?? null)
         : (thread?.root ??
-            (replyOverride === undefined ? chatApi.getState().replyTo : replyOverride));
+          (replyOverride === undefined ? chatApi.getState().replyTo : replyOverride));
       if (!retryOf && replyOverride === undefined) chatApi.getState().setReplyTo(null);
       // A question asked outside a thread is answered under itself.
       turnThreadRef.current = inRoomRef.current ? (replyTo ?? questionReply(userMessageId)) : null;
@@ -4273,9 +4285,9 @@ export function useChat(options: UseChatOptions = {}) {
       fileIds?: string[],
       files?: ChatMessageFile[],
       mentions?: Mentionable[],
-      submitted?: ChatSubmissionContext,
       retryOf?: string,
       thread?: RoomThread,
+      submitted?: ChatSubmissionContext,
     ) => {
       // A repeated click while this retry is running must not enqueue another run.
       if (
@@ -7272,8 +7284,7 @@ export function useChat(options: UseChatOptions = {}) {
           next,
           queueReceiptsEnabled && !next.retryOf && !(inRoomRef.current && humanRoomPost(next)),
         ) ||
-        (compactionRequestRef.current !== null &&
-          !(inRoomRef.current && humanRoomPost(next))) ||
+        (compactionRequestRef.current !== null && !(inRoomRef.current && humanRoomPost(next))) ||
         interruptedForRef.current !== interruptedFor ||
         nextToSend(processingRef.current, sessionReadyRef.current) !== next
       )

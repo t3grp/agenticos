@@ -700,22 +700,8 @@ describe("useChat - attributing the answer", () => {
     useAgentSelectionStore.getState().select("agent-legal");
     const { result } = renderHook(() => useChat({ conversationId: "c-1" }), { wrapper });
     act(() => {
-      result.current.sendMessage(
-        "review",
-        ["file-1"],
-        undefined,
-        undefined,
-        undefined,
-        "prompt-id",
-      );
-      result.current.sendMessage(
-        "review",
-        ["file-1"],
-        undefined,
-        undefined,
-        undefined,
-        "prompt-id",
-      );
+      result.current.sendMessage("review", ["file-1"], undefined, undefined, "prompt-id");
+      result.current.sendMessage("review", ["file-1"], undefined, undefined, "prompt-id");
     });
     expect(frame()).toMatchObject({
       retry_of: "prompt-id",
@@ -10077,6 +10063,8 @@ describe("useChat - receipt-backed queue actions", () => {
         undefined,
         undefined,
         undefined,
+        undefined,
+        undefined,
         submission,
       ),
     );
@@ -13024,7 +13012,15 @@ describe("useChat - the floating assistant's submitted page and agent", () => {
     act(() => useAgentSelectionStore.getState().select("agent-2"));
     rerender();
     act(() =>
-      result.current.sendMessage("Explain this", undefined, undefined, undefined, submitted),
+      result.current.sendMessage(
+        "Explain this",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        submitted,
+      ),
     );
 
     expect(lastFrame()).toMatchObject({ agent_id: "agent-1", page_context: original });
@@ -13101,7 +13097,15 @@ describe("useChat - the floating assistant's submitted page and agent", () => {
     const submitted = result.current.captureSubmission();
     act(() => useAgentSelectionStore.getState().select("agent-2"));
     act(() =>
-      result.current.sendMessage("Explain this", undefined, undefined, undefined, submitted),
+      result.current.sendMessage(
+        "Explain this",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        submitted,
+      ),
     );
 
     expect(lastFrame()).not.toHaveProperty("agent_id");

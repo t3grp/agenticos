@@ -1879,6 +1879,8 @@ class TestTheRoom:
 
     async def test_a_refused_room_read_never_refreshes_the_typing_cache(self) -> None:
         session = _session()
+        # An ordinary room, where the positive typing cache applies at all.
+        session._room_has_imported_thread_context = False
         with patch.object(session, "_still_reads", AsyncMock(side_effect=[False, True])) as check:
             assert not await session._reads_lately(CONVERSATION)
             assert await session._reads_lately(CONVERSATION)

@@ -62,7 +62,6 @@ import { getResolvedTheme, useThemeStore, type Theme } from "@/stores/theme-stor
  * both of these keyboard-inaccessible the moment they moved in here.
  */
 
-
 /** Standalone menus (the fork's AppearanceMenu/LanguageMenu API) own their
  *  phone expansion; AccountPreferences coordinates one panel at a time. */
 function useSection(props: Partial<SectionProps>): SectionProps {
