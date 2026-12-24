@@ -8,6 +8,7 @@ shared with anyone by that alone, or every card would list the same handbook.
 """
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -97,6 +98,9 @@ async def _share_with_group(db: AsyncSession, project: Project, *users: User) ->
         resource_type="project",
         resource_id=project.id,
         level=GrantLevel.READ,
+        # A group grant always carries an expiry; mirror the sharing
+        # service's default lifetime.
+        expires_at=datetime.now(UTC) + timedelta(days=90),
     )
 
 

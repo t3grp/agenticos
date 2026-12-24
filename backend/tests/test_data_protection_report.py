@@ -488,6 +488,7 @@ class TestRetention:
             "memory": "agent memory",
             "knowledge_documents": "uploaded documents",
             "artifacts": "published pages",
+            "table_files": "table record files",
             "audit": "audit entries",
         }
 

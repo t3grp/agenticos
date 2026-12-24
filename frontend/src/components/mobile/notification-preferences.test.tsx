@@ -142,7 +142,9 @@ it("renews a focused-chat lease and reports lease failures without retaining lis
     vi.advanceTimersByTime(30_000);
   });
   expect(env.focus).toHaveBeenCalledTimes(count);
-  env.path = "/pl/room";
+  // English only in this fork: /pl is a retired prefix middleware redirects
+  // away, so the locale-prefixed room is /en/room.
+  env.path = "/en/room";
   const room = render(<MobilePushFocus />);
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   await act(async () => {

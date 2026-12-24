@@ -137,9 +137,11 @@ it("reports publication errors and preserves a run's stop action when live state
     expect.objectContaining({ stop_conversation: "c", question: false }),
   ]);
 });
+// English only in this fork: /pl is a retired prefix middleware redirects
+// away, so the locale-prefixed conversation routes are /en/….
 it.each([
-  ["/pl/chat", "c"],
-  ["/pl/room", "open-room"],
+  ["/en/chat", "c"],
+  ["/en/room", "open-room"],
   ["/agents", null],
 ])("names the conversation on screen at %s", async (path, visible) => {
   env.path = path;

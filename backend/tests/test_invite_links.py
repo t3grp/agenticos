@@ -204,6 +204,7 @@ class TestAccepting:
             stub("member_repo.create", AsyncMock())
             stub("invitation_repo.record_use", AsyncMock())
             stub("ProactiveService.queue_welcome", AsyncMock())
+            stub("RoomService.join_global", AsyncMock())
             audit = stub("record_audit", AsyncMock())
 
             await InvitationService(MagicMock()).accept("tok", user.id)

@@ -128,6 +128,11 @@ async def test_nobody_outside_the_room_opens_lists_finds_or_is_given_the_chat(db
     if await member_repo.get(db, organization_id=org, user_id=outsider.id) is None:
         db.add(OrganizationMember(organization_id=org, user_id=outsider.id, role="viewer"))
         await db.flush()
+    # Sharing requires the sharer to be an active member of the chat's
+    # organization; the world builder makes the org without a membership row.
+    if await member_repo.get(db, organization_id=org, user_id=member.id) is None:
+        db.add(OrganizationMember(organization_id=org, user_id=member.id, role="member"))
+        await db.flush()
     shares, chats = ConversationShareService(db), ConversationService(db)
     await shares.share_conversation(
         chat.id, member.id, shared_with=outsider.id, permission="edit", announce=False

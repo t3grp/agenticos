@@ -308,6 +308,12 @@ def _turns(run: AgentRun | None, *, file=None):
     """A run's turns and one attachment, patched at the repository boundary."""
     with (
         patch(f"{_MODULE}.agent_run_repo.get_run", new=AsyncMock(return_value=run)),
+        # The run's chat quotes no room the starter is outside, so its
+        # transcript is theirs to review (`room_input_hidden`).
+        patch(
+            "app.services.room.conversation_repo.may_review_transcript",
+            new=AsyncMock(return_value=True),
+        ),
         patch(f"{_MODULE}.conversation_repo.get_messages_by_run", new=AsyncMock(return_value=[])),
         patch(f"{_MODULE}.conversation_repo.count_messages_by_run", new=AsyncMock(return_value=0)),
         patch(
