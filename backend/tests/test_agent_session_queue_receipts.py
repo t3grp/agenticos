@@ -61,6 +61,18 @@ def one_agent_per_chat(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     return service
 
 
+@pytest.fixture(autouse=True)
+def not_in_a_room(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """These tests are about a person's own chat; a turn asked in a room is tested apart.
+
+    Mirrors the fixture of the same name in `test_agent_session.py`, which
+    this file does not inherit.
+    """
+    in_room = AsyncMock(return_value=False)
+    monkeypatch.setattr(AgentSession, "_turn_in_room", in_room)
+    return in_room
+
+
 @asynccontextmanager
 async def _running_turn(
     session: AgentSession,

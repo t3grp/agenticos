@@ -876,7 +876,7 @@ class TestReauthorizingEachFrame:
             assert turn is not None and turn.hear is not None
             turn.hear("Ada\nUse euros")
             for steer in kwargs["steering"].take():
-                await kwargs["steering"].on_applied(steer.text)
+                await kwargs["steering"].on_applied(steer, steer.text)
             assert kwargs["room_poll"] is not None
             await kwargs["room_poll"]._start("Which?", ["A", "B"])
             return _finished_turn()

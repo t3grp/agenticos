@@ -606,6 +606,7 @@ class TestUserServicePostgresql:
             patch("app.services.user.personal_data_repo") as mock_personal,
             patch("app.services.user.PersonalDataService") as mock_purge,
             patch("app.services.user.GeneratedMediaService") as mock_generated,
+            patch("app.services.user.RoomService") as mock_rooms,
             _lock_phase(user_service, mock_user, mock_network_cleanup=False),
             patch.object(user_service, "_release_owned_rows", new=AsyncMock()),
             patch(f"{repo}.list_personal_for_user", new=AsyncMock(return_value=[row])) as listed,
@@ -616,6 +617,7 @@ class TestUserServicePostgresql:
             mock_personal.attachment_paths_of = AsyncMock(return_value=[])
             mock_purge.return_value.purge = AsyncMock()
             mock_generated.return_value.forget_user = AsyncMock()
+            mock_rooms.return_value.leave_everywhere = AsyncMock()
             mock_repo.delete = AsyncMock(side_effect=deleted)
 
             result = await user_service.delete(mock_user.id)

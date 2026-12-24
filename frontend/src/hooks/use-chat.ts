@@ -1725,7 +1725,6 @@ export function useChat(options: UseChatOptions = {}) {
             conversationId: data.conversation_id,
             sender: data.sender,
             roomMentions: data.room_mentions ?? undefined,
-            files: data.files,
             files: data.files?.length ? data.files : undefined,
             fileIds: data.files?.length ? data.files.map((file) => file.id) : undefined,
             mentions: data.mentions?.length ? data.mentions : undefined,

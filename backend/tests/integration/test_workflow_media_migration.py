@@ -87,7 +87,7 @@ async def test_media_follows_the_rebased_credential_chain_and_preserves_publishe
         "0492_merge_t3_v11260",
         "0497_interactions_model_api",
     )
-    assert scripts.get_heads() == ["0500_merge_t3_v11310"]
+    assert scripts.get_heads() == ["0513_merge_t3_v11320"]
     assert scripts.get_revision("0333_room_threads").down_revision == "0332_merge_t3_pools_v1761"
     assert scripts.get_revision("0332_merge_t3_pools_v1761").down_revision == (
         "0331_merge_t3_rooms_and_v1761",

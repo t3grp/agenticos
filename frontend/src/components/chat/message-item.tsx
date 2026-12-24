@@ -396,7 +396,11 @@ export const MessageItem = memo(function MessageItem({
       }
     : null;
   const reply = !allowReply ? null : inRoom ? roomReply : quotedReply;
-  const reachable = canShowActions && (react !== null || reply !== null || actions.length > 0);
+  // Whether a reply exists, as a plain boolean: `quotedReply` closes over the
+  // selection refs, so reading `reply !== null` here reads as a ref access
+  // during render to the React Compiler lint.
+  const hasReply = allowReply && (inRoom ? roomReply !== null : canReply);
+  const reachable = canShowActions && (react !== null || hasReply || actions.length > 0);
   // The reader's own messages sit on the right and are pulled the other way.
   const own = right && !teammate && !former;
   const touch = useMessageTouch({

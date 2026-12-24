@@ -1400,9 +1400,6 @@ export function ConversationSidebar({
   );
   const setGrouped = useChatListPreferencesStore((state) => state.setGrouped);
   const preferences = useListLayout("chat");
-  const reader = userId ?? "";
-  const isCollapsed = !useChatListPreferencesStore((state) => state.expandedByUser[reader] ?? true);
-  const setExpanded = useChatListPreferencesStore((state) => state.setExpanded);
   const [searchOpen, setSearchOpen] = useState(false);
   const [roomDirectoryOpen, setRoomDirectoryOpen] = useState(false);
   const [createdRoom, setCreatedRoom] = useState<Conversation | null>(null);

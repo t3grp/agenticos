@@ -695,7 +695,11 @@ class ApprovalService:
         # about its state. The one exception is the run's own person answering
         # their own platform call that always asks, which needs no permission
         # beyond being that person, signed in as themselves.
-        if not via_call:
+        if not via_call and ctx.scope_for(Perm.APPROVALS_DECIDE) is not Scope.ALL:
+            # A privileged decider needs no run to be authorised, so the run
+            # is read here only where the own-run exception could admit the
+            # caller. That keeps an expired page action refused without
+            # touching its source run, which is provenance only.
             run = await agent_run_repo.get_run(
                 self.db, approval.run_id, organization_id=ctx.organization_id
             )

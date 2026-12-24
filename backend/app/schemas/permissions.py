@@ -10,6 +10,7 @@ from app.schemas.base import BaseSchema
 NAVIGATION_ITEM_IDS = (
     "today",
     "chat",
+    "rooms",
     "inbox",
     "agentMessages",
     "allApps",
