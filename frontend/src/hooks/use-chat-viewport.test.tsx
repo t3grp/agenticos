@@ -333,6 +333,29 @@ it.each([
   expect(view.getByRole("group")).toHaveFocus();
 });
 
+it("steps a revealed question to the nearest whole pixel when the scroll write overshoots", () => {
+  // At 390px the fractional transcript put the card 0.75px above its inset:
+  // scrollTop settles on whole pixels, and the write landed one past the
+  // nearest landing. The reveal measures where it landed and steps back.
+  questionTop = 1260.25;
+  const view = render(<Harness />);
+  const scrolling = view.getByTestId("scroll");
+  let settled = scrolling.scrollTop;
+  Object.defineProperty(scrolling, "scrollTop", {
+    configurable: true,
+    get: () => settled,
+    set: (top: number) => {
+      settled = Math.ceil(top);
+    },
+  });
+
+  fireEvent.click(view.getByRole("button", { name: "Reveal question" }));
+
+  expect(scrolling.scrollTop).toBe(1236);
+  const card = view.container.querySelector<HTMLElement>("[data-question-pending]")!;
+  expect(Math.abs(card.getBoundingClientRect().top - 24)).toBeLessThan(0.5);
+});
+
 it("leaves the viewport and composer focus alone when the pending question has settled", () => {
   const view = render(<Harness pending={false} />);
   const scrolling = view.getByTestId("scroll");

@@ -137,6 +137,18 @@ export function useChatViewport(options: ViewportOptions) {
       writtenTop = lastTop;
       writtenExtent = scrolling.scrollHeight;
     };
+    // scrollTop settles on whole pixels while the transcript's lines are
+    // fractional (the answer copy is sized in vw), so one write can land a
+    // pixel past the nearest whole-pixel landing: a revealed question sat
+    // 0.75px above its inset at 390px. Measure where the write actually
+    // landed and step to the nearest whole pixel when it is more than half
+    // a pixel from the offset it was written for.
+    const land = (element: HTMLElement, offset: number) => {
+      const error = element.getBoundingClientRect().top - viewportTop() - offset;
+      if (Math.abs(error) <= 0.5) return;
+      if (error > 0.5) space.style.height = `${space.offsetHeight + Math.ceil(error)}px`;
+      write(Math.round(scrolling.scrollTop + error));
+    };
     // Retarget one animation as lines arrive. Repeated smooth scrollTo calls
     // restart the browser's easing and never catch up to a fast stream.
     let travel: number | null = null;
@@ -287,6 +299,7 @@ export function useChatViewport(options: ViewportOptions) {
         const kept = space.offsetHeight;
         space.style.height = `${needed === kept - 1 ? kept : needed}px`;
         write(desired);
+        land(anchor.element, anchor.offset);
         if (current.current.mainChat) report();
       } else {
         space.style.height = `${reserve}px`;
@@ -494,6 +507,7 @@ export function useChatViewport(options: ViewportOptions) {
         space.style.height = `${Math.max(0, Math.ceil(desired - withoutReserve))}px`;
         write(desired);
         card.querySelector<HTMLElement>('[role="group"]')?.focus({ preventScroll: true });
+        land(card, inset);
       },
       // Back to the newest message, and following it again from there.
       latest: () => {
