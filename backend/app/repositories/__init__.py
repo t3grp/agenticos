@@ -13,7 +13,12 @@ from app.repositories import sync_source as sync_source_repo
 
 from app.repositories import chat_file as chat_file_repo
 
+from app.repositories import conversation_member as conversation_member_repo
 from app.repositories import conversation_share as conversation_share_repo
+from app.repositories import room as room_repo
+from app.repositories import room_activity as room_activity_repo
+from app.repositories import room_call as room_call_repo
+from app.repositories import room_schedule as room_schedule_repo
 from app.repositories import message_rating as message_rating_repo
 from app.repositories import message_reaction as message_reaction_repo
 from app.repositories import run_outcome as run_outcome_repo
@@ -104,6 +109,7 @@ from app.repositories import user_slash_command as user_slash_command_repo
 
 from app.repositories import dashboard_layout as dashboard_layout_repo
 from app.repositories import nav_pins as nav_pins_repo
+from app.repositories import user_status as user_status_repo
 from app.repositories import deployment_settings as deployment_settings_repo
 from app.repositories import dashboard_preset as dashboard_preset_repo
 
@@ -131,7 +137,12 @@ __all__ = [
     "sync_log_repo",
     "sync_source_repo",
     "chat_file_repo",
+    "conversation_member_repo",
     "conversation_share_repo",
+    "room_repo",
+    "room_activity_repo",
+    "room_call_repo",
+    "room_schedule_repo",
     "message_rating_repo",
     "message_reaction_repo",
     "run_outcome_repo",
@@ -157,6 +168,7 @@ __all__ = [
     "user_slash_command_repo",
     "dashboard_layout_repo",
     "nav_pins_repo",
+    "user_status_repo",
     "deployment_settings_repo",
     "dashboard_preset_repo",
     "mcp_connection_repo",

@@ -36,6 +36,7 @@ from app.services.membership_policy import outranks_role
 from app.services.network_connections import NetworkConnectionService
 from app.services.organization import OrganizationService
 from app.services.personal_policy import as_themselves
+from app.services.room import RoomService
 
 
 def _requester_principal(
@@ -100,10 +101,12 @@ async def end_membership(
     A caller running inside a sweep that writes one aggregate audit of its own
     passes `audit_changes=False`, so this removal does not leave its entry
     ahead of the aggregate.
+    Rooms go the same way: inviting them back must not reopen a private room.
     """
     at = datetime.now(UTC)
     organization_id, user_id = membership.organization_id, membership.user_id
     role = membership.role
+    await member_repo.get(db, organization_id=organization_id, user_id=user_id, for_update=True)
     from app.services.whatsapp_personal_linking import WhatsAppPersonalLinkingService
 
     await WhatsAppPersonalLinkingService(db).prepare_owner_removal(
@@ -116,6 +119,7 @@ async def end_membership(
     await resource_grant_repo.revoke_for_member(
         db, organization_id=organization_id, user_id=user_id
     )
+    await RoomService(db).leave_organization(organization_id, user_id)
     await oauth_repo.revoke_grants_for_member(
         db, organization_id=organization_id, user_id=user_id, at=at
     )
@@ -559,6 +563,9 @@ class MemberService:
         # a membership it made must not read as one it still maintains.
         await member_repo.update_role(
             self.db, new_owner, role=OrgRole.OWNER.value, source=MembershipSource.MANUAL
+        )
+        await RoomService(self.db).hand_over_global(
+            organization_id, from_user_id=ctx.subject_id, to_user_id=new_owner_user_id
         )
         await record_audit(
             self.db,

@@ -355,6 +355,7 @@ class TestProviderCatalog:
             ("bf16", "https://api.bf16.ai/v1/"),
             ("worldrouter", "https://inference-api.worldrouter.ai/v1/"),
             ("cheaper_inference", "https://api.cheaperinference.com/v1/"),
+            ("hopscotch", "https://api.hopscotchlabs.ai/v1/"),
             ("chutes", "https://llm.chutes.ai/v1/"),
             ("synthetic", "https://api.synthetic.new/openai/v1/"),
         ],
@@ -375,6 +376,7 @@ class TestProviderCatalog:
             "bf16",
             "cheaper_inference",
             "worldrouter",
+            "hopscotch",
         }
         model = build_model(
             ResolvedCredential(provider=provider, secret=ApiKeySecret(api_key="plan-key")), "m"

@@ -390,6 +390,7 @@ class RunIsolation:
     improvement_run_id: UUID | None = None
     knowledge_overlay: KnowledgeOverlay | None = None
     knowledge: RunKnowledge | None = None
+    source_room_ids: tuple[UUID | None, ...] = ()
 
 
 @dataclass

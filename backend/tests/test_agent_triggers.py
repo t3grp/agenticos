@@ -6060,7 +6060,9 @@ async def test_a_private_chats_internal_credential_retains_the_requested_deliver
     ):
         repo.create = AsyncMock(return_value=_trigger(conversation_id=uuid.uuid4()))
         conversations.get_conversation_by_id = AsyncMock(
-            return_value=SimpleNamespace(organization_id=ctx.organization_id, user_id=ctx.user_id)
+            return_value=SimpleNamespace(
+                kind="chat", organization_id=ctx.organization_id, user_id=ctx.user_id
+            )
         )
         await service.create(ctx, agent.id, data)
     fields = repo.create.await_args.kwargs
@@ -6088,7 +6090,7 @@ async def test_editing_a_routines_conversation_keeps_the_authorized_target() -> 
             "app.services.agent_trigger.conversation_repo.get_conversation_by_id",
             new=AsyncMock(
                 return_value=SimpleNamespace(
-                    organization_id=ctx.organization_id, user_id=ctx.user_id
+                    kind="chat", organization_id=ctx.organization_id, user_id=ctx.user_id
                 )
             ),
         ),
@@ -7474,6 +7476,7 @@ async def test_no_delivery_after_agent_archive_or_expiry_during_chat_access(arch
             "app.services.agent_trigger.conversation_repo.get_conversation_by_id",
             new=AsyncMock(
                 return_value=SimpleNamespace(
+                    kind="chat",
                     is_archived=False,
                     organization_id=trigger.organization_id,
                     user_id=trigger.created_by_user_id,

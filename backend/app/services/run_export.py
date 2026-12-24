@@ -233,7 +233,8 @@ class RunExportService:
         Gated on `approvals:decide` at the route, and narrowed the same way
         the list is: a caller holding the permission only at `OWN` exports
         their own runs' rows, not the organization's, and must be signed in as
-        themselves. The two emails are kept
+        themselves. Room calls also require current membership, just as on
+        the queue. The two emails are kept
         because the queue already resolves them on screen. A chat stranger's
         call leaves them empty and fills the `asked_in_chat_*` columns
         instead: the publisher the run ran as did not ask.
@@ -247,6 +248,7 @@ class RunExportService:
         items, total = await agent_run_repo.list_approvals(
             self.db,
             organization_id=ctx.organization_id,
+            reader_id=ctx.user_id,
             filters=filters,
             oldest_first=oldest_first,
             skip=0,

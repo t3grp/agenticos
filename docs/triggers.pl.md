@@ -1,5 +1,5 @@
 ---
-source_sha: "775304eb54a5"
+source_sha: "70fb0a5db561"
 ---
 
 # Konfigurowanie triggera zdarzeniowego { #setting-up-an-event-trigger }
@@ -94,7 +94,7 @@ Wszystko poniżej dotyczy przypadku zdarzeniowego.
 Każde uruchomienie jest zapisane w rozmowie, w której działa — dzienniku uruchomień triggera, chyba że trigger otwiera nową rozmowę na każde odpalenie. `answer_to` mówi, gdzie odpowiedź
 trafia dodatkowo do osoby, która go utworzyła (#2575): `primary`, domyślnie, to jej własna rozmowa z
 agentem, więc wszystko, co jej mówi, jest w jednym miejscu; `conversation` to jeden z jej innych czatów
-(`delivery_conversation_id`), dla rutyny utworzonej w tym czacie; `run_log` nie wysyła nigdzie indziej.
+(`delivery_conversation_id`), dla rutyny utworzonej w tym czacie, albo [pokój](console.md#room-work), w którym jest; `run_log` nie wysyła nigdzie indziej.
 
 Gdy rutyna utworzona w czacie prywatnym w komunikatorze otwiera nowy czat dla każdego
 uruchomienia (`chat_mode=per_run`), bot publikuje każdą odpowiedź także w tym czacie (zob.

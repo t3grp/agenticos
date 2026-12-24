@@ -96,7 +96,7 @@ export function ReplyQuote({
           </span>
         </span>
         <span className="text-muted-foreground line-clamp-2 text-xs leading-relaxed break-words">
-          {reply.excerpt}
+          {markdownAsText(reply.excerpt)}
         </span>
       </button>
     </div>
@@ -125,7 +125,7 @@ export function ReplyingTo({ reply, onCancel }: { reply: MessageReply; onCancel:
               })}
         </p>
         <p className="text-muted-foreground line-clamp-2 text-xs leading-relaxed break-words">
-          {reply.excerpt}
+          {markdownAsText(reply.excerpt)}
         </p>
       </div>
       <button

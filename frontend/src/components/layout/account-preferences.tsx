@@ -1,21 +1,18 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { usePhoneLayout } from "@/hooks/use-phone-layout";
-import { ChevronDown, Globe, Monitor, Moon, Sun } from "lucide-react";
+import { useState } from "react";
+import { Globe, Monitor, Moon, Sun } from "lucide-react";
+import { PreferenceSection, type SectionProps } from "./preference-section";
+import { StatusMenu } from "./status-menu";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import type { LucideIcon } from "lucide-react";
 
 import {
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useChooseLocale } from "@/hooks/use-choose-locale";
 import { useUserAppearance } from "@/hooks/use-user-appearance";
@@ -65,7 +62,6 @@ import { getResolvedTheme, useThemeStore, type Theme } from "@/stores/theme-stor
  * both of these keyboard-inaccessible the moment they moved in here.
  */
 
-type SectionProps = { expanded: boolean; toggle: () => void };
 
 /** Standalone menus (the fork's AppearanceMenu/LanguageMenu API) own their
  *  phone expansion; AccountPreferences coordinates one panel at a time. */
@@ -77,10 +73,16 @@ function useSection(props: Partial<SectionProps>): SectionProps {
   };
 }
 
-export function AccountPreferences() {
-  const [section, setSection] = useState<"appearance" | "language" | null>(null);
+export function AccountPreferences({ userId, onCustom }: { userId: string; onCustom: () => void }) {
+  const [section, setSection] = useState<"status" | "appearance" | "language" | null>(null);
   return (
     <>
+      <StatusMenu
+        userId={userId}
+        onCustom={onCustom}
+        expanded={section === "status"}
+        toggle={() => setSection(section === "status" ? null : "status")}
+      />
       <AppearanceMenu
         expanded={section === "appearance"}
         toggle={() => setSection(section === "appearance" ? null : "appearance")}
@@ -91,44 +93,6 @@ export function AccountPreferences() {
           toggle={() => setSection(section === "language" ? null : "language")}
         />
       ) : null}
-    </>
-  );
-}
-
-/** A second column cannot fit beside the account menu on a phone. */
-function PreferenceSection({
-  expanded,
-  toggle,
-  trigger,
-  width,
-  children,
-}: SectionProps & {
-  trigger: ReactNode;
-  width: string;
-  children: ReactNode;
-}) {
-  const phone = usePhoneLayout();
-  if (!phone)
-    return (
-      <DropdownMenuSub>
-        <DropdownMenuSubTrigger className="gap-2">{trigger}</DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className={width}>{children}</DropdownMenuSubContent>
-      </DropdownMenuSub>
-    );
-  return (
-    <>
-      <DropdownMenuItem
-        aria-expanded={expanded}
-        className="gap-2"
-        onSelect={(event) => {
-          event.preventDefault();
-          toggle();
-        }}
-      >
-        {trigger}
-        <ChevronDown aria-hidden className={expanded ? "rotate-180" : undefined} />
-      </DropdownMenuItem>
-      {expanded && <div className="bg-muted my-1 rounded-xl p-1">{children}</div>}
     </>
   );
 }

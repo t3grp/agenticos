@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   LOCALE_COOKIE_NAME,
   localePrefixOf,
+  pathInCurrentLocale,
   pickedLocale,
   routing,
   withoutRetiredPrefix,
@@ -93,4 +94,14 @@ describe("routing", () => {
     expect(routing.localeDetection).toBe(false);
     expect(routing.localePrefix).toBe("as-needed");
   });
+});
+
+it.each([
+  // Retired prefixes are not carried: this fork serves English only.
+  ["/pl/chat", "/room"],
+  ["/PL/chat", "/room"],
+  ["/chat", "/room"],
+  ["/en/chat", "/room"],
+])("links from %s to %s", (from, to) => {
+  expect(pathInCurrentLocale(from, "/room")).toBe(to);
 });
