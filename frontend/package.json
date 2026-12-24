@@ -133,6 +133,7 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
+    "es-toolkit": "^1.53.1",
     "zod": "4.6.6",
     "undici": "8.14.1",
     "nanoid": "^3.3.18",

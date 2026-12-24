@@ -19,6 +19,11 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Security
+
+- Update wcmatch to 13.0.2 for GHSA-5fhc-4v76-7q52, lifting e2b's cap on it, and
+  es-toolkit to 1.54.0 for GHSA-mc5p-3gj7-h877, ahead of recharts.
+
 ## [1.131.0-t3.1] - 2026-12-22
 
 Upstream 1.130.0 and 1.131.0 (below), with fork policy preserved:
