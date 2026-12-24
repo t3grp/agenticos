@@ -265,6 +265,15 @@ it("keeps the opened chat in the address, and leaves it when the browser goes ba
   expect(window.location.search).toBe("");
 });
 
+it("reads the list again for a chat that is not in it yet", async () => {
+  show({ ...PAGE, items: [] });
+  const link = await screen.findByRole("link", { name: "Pay suppliers" });
+  api.readOverview.mockResolvedValue(PAGE);
+  fireEvent.click(link);
+  expect(screen.getByRole("heading", { name: "Chat" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Pay suppliers" })).toBeInTheDocument();
+});
+
 it("never shows the ongoing chat twice", async () => {
   const user = userEvent.setup();
   show({ ...PAGE, items: [item("home", "Chief of Staff"), ...PAGE.items] });

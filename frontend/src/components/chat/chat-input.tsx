@@ -354,7 +354,11 @@ export function ChatInput({
 }: ChatInputProps) {
   const mainChat = useMainChat();
   const scoped = useInChatScope();
-  const form = useRef<HTMLFormElement>(null);
+  const [surface, setSurface] = useState<Element | null>(null);
+  const findSurface = useCallback(
+    (form: HTMLFormElement | null) => setSurface(form?.closest(".chat-surface") ?? null),
+    [],
+  );
   const minimal = useMinimalComposer();
   const tErrors = useTranslations("errors");
   const t = useTranslations("chat.input");
@@ -1183,8 +1187,8 @@ export function ChatInput({
   const { isDragging } = useFileDrop({
     onFiles: (files) => void uploadFiles(files),
     accepts: (target) => {
-      const surface = target.closest(".chat-surface");
-      return surface === (form.current?.closest(".chat-surface") ?? null) || (!scoped && !surface);
+      const under = target.closest(".chat-surface");
+      return under === surface || (!scoped && !under);
     },
     disabled: disabled || confirmingMentions,
   });
@@ -1244,7 +1248,7 @@ export function ChatInput({
 
   return (
     <form
-      ref={form}
+      ref={findSurface}
       onSubmit={handleSubmit}
       aria-busy={confirmingMentions || undefined}
       onKeyDown={(e) => {
@@ -1288,6 +1292,7 @@ export function ChatInput({
       )}
       <FileDropOverlay
         active={isDragging}
+        over={scoped ? surface : null}
         title={t("dropFilesAttach")}
         hint={
           containerEndpoint ? t("containerDrop") : t("dropMaxSize", { max: chatMaxUploadSizeMb })

@@ -57,7 +57,7 @@ export function OverviewDetail({
           tabIndex={-1}
           className="text-base font-semibold break-words outline-none"
         >
-          {item?.title || t("untitled")}
+          {item ? item.title || t("untitled") : t("chat")}
         </h2>
         {item && (
           <div className="flex flex-wrap items-center gap-2">

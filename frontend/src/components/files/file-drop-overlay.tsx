@@ -3,6 +3,8 @@
 import { createPortal } from "react-dom";
 import { Upload } from "lucide-react";
 
+import { cn } from "@/lib/utils";
+
 interface FileDropOverlayProps {
   /** Something is being dragged over the page right now. */
   active: boolean;
@@ -10,6 +12,8 @@ interface FileDropOverlayProps {
   title: string;
   /** The condition attached to it - a size limit, which formats are taken. */
   hint: string;
+  /** Cover this chat alone: one of several on the page, which takes only its own files. */
+  over?: Element | null;
 }
 
 /**
@@ -35,14 +39,18 @@ interface FileDropOverlayProps {
  * noise to a screen reader. The button that does the same thing is the
  * accessible route to it.
  */
-export function FileDropOverlay({ active, title, hint }: FileDropOverlayProps) {
+export function FileDropOverlay({ active, title, hint, over = null }: FileDropOverlayProps) {
   if (!active) return null;
 
   return createPortal(
     <div
       aria-hidden
       data-testid="file-drop-overlay"
-      className="bg-background/70 fixed inset-0 z-50 flex items-center justify-center p-6 backdrop-blur-sm"
+      // Never under the pointer: where the file is dropped is what says whose it is.
+      className={cn(
+        "bg-background/70 pointer-events-none inset-0 z-50 flex items-center justify-center p-6 backdrop-blur-sm",
+        over ? "absolute" : "fixed",
+      )}
     >
       <div className="border-foreground/30 bg-card/80 flex flex-col items-center gap-3 rounded-3xl border-2 border-dashed px-10 py-12 text-center shadow-lg">
         <span className="bg-muted text-foreground flex h-14 w-14 animate-bounce items-center justify-center rounded-full">
@@ -52,6 +60,6 @@ export function FileDropOverlay({ active, title, hint }: FileDropOverlayProps) {
         <p className="text-muted-foreground text-xs">{hint}</p>
       </div>
     </div>,
-    document.body,
+    over ?? document.body,
   );
 }

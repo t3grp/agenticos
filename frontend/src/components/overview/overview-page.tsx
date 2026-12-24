@@ -69,6 +69,8 @@ export function OverviewPage() {
   const choices = agents.filter((agent) => isRunnable(agent) && agent.status === "published");
   const show = (id: string) => {
     if (id === overview.conversation_id) return setPane("chat");
+    // A copy just made is not in the list yet: read it now, not at the next refresh.
+    if (!overview.items.some((item) => item.conversation_id === id)) retry();
     address.open(id);
     setPane("tasks");
   };
