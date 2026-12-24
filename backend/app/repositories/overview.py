@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models.agent_run import AgentRun, RunStatus
 from app.db.models.channel_session import ChannelSession
 from app.db.models.conversation import Conversation, Message
+from app.db.models.conversation_share import ConversationShare
 from app.db.models.conversation_task import ConversationTask
 from app.db.models.overview import OverviewGroup, OverviewPlacement, OverviewProfile
 
@@ -36,12 +37,18 @@ class OverviewChat:
 class LiveRun:
     id: UUID
     status: str
+    is_theirs: bool
+    """Whether the person started it, so a pause in it is theirs to answer."""
+    paused_at: datetime | None
+    """When it stopped to wait. A run that resumes and stops again gets a new one."""
 
 
 @dataclass(frozen=True)
 class TaskState:
     id: UUID
     status: str
+    is_continued: bool
+    """Whether the chat has finished a run since, so an old failure no longer stands."""
 
 
 async def get_profile(
@@ -75,12 +82,39 @@ async def set_agent(db: AsyncSession, *, profile: OverviewProfile, agent_id: UUI
 async def set_sorted_at(
     db: AsyncSession, *, organization_id: UUID, user_id: UUID, now: datetime
 ) -> None:
+    """Record a call about to be made, counted as failed until :meth:`clear_sort_failures`."""
     await db.execute(
         update(OverviewProfile)
         .where(
             OverviewProfile.organization_id == organization_id, OverviewProfile.user_id == user_id
         )
-        .values(sorted_at=now)
+        .values(sorted_at=now, sort_failures=OverviewProfile.sort_failures + 1)
+    )
+
+
+async def clear_sort_failures(db: AsyncSession, *, organization_id: UUID, user_id: UUID) -> None:
+    await db.execute(
+        update(OverviewProfile)
+        .where(
+            OverviewProfile.organization_id == organization_id, OverviewProfile.user_id == user_id
+        )
+        .values(sort_failures=0)
+    )
+
+
+async def is_only_theirs(db: AsyncSession, conversation_id: UUID) -> bool:
+    """Whether nobody else can read this chat: no project, no room and no share of any kind."""
+    return bool(
+        await db.scalar(
+            select(
+                exists().where(
+                    Conversation.id == conversation_id,
+                    Conversation.project_id.is_(None),
+                    Conversation.room_visibility.is_(None),
+                    ~exists().where(ConversationShare.conversation_id == Conversation.id),
+                )
+            )
+        )
     )
 
 
@@ -136,13 +170,23 @@ async def list_chats(
 
 
 async def live_runs(
-    db: AsyncSession, conversation_ids: Sequence[UUID], *, organization_id: UUID
+    db: AsyncSession, conversation_ids: Sequence[UUID], *, organization_id: UUID, user_id: UUID
 ) -> dict[UUID, LiveRun]:
-    """The run each chat is on now: one waiting on the person before one still working."""
+    """The run each chat is on now: one waiting on the person before any other.
+
+    A chat in a project can hold somebody else's run, whose question only they may
+    answer. It counts as work going on, never as waiting on this person.
+    """
     if not conversation_ids:
         return {}
     rows = await db.execute(
-        select(AgentRun.conversation_id, AgentRun.id, AgentRun.status)
+        select(
+            AgentRun.conversation_id,
+            AgentRun.id,
+            AgentRun.status,
+            AgentRun.user_id,
+            AgentRun.ended_at,
+        )
         .where(
             AgentRun.organization_id == organization_id,
             AgentRun.conversation_id.in_(conversation_ids),
@@ -153,11 +197,13 @@ async def live_runs(
         .order_by(AgentRun.created_at, AgentRun.id)
     )
     found: dict[UUID, LiveRun] = {}
-    for conversation_id, run_id, status in rows.all():
+    for conversation_id, run_id, status, runs_for, ended_at in rows.all():
         assert conversation_id is not None, "the query names the conversations it reads"
         held = found.get(conversation_id)
-        if held is None or held.status == RunStatus.RUNNING.value:
-            found[conversation_id] = LiveRun(id=run_id, status=status)
+        if held is None or not held.is_theirs or held.status == RunStatus.RUNNING.value:
+            found[conversation_id] = LiveRun(
+                id=run_id, status=status, is_theirs=runs_for == user_id, paused_at=ended_at
+            )
     return found
 
 
@@ -167,8 +213,20 @@ async def tasks_by_chat(
     """The delegated task each chat was opened for, where it was opened for one."""
     if not conversation_ids:
         return {}
+    continued = exists().where(
+        AgentRun.conversation_id == ConversationTask.conversation_id,
+        AgentRun.organization_id == organization_id,
+        AgentRun.status == RunStatus.COMPLETED.value,
+        AgentRun.started_at
+        > func.coalesce(ConversationTask.updated_at, ConversationTask.created_at),
+    )
     rows = await db.execute(
-        select(ConversationTask.conversation_id, ConversationTask.id, ConversationTask.status)
+        select(
+            ConversationTask.conversation_id,
+            ConversationTask.id,
+            ConversationTask.status,
+            continued,
+        )
         .where(
             ConversationTask.organization_id == organization_id,
             ConversationTask.user_id == user_id,
@@ -177,22 +235,21 @@ async def tasks_by_chat(
         .order_by(ConversationTask.created_at, ConversationTask.id)
     )
     return {
-        conversation_id: TaskState(id=task_id, status=status)
-        for conversation_id, task_id, status in rows.all()
+        conversation_id: TaskState(id=task_id, status=status, is_continued=is_continued)
+        for conversation_id, task_id, status, is_continued in rows.all()
     }
 
 
 async def refused_chats(db: AsyncSession, conversation_ids: Sequence[UUID]) -> set[UUID]:
     """The chats holding a message a guardrail refused, which no other model may be shown."""
-    if not conversation_ids:
-        return set()
     return set(
         await db.scalars(
-            select(Message.conversation_id)
-            .where(
-                Message.conversation_id.in_(conversation_ids), Message.guardrail_refused.is_(True)
+            select(Conversation.id).where(
+                Conversation.id.in_(conversation_ids),
+                exists().where(
+                    Message.conversation_id == Conversation.id, Message.guardrail_refused.is_(True)
+                ),
             )
-            .distinct()
         )
     )
 

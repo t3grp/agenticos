@@ -227,14 +227,18 @@ class ProactiveService:
         from app.services.proactive._overview import KEPT_CURRENT, MAX_PEOPLE, OverviewLook
 
         look = OverviewLook(self.db)
-        queued = 0
-        for organization_id, user_id in await overview_repo.opened_since(
-            self.db, since=now - KEPT_CURRENT, limit=MAX_PEOPLE
-        ):
-            if await look.due(organization_id, user_id, now=now):
-                await self.queue_overview(organization_id, user_id)
-                queued += 1
-        return queued
+        due = [
+            page
+            for page in await overview_repo.opened_since(
+                self.db, since=now - KEPT_CURRENT, limit=MAX_PEOPLE
+            )
+            if await look.due(*page, now=now)
+        ]
+        # Queued together at the end: each holds the person's key until this commits, and
+        # a page being opened meanwhile would wait for the whole round.
+        for organization_id, user_id in due:
+            await self.queue_overview(organization_id, user_id)
+        return len(due)
 
     async def look_at_overview(self, organization_id: UUID, user_id: UUID) -> int:
         """One look at one person's Overview. Returns how many chats it grouped."""

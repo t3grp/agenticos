@@ -9,7 +9,7 @@ deleting the person, the organization or a chat takes its rows along.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy import false as sql_false
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -40,6 +40,8 @@ class OverviewProfile(Base, TimestampMixin):
     """When they last opened it. Background work stops for a page nobody opens."""
     sorted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     """When a model was last asked to group their chats, whether or not it answered."""
+    sort_failures: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    """How many of those calls in a row gave no answer. Each one doubles the wait."""
 
     def __repr__(self) -> str:
         return f"<OverviewProfile(org={self.organization_id}, user={self.user_id})>"
@@ -81,7 +83,10 @@ class OverviewPlacement(Base, TimestampMixin):
         PG_UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
     )
     organization_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True),

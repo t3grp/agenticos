@@ -26,6 +26,9 @@ depends_on: None = None
 
 
 def upgrade() -> None:
+    # The foreign keys briefly lock busy tables; give up rather than queue behind a
+    # long transaction with every later write waiting behind this one.
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.create_table(
         "overview_groups",
         sa.Column("id", sa.UUID(), nullable=False),
@@ -62,6 +65,7 @@ def upgrade() -> None:
         sa.Column("agent_id", sa.UUID(), nullable=True),
         sa.Column("opened_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("sorted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("sort_failures", sa.Integer(), server_default="0", nullable=False),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -148,9 +152,13 @@ def upgrade() -> None:
         ["organization_id"],
         unique=False,
     )
+    op.create_index(
+        op.f("overview_placements_user_id_idx"), "overview_placements", ["user_id"], unique=False
+    )
 
 
 def downgrade() -> None:
+    op.drop_index(op.f("overview_placements_user_id_idx"), table_name="overview_placements")
     op.drop_index(op.f("overview_placements_organization_id_idx"), table_name="overview_placements")
     op.drop_index(op.f("overview_placements_group_id_idx"), table_name="overview_placements")
     op.drop_table("overview_placements")
