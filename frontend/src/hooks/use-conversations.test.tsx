@@ -1841,19 +1841,38 @@ describe("reading an open conversation again (#54)", () => {
   });
 
   it("starts over from the newest page when more came than one page holds", async () => {
+    // Open it through the select path, so the rows on screen carry the loaded
+    // transcript's provenance. Seeding the store directly leaves that proof
+    // absent, the re-read then treats the old rows as nobody's, and this
+    // branch is never taken however the assertions below read.
+    serve({ messages: [{ id: "long-ago", role: "user", content: "long ago" }] });
     const result = await hook();
-    const store = useConversationStore.getState();
-    store.setCurrentConversationId("c-1");
-    store.setCurrentMessages([{ id: "long-ago" }] as never);
+    await act(async () => result.current.selectConversation("c-1"));
+    const loadedIdentity = useConversationStore.getState().loadedTranscript;
+    expect(loadedIdentity).not.toBeNull();
     const page = Array.from({ length: 101 }, (_, index) => ({ id: `n-${index}` }));
     vi.mocked(apiClient.get).mockResolvedValue({ items: page, total: 300 });
+    let reread!: boolean | void;
     await act(async () => {
-      await result.current.rereadConversation("c-1");
+      reread = await result.current.rereadConversation("c-1");
     });
+    expect(reread).toBe(true);
     const after = useConversationStore.getState();
     // Nothing between the two could ever have been read.
-    expect(after.currentMessages.some((message) => message.id === "long-ago")).toBe(false);
+    expect(after.currentMessages.map((message) => message.id)).toEqual(
+      page.slice(-100).map((message) => message.id),
+    );
     expect(after.hasEarlierMessages).toBe(true);
+    // The newest page stands alone, but it is still this selection's
+    // transcript: paging back from it must not be refused for want of proof.
+    expect(after.loadedTranscript).toEqual(loadedIdentity);
+    vi.mocked(apiClient.get).mockResolvedValue({
+      items: [{ id: "before-the-gap" }],
+      total: 300,
+    });
+    await act(async () => result.current.loadEarlierMessages());
+    expect(useConversationStore.getState().currentMessages[0]?.id).toBe("before-the-gap");
+    expect(useConversationStore.getState().hasEarlierMessages).toBe(false);
   });
 
   it("drops an answer for a conversation no longer open, or an older re-read", async () => {

@@ -698,7 +698,13 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       // no paging back fills, so the newest page stands alone and pages back itself.
       const known = new Set(previous.currentMessages.map((message) => message.id));
       if (keepsEarlier && page.hasEarlier && !page.items.some((message) => known.has(message.id))) {
-        setCurrentMessages(page.items, response.cost, true);
+        setCurrentMessages(
+          page.items,
+          response.cost,
+          true,
+          { conversationId: id, selectionVersion, accountId: startedAs ?? null, tenantId: tenant },
+          response.moved_thread_stubs ?? [],
+        );
         return true;
       }
       const merged = [
