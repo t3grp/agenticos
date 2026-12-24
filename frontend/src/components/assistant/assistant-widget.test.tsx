@@ -954,7 +954,9 @@ describe("the Architect widget", () => {
     expect(screen.getByRole("button", { name: "Open Architect" })).toHaveClass("hidden");
     unmount();
 
-    state.pathname = "/pl/room";
+    // English only in this fork: /pl is a retired prefix middleware redirects
+    // away, so the locale-prefixed room is /en/room.
+    state.pathname = "/en/room";
     const room = render(<AssistantWidget />);
     expect(screen.getByRole("button", { name: "Open Architect" })).toHaveClass("hidden");
     room.unmount();
