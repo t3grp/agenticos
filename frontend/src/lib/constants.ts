@@ -9,6 +9,7 @@ export const ROUTES = {
   INVITATION_PENDING: "/invitations/pending",
   FORGOT_PASSWORD: "/forgot-password",
   DASHBOARD: "/dashboard",
+  OVERVIEW: "/overview",
   WORK: "/work",
   CHAT: "/chat",
   CHAT_BOARD: "/chat/board",

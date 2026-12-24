@@ -85,15 +85,16 @@ _LIMITS = UsageLimits(request_limit=2)
 # A watch reads through a connection's tools first: a few lookups, then the answer.
 _WITH_TOOLS = UsageLimits(request_limit=8)
 
-ProactiveFeature = Literal["nightly", "watches", "maintenance"]
-"""Which switch the work answers to. The first two share the organization's proactivity model
+ProactiveFeature = Literal["nightly", "watches", "overview", "maintenance"]
+"""Which switch the work answers to. All but the last share the organization's proactivity model
 and per-person limit; `maintenance` answers to its own system-agent profile and budget."""
 
 _ROLE_OF: dict[str, str] = {
     "nightly": DAILY_BRIEFING,
     "maintenance": MEMORY_MAINTENANCE,
 }
-"""The system role a feature's runs are attributed to; watches are a person's own routine."""
+"""The system role a feature's runs are attributed to; watches are a person's own routine,
+and grouping their Overview is not the nightly look, whose last run decides when the next is due."""
 
 
 class ProactiveThinker:

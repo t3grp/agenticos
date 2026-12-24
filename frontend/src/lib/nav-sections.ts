@@ -6,6 +6,7 @@ import {
   Bug,
   Building2,
   CalendarClock,
+  Layers,
   LayoutDashboard,
   MessagesSquare,
   Plug,
@@ -94,6 +95,7 @@ export const NAV_GROUPS: NavGroup[] = [
     labelKey: null,
     domain: "use",
     items: [
+      { labelKey: "overview", href: ROUTES.OVERVIEW, icon: Layers },
       { labelKey: "dashboard", href: ROUTES.DASHBOARD, icon: LayoutDashboard },
       { labelKey: "today", href: ROUTES.TODAY, icon: CalendarClock },
       { labelKey: "chat", href: ROUTES.CHAT, icon: MessageSquare },

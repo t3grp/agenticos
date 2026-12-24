@@ -526,6 +526,7 @@ describe("the navigation definition", () => {
       "chat",
       "explore",
       "inbox",
+      "overview",
       "today",
       "backgroundWork",
       "organizations",

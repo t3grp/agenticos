@@ -7692,6 +7692,18 @@
         "title": "Questions from workflows",
         "body": "Choose Answer to open the waiting step’s form on its run page."
       },
+      "overview-chat": {
+        "title": "Your ongoing chat",
+        "body": "One chat that stays put. When another chat stops for your approval or answer, the agent tells you here."
+      },
+      "overview-agent": {
+        "title": "Who you talk to",
+        "body": "Choose which agent keeps this chat. Each agent has its own ongoing conversation with you."
+      },
+      "overview-tasks": {
+        "title": "Tasks and chats",
+        "body": "Your recent chats, grouped by the AI, with what needs you first. Open one to answer it here, or move it to another group."
+      },
       "inbox-filters": {
         "title": "What came to you on its own",
         "body": "Findings from your watches and the nightly suggestions, urgent first. Filter by where they came from, or open Done to bring back one you declined."
@@ -36403,6 +36415,51 @@
       "timed_out": "Timed out",
       "budget_exceeded": "Budget exceeded",
       "guardrail_blocked": "Guardrail blocked"
+    }
+  },
+  "overview": {
+    "title": "Overview",
+    "description": "One ongoing chat with your agent, beside everything you have going, in groups. The agent tells you in the chat when something starts waiting on you.",
+    "failed": "Overview could not be loaded.",
+    "agent": "Agent you talk to here",
+    "chooseAgent": "Choose an agent",
+    "chat": "Chat",
+    "tasks": "Tasks",
+    "list": "Tasks and chats",
+    "search": "Search tasks and chats",
+    "groupBy": "Group by",
+    "byTopic": "By topic",
+    "byStatus": "By status",
+    "byAgent": "By agent",
+    "show": "Show",
+    "all": "All",
+    "filter": "{name} {count}",
+    "waiting": "{count, plural, =1 {1 needs you} other {# need you}}",
+    "ungrouped": "Not grouped",
+    "noAgent": "No agent yet",
+    "untitled": "Untitled chat",
+    "empty": "Your chats and tasks from the last 30 days will appear here.",
+    "noMatches": "Nothing matches. Try another filter or search.",
+    "sortingOff": "New chats aren't grouped by topic, because Proactivity is off for this organization.",
+    "sortingOptedOut": "New chats aren't grouped by topic, because you turned proactive suggestions off for yourself.",
+    "turnOnSorting": "Open Proactivity settings",
+    "back": "All tasks",
+    "openInChat": "Open in Chat",
+    "group": "Group",
+    "noAgentTitle": "No agent to talk to yet",
+    "noAgentChoose": "Choose an agent above to start your ongoing chat.",
+    "noAgentPublish": "Publish an agent, and your ongoing chat with it starts here.",
+    "goToAgents": "Go to Agents",
+    "waitingFor": {
+      "approval": "Waiting for your approval",
+      "answer": "Has a question for you"
+    },
+    "status": {
+      "needs_you": "Needs you",
+      "stopped": "Stopped",
+      "working": "Working",
+      "open": "Chat",
+      "done": "Done"
     }
   }
 }

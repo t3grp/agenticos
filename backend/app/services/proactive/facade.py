@@ -11,13 +11,14 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories import member_repo, suggestion_repo
+from app.repositories import member_repo, overview_repo, suggestion_repo
 from app.repositories.member import SweepCandidate
 from app.schemas.user import WorkingHours
 from app.services.background_jobs import enqueue
 from app.worker.jobs import (
     BRIEF_PERSON,
     INSTALL_ROLE_PACK,
+    LOOK_AT_OVERVIEW,
     LOOK_THROUGH_WATCH,
     THINK_FOR_PERSON,
     WELCOME_MEMBER,
@@ -208,6 +209,38 @@ class ProactiveService:
         from app.services.proactive._watch import WatchLook
 
         return await WatchLook(self.db).look(watch_id, scheduled_for=scheduled_for)
+
+    async def queue_overview(self, organization_id: UUID, user_id: UUID) -> None:
+        """Look at one person's Overview soon. One queued or running look per person is enough."""
+        await enqueue(
+            self.db,
+            LOOK_AT_OVERVIEW,
+            ThinkForPerson(organization_id=organization_id, user_id=user_id),
+            organization_id=organization_id,
+            dedupe_key=_per_person("overview", organization_id, user_id),
+            concurrency_key=_per_person("proactivity", organization_id, user_id),
+            dedupe_active=True,
+        )
+
+    async def sweep_overviews(self, *, now: datetime) -> int:
+        """Queue a look at each page still in use that has something new. Returns how many."""
+        from app.services.proactive._overview import KEPT_CURRENT, MAX_PEOPLE, OverviewLook
+
+        look = OverviewLook(self.db)
+        queued = 0
+        for organization_id, user_id in await overview_repo.opened_since(
+            self.db, since=now - KEPT_CURRENT, limit=MAX_PEOPLE
+        ):
+            if await look.due(organization_id, user_id, now=now):
+                await self.queue_overview(organization_id, user_id)
+                queued += 1
+        return queued
+
+    async def look_at_overview(self, organization_id: UUID, user_id: UUID) -> int:
+        """One look at one person's Overview. Returns how many chats it grouped."""
+        from app.services.proactive._overview import OverviewLook
+
+        return await OverviewLook(self.db).look(organization_id, user_id)
 
     async def brief(self, organization_id: UUID, user_id: UUID) -> int:
         """One person's morning briefing. Returns how many findings it listed."""

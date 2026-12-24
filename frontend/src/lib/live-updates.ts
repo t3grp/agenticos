@@ -83,6 +83,7 @@ const STALE: Record<ChangeResource, (orgId: string) => QueryKey[]> = {
   // A failed run is also what marks an agent as needing attention.
   run: () => [
     qk.runs.all(),
+    qk.overview.all(),
     qk.conversations.list(),
     qk.outcomes.all(),
     qk.projects.all(),
@@ -90,7 +91,7 @@ const STALE: Record<ChangeResource, (orgId: string) => QueryKey[]> = {
     // A parked run decided, or a month's spend moved.
     qk.triggers.readinessAll(),
   ],
-  conversation: () => [qk.conversations.all(), qk.projects.all()],
+  conversation: () => [qk.conversations.all(), qk.projects.all(), qk.overview.all()],
   // A suite's result names the eval run behind it, so the runs move with it.
   eval_suite: () => [qk.evalSuites.all(), qk.evalRuns.all(), qk.stats.attentionAll()],
   eval_run: () => [qk.evalRuns.all(), qk.datasets.all(), qk.improvements.all()],

@@ -14,6 +14,8 @@ export function MainViewport({ children }: { children: ReactNode }) {
   const pathname = stripLocale(usePathname());
   const rememberRow = usePhoneRowReturn(main, pathname);
   const chat = pathname === "/chat";
+  // Overview fills the frame with panes of its own, as chat does.
+  const flush = chat || pathname === "/overview";
   const settings = /^\/(?:settings|admin)(?:\/|$)|^\/orgs\/[^/]+\//.test(pathname);
   return (
     <div className="bg-background border-border relative flex min-h-0 min-w-0 flex-1 flex-col md:border-s">
@@ -26,7 +28,7 @@ export function MainViewport({ children }: { children: ReactNode }) {
         tabIndex={-1}
         className={cn(
           "relative flex min-h-0 min-w-0 flex-1 flex-col",
-          chat
+          flush
             ? "overflow-hidden p-0"
             : "overflow-auto px-3 pt-(--page-inset-top) [--page-inset-top:0.5rem] sm:px-(--page-gutter) sm:[--page-inset-top:1.25rem] md:[--field-height:2rem]",
           settings ? "[--page-gutter:1rem]" : "[--page-gutter:1.5rem]",

@@ -251,6 +251,10 @@ export const qk = {
     call: (org: string, id: string) => ["phone", org, "call", id] as const,
     transfers: (org: string, id: string) => ["phone", org, "call", id, "transfers"] as const,
   },
+  overview: {
+    all: () => ["overview"] as const,
+    page: (scope: string) => ["overview", scope] as const,
+  },
   conversationTasks: {
     all: (tenant: string) => ["conversation-tasks", tenant] as const,
     list: (tenant: string, conversationId: string | null | undefined) =>

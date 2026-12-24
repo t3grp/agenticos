@@ -22,10 +22,11 @@ export function navItemId(item: NavItem): string {
 // saved under an older marker gains entries added since, pinned by default, so
 // a new destination is visible instead of buried in More. Unpinning saves under
 // the current marker and stays unpinned.
-const FORMAT_MARKER = "navPinsFormatV4";
+const FORMAT_MARKER = "navPinsFormatV5";
 const ENTRIES_ADDED_SINCE: Readonly<Record<string, readonly string[]>> = {
-  navPinsFormatV2: ["marketplace", "today"],
-  navPinsFormatV3: ["today"],
+  navPinsFormatV2: ["marketplace", "today", "overview"],
+  navPinsFormatV3: ["today", "overview"],
+  navPinsFormatV4: ["overview"],
 };
 export const defaultPinIds = (): string[] =>
   NAV_GROUPS.flatMap((group) => group.items.map(navItemId));

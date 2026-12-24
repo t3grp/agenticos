@@ -2083,6 +2083,9 @@ export const TOUR_STEPS: readonly TourStep[] = [
 
   // What the platform brought the reader on its own (#2301). "?"-only, like the
   // routines stop: the launch walk does not take a first login here.
+  { id: "overview-chat", page: ROUTES.OVERVIEW, target: "overview-chat" },
+  { id: "overview-agent", page: ROUTES.OVERVIEW, target: "overview-agent", optional: true },
+  { id: "overview-tasks", page: ROUTES.OVERVIEW, target: "overview-tasks", optional: true },
   { id: "inbox-filters", page: ROUTES.INBOX, target: "inbox-filters" },
   { id: "inbox-questions", page: ROUTES.INBOX, target: "inbox-questions", optional: true },
   {

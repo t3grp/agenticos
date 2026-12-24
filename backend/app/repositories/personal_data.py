@@ -97,6 +97,7 @@ from app.db.models.notification_route import NotificationRoute
 from app.db.models.oauth import OAuthGrant
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.outcome import Outcome
+from app.db.models.overview import OverviewGroup
 from app.db.models.personal_context import PersonalContextCache
 from app.db.models.personal_model_generation import PersonalModelGeneration
 from app.db.models.personal_model_key import PersonalModelKey
@@ -545,6 +546,12 @@ async def suggestions_for(db: AsyncSession, user_id: UUID) -> list[Suggestion]:
 async def watches_of(db: AsyncSession, user_id: UUID) -> list[Watch]:
     """What they asked the platform to watch in their connections, in their own words (#2301)."""
     result = await db.execute(select(Watch).where(Watch.user_id == user_id))
+    return list(result.scalars().all())
+
+
+async def overview_groups_of(db: AsyncSession, user_id: UUID) -> list[OverviewGroup]:
+    """The groups a model sorted their chats into, named from the chats' own titles."""
+    result = await db.execute(select(OverviewGroup).where(OverviewGroup.user_id == user_id))
     return list(result.scalars().all())
 
 

@@ -1923,6 +1923,12 @@ include = [
     "app/services/role_packs.py",
     "app/repositories/suggestion.py",
     "app/api/routes/v1/me_suggestions.py",
+    # One person's Overview page: their ongoing chat beside their work in groups.
+    "app/db/models/overview.py",
+    "app/repositories/overview.py",
+    "app/schemas/overview.py",
+    "app/services/overview.py",
+    "app/api/routes/v1/me_overview.py",
     "app/worker/tasks/proactive_tasks.py",
     # Watches over a person's own connections, and the presets they start from.
     "app/services/watches.py",
@@ -3281,6 +3287,12 @@ include = [
     "app/services/role_packs.py",
     "app/repositories/suggestion.py",
     "app/api/routes/v1/me_suggestions.py",
+    # One person's Overview page: their ongoing chat beside their work in groups.
+    "app/db/models/overview.py",
+    "app/repositories/overview.py",
+    "app/schemas/overview.py",
+    "app/services/overview.py",
+    "app/api/routes/v1/me_overview.py",
     "app/worker/tasks/proactive_tasks.py",
     # Watches over a person's own connections, and the presets they start from.
     "app/services/watches.py",
