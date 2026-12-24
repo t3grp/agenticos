@@ -1,8 +1,9 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState, type MouseEvent } from "react";
+import { useId, useRef, useState, type MouseEvent } from "react";
 
 import { isRunnable } from "@/components/chat/agent-picker";
 import { PageHeader } from "@/components/dashboard/page-header";
@@ -12,11 +13,15 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAgents } from "@/hooks/use-agents";
 import { useOverview } from "@/hooks/use-overview";
+import { useUrlOverlay } from "@/hooks/use-url-state";
 import { ROUTES } from "@/lib/constants";
 import { linkedChat, needsPerson } from "@/lib/overview-list";
 import { SAFE_AREA_CLEARANCE } from "@/lib/page-clearance";
+import { qk } from "@/lib/query-keys";
 import { cn } from "@/lib/utils";
+import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 
+import { ONGOING, OPENED } from "./chat-guards";
 import { OverviewChat } from "./overview-chat";
 import { OverviewDetail } from "./overview-detail";
 import { OverviewList } from "./overview-list";
@@ -33,11 +38,18 @@ type Pane = "chat" | "tasks";
 export function OverviewPage() {
   const t = useTranslations("overview");
   const common = useTranslations("common");
-  const { scope, overview, error, retry, chooseAgent, choosingAgent, move } = useOverview();
-  const { agents } = useAgents();
-  const [pane, setPane] = useState<Pane>("chat");
-  const [opened, setOpened] = useState<{ scope: string; id: string } | null>(null);
+  const { scope, overview, error, retry, openFailed, reopen, chooseAgent, choosingAgent, move } =
+    useOverview();
+  const { agents, isLoading: agentsLoading, error: agentsError } = useAgents();
+  const client = useQueryClient();
+  const leave = useUnsavedChangesStore((state) => state.leave);
+  // In the address, so a reload keeps the chat and the browser's Back closes it.
+  const [param, address] = useUrlOverlay("chat");
+  const [pane, setPane] = useState<Pane>(param === null ? "chat" : "tasks");
+  // Whose page the opened chat belongs to: another organization's never follows a switch.
+  const [owner, setOwner] = useState<{ scope: string; id: string } | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  const id = useId();
 
   if (error)
     return (
@@ -49,21 +61,32 @@ export function OverviewPage() {
     );
   if (!overview) return <LoadingState variant="skeleton-list" rows={6} className="p-5" />;
 
-  const openedId = opened?.scope === scope ? opened.id : null;
+  if (param !== null && owner?.id !== param) setOwner({ scope, id: param });
+  // The ongoing chat is already on the left; two copies of one chat never sit side by side.
+  const openedId =
+    param !== null && owner?.scope === scope && param !== overview.conversation_id ? param : null;
   const waiting = overview.items.filter(needsPerson).length;
   const choices = agents.filter((agent) => isRunnable(agent) && agent.status === "published");
-  const open = (id: string) => {
-    setOpened({ scope, id });
+  const show = (id: string) => {
+    if (id === overview.conversation_id) return setPane("chat");
+    address.open(id);
     setPane("tasks");
   };
-  const back = () => {
-    const id = openedId;
-    setOpened(null);
-    // The row the person came from, once the list is drawn again.
-    requestAnimationFrame(() =>
-      list.current?.querySelector<HTMLElement>(`[data-overview-chat="${id}"]`)?.focus(),
-    );
-  };
+  // Opening another chat closes the one there, so what is still queued in it is asked about.
+  const open = (id: string) => leave(() => show(id), [OPENED]);
+  const back = () =>
+    leave(() => {
+      const id = openedId;
+      address.close();
+      // The row the person came from, once the list is drawn again; its heading when
+      // the row has gone, so focus never falls back to the top of the page.
+      requestAnimationFrame(() => {
+        const row = [
+          ...(list.current?.querySelectorAll<HTMLElement>("[data-overview-chat]") ?? []),
+        ].find((candidate) => candidate.dataset.overviewChat === id);
+        (row ?? list.current?.querySelector<HTMLElement>("[data-overview-list]"))?.focus();
+      });
+    }, [OPENED]);
   // A chat the agent links to opens beside it, not instead of it. A new tab or
   // window stays the browser's.
   const onLink = (event: MouseEvent) => {
@@ -90,7 +113,10 @@ export function OverviewPage() {
               data-tour="overview-agent"
               value={overview.agent_id ?? ""}
               disabled={choosingAgent}
-              onChange={(event) => chooseAgent(event.target.value)}
+              onChange={(event) => {
+                const agentId = event.target.value;
+                leave(() => chooseAgent(agentId), [ONGOING]);
+              }}
               className="w-auto max-w-56"
             >
               {overview.agent_id === null && (
@@ -113,10 +139,10 @@ export function OverviewPage() {
         className="shrink-0 px-4 py-2 lg:hidden"
       >
         <TabsList aria-label={t("title")} className="w-full">
-          <TabsTrigger value="chat" className="flex-1">
+          <TabsTrigger value="chat" aria-controls={`${id}-chat`} className="flex-1">
             {t("chat")}
           </TabsTrigger>
-          <TabsTrigger value="tasks" className="flex-1 gap-2">
+          <TabsTrigger value="tasks" aria-controls={`${id}-tasks`} className="flex-1 gap-2">
             {t("tasks")}
             {waiting > 0 && <Badge variant="warning">{waiting}</Badge>}
           </TabsTrigger>
@@ -124,6 +150,7 @@ export function OverviewPage() {
       </Tabs>
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-2">
         <section
+          id={`${id}-chat`}
           aria-label={t("chat")}
           data-tour="overview-chat"
           onClickCapture={onLink}
@@ -134,7 +161,26 @@ export function OverviewPage() {
               scope={scope}
               conversationId={overview.conversation_id}
               agentId={overview.agent_id}
+              guardId={ONGOING}
+              onOpen={open}
             />
+          ) : openFailed && overview.agent_id !== null ? (
+            <ErrorState
+              className="m-4"
+              description={t("chatFailed")}
+              cta={{ label: common("retry"), onClick: reopen }}
+            />
+          ) : agentsError ? (
+            <ErrorState
+              className="m-4"
+              description={t("agentsFailed")}
+              cta={{
+                label: common("retry"),
+                onClick: () => void client.invalidateQueries({ queryKey: qk.agents.all() }),
+              }}
+            />
+          ) : agentsLoading ? (
+            <LoadingState variant="skeleton-list" rows={3} className="p-5" />
           ) : (
             <EmptyState
               className="m-4"
@@ -147,6 +193,7 @@ export function OverviewPage() {
         </section>
         <section
           ref={list}
+          id={`${id}-tasks`}
           aria-label={t("tasks")}
           data-tour="overview-tasks"
           className={cn(
@@ -161,6 +208,7 @@ export function OverviewPage() {
               item={overview.items.find((item) => item.conversation_id === openedId) ?? null}
               groups={overview.groups}
               onMove={(groupId) => move(openedId, groupId)}
+              onOpen={open}
               onBack={back}
             />
           )}

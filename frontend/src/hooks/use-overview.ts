@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -34,13 +34,20 @@ export function useOverview() {
   const client = useQueryClient();
   const tErrors = useTranslations("errors");
   const key = qk.overview.page(scope);
-  const keep = (page: Overview) => client.setQueryData(key, page);
+  type Key = typeof key;
+  const keep = (of: Key, page: Overview) => client.setQueryData(of, page);
 
-  const open = useMutation({ mutationFn: openOverview, onSuccess: keep });
+  // Every write carries the page it was made for: an answer that lands after the
+  // person switched organizations belongs to the one they left.
+  const open = useMutation({
+    mutationFn: (_of: Key) => openOverview(),
+    onSuccess: (page, of) => keep(of, page),
+  });
   const { mutate: say } = open;
+  const reopen = useEffectEvent(() => say(key));
   useEffect(() => {
-    if (ready) say();
-  }, [ready, scope, say]);
+    if (ready) reopen();
+  }, [ready, scope]);
 
   const query = useQuery({
     queryKey: key,
@@ -50,18 +57,26 @@ export function useOverview() {
   });
   const failed = (error: unknown) => toast.error(getErrorMessage(error, tErrors));
   const chooseAgent = useMutation({
-    mutationFn: chooseOverviewAgent,
-    onSuccess: keep,
+    mutationFn: ({ agentId }: { of: Key; agentId: string }) => chooseOverviewAgent(agentId),
+    // A read already on its way was asked before the choice, and would undo it.
+    onMutate: ({ of }) => client.cancelQueries({ queryKey: of }),
+    onSuccess: (page, { of }) => keep(of, page),
     onError: failed,
   });
   const move = useMutation({
-    mutationFn: ({ conversationId, groupId }: { conversationId: string; groupId: string | null }) =>
-      moveOverviewChat(conversationId, groupId),
-    onMutate: async ({ conversationId, groupId }) => {
-      await client.cancelQueries({ queryKey: key });
-      const before = client.getQueryData<Overview>(key);
+    mutationFn: ({
+      conversationId,
+      groupId,
+    }: {
+      of: Key;
+      conversationId: string;
+      groupId: string | null;
+    }) => moveOverviewChat(conversationId, groupId),
+    onMutate: async ({ of, conversationId, groupId }) => {
+      await client.cancelQueries({ queryKey: of });
+      const before = client.getQueryData<Overview>(of);
       if (before)
-        keep({
+        keep(of, {
           ...before,
           items: before.items.map((item) =>
             item.conversation_id === conversationId ? { ...item, group_id: groupId } : item,
@@ -69,11 +84,11 @@ export function useOverview() {
         });
       return { before };
     },
-    onError: (error, _change, context) => {
-      if (context?.before) keep(context.before);
+    onError: (error, { of }, context) => {
+      if (context?.before) keep(of, context.before);
       failed(error);
     },
-    onSettled: () => client.invalidateQueries({ queryKey: key }),
+    onSettled: (_moved, _error, { of }) => client.invalidateQueries({ queryKey: of }),
   });
 
   return {
@@ -81,9 +96,12 @@ export function useOverview() {
     overview: query.data ?? null,
     error: query.data ? null : query.error,
     retry: () => void query.refetch(),
-    chooseAgent: (agentId: string) => chooseAgent.mutate(agentId),
+    /** The page reads, but starting the ongoing chat failed: say so, not "no agent". */
+    openFailed: open.isError,
+    reopen: () => say(key),
+    chooseAgent: (agentId: string) => chooseAgent.mutate({ of: key, agentId }),
     choosingAgent: chooseAgent.isPending,
     move: (conversationId: string, groupId: string | null) =>
-      move.mutate({ conversationId, groupId }),
+      move.mutate({ of: key, conversationId, groupId }),
   };
 }

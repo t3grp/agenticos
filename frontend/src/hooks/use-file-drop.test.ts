@@ -140,4 +140,25 @@ describe("dropping a file anywhere on the page", () => {
 
     expect(onFiles).not.toHaveBeenCalled();
   });
+
+  it("gives a file to the one of two chats it is dropped on, and never opens it", () => {
+    const [left, right] = [document.createElement("div"), document.createElement("div")];
+    document.body.append(left, right);
+    const [onLeft, onRight] = [vi.fn(), vi.fn()];
+    const drop = (onFiles: () => void, own: Element) =>
+      renderHook(() => useFileDrop({ onFiles, accepts: (target) => own.contains(target) })).result;
+    const [first, second] = [drop(onLeft, left), drop(onRight, right)];
+
+    act(() => void right.dispatchEvent(drag("dragenter")));
+    expect(first.current.isDragging).toBe(false);
+    expect(second.current.isDragging).toBe(true);
+
+    const over = drag("drop", { files: [FILE] });
+    act(() => void right.dispatchEvent(over));
+    expect(over.defaultPrevented).toBe(true);
+    expect(onLeft).not.toHaveBeenCalled();
+    expect(onRight).toHaveBeenCalledWith([FILE]);
+    left.remove();
+    right.remove();
+  });
 });

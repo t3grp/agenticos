@@ -235,6 +235,8 @@ interface ChatContainerProps {
   agentFixed?: boolean;
   /** Files to attach to the next message, handed in from outside (#2063). */
   incomingFiles?: IncomingFiles | null;
+  /** Names what is still queued here, for a page that closes this chat and asks first. */
+  guardId?: string;
   /** The Builder's test panel: what answers, and that every turn is a test (#2074). */
   testing?: ChatTesting;
   /** The console page behind a chat drawn over it, sent as context with each turn (#3904). */
@@ -273,6 +275,7 @@ export function ChatContainer({
   emptyState,
   agentFixed = false,
   incomingFiles = null,
+  guardId,
   testing,
   page = null,
   pins,
@@ -283,7 +286,9 @@ export function ChatContainer({
   // What another app shared with the phone app (#2097): held here once the
   // store hands it over, so leaving the chat and coming back does not attach
   // it twice. A caller's own files win.
-  const shared = useComposerIntentStore((state) => state.shared);
+  // A chat with stores of its own is not where the app's share sheet leads.
+  const scoped = useInChatScope();
+  const shared = useComposerIntentStore((state) => (scoped ? null : state.shared));
   const clearShared = useComposerIntentStore((state) => state.clearShared);
   const [sharedHere, setSharedHere] = useState<IncomingFiles | null>(null);
   if (shared !== null && shared !== sharedHere) setSharedHere(shared);
@@ -400,7 +405,6 @@ export function ChatContainer({
   // Somebody else's thread: its project is read-only until the access result says
   // otherwise. Owned threads need no access read, so they are never read-only here.
   const projectReadOnly = needsAccess && (!access.known || access.conversation?.user_id !== meId);
-  const scoped = useInChatScope();
   // Project access defines the audience; a floating assistant keeps its own composer.
   const roomProjectId =
     scoped || agentFixed
@@ -417,6 +421,13 @@ export function ChatContainer({
     sharedConversation?.room_visibility ??
     null;
   const isRoom = !scoped && !agentFixed && (roomProjectId !== null || roomVisibility != null);
+  // A project's chat or a team room in a chat with stores of its own is read there,
+  // and its approvals answered; its own page is where it is written to.
+  const writtenElsewhere =
+    scoped &&
+    !agentFixed &&
+    ((listed?.project_id ?? access.conversation?.project_id ?? null) !== null ||
+      roomVisibility !== null);
   useRoomSync(isRoom ? currentConversationId : null, rereadConversation);
   const roomRequests = useRoomRequests(isRoom ? currentConversationId : null);
   const canStartThread =
@@ -735,7 +746,8 @@ export function ChatContainer({
   );
   // Only installed clients have a sealed outbox. In a tab, reloading
   // otherwise loses follow-ups that are waiting for an answer.
-  const queueGuard = useId();
+  const ownGuard = useId();
+  const queueGuard = guardId ?? ownGuard;
   useUnsavedChanges(queueGuard, {
     dirty: queuedMessages.length > 0 && !offlineAvailable(),
     discard: clearQueued,
@@ -1551,6 +1563,7 @@ export function ChatContainer({
         ownConversation={ownsOpenConversation ? openConversation : null}
         readOnly={readOnly}
         projectReadOnly={projectReadOnly}
+        writtenElsewhere={writtenElsewhere}
         viewOnly={viewOnly}
         accessState={
           access.failed && !newlyCreated
@@ -1585,7 +1598,11 @@ export function ChatContainer({
         // context gauge the model switch has to move.
         onApprovalModeChange={setApprovalMode}
         onRegenerate={
-          readOnly || isRoom || compactionStatus === "running" || otherMembersFile
+          readOnly ||
+          isRoom ||
+          writtenElsewhere ||
+          compactionStatus === "running" ||
+          otherMembersFile
             ? undefined
             : handleRegenerate
         }
@@ -1786,6 +1803,8 @@ interface ChatUIProps {
   /** The open conversation when it is the reader's own: its actions are offered beside the chat. */
   ownConversation?: Conversation | null;
   viewOnly?: boolean;
+  /** Read and decided here, written to on its own page. */
+  writtenElsewhere?: boolean;
   readOnly: boolean;
   /** Somebody else's thread, or its access is unknown: its project chip is read-only. */
   projectReadOnly: boolean;
@@ -1959,6 +1978,7 @@ function ChatUIContent({
   isArchived,
   ownConversation = null,
   viewOnly = false,
+  writtenElsewhere = false,
   readOnly,
   projectReadOnly,
   accessState,
@@ -2272,7 +2292,8 @@ function ChatUIContent({
   // where the button is crossed out - which then says why.
   const intent = useComposerIntentStore((state) => state.intent);
   const clearIntent = useComposerIntentStore((state) => state.clear);
-  const callRequested = intent === "call" && offerCall && (readiness !== null || readinessFailed);
+  const callRequested =
+    !compact && intent === "call" && offerCall && (readiness !== null || readinessFailed);
   const callOnRequest = useEffectEvent(() => {
     clearIntent();
     if (readiness?.available && !onCall && !isProcessing && !readOnly && !manualCompacting)
@@ -2295,7 +2316,8 @@ function ChatUIContent({
         )}
       </>
     ) : null;
-  const dictateNow = intent === "dictate" && hasAgent && (status !== null || dictationStatusFailed);
+  const dictateNow =
+    !compact && intent === "dictate" && hasAgent && (status !== null || dictationStatusFailed);
   const voiceHint = voiceFailureHint(
     { call: voice.call, onRetry: startCall, onDismiss: voice.dismiss },
     tVoice,
@@ -2812,7 +2834,7 @@ function ChatUIContent({
                     conversationId={conversationId}
                     onReport={onVisualReport}
                     onCompose={(text) => setIncoming({ id: Date.now(), files: [], text })}
-                    onSend={readOnly ? undefined : (text) => sendMessage(text)}
+                    onSend={readOnly || writtenElsewhere ? undefined : (text) => sendMessage(text)}
                   >
                     {hasEarlierMessages && (
                       <button
@@ -2864,7 +2886,7 @@ function ChatUIContent({
                           pins={pins}
                           onOpenThread={onOpenThread}
                           canStartThread={canStartThread}
-                          allowReply={!readOnly && (!isRoom || canStartThread)}
+                          allowReply={!readOnly && !writtenElsewhere && (!isRoom || canStartThread)}
                           movedThreadStubs={currentMovedThreadStubs}
                         />
                       </ReaderContext>
@@ -3125,9 +3147,9 @@ function ChatUIContent({
                     consumeInitialContent={consumeDirectDraft}
                     onRoomCreated={authorizeCreatedRoomDraft}
                   />
-                ) : (viewOnly || accessState) && !onCall ? (
+                ) : (viewOnly || accessState || writtenElsewhere) && !onCall ? (
                   <ConversationAccessNotice
-                    state={accessState ?? "view"}
+                    state={accessState ?? (viewOnly ? "view" : "elsewhere")}
                     onRetry={onRetryAccess}
                     continuing={forkingMessageId != null}
                     onContinue={

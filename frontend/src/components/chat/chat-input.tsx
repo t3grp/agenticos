@@ -27,6 +27,7 @@ import { AttachmentRow } from "./attachment-row";
 import { ReplyingTo } from "./reply-quote";
 import { browserSpeechFailure } from "./browser-speech-failure";
 import { DIRECT_UPLOAD_BYTES, uploadWorkspaceFile } from "@/lib/workspace-upload";
+import { useInChatScope } from "@/stores/chat-scope-context";
 import { useChatStore, useOrgStore } from "@/stores";
 import { useMainChat, useMinimalComposer } from "./main-chat-context";
 import "./composer-action.css";
@@ -352,6 +353,8 @@ export function ChatInput({
   onPickProject,
 }: ChatInputProps) {
   const mainChat = useMainChat();
+  const scoped = useInChatScope();
+  const form = useRef<HTMLFormElement>(null);
   const minimal = useMinimalComposer();
   const tErrors = useTranslations("errors");
   const t = useTranslations("chat.input");
@@ -1175,8 +1178,14 @@ export function ChatInput({
   // default for a dropped file is to open it, so the tab left the conversation.
   // Nothing is accepted while the composer is disabled, and the overlay not
   // appearing is what says so.
+  // Except onto another chat on the page: a chat with stores of its own takes only
+  // what is dropped on it, and the main chat leaves that to it.
   const { isDragging } = useFileDrop({
     onFiles: (files) => void uploadFiles(files),
+    accepts: (target) => {
+      const surface = target.closest(".chat-surface");
+      return surface === (form.current?.closest(".chat-surface") ?? null) || (!scoped && !surface);
+    },
     disabled: disabled || confirmingMentions,
   });
 
@@ -1235,6 +1244,7 @@ export function ChatInput({
 
   return (
     <form
+      ref={form}
       onSubmit={handleSubmit}
       aria-busy={confirmingMentions || undefined}
       onKeyDown={(e) => {

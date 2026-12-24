@@ -23,10 +23,11 @@ Two things are versioned separately from this file and worth knowing about:
 
 - **Overview** (`/overview`), above Home: an ongoing chat with an agent of your
   choice beside your recent chats and tasks. When another chat stops for an
-  approval or an answer, the agent says so in the ongoing chat, once and without a
-  model call. Chats are grouped by the organization's proactivity model, from
-  titles only and inside its per-person limit; a chat a person moves stays where
-  they put it. See [the console](docs/console.md#overview).
+  approval or an answer, or its task fails, the agent says so in the ongoing chat,
+  once and without a model call, unless somebody else can read that chat. Chats are
+  grouped by the organization's proactivity model, from titles only and inside its
+  per-person limit; a chat a person moves stays where they put it. See
+  [the console](docs/console.md#overview).
 
 ### Upgrading
 

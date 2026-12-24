@@ -608,9 +608,9 @@ describe("the Architect widget", () => {
     expect(screen.getByText(/waiting for your approval/)).toBeInTheDocument();
   });
 
-  it("keeps quiet in the chat, where the composer has its corner and no launcher shows", () => {
+  it.each(["/chat", "/overview"])("keeps quiet on %s, where a composer has its corner", (path) => {
     state.signals.pendingApprovals = 2;
-    state.pathname = "/chat";
+    state.pathname = path;
     render(<AssistantWidget />);
     lookAtThePage();
 

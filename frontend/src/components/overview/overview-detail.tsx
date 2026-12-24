@@ -11,6 +11,7 @@ import { ROUTES } from "@/lib/constants";
 import type { OverviewGroup, OverviewItem } from "@/lib/overview-api";
 
 import { OverviewChat } from "./overview-chat";
+import { OPENED } from "./chat-guards";
 import { OverviewStatusBadge } from "./overview-status";
 
 /** One chat or task from the list, whole: its approvals and questions are answered here. */
@@ -20,6 +21,7 @@ export function OverviewDetail({
   item,
   groups,
   onMove,
+  onOpen,
   onBack,
 }: {
   scope: string;
@@ -28,6 +30,8 @@ export function OverviewDetail({
   item: OverviewItem | null;
   groups: OverviewGroup[];
   onMove: (groupId: string | null) => void;
+  /** Another chat to show in this one's place: a copy made of it, or the one it came from. */
+  onOpen: (conversationId: string) => void;
   onBack: () => void;
 }) {
   const t = useTranslations("overview");
@@ -37,7 +41,7 @@ export function OverviewDetail({
     <>
       <div className="border-border shrink-0 space-y-2 border-b px-4 pt-3 pb-3">
         <div className="-ms-2 flex items-center justify-between gap-2">
-          <Button variant="ghost" size="sm" onClick={onBack}>
+          <Button variant="ghost" size="sm" data-phone-back onClick={onBack}>
             <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />
             {t("back")}
           </Button>
@@ -77,7 +81,12 @@ export function OverviewDetail({
         )}
       </div>
       <div className="relative min-h-0 flex-1">
-        <OverviewChat scope={scope} conversationId={conversationId} />
+        <OverviewChat
+          scope={scope}
+          conversationId={conversationId}
+          guardId={OPENED}
+          onOpen={onOpen}
+        />
       </div>
     </>
   );

@@ -29,7 +29,10 @@ import { useLocalAccessStore, type LocalAccessAgent } from "@/stores/local-acces
  * Either answer is remembered for the agent; Work on changes or revokes it later.
  */
 export function LocalAccessDialog() {
-  const asking = useLocalAccessStore((state) => state.asking);
+  const chat = useConversationStore.useApi();
+  const asking = useLocalAccessStore((state) =>
+    state.asking?.asker === chat.getState ? state.asking : null,
+  );
   const answer = useLocalAccessStore((state) => state.answer);
   return (
     <Dialog open={asking !== null} onOpenChange={(open) => !open && answer(null)}>
@@ -46,6 +49,7 @@ function LocalAccessChoice({
   onAnswer: (target: LocalTarget | null) => void;
 }) {
   const t = useTranslations("chat.localAccess");
+  const chat = useConversationStore.useApi();
   const { data: device } = useDeviceStatus();
   const { link } = useDeviceLink();
   const { state, pick } = useLocalFolders();
@@ -63,7 +67,7 @@ function LocalAccessChoice({
     mutationFn: async (choice: "computer" | "folder"): Promise<LocalTarget | null> => {
       if (device?.linked !== true && !(await link.mutateAsync()).linked) return null;
       if (choice === "computer")
-        return allowWholeComputer(useConversationStore.getState().currentConversationId, {
+        return allowWholeComputer(chat.getState().currentConversationId, {
           id: agent.id,
           name: agent.name,
         });

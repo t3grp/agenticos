@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -8,6 +8,9 @@ import messages from "../../../messages/en.json";
 import { ApiError } from "@/lib/api-client";
 import type { Overview, OverviewItem } from "@/lib/overview-api";
 
+import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
+
+import { OPENED } from "./chat-guards";
 import { OverviewPage } from "./overview-page";
 
 const api = vi.hoisted(() => ({
@@ -17,14 +20,17 @@ const api = vi.hoisted(() => ({
   moveOverviewChat: vi.fn(),
 }));
 const can = vi.hoisted(() => vi.fn(() => true));
-const agents = vi.hoisted(() => ({ list: [] as unknown[] }));
+const agents = vi.hoisted(() => ({ list: [] as unknown[], error: null as Error | null }));
+const org = vi.hoisted(() => ({ id: "org-1" }));
 
 vi.mock("@/lib/overview-api", async (original) => ({ ...(await original()), ...api }));
-vi.mock("@/hooks/use-organizations", () => ({ useTenantId: () => "org-1" }));
+vi.mock("@/hooks/use-organizations", () => ({ useTenantId: () => org.id }));
 vi.mock("@/hooks/use-permissions", () => ({
   usePermissions: () => ({ can, isLoaded: true, isLoading: false }),
 }));
-vi.mock("@/hooks/use-agents", () => ({ useAgents: () => ({ agents: agents.list }) }));
+vi.mock("@/hooks/use-agents", () => ({
+  useAgents: () => ({ agents: agents.list, isLoading: false, error: agents.error }),
+}));
 vi.mock("@/stores/auth-store", () => ({
   useAuthStore: (pick: (state: unknown) => unknown) => pick({ user: { id: "u1" } }),
 }));
@@ -94,6 +100,10 @@ function show(page: Overview = PAGE) {
 beforeEach(() => {
   vi.clearAllMocks();
   can.mockReturnValue(true);
+  org.id = "org-1";
+  agents.error = null;
+  window.history.replaceState(null, "", "/overview");
+  useUnsavedChangesStore.setState({ sources: {}, prompt: null });
   api.moveOverviewChat.mockResolvedValue(undefined);
   agents.list = [
     { id: "a1", name: "Chief of Staff", status: "published", can_run: true },
@@ -243,4 +253,72 @@ it("says the page could not be loaded, and tries again", async () => {
   api.readOverview.mockResolvedValue(PAGE);
   await user.click(screen.getByRole("button", { name: /retry/i }));
   expect(await screen.findByTestId("ongoing")).toBeInTheDocument();
+});
+
+it("keeps the opened chat in the address, and leaves it when the browser goes back", async () => {
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: /^Shelving/ }));
+  expect(window.location.search).toBe("?chat=shelf");
+  window.history.back();
+  await waitFor(() => expect(screen.queryByTestId("opened")).toBeNull());
+  expect(window.location.search).toBe("");
+});
+
+it("never shows the ongoing chat twice", async () => {
+  const user = userEvent.setup();
+  show({ ...PAGE, items: [item("home", "Chief of Staff"), ...PAGE.items] });
+  await user.click(await screen.findByRole("button", { name: /^Chief of Staff/ }));
+  expect(screen.queryByTestId("opened")).toBeNull();
+  expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("data-state", "active");
+});
+
+it("asks before closing a chat with messages still queued", async () => {
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole("button", { name: /^Shelving/ }));
+  useUnsavedChangesStore.getState().register(OPENED, { discard: vi.fn() });
+  await user.click(screen.getByRole("button", { name: "All tasks" }));
+  expect(useUnsavedChangesStore.getState().prompt?.ids).toEqual([OPENED]);
+  expect(screen.getByTestId("opened")).toBeInTheDocument();
+});
+
+it("keeps one organization's answer off another's page", async () => {
+  let answer!: (page: Overview) => void;
+  api.openOverview.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  const other = { ...PAGE, conversation_id: "other-home", items: [], groups: [] };
+  api.readOverview.mockResolvedValue(other);
+  const page = (
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <QueryClientProvider client={new QueryClient()}>
+        <OverviewPage />
+      </QueryClientProvider>
+    </NextIntlClientProvider>
+  );
+  const view = render(page);
+  api.openOverview.mockResolvedValue(other);
+  org.id = "org-2";
+  view.rerender(<div>{page}</div>);
+  expect(await screen.findByTestId("ongoing")).toHaveTextContent("other-home");
+  await act(async () => answer(PAGE));
+  expect(screen.getByTestId("ongoing")).toHaveTextContent("other-home");
+  expect(screen.queryByText("Shelving")).toBeNull();
+});
+
+it("says the ongoing chat could not be started, and tries again", async () => {
+  const page = { ...PAGE, conversation_id: null };
+  api.openOverview.mockRejectedValueOnce(new ApiError(503, "Busy"));
+  show(page);
+  expect(await screen.findByText("This chat could not be opened.")).toBeInTheDocument();
+  api.openOverview.mockResolvedValue(PAGE);
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByTestId("ongoing")).toBeInTheDocument();
+});
+
+it("says the agents could not be loaded rather than that there are none", async () => {
+  agents.list = [];
+  agents.error = new Error("down");
+  show({ ...PAGE, agent_id: null, conversation_id: null });
+  expect(await screen.findByText("Your agents could not be loaded.")).toBeInTheDocument();
+  expect(screen.queryByText("No agent to talk to yet")).toBeNull();
 });

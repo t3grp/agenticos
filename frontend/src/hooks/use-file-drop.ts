@@ -10,6 +10,11 @@ interface FileDropOptions {
   onFiles: (files: File[]) => void;
   /** Do not accept anything, and draw nothing. */
   disabled?: boolean;
+  /**
+   * Whether a file held over `target` is this caller's; anywhere, by default. Two
+   * chats on one page each say where theirs ends, or both would take the file.
+   */
+  accepts?: (target: Element) => boolean;
 }
 
 /**
@@ -32,7 +37,7 @@ interface FileDropOptions {
  * draggable rows must behave as it always did, so anything without `Files` in
  * its `dataTransfer` is left entirely alone - not even prevented.
  */
-export function useFileDrop({ onFiles, disabled = false }: FileDropOptions): {
+export function useFileDrop({ onFiles, disabled = false, accepts }: FileDropOptions): {
   isDragging: boolean;
 } {
   const [isDragging, setIsDragging] = useState(false);
@@ -43,9 +48,11 @@ export function useFileDrop({ onFiles, disabled = false }: FileDropOptions): {
   // dependencies change, and re-binding four window listeners mid-drag drops the
   // drag.
   const handler = useRef(onFiles);
+  const mine = useRef(accepts);
   useEffect(() => {
     handler.current = onFiles;
-  }, [onFiles]);
+    mine.current = accepts;
+  }, [onFiles, accepts]);
 
   const stop = useCallback(() => {
     depth.current = 0;
@@ -61,11 +68,14 @@ export function useFileDrop({ onFiles, disabled = false }: FileDropOptions): {
     const carriesFiles = (event: DragEvent): event is DragEvent & { dataTransfer: DataTransfer } =>
       event.dataTransfer !== null && Array.from(event.dataTransfer.types).includes(FILES);
 
+    const isMine = (event: DragEvent) =>
+      !(event.target instanceof Element) || (mine.current?.(event.target) ?? true);
+
     const onEnter = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
       event.preventDefault();
       depth.current += 1;
-      setIsDragging(true);
+      setIsDragging(isMine(event));
     };
     const onOver = (event: DragEvent) => {
       // Required on every `dragover`, not just on enter: without it the drop is
@@ -81,6 +91,7 @@ export function useFileDrop({ onFiles, disabled = false }: FileDropOptions): {
       if (!carriesFiles(event)) return;
       event.preventDefault();
       stop();
+      if (!isMine(event)) return;
       const files = Array.from(event.dataTransfer.files);
       if (files.length > 0) handler.current(files);
     };

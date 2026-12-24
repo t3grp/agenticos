@@ -477,19 +477,25 @@ The main chat uses a wide composer. Its model library groups connected providers
 **Overview**, above Home in the sidebar, puts one ongoing chat with an agent beside
 everything else you have running. The chat is the agent's main conversation with you,
 the same one **New chat** keeps, so nothing you say there is lost. Choose which agent
-sits there from the picker above it; until you do, it is the AgenticOS assistant.
+sits there from the picker above it; until you do, it is the AgenticOS assistant. An
+agent that is unpublished or taken from you later gives way to the assistant.
 
 **It tells you what needs you.** When one of your other chats stops for an approval or
-an answer, the agent posts a message in the ongoing chat that names it and says what it
-waits for. Several at once arrive as one message, and each stop is raised once. Choosing
-a name opens that chat on the right, where you answer it. No model writes this message,
-so it costs nothing. Approvals that belong to no chat stay in the [Inbox](#the-inbox).
+an answer, or a task in it fails, the agent posts a message in the ongoing chat that
+names it and says what happened. Several at once arrive as one message, and each stop is
+raised once. Choosing a name opens that chat on the right, where you answer it. No model
+writes this message, so it costs nothing. The message is only for you: while the ongoing
+chat is in a project, is a team room or is shared with somebody, nothing is posted in it
+and the list alone says what waits. Approvals that belong to no chat stay in the
+[Inbox](#the-inbox).
 
-**Tasks and chats** on the right lists your chats from the last 30 days, up to 100, with
-how many steps of each are done. What needs you comes first. Group the list **By topic**,
-**By status** or **By agent**, or show only what needs you. Archived chats are left
+**Tasks and chats** on the right lists your chats from the last 30 days, up to 100. What
+needs you comes first. Group the list **By topic**, **By status** or **By agent**, or
+show only what needs you. Archived chats are left
 out, and so are those held in a channel such as Slack or opened by an API key or a
-workflow.
+workflow. An opened chat stays in the address, so a reload or the browser's Back finds
+it. A project's chat or a team room is read here and its approvals answered; **Open in
+Chat** is where you write in it.
 
 **Topics** are groups made by the model your organization chose for
 [proactive work](governance.md#proactive-work), inside its spending limit for each

@@ -120,10 +120,10 @@ describe("useLocalAccessGate", () => {
   it("settles an earlier question as declined when a second one is asked", async () => {
     const first = useLocalAccessStore
       .getState()
-      .request({ id: "agent-1", name: "AgenticOS", coding: false });
+      .request({ id: "agent-1", name: "AgenticOS", coding: false, asker: null });
     void useLocalAccessStore
       .getState()
-      .request({ id: "agent-1", name: "AgenticOS", coding: false });
+      .request({ id: "agent-1", name: "AgenticOS", coding: false, asker: null });
     await expect(first).resolves.toBeNull();
   });
 });

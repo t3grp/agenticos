@@ -56,7 +56,13 @@ export function OverviewList({
     <>
       <div className="shrink-0 space-y-2 px-4 pt-4 pb-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="me-auto text-base font-semibold">{t("list")}</h2>
+          <h2
+            tabIndex={-1}
+            data-overview-list
+            className="me-auto text-base font-semibold outline-none"
+          >
+            {t("list")}
+          </h2>
           <SearchInput
             value={search}
             onChange={setSearch}
