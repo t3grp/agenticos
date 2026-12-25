@@ -1536,8 +1536,12 @@ async def lock_fork_history(
 ) -> ForkRowCounts | None:
     """Lock the source and its bounded prefix without loading any transcript payload.
 
-    Parent and message locks also fence new messages and calls through their foreign
-    keys. Existing call rows are locked separately, so a draft edit cannot grow the
+    The parent lock fences new messages because every writer locks the parent
+    before inserting one (`_lock_message_order`, or the turn lock the fork
+    caller holds): the message's own foreign-key check is deferred to commit
+    (0514), so it no longer takes the key-share lock that used to fence a raw
+    insert. Message locks fence new calls through their immediate foreign key.
+    Existing call rows are locked separately, so a draft edit cannot grow the
     payload between measurement and copying. Missing source/answer means it was
     deleted since authorization; oversized prefixes return counts above a limit.
     The caller holds these locks through its transaction, including the copy.
@@ -4551,6 +4555,10 @@ async def add_channel_reference(
     posted_at: datetime | None,
 ) -> bool:
     """Import a native post at most once, including after its transcript was compacted."""
+    # Like every other message writer, lock the parent before allocating an
+    # ordinal: the deferred foreign-key check (0514) no longer fences this
+    # insert against a fork copy or checkpoint holding the parent lock.
+    await _lock_message_order(db, conversation_id)
     if not await remember_channel_source(db, conversation_id=conversation_id, source_id=source_id):
         return False
     stamp = posted_at.isoformat() if posted_at is not None else "unknown"

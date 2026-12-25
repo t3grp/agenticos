@@ -25,7 +25,9 @@ Two things are versioned separately from this file and worth knowing about:
   still links to no longer fails on a foreign-key check that ran before
   the links were cleared. Migration `0514_defer_account_delete_fks`
   defers those three checks to commit; the report survives with its
-  excerpt and the links nulled, as before.
+  excerpt and the links nulled, as before. A fork copy still fences a
+  concurrent new message out of the history it copies: writers lock the
+  conversation before inserting, as the deferred check no longer does.
 
 ## [1.132.0] - 2026-12-23
 
