@@ -19,6 +19,23 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.133.0-t3.1] - 2026-12-25
+
+Upstream 1.133.0 (below), with fork policy preserved: workflow
+approvals stay privileged-only with own-run decide, the approval
+reviewer stays off unless an agent spec adds it, operator-only trust
+unchanged, console stays English-only, sidebar pins and auto-unfold
+stay. Feishu/Lark inherits the same channel admission as other
+platforms (unlinked direct chats refused, group senders under the
+binding creator unless linking is required); GitHub-linked skills
+contact GitHub only after an import and each change waits for
+approval; deployment-admin grant/revoke requires the acting admin's
+password and second factor. Fork merge revision
+`0516_merge_t3_v11330` joins the chains. Paused code executions saved
+by harness 0.81 do not resume after the upgrade. The pillow 13.0.0
+advisory exception carries, expiring when the locked pillow version
+changes.
+
 ## [1.133.0] - 2026-12-25
 
 ### Added
@@ -26438,7 +26455,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.132.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.133.0-t3.1...HEAD
+[1.133.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.132.0-t3.1...v1.133.0-t3.1
 [1.133.0]: https://github.com/vstorm-co/agenticos/compare/v1.132.0...v1.133.0
 [1.132.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.131.0-t3.1...v1.132.0-t3.1
 [1.132.0]: https://github.com/vstorm-co/agenticos/compare/v1.131.0...v1.132.0
