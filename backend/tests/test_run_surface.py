@@ -53,6 +53,7 @@ class TestEveryMemberIsAssignedBySomething:
             "imessage",
             "whatsapp",
             "wa_personal",
+            "feishu",
             "discord",
             "matrix",
             "google_chat",
@@ -95,6 +96,7 @@ class TestEveryMemberIsAssignedBySomething:
             "imessage",
             "whatsapp",
             "whatsapp_personal",
+            "feishu",
         }
         assert _SURFACES["mattermost"] is RunSurface.MATTERMOST
         assert _SURFACES["whatsapp_personal"] is RunSurface.WHATSAPP_PERSONAL

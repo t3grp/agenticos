@@ -76,6 +76,7 @@ const GATE_TABLE: Record<WidgetId, Permission | "app_admin" | "everyone"> = {
   "knowledge-gaps": Perm.runsView,
   "needs-attention": Perm.runsView,
   "improvements-waiting": Perm.runsView,
+  "github-skills": Perm.skillsView,
   "review-queue": Perm.datasetsView,
   "eval-runs": Perm.runsView,
   "eval-suites": Perm.runsView,

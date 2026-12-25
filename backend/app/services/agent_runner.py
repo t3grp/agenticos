@@ -150,6 +150,7 @@ from app.agents.capabilities.approval import (
 from app.agents.capabilities.browser_use import (
     BROWSER_CAPABILITY_ID,
     BROWSER_STEP_MODEL_RESOURCE,
+    RUN_TIME_ZONE_RESOURCE,
     WebBrowserConfig,
 )
 from app.agents.capabilities.budget import (
@@ -260,7 +261,11 @@ from app.agents.factory import (
 )
 from app.agents.failures import first_leaf, run_failure_summary
 from app.agents.hand_off import CallWorker, HandOffSpend
-from app.agents.instruction_authority import STANDING_TEXTS_RESOURCE, StandingText
+from app.agents.instruction_authority import (
+    STANDING_TEXTS_RESOURCE,
+    TURN_NOTICES_RESOURCE,
+    StandingText,
+)
 from app.agents.isolation import (
     CallRow,
     RunIsolation,
@@ -2247,6 +2252,9 @@ class _RunRendering:
 
     variables: Callable[[AgentSpec], AgentSpec]
     person: Person | None
+    person_zone: str | None = None
+    """The person's own zone - as their surface reported it, or as their account
+    says - which the run's sandboxes and browser keep unless the agent names one."""
 
     def person_text(self) -> list[StandingText]:
         """The person's section, which they wrote, for the run's own agent only."""
@@ -3794,6 +3802,24 @@ def personal_service_gap(unavailable: UnavailablePersonalService) -> PersonalSer
     )
 
 
+_PASSING_GAPS = (UnavailableUnreachableServer, UnavailablePrefixCollision)
+"""Gaps decided by which servers answered this turn's probe. A collision is one of
+them: with either server down, the other is attached and nothing collides."""
+
+
+def _turn_notices(gaps: Sequence[UnavailableBinding], surface: RunSurface) -> list[str]:
+    """The gaps that hold for this turn only, stated outside the system prompt.
+
+    A provider binds its prompt cache and the model's thinking to the system
+    prompt, so one missed probe must not change it.
+    """
+    return [
+        _binding_gap_briefing(gap, surface, sender_present=False)
+        for gap in gaps
+        if isinstance(gap, _PASSING_GAPS)
+    ]
+
+
 def _with_personal_service_gaps(
     spec: AgentSpec,
     gaps: Sequence[UnavailableBinding],
@@ -3802,15 +3828,17 @@ def _with_personal_service_gaps(
     sender_present: bool = False,
     stranger: bool = False,
 ) -> AgentSpec:
-    """The spec told which of its bound servers this turn cannot reach, and why.
+    """The spec told which of its bound servers this person cannot reach, and why.
 
-    A binding with nothing to speak through, or one dropped for a prefix
-    collision, is skipped, and a skipped server is invisible to the model: it
-    answers as though the agent never had Notion, and the person asking concludes
-    the agent is broken. One paragraph per gap turns that into an answer they can
-    act on. Appended per run with `model_copy`, like a binding's prompt, because
-    it is true of this message and not of the published version.
+    A binding with nothing to speak through is skipped, and a skipped server is
+    invisible to the model: it answers as though the agent never had Notion, and
+    the person asking concludes the agent is broken. One paragraph per gap turns
+    that into an answer they can act on. Appended per run with `model_copy`, like
+    a binding's prompt, because it is true of this person and not of the published
+    version. It holds until they act, so it may sit in the system prompt; what can
+    change from one turn to the next is `_turn_notices`.
     """
+    gaps = [gap for gap in gaps if not isinstance(gap, _PASSING_GAPS)]
     if not gaps:
         return spec
     added = "\n\n".join(
@@ -4969,7 +4997,7 @@ class AgentRunnerService:
         """
         try:
             return await materialise_skills(workspace.workspace, skills, bodies)
-        except ExternalServiceError, asyncio.CancelledError:
+        except (ExternalServiceError, asyncio.CancelledError):
             failure = await self.workspaces.close(workspace)
             if failure is not None:
                 logger.error(
@@ -5042,7 +5070,7 @@ class AgentRunnerService:
         def render(spec: AgentSpec) -> AgentSpec:
             return prompt_variables.render(spec, facts, person_zone=zone)
 
-        return _RunRendering(variables=render, person=about)
+        return _RunRendering(variables=render, person=about, person_zone=zone)
 
     async def _state_request(
         self,
@@ -6367,6 +6395,9 @@ class AgentRunnerService:
             ),
         )
         spec = rendering.variables(spec)
+        # One zone for every sandbox command and browser page this run starts, so
+        # `date` in a container and the clock a site reads agree with the person.
+        run_zone = prompt_variables.run_time_zone(spec.time_zone, rendering.person_zone)
 
         # Everything a capability needs but must not fetch itself. Resolved once,
         # server-side, so the model cannot influence what an agent reaches.
@@ -6419,6 +6450,7 @@ class AgentRunnerService:
             NETWORK_TARGETS_ENABLED_RESOURCE: await tailscale_enabled_for_org(
                 self.db, ctx.organization_id
             ),
+            RUN_TIME_ZONE_RESOURCE: run_zone,
             STANDING_TEXTS_RESOURCE: rendering.person_text(),
         }
         if routine is not None:
@@ -6735,6 +6767,7 @@ class AgentRunnerService:
         spec = _with_personal_service_gaps(
             spec, briefed, surface, sender_present=sender_present, stranger=runs_as_agent
         )
+        resources[TURN_NOTICES_RESOURCE] = _turn_notices(briefed, surface)
         spec = _with_unavailable_skills(spec, unavailable_skills)
         missing_services = [
             _service_access_status(personal_service_gap(gap), surface)
@@ -7077,6 +7110,7 @@ class AgentRunnerService:
             on_wait=on_sandbox_wait,
             local=local,
             defer_local=request_computer_access is not None and routine is None,
+            time_zone=run_zone,
         )
         if (
             project is not None
@@ -7086,7 +7120,9 @@ class AgentRunnerService:
             and not organization_mcp_only
             and (local is None or local.folder is None)
         ):
-            workspace = await self.workspaces.open_project(workspace_ctx, project)
+            workspace = await self.workspaces.open_project(
+                workspace_ctx, project, time_zone=run_zone
+            )
         # Defer the root's tools, preserving the author's shared requirements
         # when resolving delegates that may ask for this same computer first.
         delegation_capabilities = spec.capabilities
@@ -7332,6 +7368,7 @@ class AgentRunnerService:
                 config=personal_config,
                 agent_id=agent.id,
                 project_id=project.id if project is not None else None,
+                time_zone=run_zone,
             )
 
         resources["background_tasks.model_profile_id"] = model_spec.profile_id
@@ -7568,6 +7605,7 @@ class AgentRunnerService:
                 on_wait=on_sandbox_wait,
                 local=None,
                 defer_local=False,
+                time_zone=run_zone,
             )
 
             if opened is not None:
@@ -7612,6 +7650,7 @@ class AgentRunnerService:
                 granted_scopes=DEFAULT_GRANTED_SCOPES,
                 admitted_actor=project_actor if project is not None else None,
                 conversation_project_id=None if project is None else project.id,
+                time_zone=run_zone,
                 original_scope=(
                     exposure.session_scope
                     if exposure is not None and exposure.session_scope
@@ -8871,6 +8910,9 @@ class AgentRunnerService:
             sender_present=delegation.sender_present,
             stranger=delegation.runs_as_agent,
         )
+        delegate_resources[TURN_NOTICES_RESOURCE] = _turn_notices(
+            resolved.unavailable, delegation.surface
+        )
         runnable, account_notes = _with_account_notes(runnable, resolved.accounts)
         runnable, managed_notes = _with_managed_app_notes(runnable, resolved.managed_apps)
         label_texts = _account_label_texts(account_notes + managed_notes)
@@ -8978,6 +9020,8 @@ class AgentRunnerService:
             CONTEXT_FILES_RESOURCE: context_files,
             SKILL_BODIES_RESOURCE: projected,
             RUN_SKILL_BODIES_RESOURCE: run_bodies,
+            # A delegate works for the same person, so its browser keeps their clock.
+            RUN_TIME_ZONE_RESOURCE: parent_resources.get(RUN_TIME_ZONE_RESOURCE),
         }
         from app.services.conversation_environment_delegates import (
             NESTED_DESKTOP_AUTHORITY,
