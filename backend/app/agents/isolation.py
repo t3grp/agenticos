@@ -99,6 +99,8 @@ LIVE_IN_ISOLATION: frozenset[str] = frozenset(
         "capability:conversation_search.read_conversation",
         "capability:conversation_search.search_conversations",
         "capability:harness.harness_sessions",
+        "capability:history_shelf.recall_tool_call",
+        "capability:knowledge.read_document",
         "capability:knowledge.search_documents",
         "capability:knowledge.view_picture",
         "capability:memory_files.list_memory",

@@ -919,6 +919,7 @@ def _load_builtin_modules() -> None:
         google_slides,
         guardrails,
         harness,
+        history_shelf,
         image_generation,
         imap_mail,
         knowledge,

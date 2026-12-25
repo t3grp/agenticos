@@ -70,12 +70,12 @@ _EVENT_CHECKS = (
 _SURFACE_CHECK = "agent_exposures_ck_exposure_surface_check"
 _SURFACES = (
     "'slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', "
-    "'whatsapp_personal', 'google_chat', 'whatsapp'"
+    "'whatsapp_personal', 'google_chat', 'whatsapp', 'feishu'"
 )
 # Upstream's 0401 list: the union above without the fork's surface.
 _UPSTREAM_SURFACES = (
     "'slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', "
-    "'google_chat'"
+    "'google_chat', 'feishu'"
 )
 
 

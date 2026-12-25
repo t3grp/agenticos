@@ -23,8 +23,10 @@ depends_on: str | Sequence[str] | None = None
 
 _TENANT = "uq_skill_proposals_tenant"
 _SOURCE = "uq_skill_proposal_browser_source"
-_OLD_SOURCES = "'backfill', 'created', 'edit', 'resources', 'library', 'workspace', 'improve', 'restore', 'catch_up', 'from_fork'"
-_NEW_SOURCES = "'backfill', 'created', 'edit', 'resources', 'library', 'workspace', 'improve', 'browser_teaching', 'restore', 'catch_up', 'from_fork'"
+# 'github' arrived later (0514_skill_github_sources); it stays in both lists
+# so re-running this migration at head neither refuses nor drops it.
+_OLD_SOURCES = "'backfill', 'created', 'edit', 'resources', 'library', 'workspace', 'improve', 'restore', 'catch_up', 'from_fork', 'github'"
+_NEW_SOURCES = "'backfill', 'created', 'edit', 'resources', 'library', 'workspace', 'improve', 'browser_teaching', 'restore', 'catch_up', 'from_fork', 'github'"
 _TABLES = (
     "browser_teaching_policies",
     "browser_teaching_preferences",

@@ -19,6 +19,174 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.133.0] - 2026-12-25
+
+### Added
+
+- Add QuestionPunk from the MCP catalog to let agents create, edit and publish
+  surveys and AI-moderated interviews, and read the responses and reports. It
+  needs a QuestionPunk account. Voice interviews, premium AI models, AI persona
+  tests and AI analysis use credits.
+- Grant or revoke deployment admin access from another user's account actions.
+  Each change requires the acting administrator's password and any enrolled
+  second factor, signs the affected account out and records the change. Where
+  password sign-in is off, **Admin → Users** shows the CLI command instead.
+- `WORKER_INGEST_IDLE_SECONDS` stops an ingest child process that has had
+  nothing to parse for that many seconds, which gives back about 450 MB. The
+  next file waits for a new child to start. The default, 0, keeps the children
+  running. See [Background work](docs/configuration.md#background-work).
+- Organization owners can permanently delete a shared workspace from
+  **Organization settings → Security** by confirming its slug. (#4291)
+- Run Python and JavaScript workflow steps on an organization OpenSandbox
+  connection. Choose the host in the editor and use its default image or set
+  an image for the step.
+- Feishu and Lark are a channel: one `feishu` platform, with the edition (`cn` for
+  Feishu, `intl` for Lark) chosen when the bot is registered. A self-built app
+  receives messages and card actions over an outbound WebSocket by default, with
+  no public callback address. Existing encrypted HTTPS webhooks keep working at
+  `/api/v1/feishu/{bot_id}/events`. In direct chats and group threads the bot
+  answers with cards that stream in place and carry
+  approvals and questions as buttons. Images and files are read and sent.
+  Linked members run as themselves. Direct chats require linking. In groups,
+  unlinked senders run under the binding creator's role unless the bot requires
+  linking (`require_link` or `jwt_linked`). Register it in **Channels** or with
+  `channel-add-bot --platform feishu`. See
+  [Feishu and Lark](docs/channels.md#feishu).
+- Import skills from a public GitHub repository with **Skills → Import from
+  GitHub** and keep them linked to it. Each new change waits on the skill's page
+  with its differences until somebody approves that exact commit. An owner or
+  administrator can let updates that change only visible `.md` and `.txt` files
+  publish by themselves. A linked skill is read-only here until you unlink it;
+  its forks stay editable.
+  See [Skills](docs/skills.md#following-github).
+- Say which files of a knowledge base are editions of one document, in which
+  order, whatever they are called: on its Documents tab, where they are called
+  versions, or through the API. A preview shows what each change does to
+  searches, and nothing is saved without one. A new copy keeps the place of the
+  file it replaces, and files can be marked as duplicates, of which only one is
+  searched. **Document versions** in a knowledge base's settings switches all of
+  it off; it is on by default. See
+  [Editions of one document](docs/file-processing.md#editions-of-one-document).
+  (#4304)
+- Group a knowledge base's files by name patterns such as
+  `{name} rev {version}`, or by regular expressions, after a preview. A pattern
+  can also group new files as they arrive, which is off by default. A file that doesn't fit stays searched and
+  waits for a decision, and what a person decided is never changed. See
+  [Group by a name pattern](docs/file-processing.md#group-by-a-name-pattern).
+  (#4304)
+- Agents, workflows and the search API read the current edition of each grouped
+  document. Older editions take no place in the results. A file in no group is
+  always searched, so a knowledge base without groups answers as before. (#4304)
+- Search inside one document, by its name or part of it, and in an older edition
+  of it: `document` and `edition` on the agent's search tool, on
+  `POST /rag/search` and on the Knowledge search step. A name that fits several
+  documents or none is answered with the names that work, never with a guess.
+  Results name the older editions that were left out, and a knowledge base's
+  Search tab asks the same question in one of them. (#4304)
+- Choose how many passages a knowledge base's Search tab returns, from 1 to 50.
+  It starts at 5, as an agent does, instead of 10. `POST /rag/search` takes a
+  `limit` of up to 50, up from 20. (#4304)
+- Let an agent read on in a document from a page a search found, for answers
+  that run over several pages. Turn on **Read on in a document** in the agent's
+  Knowledge search settings. It is off by default, so published agents gain no
+  tool. If searching needs approval, require it for `read_document` too. See
+  [Capabilities](docs/reference/capabilities.md). (#4304)
+- Sandboxes keep the clock of the person a run is for. Every command an
+  agent's tools run in a container - the shell, code execution, the coding
+  agent, computer use's desktop - gets `TZ` set to one IANA zone: the agent's
+  own `time_zone` when it names one, else the zone the person's browser
+  reported or their account saves, else the deployment's `TIMEZONE`. The web
+  browser reports the same zone when its own `timezone` is empty, except in
+  the person's own browser. A browser or desktop kept open with a chat keeps
+  the clock it had. A deployment whose people have no saved zone can
+  set `TIMEZONE` (for example `Asia/Ho_Chi_Minh`); left at `UTC`, a person
+  with no zone of their own sees the time sandboxes showed before.
+- The `history_shelf` capability keeps a conversation going when a network filter in front of the model provider refuses its history. A web application firewall such as Cloudflare can refuse a request for what an earlier tool call carried (a shell command is enough) with a 403 page that read as an authentication error, after which every turn of that conversation failed. The page is now recognised, older tool calls are set aside with a pointer the agent can follow with `recall_tool_call`, and the request is sent again; what a filter still refuses ends the turn saying a filter refused it, with its Ray ID, and the chat says so in the reader's language. Content is never disguised to get past a filter. With `trigger_tokens` set, older calls are also set aside once the history passes that many tokens, at no model cost. Calls are read back from the conversation's recorded tool calls, so nothing new is stored.
+- `compaction` takes `trigger_tokens`, a fixed token count to compact past whatever the model's window; the lower of it and `max_fraction` of the window applies, and the chat's context gauge divides by it.
+- `memory_files` takes `index_limit` (default 12, up to 100), how many notes the agent is shown by name at the start of a private conversation.
+- `MODEL_HISTORY_MESSAGES` and `MODEL_HISTORY_MAX_BYTES` set the last-resort ceiling on the history a turn replays (default 200 messages and 2 MiB).
+
+### Changed
+
+- Pydantic AI moves to 2.84 and its harness to 1.0. Text a capability adds
+  to the conversation, such as a project's notes or a plan reminder, now
+  reaches the model in a new frame. The first turn of each existing
+  conversation after the upgrade misses the provider's prompt cache once.
+  A deferred capability's tools stay hidden until it is loaded, so when the
+  agent calls one too early it is told which capabilities are still to load
+  rather than the one the tool belongs to. Agent behaviour is otherwise
+  unchanged.
+- The console holds less memory over a long session. Cached data is kept
+  10 minutes after its last use instead of 30, and when the window is hidden
+  the data no view is showing is released and fetched again on return. A
+  request still in flight, and state written straight into the cache, stay.
+
+### Fixed
+
+- Granting or revoking deployment admin access in **Admin → Users** changes the
+  account's access. The previous buttons reported success even though the
+  access stayed the same.
+- Erasing your own memory needs you signed in, or a key issued for
+  `personal:consent`, unless the key holds `members:manage`, which erases
+  anybody's. Other keys are refused, and an agent's run credential key may
+  not erase anybody's memory. No key reaches the memory routes today, so
+  this closes a gap before any could. (#3892)
+- A document uploaded to a knowledge base is copied to storage in chunks. An API worker held the whole file in memory for the length of the request, up to `MAX_UPLOAD_SIZE_MB` each.
+- `GET /api/v1/public/openapi.json` no longer builds the document inside an API
+  worker, which held every other request for several seconds on the first call
+  and kept about 127 MB in that worker. The image build writes it once; a
+  source checkout builds it on a thread.
+- A deployment with no Telegram bot no longer holds the Telegram SDK in memory,
+  about 125 MB in each API worker and in the background worker. It loads when
+  the first Telegram bot is registered, or at startup where one is active.
+- Use the workspace’s organization when purging sandboxd files after
+  conversation deletion and on retry. (#4302)
+- A search no longer returns the same passage twice when one file was uploaded
+  twice. (#4304)
+- A knowledge base search no longer fails when Amazon Bedrock throttles one
+  embedding call. A call that Bedrock refuses before doing any work is repeated
+  for a few seconds. One that stays throttled is reported as a rate limit, and
+  the agent is told that the knowledge base is busy, not empty. (#4304)
+- An MCP server that does not answer for one turn no longer changes the agent's
+  system prompt. The agent is still told the server is unavailable, in a note
+  beside the message. This removes one cause of a refused conversation
+  ("Invalid `signature` in `thinking` block") and of a lost prompt cache on
+  Claude models.
+- An agent on Claude Opus 5.6 or Sonnet 5.6 keeps answering when the
+  conversation's instructions change between turns, for example when one of
+  its MCP servers did not answer. Before, Anthropic refused the earlier
+  reasoning with an HTTP 400 and the run failed.
+- A run continues after you approve its tool calls even when one of the
+  agent's MCP servers did not answer for a moment. Before, the continuation
+  was refused as a changed destination, and the chat waited on a decision you
+  had already made.
+- Chat follows a long answer again after you scroll back to the end while it is
+  still being written. Fast answers used to undo the scrolling, and a click in
+  the text or scrolling inside a code block stopped the following for good.
+
+### Upgrading
+
+- Apply `0513_feishu_channel.py`. It adds `feishu_region`, `feishu_app_id` and `feishu_tenant_key` for Feishu only, the
+  exposure surface and the card receipt and event tables. Remove Feishu bindings
+  and bots before downgrading; the migration refuses to discard them.
+- Apply `0514_skill_github_sources.py`. It adds a table for linked skills and an `origin` column to skill
+  versions. Existing skills are not changed. A downgrade drops the links and
+  the recorded commits and keeps the skills and their versions.
+- Apply `0515_document_groups.py`. It adds the tables that hold documents with
+  several editions. No file is grouped until somebody does it, so searches
+  answer as before.
+- Linked skills need outbound HTTPS from the backend and the worker to
+  `api.github.com` and `raw.githubusercontent.com`. Nothing contacts GitHub until
+  somebody imports a skill from it.
+- Finish paused code executions before upgrading. A code execution waiting for
+  an approval was saved by harness 0.81 and is rejected after the upgrade: the
+  approved call does not run, completed calls are not repeated, and the agent is
+  told that the execution cannot continue. Restart the run instead.
+- The loop guard's and guardrails' trace attributes now start with
+  `pydantic_ai.`: `detect_loops.*` becomes `pydantic_ai.detect_loops.*`, and
+  `guardrail.*` becomes `pydantic_ai.guardrail.*`. Update Logfire queries and
+  alerts that filter on the old names.
+
 ## [1.132.0-t3.1] - 2026-12-25
 
 Upstream 1.132.0 (below), with fork policy preserved: workflow
@@ -26271,6 +26439,7 @@ installed hook did nothing.
   helps.
 
 [Unreleased]: https://github.com/t3grp/agenticos/compare/v1.132.0-t3.1...HEAD
+[1.133.0]: https://github.com/vstorm-co/agenticos/compare/v1.132.0...v1.133.0
 [1.132.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.131.0-t3.1...v1.132.0-t3.1
 [1.132.0]: https://github.com/vstorm-co/agenticos/compare/v1.131.0...v1.132.0
 [1.131.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.129.0-t3.1...v1.131.0-t3.1

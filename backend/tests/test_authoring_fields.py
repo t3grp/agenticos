@@ -609,6 +609,7 @@ STAYS_INSIDE = frozenset(
         "eval_tool_tuning",
         "follow_ups",
         "guardrails",
+        "history_shelf",
         "image_generation",
         "knowledge",
         "media",
