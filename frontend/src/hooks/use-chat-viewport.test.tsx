@@ -356,6 +356,30 @@ it("steps a revealed question to the nearest whole pixel when the scroll write o
   expect(Math.abs(card.getBoundingClientRect().top - 24)).toBeLessThan(0.5);
 });
 
+it("grows the reserve and steps a revealed question to the nearest whole pixel when the scroll write undershoots", () => {
+  // The mirror landing: the write settles a whole pixel short, leaving the
+  // card 0.75px below its inset. Stepping down needs a pixel more scroll
+  // range than the reserve allowed, so the spacer grows by one first.
+  questionTop = 1259.75;
+  const view = render(<Harness />);
+  const scrolling = view.getByTestId("scroll");
+  let settled = scrolling.scrollTop;
+  Object.defineProperty(scrolling, "scrollTop", {
+    configurable: true,
+    get: () => settled,
+    set: (top: number) => {
+      settled = Math.floor(top);
+    },
+  });
+
+  fireEvent.click(view.getByRole("button", { name: "Reveal question" }));
+
+  expect(scrolling.scrollTop).toBe(1236);
+  expect(view.getByTestId("space").style.height).toBe("493px");
+  const card = view.container.querySelector<HTMLElement>("[data-question-pending]")!;
+  expect(Math.abs(card.getBoundingClientRect().top - 24)).toBeLessThan(0.5);
+});
+
 it("leaves the viewport and composer focus alone when the pending question has settled", () => {
   const view = render(<Harness pending={false} />);
   const scrolling = view.getByTestId("scroll");
