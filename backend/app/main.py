@@ -407,7 +407,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[LifespanState]:
     register_adapter(_feishu_adapter)
     try:
         await _start_channel_polling("feishu")
-    except (OSError, ValueError, RuntimeError):
+    except OSError, ValueError, RuntimeError:
         logger.exception("Feishu / Lark: failed to start event streams")
 
     # SMS arrives only by webhook and holds no connection to open (#2082).

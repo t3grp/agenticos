@@ -593,46 +593,55 @@ def test_checkpoint_values_survive_json_without_confusing_user_data_with_tags() 
 
 
 def test_checkpoint_tool_content_keeps_each_capability_it_came_from() -> None:
-    from pydantic_ai._tool_execution import NestedCallContent
+    from pydantic_ai._tool_execution import NestedCallContent, NestedCallSegment
     from pydantic_ai.messages import BinaryContent, TextContent
 
     from app.agents.durable_code import _dump_user_content, _load_user_content
 
-    edited = NestedCallContent([("inner", [TextContent("before")]), ("peer", ["note"])])
+    def seg(capability_id, content):
+        return NestedCallSegment(capability_id=capability_id, content=content)
+
+    edited = NestedCallContent([seg("inner", [TextContent("before")]), seg("peer", ["note"])])
     edited[:] = [TextContent("after")]
     original = {
-        "plain": (
+        "plain": seg(
             "charts",
             [
                 TextContent("chart"),
                 BinaryContent(data=b"raw", media_type="application/octet-stream"),
             ],
         ),
-        "text": (None, "summary"),
-        "empty": (None, []),
-        "nested": (
+        "text": seg(None, "summary"),
+        "empty": seg(None, []),
+        "pending": None,
+        "nested": seg(
             "bridge",
-            NestedCallContent([("inner", [TextContent("hi")]), (None, "plain")]),
+            NestedCallContent([seg("inner", [TextContent("hi")]), seg(None, "plain")]),
         ),
-        "edited": ("bridge", edited),
-        "deep": (
+        "edited": seg("bridge", edited),
+        "deep": seg(
             "bridge",
-            NestedCallContent([("outer", NestedCallContent([("inner", ["deep"])]))]),
+            NestedCallContent([seg("outer", NestedCallContent([seg("inner", ["deep"])]))]),
         ),
     }
     restored = _load_user_content(json.loads(json.dumps(_dump_user_content(original))))
     assert restored["plain"] == original["plain"]
     assert restored["text"] == original["text"]
     assert restored["empty"] == original["empty"]
+    assert restored["pending"] is None
     for call_id in ("nested", "edited", "deep"):
-        capability_id, content = restored[call_id]
-        assert capability_id == "bridge"
-        assert isinstance(content, NestedCallContent)
-        _, original_content = original[call_id]
-        assert isinstance(original_content, NestedCallContent)
-        assert list(content.owned_segments()) == list(original_content.owned_segments())
+        segment = restored[call_id]
+        assert segment is not None
+        assert segment.capability_id == "bridge"
+        assert isinstance(segment.content, NestedCallContent)
+        original_segment = original[call_id]
+        assert original_segment is not None
+        assert isinstance(original_segment.content, NestedCallContent)
+        assert list(segment.content.owned_segments()) == list(
+            original_segment.content.owned_segments()
+        )
     assert _load_user_content({"call": ["bridge", {"nested": [[[], "text"]]}]}) == {
-        "call": ("bridge", NestedCallContent([(None, "text")]))
+        "call": seg("bridge", NestedCallContent([seg(None, "text")]))
     }
     for damaged in (
         {"call": "text"},

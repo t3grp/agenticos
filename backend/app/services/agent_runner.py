@@ -4997,7 +4997,7 @@ class AgentRunnerService:
         """
         try:
             return await materialise_skills(workspace.workspace, skills, bodies)
-        except (ExternalServiceError, asyncio.CancelledError):
+        except ExternalServiceError, asyncio.CancelledError:
             failure = await self.workspaces.close(workspace)
             if failure is not None:
                 logger.error(
