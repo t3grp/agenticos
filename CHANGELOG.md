@@ -29,6 +29,25 @@ Two things are versioned separately from this file and worth knowing about:
   per-person limit; a chat a person moves stays where they put it. See
   [the console](docs/console.md#overview).
 
+### Upgrading
+
+- Migration `0515_overview_page` adds three tables and changes none. Overview is
+  pinned in the sidebar for everyone, once; unpinning it sticks. Grouping starts
+  only where proactivity is on with a model chosen.
+
+## [1.132.0-t3.1] - 2026-12-25
+
+Upstream 1.132.0 (below), with fork policy preserved: workflow
+approvals stay privileged-only, own-run decide stays, the second-model
+approval reviewer stays off unless an agent spec adds it,
+operator-only trust unchanged, console stays English-only, sidebar
+pins and auto-unfold stay. Upgrading creates an open Global room in
+every qualifying organization with all members in it (migration
+0505); `rooms:create` is granted at ALL to builder, operator and
+member. Fork merge revision `0513_merge_t3_v11320` joins the chains.
+The pillow 13.0.0 advisory exception carries, expiring when the
+locked pillow version changes.
+
 ### Fixed
 
 - Deleting an account whose conversation and messages a content report
@@ -38,12 +57,6 @@ Two things are versioned separately from this file and worth knowing about:
   excerpt and the links nulled, as before. A fork copy still fences a
   concurrent new message out of the history it copies: writers lock the
   conversation before inserting, as the deferred check no longer does.
-
-### Upgrading
-
-- Migration `0515_overview_page` adds three tables and changes none. Overview is
-  pinned in the sidebar for everyone, once; unpinning it sticks. Grouping starts
-  only where proactivity is on with a model chosen.
 
 ## [1.132.0] - 2026-12-23
 
@@ -26273,7 +26286,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.131.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.132.0-t3.1...HEAD
+[1.132.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.131.0-t3.1...v1.132.0-t3.1
 [1.132.0]: https://github.com/vstorm-co/agenticos/compare/v1.131.0...v1.132.0
 [1.131.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.129.0-t3.1...v1.131.0-t3.1
 [1.131.0]: https://github.com/vstorm-co/agenticos/compare/v1.130.0...v1.131.0
