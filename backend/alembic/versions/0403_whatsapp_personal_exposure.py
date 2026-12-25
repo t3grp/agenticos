@@ -12,8 +12,10 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 _SURFACE_CHECK = "agent_exposures_ck_exposure_surface_check"
-_OLD = "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix')"
-_NEW = "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', 'whatsapp_personal')"
+# 'whatsapp', 'google_chat' and 'feishu' arrived on other branches; they stay
+# in both lists so re-running this migration at head refuses no existing row.
+_OLD = "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', 'whatsapp', 'google_chat', 'feishu')"
+_NEW = "surface IN ('slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', 'matrix', 'whatsapp_personal', 'whatsapp', 'google_chat', 'feishu')"
 
 
 def upgrade() -> None:
