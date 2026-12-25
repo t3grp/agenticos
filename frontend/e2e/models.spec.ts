@@ -86,7 +86,7 @@ test.describe("Models", () => {
   });
 
   test("names the provider and the model id of what the agent runs on", async ({ page }) => {
-    // A label is worth nothing on its own: `openai · gpt-4.1` is the pair that
+    // A label is worth nothing on its own: `openai · gpt-6-luna` is the pair that
     // decides which API is called and what the run costs, and it is the pair
     // somebody opens this panel to check.
     await openAgent(page, DRAFT_AGENT_NAME);
@@ -94,7 +94,7 @@ test.describe("Models", () => {
 
     // The name in the line above the form, the pair in the form's own fields. They
     // are two different facts and each is said once: the label is what an agent is
-    // pointed at, and `openai · gpt-4.1` is what actually gets called.
+    // pointed at, and `openai · gpt-6-luna` is what actually gets called.
     await expect(page.getByRole("group", { name: "Current model" })).toContainText(
       SEEDED_MODEL_LABEL,
     );
