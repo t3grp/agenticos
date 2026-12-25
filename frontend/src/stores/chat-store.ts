@@ -246,6 +246,11 @@ function reconcileTranscript(
   const savedId = (message: ChatMessage): string =>
     aliases.get(message.id) ?? message.persistedId ?? message.id;
   const anchor = local.findLastIndex((message) => incoming.has(savedId(message)));
+  // More came than one page holds, so nothing here is in it: what the server has of
+  // the old rows is paged back to, and drawn after the new ones would be out of place.
+  const oldest = history[0]!.timestamp.getTime();
+  const pagedOut = (message: ChatMessage) =>
+    anchor === -1 && !message.isTemporaryId && message.timestamp.getTime() < oldest;
   // Runs with a saved answer this client has not drawn yet. A dropped bubble
   // of one has landed under those rows - including a continuation streamed
   // after a question card, which has no prompt beside it to be matched through.
@@ -320,7 +325,7 @@ function reconcileTranscript(
       message.threadRootMessageId !== undefined ||
       message.isStreaming ||
       (message.role === "assistant" && message.isTemporaryId) ||
-      index > anchor
+      (index > anchor && !pagedOut(message))
     ) {
       const group = before.get(nextPersisted) ?? [];
       // A worker can die before saving a reply. Keep the local partial

@@ -1,7 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { isRouteActive, stripLocale, useActiveRoute } from "./active-route";
+import { isConversationPath, isRouteActive, stripLocale, useActiveRoute } from "./active-route";
 
 const path = vi.hoisted(() => ({ current: "/en/agents" as string | null }));
 vi.mock("next/navigation", () => ({ usePathname: () => path.current }));
@@ -88,4 +88,17 @@ describe("useActiveRoute", () => {
 
     expect(result.current("/")).toBe(true);
   });
+});
+
+it.each([
+  ["/chat", true],
+  ["/en/room", true],
+  // English only in this fork: a retired locale prefix is redirected away
+  // by middleware, so it never shows a conversation itself.
+  ["/pl/room", false],
+  ["/room/", true],
+  ["/chat/board", false],
+  ["/inbox", false],
+])("says whether %s shows a conversation", (path, shows) => {
+  expect(isConversationPath(path)).toBe(shows);
 });

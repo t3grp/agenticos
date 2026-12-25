@@ -74,3 +74,9 @@ export function withoutRetiredPrefix(pathname: string): string | null {
   }
   return `/${rest.join("/")}`;
 }
+
+/** Keep internal links in the current locale without an extra cookie redirect. */
+export function pathInCurrentLocale(pathname: string, href: string): string {
+  const locale = localePrefixOf(pathname);
+  return locale && locale !== routing.defaultLocale ? `/${locale}${href}` : href;
+}

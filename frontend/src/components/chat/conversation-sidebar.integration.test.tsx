@@ -92,6 +92,22 @@ vi.mock("@/components/triggers/new-event-trigger-dialog", () => ({
     open ? <div role="dialog" aria-label="New event trigger" /> : null,
 }));
 
+// Rooms read their own routes and the caller's permissions; `rooms-section`'s
+// integration tests cover what it draws. Here only where the sidebar puts it.
+vi.mock("@/components/rooms/rooms-section", () => ({
+  RoomsSection: ({
+    currentConversationId,
+    onOpenRoom,
+  }: {
+    currentConversationId: string | null;
+    onOpenRoom: (id: string) => void;
+  }) => (
+    <section aria-label="Rooms" data-current={currentConversationId ?? ""}>
+      <button onClick={() => onOpenRoom("room-1")}>Team room</button>
+    </section>
+  ),
+}));
+
 let urlParams = new URLSearchParams();
 /** What `/conversations/shared-with-me` answers with: nothing, unless a test shares something. */
 let shared: Conversation[] = [];
@@ -116,6 +132,9 @@ function conversation(id: string, title: string, favourite = false): Conversatio
 /** Whatever the list route should answer with next. */
 function serve(items: ReturnType<typeof conversation>[], total = items.length) {
   vi.mocked(apiClient.get).mockImplementation(async (path: string) => {
+    if (path.endsWith("/shares") || path.includes("/members?")) return { items: [], total: 0 };
+    if (path === "/me/permissions") return { permissions: [] };
+    if (path.startsWith("/conversations/search?")) return { items: [] };
     if (path.includes("/messages")) return { items: [], total: 0 };
     if (path.startsWith("/conversations/shared-with-me"))
       return { items: shared, total: shared.length };
@@ -135,6 +154,8 @@ function listRequests(): string[] {
       (path) =>
         !path.includes("/messages") &&
         !path.startsWith("/conversations/shared-with-me") &&
+        !path.startsWith("/conversations/search?") &&
+        path !== "/me/permissions" &&
         path !== "/agents" &&
         path !== "/orgs",
     );
@@ -202,6 +223,7 @@ beforeEach(() => {
   // These tests read the open list; the folded default has its own below.
   useChatListPreferencesStore.setState({
     groupedByUser: {},
+    layoutByUser: {},
     expandedByUser: { "": true, reader: true },
   });
   // The mode persists in localStorage: a mode test that leaves "agents" behind
@@ -252,6 +274,29 @@ describe("the list the URL asks for", () => {
       "/conversations/routine-log/messages?latest=true&limit=101&top_level_only=true",
       expect.anything(),
     );
+  });
+
+  it("customizes agent position, shared chats and date headings independently of rooms", async () => {
+    useAuthStore.setState({ user: { id: "reader" } as User });
+    mount();
+    await within(list()).findByText("Quarterly numbers");
+    expect(within(list()).queryByRole("region", { name: "Rooms" })).toBeNull();
+    await userEvent.click(within(list()).getByRole("button", { name: "Filter and sort" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Layout" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Agents" }));
+    await userEvent.click(screen.getByRole("option", { name: "Below the list" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Shared with you" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Group chats by day" }));
+    expect(useChatListPreferencesStore.getState().layoutByUser["chat:reader"]).toMatchObject({
+      agents: "below",
+      shared: false,
+      days: false,
+    });
+    expect(useChatListPreferencesStore.getState().layoutByUser["rooms:reader"]).toBeUndefined();
+    await userEvent.click(screen.getByRole("button", { name: "Restore default layout" }));
+    expect(screen.getByRole("switch", { name: "Shared with you" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Group chats by day" })).toBeChecked();
+    expect(useChatListPreferencesStore.getState().layoutByUser["chat:reader"]).toBeUndefined();
   });
 
   it("starts from the URL it was given", async () => {
@@ -624,6 +669,7 @@ describe("what the sidebar says about the list", () => {
     );
     const grouped = mount();
     expect(await within(list()).findByRole("heading", { name: "Agents" })).toBeVisible();
+    expect(within(list()).queryByRole("region", { name: "Rooms" })).toBeNull();
     grouped.unmount();
 
     useAuthStore.setState({ user: { id: "reader" } as User });
@@ -631,6 +677,7 @@ describe("what the sidebar says about the list", () => {
     mount();
     await screen.findAllByText("Quarterly numbers");
     expect(within(list()).queryByRole("heading", { name: "Agents" })).toBeNull();
+    expect(within(list()).queryByRole("region", { name: "Rooms" })).toBeNull();
   });
 
   it("files the threads started in a project under it, above the days", async () => {
@@ -758,6 +805,23 @@ describe("what the sidebar says about the list", () => {
     await screen.findAllByText("Alpha");
 
     expect(within(list()).queryByText("Today")).toBeNull();
+  });
+
+  it("keeps the settled chat list in place while opening a conversation", async () => {
+    serve([conversation("c-1", "New chat history")]);
+    const messages = Promise.withResolvers<{ items: never[]; total: number }>();
+    const get = vi.mocked(apiClient.get).getMockImplementation()!;
+    vi.mocked(apiClient.get).mockImplementation((path, options) =>
+      path.startsWith("/conversations/c-1/messages") ? messages.promise : get(path, options),
+    );
+    mount();
+    const title = await within(list()).findByText("New chat history");
+    await userEvent.click(title);
+
+    expect(useConversationStore.getState().isLoading).toBe(true);
+    expect(title).toBeInTheDocument();
+    await act(async () => messages.resolve({ items: [], total: 0 }));
+    expect(useConversationStore.getState().isLoading).toBe(false);
   });
 
   it("distinguishes an empty deployment from an empty filter", async () => {

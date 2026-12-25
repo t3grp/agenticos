@@ -14,7 +14,7 @@ from typing import cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.spec import AgentSpec
@@ -591,6 +591,63 @@ class TestBlocks:
         await db.flush()
 
         assert (await db.execute(select(MemberBlock))).scalars().all() == []
+
+    # Deleting the writer deletes their conversation and its messages and
+    # clears them from the report, all in the transaction that wrote the
+    # report. PostgreSQL rechecks the report's and the message's foreign
+    # keys when one `SET NULL` updates them, so an immediate check can see
+    # the conversation or message already gone before its own `SET NULL`
+    # or cascade runs; which action
+    # runs first follows the RI trigger names, so each case re-creates one
+    # constraint to force an order rather than relying on the one this
+    # database happened to get. Re-creating a constraint gives its triggers
+    # a newer OID, so its action runs last.
+    @pytest.mark.parametrize(
+        "reorder",
+        [
+            (
+                "ALTER TABLE conversations DROP CONSTRAINT conversations_user_id_fkey, "
+                "ADD CONSTRAINT conversations_user_id_fkey FOREIGN KEY (user_id) "
+                "REFERENCES users(id) ON DELETE CASCADE"
+            ),
+            (
+                "ALTER TABLE content_reports "
+                "DROP CONSTRAINT content_reports_reported_user_id_fkey, "
+                "ADD CONSTRAINT content_reports_reported_user_id_fkey "
+                "FOREIGN KEY (reported_user_id) REFERENCES users(id) ON DELETE SET NULL"
+            ),
+            (
+                "ALTER TABLE messages DROP CONSTRAINT messages_conversation_id_fkey, "
+                "ADD CONSTRAINT messages_conversation_id_fkey "
+                "FOREIGN KEY (conversation_id) REFERENCES conversations(id) "
+                "ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED"
+            ),
+        ],
+        ids=["conversations-last", "reports-last", "messages-last"],
+    )
+    async def test_deleting_an_account_clears_its_reports_links_in_either_trigger_order(
+        self, db: AsyncSession, reorder: str
+    ) -> None:
+        await db.execute(text(reorder))
+        world = await _world(db)
+        message = await world.turn("user", "Rude", author_user_id=world.writer.user_id)
+        filed = await world.report(message, block_author=True)
+
+        await db.delete(await db.get(User, world.writer.user_id))
+        await db.flush()
+        await db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+
+        assert (await db.execute(select(MemberBlock))).scalars().all() == []
+        report = await db.scalar(
+            select(ContentReport)
+            .where(ContentReport.id == filed.id)
+            .execution_options(populate_existing=True)
+        )
+        assert report is not None
+        assert report.conversation_id is None
+        assert report.message_id is None
+        assert report.reported_user_id is None
+        assert report.excerpt == "Rude"
 
 
 class TestAiProcessing:

@@ -24,6 +24,8 @@ import { useAgents, useConversations } from "@/hooks";
 import { ConversationSearchDialog } from "@/components/chat/conversation-search-dialog";
 import type { ConversationMessageSearchTarget } from "@/lib/conversation-message-search-api";
 import { AgentPresenceRail, AgentPresenceSection } from "@/components/chat/agent-presence-section";
+import { useListLayout } from "./chat-layout-settings";
+import type { ChatListLayout } from "@/stores/chat-sidebar-store";
 import {
   Button,
   Dialog,
@@ -642,6 +644,7 @@ function ConversationItem({
 type ConversationView = "active" | "archived";
 
 interface ConversationListProps {
+  agentsPosition: NonNullable<ChatListLayout["agents"]>;
   flat?: boolean;
   layout?: SidebarLayout;
   conversations: Conversation[];
@@ -996,6 +999,7 @@ function useBandFolds(bands: Band[], loaded: number) {
 }
 
 function ConversationList({
+  agentsPosition,
   conversations = [],
   total,
   view,
@@ -1023,6 +1027,9 @@ function ConversationList({
   const t = useTranslations("chat");
   const ts = useTranslations("chat.sidebar");
   const [shareConversationId, setShareConversationId] = useState<string | null>(null);
+  const inSheet = useContext(ConversationSheetContext);
+  const savedScrollTop = useRef(0);
+  const sharedFrom = useRef<string | null>(null);
   const [projectConversationId, setProjectConversationId] = useState<string | null>(null);
 
   const handleSelect = (id: string) => {
@@ -1055,6 +1062,17 @@ function ConversationList({
   // last page drew nothing: rows that land in folded bands add no height, and
   // asking again for every one of them downloaded the whole history.
   const scrollerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!inSheet || shareConversationId !== null || !scrollerRef.current) return;
+    scrollerRef.current.scrollTop = savedScrollTop.current;
+    if (sharedFrom.current) {
+      const opener = Array.from(
+        scrollerRef.current.querySelectorAll<HTMLButtonElement>("[data-conversation-actions]"),
+      ).find((button) => button.dataset.conversationActions === sharedFrom.current);
+      opener?.focus({ preventScroll: true });
+      sharedFrom.current = null;
+    }
+  }, [inSheet, shareConversationId]);
   const pagedAtHeight = useRef<number | null>(null);
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -1079,6 +1097,28 @@ function ConversationList({
     if (isFolded(band.key)) flip(band.key);
   }, [bands, currentConversationId, isFolded, flip]);
 
+  if (inSheet && shareConversationId)
+    return (
+      <ShareDialog
+        conversationId={shareConversationId}
+        open
+        embedded
+        onOpenChange={(open) => {
+          if (!open) setShareConversationId(null);
+        }}
+      />
+    );
+
+  const agentSection = onStartWith && !isArchivedView && !isFiltered && !flat && (
+    <AgentPresenceSection
+      currentConversationId={currentConversationId}
+      onOpenConversation={handleSelect}
+      onStartWith={(agentId) => {
+        onStartWith(agentId);
+        onNavigate?.();
+      }}
+    />
+  );
   return (
     <>
       {/* Where the archive is said, since the switch to it now sits behind
@@ -1105,29 +1145,20 @@ function ConversationList({
         className="min-h-0 min-w-0 flex-1 scrollbar-thin overflow-y-auto overscroll-contain px-3 pb-3"
         onScroll={(e) => {
           const el = e.currentTarget;
+          savedScrollTop.current = el.scrollTop;
           if (!isLoading && el.scrollHeight - el.scrollTop - el.clientHeight < 100) {
             onLoadMore?.();
           }
         }}
       >
-        {/* Who works for the reader, above what they talked about: the active,
-            grouped list only - an agent waiting on you is not archive or a
-            filter match, and a reader who wants one plain list of chats asked
-            for no sections above it. */}
-        {onStartWith && !isArchivedView && !isFiltered && !flat && (
-          <AgentPresenceSection
-            currentConversationId={currentConversationId}
-            onOpenConversation={handleSelect}
-            onStartWith={(agentId) => {
-              onStartWith(agentId);
-              onNavigate?.();
-            }}
-          />
-        )}
-        {isLoading && conversations.length === 0 ? (
-          <div className="space-y-1 py-2">
-            {[1, 2, 3, 4].map((i) => (
-              <Skeleton key={i} className="h-14 w-full rounded-lg" />
+        {agentsPosition === "above" && agentSection}
+        {isLoading && conversations.length === 0 && !shared?.length ? (
+          <div aria-hidden className="px-2">
+            {["w-32", "w-24", "w-40", "w-28"].map((width) => (
+              <div key={width} className="flex h-9 items-center gap-2">
+                <Skeleton className="size-4 shrink-0 rounded" />
+                <Skeleton className={cn("h-3", width)} />
+              </div>
             ))}
           </div>
         ) : conversations.length === 0 && (shared?.length ?? 0) === 0 ? (
@@ -1225,7 +1256,10 @@ function ConversationList({
                       onUnarchive={() => onUnarchive(conversation.id)}
                       onFavourite={(favourite) => onFavourite(conversation.id, favourite)}
                       onRename={(title) => onRename(conversation.id, title)}
-                      onShare={() => setShareConversationId(conversation.id)}
+                      onShare={() => {
+                        sharedFrom.current = conversation.id;
+                        setShareConversationId(conversation.id);
+                      }}
                       onMoveProject={() => setProjectConversationId(conversation.id)}
                       shared={
                         conversation.share_permission !== undefined
@@ -1239,6 +1273,7 @@ function ConversationList({
             ))}
           </div>
         )}
+        {agentsPosition === "below" && agentSection}
       </div>
       {shareConversationId && (
         <ShareDialog
@@ -1364,6 +1399,7 @@ export function ConversationSidebar({
     userId ? (state.groupedByUser[userId] ?? true) : true,
   );
   const setGrouped = useChatListPreferencesStore((state) => state.setGrouped);
+  const preferences = useListLayout("chat");
   const [searchOpen, setSearchOpen] = useState(false);
   const [roomDirectoryOpen, setRoomDirectoryOpen] = useState(false);
   const [createdRoom, setCreatedRoom] = useState<Conversation | null>(null);
@@ -1416,7 +1452,7 @@ export function ConversationSidebar({
     conversations,
     total,
     currentConversationId,
-    isLoading,
+    isListLoading,
     fetchConversations,
     fetchMoreConversations,
     selectConversation,
@@ -1471,10 +1507,13 @@ export function ConversationSidebar({
 
   // Only on the plain active list: an agent or status filter narrows the
   // reader's own threads, and a shared band beside it would ignore that filter.
-  const sharedState = useSharedConversations(
-    view === "active" && agentId === null && workStatus === null,
-  );
-  const shared = sharedState.items;
+  const showShared =
+    view === "active" &&
+    agentId === null &&
+    workStatus === null &&
+    preferences.layout.shared !== false;
+  const sharedState = useSharedConversations(showShared);
+  const shared = showShared ? sharedState.items : [];
   const leaveShared = useLeaveSharedConversation();
   const leave = async (id: string) => {
     // A thread left while it is open is one the reader can no longer read.
@@ -1524,6 +1563,8 @@ export function ConversationSidebar({
   const layout = sidebarLayout(searchParams.get("sidebar"));
   const listProps = {
     layout,
+    agentsPosition:
+      preferences.layout.agents ?? (grouped ? ("above" as const) : ("hidden" as const)),
     conversations: rows,
     total: total + (view === "active" && grouped ? projectList.total : 0),
     view,
@@ -1534,7 +1575,7 @@ export function ConversationSidebar({
     isFiltered: agentId !== null || workStatus !== null,
     onClearFilters: clearFilters,
     currentConversationId,
-    isLoading: isLoading || (view === "active" && grouped && projectList.isLoading),
+    isLoading: isListLoading || (view === "active" && grouped && projectList.isListLoading),
     onSelect: selectConversation,
     onDelete: deleteConversation,
     onArchive: archiveConversation,
@@ -1542,7 +1583,7 @@ export function ConversationSidebar({
     onFavourite: setFavourite,
     onRename: renameConversation,
     onLoadMore: fetchMore,
-    datedOrder: sort === DEFAULT_SORT,
+    datedOrder: sort === DEFAULT_SORT && preferences.layout.days !== false,
     flat: !grouped,
     shared,
     onLeaveShared: (id: string) => void leave(id),
@@ -1566,6 +1607,9 @@ export function ConversationSidebar({
       view={view}
       onViewChange={changeView}
       grouped={grouped}
+      sections={preferences.layout}
+      customized={preferences.customized}
+      onSectionsChange={preferences.onChange}
       onGroupedChange={userId ? (next) => setGrouped(userId, next) : undefined}
       onBoardNavigate={onBoardNavigate}
       compact
@@ -1574,19 +1618,20 @@ export function ConversationSidebar({
   );
   // Only a failure is said: the shared threads join the list when they arrive,
   // and a line saying they were on their way sat over every first load.
-  const sharedNotice = sharedState.failed ? (
-    <p role="alert" className="text-muted-foreground px-4 py-2 text-xs">
-      {ts("sharedFailed")}{" "}
-      <button
-        type="button"
-        onClick={sharedState.retry}
-        aria-label={ts("retryShared")}
-        className="text-foreground underline-offset-2 hover:underline"
-      >
-        {tc("retry")}
-      </button>
-    </p>
-  ) : null;
+  const sharedNotice =
+    showShared && sharedState.failed ? (
+      <p role="alert" className="text-muted-foreground px-4 py-2 text-xs">
+        {ts("sharedFailed")}{" "}
+        <button
+          type="button"
+          onClick={sharedState.retry}
+          aria-label={ts("retryShared")}
+          className="text-foreground underline-offset-2 hover:underline"
+        >
+          {tc("retry")}
+        </button>
+      </p>
+    ) : null;
   if (drawerVisit) {
     return (
       <ConversationSheetContext.Provider value={true}>
@@ -1657,7 +1702,7 @@ export function ConversationSidebar({
       >
         <SquarePen />
       </IconButton>
-      {column && sharedState.failed && (
+      {column && showShared && sharedState.failed && (
         <IconButton
           size="icon"
           aria-label={ts("retryShared")}
@@ -1871,7 +1916,7 @@ function CollapsedSidebar({
   onStartWith,
   view,
   isFiltered,
-  flat = false,
+  agentsPosition,
   toolbar,
   onExpand,
   className,
@@ -1888,7 +1933,7 @@ function CollapsedSidebar({
   | "mode"
   | "onStartWith"
   | "isFiltered"
-  | "flat"
+  | "agentsPosition"
 > & {
   toolbar: ReactNode;
   onExpand: () => void;
@@ -1939,7 +1984,7 @@ function CollapsedSidebar({
         }}
       >
         {/* The same Agents section the open list leads with, as faces. */}
-        {onStartWith && view !== "archived" && !isFiltered && !flat && (
+        {onStartWith && view !== "archived" && !isFiltered && agentsPosition !== "hidden" && (
           <AgentPresenceRail
             currentConversationId={currentConversationId}
             onOpenConversation={onSelect}

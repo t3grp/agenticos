@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { BrowserPanelFrame, type PanelSizing } from "./browser-panel-frame";
@@ -14,6 +14,7 @@ export function ChatSidePanel({
   children,
   sizing = "wide",
   layout = "sources",
+  ...frame
 }: {
   label: string;
   panelId?: string;
@@ -22,8 +23,9 @@ export function ChatSidePanel({
   layout?: "browser" | "sources";
   contained: boolean;
   onClose: () => void;
-  children: (layout: { fullscreen: boolean; toggleFullscreen: () => void }) => ReactNode;
-}) {
+  children:
+    ReactNode | ((layout: { fullscreen: boolean; toggleFullscreen: () => void }) => ReactNode);
+} & Pick<ComponentProps<typeof BrowserPanelFrame>, "savedWidth" | "onWidthChange" | "fullScreen">) {
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previousFocus = document.activeElement;
@@ -52,6 +54,7 @@ export function ChatSidePanel({
       panelId={panelId}
       layout={layout}
       sizing={sizing}
+      {...frame}
     >
       {(layout) => (
         <div
@@ -59,7 +62,7 @@ export function ChatSidePanel({
           className="flex h-full min-h-0 min-w-0 flex-col"
           data-native-browser-blocked
         >
-          {children(layout)}
+          {typeof children === "function" ? children(layout) : children}
         </div>
       )}
     </BrowserPanelFrame>
@@ -83,8 +86,8 @@ export function ChatPanelHeader({
   icon: ReactNode;
   closeLabel: string;
   onClose: () => void;
-  fullscreen: boolean;
-  toggleFullscreen: () => void;
+  fullscreen?: boolean;
+  toggleFullscreen?: () => void;
   actions?: ReactNode;
   subtitle?: ReactNode;
   contained?: boolean;
@@ -99,7 +102,7 @@ export function ChatPanelHeader({
         </span>
         <h2 className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
         {actions}
-        {!contained && (
+        {!contained && toggleFullscreen && (
           <>
             <button
               type="button"

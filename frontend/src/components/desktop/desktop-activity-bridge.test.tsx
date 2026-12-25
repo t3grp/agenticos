@@ -20,7 +20,10 @@ const env = vi.hoisted(() => ({
   approvals: [{ id: "p", status: "pending", agent_name: null as string | null }],
   agents: [{ id: "a", name: "Agent" }],
 }));
-vi.mock("next/navigation", () => ({ usePathname: () => env.path }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => env.path,
+  useSearchParams: () => new URLSearchParams("id=open-room"),
+}));
 vi.mock("@/hooks/use-desktop-active-runs", () => ({
   useDesktopActiveRuns: () => ({ runs: env.runs }),
 }));
@@ -133,4 +136,17 @@ it("reports publication errors and preserves a run's stop action when live state
   expect(env.publish.mock.calls[0]?.[0]).toEqual([
     expect.objectContaining({ stop_conversation: "c", question: false }),
   ]);
+});
+// English only in this fork: /pl is a retired prefix middleware redirects
+// away, so the locale-prefixed conversation routes are /en/….
+it.each([
+  ["/en/chat", "c"],
+  ["/en/room", "open-room"],
+  ["/agents", null],
+])("names the conversation on screen at %s", async (path, visible) => {
+  env.path = path;
+  render(<DesktopActivityBridge />);
+  await waitFor(() =>
+    expect(env.publish).toHaveBeenLastCalledWith(expect.anything(), visible, expect.anything()),
+  );
 });

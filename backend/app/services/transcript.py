@@ -723,6 +723,9 @@ class TranscriptService:
         # The executing/parked run carries its admitted scope even if somebody
         # deleted the root while it was running. The FK then refuses this write
         # inside record's savepoint; a deleted thread never becomes a main reply.
+        # A continuation also goes on where its run's first half was written: a
+        # run asked in a room's thread answers there, not in the room's main line.
+        thread = await conversation_repo.thread_of_run(self.db, run.id)
         message = await conversation_repo.create_message(
             self.db,
             conversation_id=conversation_id,
@@ -753,6 +756,7 @@ class TranscriptService:
             agent_version_id=run.agent_version_id,
             run_id=run.id,
             thread_root_message_id=thread_root_message_id,
+            reply_to_message_id=thread,
         )
         if thread_root_message_id is not None:
             from app.services.room_thread import RoomThreadService

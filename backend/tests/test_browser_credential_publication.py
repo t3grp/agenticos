@@ -104,6 +104,7 @@ async def make_sink(monkeypatch, guard: BrowserOutputGuard):
         agent_id=uuid4(),
         user_id=str(uuid4()),
         audience=None,
+        source_room_ids=(),
     )
     monkeypatch.setattr(live_browse, "available", lambda: True)
     monkeypatch.setattr(live_browse, "open_view", AsyncMock())

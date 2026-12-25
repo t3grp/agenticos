@@ -69,6 +69,8 @@ import { CheckField, parseCheckTimeout } from "@/components/triggers/check-field
 import { NotificationChannelsField } from "@/components/triggers/notification-channels-field";
 import { AnswerToField } from "@/components/triggers/answer-to-field";
 import type { RoutineNotificationChannel } from "@/types/routines";
+import { useRooms } from "@/hooks/use-rooms";
+import { NO_ROOM, RoomPostField } from "./room-post-field";
 import { ChatModeField } from "@/components/triggers/chat-mode-field";
 import { BudgetField, parseBudget, raisesBudget } from "@/components/triggers/budget-field";
 import { OverlapField } from "@/components/triggers/overlap-field";
@@ -298,6 +300,13 @@ export function TriggerFormDialog({
     trigger?.conversation_mode ?? "continue",
   );
   const [teamsPost, setTeamsPost] = useState(trigger?.teams_conversation_id ?? NO_TEAMS_POST);
+  // Only a room is chosen here, though a routine made in a chat may answer in that chat.
+  const answersIn =
+    (trigger?.answer_to === "conversation" && trigger.delivery_conversation_id) || NO_ROOM;
+  const { rooms: joinedRooms } = useRooms();
+  const [chosenRoom, setChosenRoom] = useState<string | null>(null);
+  const roomPost =
+    chosenRoom ?? (joinedRooms.some((room) => room.id === answersIn) ? answersIn : NO_ROOM);
   const monetary = useMonetaryInputs(trigger?.id ?? "new");
   const [budget, setBudget] = useState(
     trigger?.monthly_budget_usd != null ? String(trigger.monthly_budget_usd) : "",
@@ -610,6 +619,9 @@ export function TriggerFormDialog({
       ...(conversationMode !== "continue" ? { conversation_mode: conversationMode } : {}),
       ...(answerTo === "conversation" ? { delivery_conversation_id: originConversationId } : {}),
       chat_mode: chatMode,
+      ...(roomPost !== NO_ROOM
+        ? { answer_to: "conversation" as const, delivery_conversation_id: roomPost }
+        : {}),
       ...(budgetLimit !== null && budgetLimit !== undefined
         ? { monthly_budget_usd: budget.trim() }
         : {}),
@@ -765,6 +777,12 @@ export function TriggerFormDialog({
             ? "shared"
             : "per_run");
         if (chatMode !== previousChatMode) patch.chat_mode = chatMode;
+        if (chosenRoom !== null && chosenRoom !== answersIn) {
+          patch.answer_to = chosenRoom === NO_ROOM ? "run_log" : "conversation";
+          if (chosenRoom !== NO_ROOM) patch.delivery_conversation_id = chosenRoom;
+          // Said with it: the server otherwise reads a new destination as a new chat mode.
+          patch.chat_mode = chatMode;
+        }
         if (endTouched && end !== undefined) patch.ends_at = end;
         if (
           JSON.stringify(notificationChannels) !==
@@ -1139,6 +1157,9 @@ export function TriggerFormDialog({
               )}
 
               <ChatModeField value={chatMode} onChange={setChatMode} />
+              {resultMode === "report" && (
+                <RoomPostField value={roomPost} onChange={setChosenRoom} isCreator={isCreator} />
+              )}
               <RoutineOptions invalid={invalidEnd || !versionValid || budgetLimit === undefined}>
                 {(!canViewConfiguration || namedEnvironments.length > 0) && (
                   <EnvironmentField
@@ -1384,6 +1405,9 @@ export function TriggerFormDialog({
                 />
               )}
               <ChatModeField value={chatMode} onChange={setChatMode} />
+              {resultMode === "report" && (
+                <RoomPostField value={roomPost} onChange={setChosenRoom} isCreator={isCreator} />
+              )}
               <p role="note" className="text-muted-foreground text-sm">
                 {t(runsAsCreator ? "sourceConsents.runsAsYou" : "sourceConsents.agentIdentity")}
               </p>

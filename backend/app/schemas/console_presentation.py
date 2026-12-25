@@ -13,6 +13,7 @@ NavigationEntry = Literal[
     "dashboard",
     "chat",
     "today",
+    "rooms",
     "inbox",
     "agentMessages",
     "allApps",
@@ -41,7 +42,13 @@ NavigationEntry = Literal[
     "settings",
 ]
 NAVIGATION_ENTRIES: tuple[NavigationEntry, ...] = get_args(NavigationEntry)
-SIMPLE_NAVIGATION: tuple[NavigationEntry, ...] = ("chat", "inbox", "allProjects", "documents")
+SIMPLE_NAVIGATION: tuple[NavigationEntry, ...] = (
+    "chat",
+    "rooms",
+    "inbox",
+    "allProjects",
+    "documents",
+)
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
 
 

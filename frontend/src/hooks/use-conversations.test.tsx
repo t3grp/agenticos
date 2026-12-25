@@ -232,6 +232,17 @@ describe("the conversation list", () => {
     await waitFor(() => expect(result.current.conversations[0]?.unread).toBe(false));
   });
 
+  it("asks the rooms again once one is read, so its unread count clears in the sidebar", async () => {
+    const invalidate = vi.spyOn(invalidation, "invalidateSoon");
+    serve({ items: [] });
+    const result = await hook();
+
+    await act(async () => result.current.markRead("r-launch"));
+
+    expect(invalidate).toHaveBeenCalledWith(expect.anything(), qk.rooms.list(null));
+    invalidate.mockRestore();
+  });
+
   it("counts what matches rather than what was fetched", async () => {
     // A page is thirty rows and the deployment holds more: `total` is the
     // server's count of the list, which is what the sidebar puts on screen.
@@ -1827,6 +1838,41 @@ describe("reading an open conversation again (#54)", () => {
     expect(loading).not.toHaveBeenCalledWith(true);
     // The chat's own copy is the container's to replace; nothing here emptied it.
     expect(useChatStore.getState().messages).toHaveLength(1);
+  });
+
+  it("starts over from the newest page when more came than one page holds", async () => {
+    // Open it through the select path, so the rows on screen carry the loaded
+    // transcript's provenance. Seeding the store directly leaves that proof
+    // absent, the re-read then treats the old rows as nobody's, and this
+    // branch is never taken however the assertions below read.
+    serve({ messages: [{ id: "long-ago", role: "user", content: "long ago" }] });
+    const result = await hook();
+    await act(async () => result.current.selectConversation("c-1"));
+    const loadedIdentity = useConversationStore.getState().loadedTranscript;
+    expect(loadedIdentity).not.toBeNull();
+    const page = Array.from({ length: 101 }, (_, index) => ({ id: `n-${index}` }));
+    vi.mocked(apiClient.get).mockResolvedValue({ items: page, total: 300 });
+    let reread!: boolean | void;
+    await act(async () => {
+      reread = await result.current.rereadConversation("c-1");
+    });
+    expect(reread).toBe(true);
+    const after = useConversationStore.getState();
+    // Nothing between the two could ever have been read.
+    expect(after.currentMessages.map((message) => message.id)).toEqual(
+      page.slice(-100).map((message) => message.id),
+    );
+    expect(after.hasEarlierMessages).toBe(true);
+    // The newest page stands alone, but it is still this selection's
+    // transcript: paging back from it must not be refused for want of proof.
+    expect(after.loadedTranscript).toEqual(loadedIdentity);
+    vi.mocked(apiClient.get).mockResolvedValue({
+      items: [{ id: "before-the-gap" }],
+      total: 300,
+    });
+    await act(async () => result.current.loadEarlierMessages());
+    expect(useConversationStore.getState().currentMessages[0]?.id).toBe("before-the-gap");
+    expect(useConversationStore.getState().hasEarlierMessages).toBe(false);
   });
 
   it("drops an answer for a conversation no longer open, or an older re-read", async () => {

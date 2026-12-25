@@ -28,6 +28,8 @@ import { combineLinkChanges, type RecordConflict } from "@/stores/table-view-sto
 import { RecordCellEditor } from "./record-cell-editor";
 import { RecordConflictNow } from "./record-conflict-now";
 import type { CellValue, ColumnDef, RecordLinkChange, RecordRead } from "@/types/tables";
+import { ROUTES } from "@/lib/constants";
+import { TableViewersBar } from "./table-viewers-bar";
 import { recordCellText } from "@/lib/format-cell-value";
 import { cn } from "@/lib/utils";
 import { DocumentProperties } from "./document-properties";
@@ -38,7 +40,6 @@ import { RecordAccessDialog } from "./record-access-dialog";
 import { RecordBodySection } from "./record-body-section";
 import { TableDirectiveFences } from "./directives/directive-fences";
 import { RecordDraftTarget } from "./directives/agent-draft";
-import { ROUTES } from "@/lib/constants";
 
 /**
  * The one editing surface every view type shares: a full-row form, one
@@ -294,14 +295,22 @@ export function RecordDetailSheet({
           <SheetClose onClick={close} />
         </SheetHeader>
         {record && (
-          <div className="flex items-center gap-3 border-b px-5 py-3">
-            {record.access && (
-              <span className="text-muted-foreground text-xs">{tAccess(record.access)}</span>
-            )}
-            {record.can_manage_access && (
-              <RecordAccessDialog tableId={tableId} recordId={record.id} />
-            )}
-          </div>
+          <>
+            <div className="flex items-center gap-3 border-b px-5 py-3">
+              {record.access && (
+                <span className="text-muted-foreground text-xs">{tAccess(record.access)}</span>
+              )}
+              {record.can_manage_access && (
+                <RecordAccessDialog tableId={tableId} recordId={record.id} />
+              )}
+            </div>
+            <TableViewersBar
+              tableId={tableId}
+              recordId={record.id}
+              columns={columns}
+              className="px-4 pt-3 sm:px-6"
+            />
+          </>
         )}
         {record && (
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5 sm:p-6">

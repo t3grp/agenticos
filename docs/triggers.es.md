@@ -1,5 +1,5 @@
 ---
-source_sha: "775304eb54a5"
+source_sha: "70fb0a5db561"
 ---
 
 # Configurar un trigger de evento { #setting-up-an-event-trigger }
@@ -98,7 +98,7 @@ Todo lo de abajo es para el caso de los eventos.
 Cada ejecución queda registrada en la conversación en la que corre: el registro de ejecuciones del trigger, salvo que el trigger abra una conversación nueva por disparo. `answer_to` dice adónde va
 además la respuesta, para la persona que lo creó (#2575): `primary`, el valor por defecto, es su propia
 conversación con el agente, así que todo lo que le dice está en un solo lugar; `conversation` es uno de
-sus otros chats (`delivery_conversation_id`), para una rutina creada en ese chat; `run_log` no la publica
+sus otros chats (`delivery_conversation_id`), para una rutina creada en ese chat, o una [sala](console.md#room-work) en la que está; `run_log` no la publica
 en ningún otro sitio.
 
 Cuando una rutina creada en un chat privado de una aplicación de chat abre un chat nuevo

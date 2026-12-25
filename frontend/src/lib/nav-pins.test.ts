@@ -183,6 +183,7 @@ describe("preference versions", () => {
       "allApps",
       "marketplace",
       "today",
+      "rooms",
     ]);
     // Unpinning it saves under the current marker and stays unpinned.
     const unpinned = toggledPins(["chat", "allApps", "marketplace"], "marketplace");

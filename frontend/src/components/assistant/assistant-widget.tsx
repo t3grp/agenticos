@@ -22,6 +22,7 @@ import {
   setDocked,
 } from "@/lib/assistant-bubbles";
 import { useRouter } from "@/lib/locale-navigation";
+import { ROUTES } from "@/lib/constants";
 import { ChatScope, useAuthStore, useOrgStore } from "@/stores";
 import { architectAskMatchesScope, useArchitectAskStore } from "@/stores/architect-ask-store";
 import type { AssistantState } from "@/types/assistant";
@@ -206,7 +207,7 @@ function ReadyWidget({
   // The chat's composer takes the launcher's corner, so there the launcher steps
   // out - and a bubble pointing at a launcher that is not there is a message
   // floating over the composer with nothing to answer it from.
-  const overComposer = pageOf(pathname).startsWith("/chat");
+  const overComposer = pageOf(pathname).startsWith("/chat") || pageOf(pathname) === ROUTES.ROOM;
   const speaking =
     !phone &&
     !overComposer &&
