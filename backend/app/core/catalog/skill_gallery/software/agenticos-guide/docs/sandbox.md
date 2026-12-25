@@ -264,7 +264,7 @@ use's desktop - gets `TZ` set to one IANA zone, chosen when the run starts:
 1. the agent's own `time_zone`, when it names a zone rather than `system` or `user`;
 2. the person's zone: what their browser reported for this chat, or the one saved
    on their account;
-3. the deployment's [`TIMEZONE`](https://vstorm-co.github.io/agenticos/configuration/), `UTC` unless an operator sets it.
+3. the deployment's [`TIMEZONE`](https://os.t3.group/help/configuration/), `UTC` unless an operator sets it.
 
 The zone travels on each command, not with the container: `sandboxd` takes no
 container settings from a client, and one session can serve runs for people in
@@ -273,7 +273,7 @@ as the tz database spells it is used, since the container's zone files are
 case-sensitive and an unknown `TZ` reads as UTC without a word. The person's own
 computer is left alone; it already keeps their time.
 
-The [web browser](https://vstorm-co.github.io/agenticos/reference/capabilities/#browser-automation) reports the same zone
+The [web browser](https://os.t3.group/help/reference/capabilities/#browser-automation) reports the same zone
 when its own `timezone` is empty. A browser or desktop kept open with a private
 chat is not opened by the run, so it keeps its own clock.
 
