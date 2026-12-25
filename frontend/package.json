@@ -70,7 +70,7 @@
     "lucide-react": "^1.46.0",
     "markdown-it": "15.1.1",
     "motion": "^13.4.0",
-    "next": "16.4.6",
+    "next": "16.5.3",
     "next-intl": "^4.14.5",
     "parse5": "8.1.1",
     "prosemirror-commands": "1.7.2",
@@ -166,8 +166,5 @@
     "*.{css,json,md,yml,yaml}": [
       "prettier --write"
     ]
-  },
-  "patchedDependencies": {
-    "next@16.4.6": "patches/next@16.4.6.patch"
   }
 }
