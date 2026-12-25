@@ -168,11 +168,30 @@ def _load_content(content: JsonValue) -> str | list[UserContent]:
         segments = content["nested"]
         if not isinstance(segments, list):
             raise ValueError("Invalid persisted code tool content")
-        return NestedCallContent([_load_segment(segment) for segment in segments])
+        entries = [_load_segment_entry(segment) for segment in segments]
+        expanded = [
+            NestedCallSegment(capability_id=capability_id, content=entry_content)
+            for capability_ids, entry_content in entries
+            for capability_id in capability_ids or [None]
+        ]
+        loaded = NestedCallContent(expanded)
+        if any(len(capability_ids) > 1 for capability_ids, _ in entries):
+            # A segment several capabilities contributed to (an in-place
+            # edit) reloads as one segment per capability holding the same
+            # content, edited back to a single copy: `owned_segments` then
+            # names every contributor again instead of only the outermost.
+            loaded[:] = [
+                item
+                for _, entry_content in entries
+                for item in ([entry_content] if isinstance(entry_content, str) else entry_content)
+            ]
+        return loaded
     raise ValueError("Invalid persisted code tool content")
 
 
-def _load_segment(segment: JsonValue) -> NestedCallSegment:
+def _load_segment_entry(
+    segment: JsonValue,
+) -> tuple[list[str | None], str | list[UserContent]]:
     if not isinstance(segment, list) or len(segment) != 2:
         raise ValueError("Invalid persisted code tool content")
     raw_capability_ids, content = segment
@@ -183,15 +202,7 @@ def _load_segment(segment: JsonValue) -> NestedCallSegment:
         if capability_id is not None and not isinstance(capability_id, str):
             raise ValueError("Invalid persisted code tool content")
         capability_ids.append(capability_id)
-    # Rebuild the nesting the capability list was flattened from, innermost
-    # first, so the content is held to each capability in the same order.
-    loaded = NestedCallSegment(
-        capability_id=capability_ids[0] if capability_ids else None,
-        content=_load_content(content),
-    )
-    for capability_id in capability_ids[1:]:
-        loaded = NestedCallSegment(capability_id=capability_id, content=NestedCallContent([loaded]))
-    return loaded
+    return capability_ids, _load_content(content)
 
 
 def code_owner() -> str | None:
