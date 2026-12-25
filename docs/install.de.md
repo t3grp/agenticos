@@ -1,5 +1,5 @@
 ---
-source_sha: "2453a3b306af"
+source_sha: "08078d4cea7a"
 ---
 
 # Installation { #install }
@@ -202,7 +202,7 @@ diese Kette einmal ab:
 | Eine Organisation | `Acme`, oder `--org` |
 | Einen Owner | `admin@example.com` / `admin123`, oder `--email` / `--password` |
 | Einen Vault-Eintrag | Ihren Provider-Key, für diese Organisation versiegelt |
-| Ein Model Profile | `gpt-4.1`, `claude-sonnet-4-6`, `gemini-2.5-pro` oder `openai/gpt-4.1`, je nachdem, für welchen Provider der Key ist |
+| Ein Model Profile | `gpt-6-luna`, `claude-sonnet-4-6`, `gemini-2.5-pro` oder `openai/gpt-6-luna`, je nachdem, für welchen Provider der Key ist |
 | Einen Agent | **AgenticOS**, veröffentlicht, wenn es einen Key gibt. Der **Architect** ist standardmäßig aus; **Organisation → KI und Dienste** schaltet ihn ein |
 
 Öffnen Sie jetzt <http://localhost:3000>, melden Sie sich als

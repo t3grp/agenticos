@@ -19,6 +19,15 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Upgrading
+
+- OpenAI switches off GPT-4o, GPT-4o mini, GPT-4.1 and GPT-4.1 mini on 14 January 2027, and `gpt-4o-mini-tts`, `tts-1` and `tts-1-hd` on 6 January 2027. Existing model profiles and agents keep the model they were given: before those dates, move profiles on the GPT-4 models to another model such as `gpt-6-luna`, and give agents and organization defaults that speak through OpenAI another speech provider and its key.
+- Text to speech now starts on Google's `gemini-3.8-flash-tts` instead of OpenAI's `gpt-4o-mini-tts`. A binding that names neither a provider nor a model follows the new default and needs a Google key.
+
+### Changed
+
+- New installs on an OpenAI or OpenRouter key start on GPT-6 Luna instead of GPT-4.1, which OpenAI is retiring. The speech model picker says when OpenAI's own voices end.
+
 ### Fixed
 
 - Deleting an account whose conversation and messages a content report

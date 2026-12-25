@@ -1920,8 +1920,8 @@ El catálogo HTTP incluye Eleven v4 mediante su endpoint text-to-dialogue, con f
 | Configuración | Por defecto | Valores |
 | --- | --- | --- |
 | `use_organization_defaults` | `false` | Heredar conjuntamente provider, modelo, voz y clave de la organización; en caso contrario usar este binding |
-| `provider` | `openai` | `openai`, `elevenlabs`, `google` |
-| `model` | `gpt-4o-mini-tts` | Los modelos de ese provider, de `app/core/catalog/text_to_speech_models.json` |
+| `provider` | `google` | `openai`, `elevenlabs`, `google` |
+| `model` | `gemini-3.8-flash-tts` | Los modelos de ese provider, de `app/core/catalog/text_to_speech_models.json` |
 | `voice` | la primera del modelo | La voz por defecto del agente; puede cambiarla en cada clip dentro de `voices`. Una voz del catálogo para OpenAI y Gemini; un id de tu propia biblioteca de voces para ElevenLabs |
 | `voices` | ninguna: cualquier voz del modelo | Hasta 20 voces a las que el agente puede cambiar en cada clip, cada una con un `id` y, para una voz de la cuenta, una `note` de hasta 120 caracteres que dice quién es. Vacía permite todas las voces del modelo; en ElevenLabs, cualquier id de voz de la cuenta |
 | `output_format` | el primero del provider | `mp3`, `wav` (Gemini solo devuelve `wav`) |

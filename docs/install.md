@@ -186,7 +186,7 @@ needs a key, a key needs an organization — and this walks that chain once:
 | An organization | `Acme`, or `--org` |
 | An owner | `admin@example.com` / `admin123`, or `--email` / `--password` |
 | A vault entry | Your provider key, sealed for that organization |
-| A model profile | `gpt-4.1`, `claude-sonnet-4-6`, `gemini-2.5-pro` or `openai/gpt-4.1`, whichever provider the key is for |
+| A model profile | `gpt-6-luna`, `claude-sonnet-4-6`, `gemini-2.5-pro` or `openai/gpt-6-luna`, whichever provider the key is for |
 | An agent | **AgenticOS**, published if there is a key. The **Architect** is off by default; **Organization → AI & services** switches it on |
 
 Now open <http://localhost:3000>, sign in as `admin@example.com` / `admin123`, and
