@@ -149,6 +149,47 @@ export function useChatViewport(options: ViewportOptions) {
       if (error > 0.5) space.style.height = `${space.offsetHeight + Math.ceil(error)}px`;
       write(Math.round(scrolling.scrollTop + error));
     };
+    // Landing synchronously is not the end of it: the browser can snap the
+    // scroll offset to a whole pixel after the write, and layout above the
+    // card (the composer collapsing on blur, presence faces, a font swap)
+    // can settle a pixel later without resizing the transcript, so no
+    // ResizeObserver fires and the sub-pixel scroll event is swallowed as
+    // our own write. A revealed question then sat 0.75px above its inset
+    // for good. Re-measure on the next frames and step again until the
+    // card holds its offset for three frames running, capped so a layout
+    // that never settles is not fought. A later anchor restore of the same
+    // card starts the check again; a reader gesture ends it at once.
+    let landing: Anchor | null = null;
+    let landingFrame: number | null = null;
+    let landingStable = 0;
+    let landingFrames = 0;
+    const stopLanding = () => {
+      if (landingFrame !== null) cancelAnimationFrame(landingFrame);
+      landingFrame = null;
+      landing = null;
+    };
+    const settleLanding = (target: Anchor) => () => {
+      landingFrame = null;
+      if (!target.element.isConnected) {
+        landing = null;
+        return;
+      }
+      const error = target.element.getBoundingClientRect().top - viewportTop() - target.offset;
+      if (Math.abs(error) > 0.5) {
+        land(target.element, target.offset);
+        landingStable = 0;
+      } else landingStable += 1;
+      landingFrames += 1;
+      if (landingStable < 3 && landingFrames < 30)
+        landingFrame = requestAnimationFrame(settleLanding(target));
+    };
+    const startLanding = (target: Anchor) => {
+      landing = target;
+      landingStable = 0;
+      if (landingFrame === null) landingFrames = 0;
+      else cancelAnimationFrame(landingFrame);
+      landingFrame = requestAnimationFrame(settleLanding(target));
+    };
     // Retarget one animation as lines arrive. Repeated smooth scrollTo calls
     // restart the browser's easing and never catch up to a fast stream.
     let travel: number | null = null;
@@ -300,6 +341,7 @@ export function useChatViewport(options: ViewportOptions) {
         space.style.height = `${needed === kept - 1 ? kept : needed}px`;
         write(desired);
         land(anchor.element, anchor.offset);
+        if (landing?.element === anchor.element) startLanding(anchor);
         if (current.current.mainChat) report();
       } else {
         space.style.height = `${reserve}px`;
@@ -379,6 +421,7 @@ export function useChatViewport(options: ViewportOptions) {
       setBehind((previous) => (previous === away ? previous : away));
     };
     const onWheel = (event: WheelEvent) => {
+      stopLanding();
       cancelRelease();
       nativeControlScroll = false;
       pointerActive = false;
@@ -390,6 +433,7 @@ export function useChatViewport(options: ViewportOptions) {
       touchY = event.touches[0]?.clientY ?? null;
     };
     const onTouchMove = (event: TouchEvent) => {
+      stopLanding();
       cancelRelease();
       nativeControlScroll = false;
       pointerActive = false;
@@ -399,6 +443,7 @@ export function useChatViewport(options: ViewportOptions) {
         read();
     };
     const onKey = (event: KeyboardEvent) => {
+      stopLanding();
       cancelRelease();
       nativeControlScroll = false;
       pointerActive = false;
@@ -425,6 +470,7 @@ export function useChatViewport(options: ViewportOptions) {
     };
     const onPointer = (event: MouseEvent) => {
       if (event.target === scrolling) {
+        stopLanding();
         cancelRelease();
         nativeControlScroll = false;
         pointerActive = false;
@@ -468,6 +514,7 @@ export function useChatViewport(options: ViewportOptions) {
         const above = element.getBoundingClientRect().top - viewportTop();
         // In view already, with everything after it: the newest message stays at the bottom.
         if (above >= 0) return;
+        stopLanding();
         stopTravel();
         mode = "reading";
         write(scrolling.scrollTop + above - READ_FROM_INSET);
@@ -475,6 +522,7 @@ export function useChatViewport(options: ViewportOptions) {
         report();
       },
       sent: (id) => {
+        stopLanding();
         stopTravel();
         cancelRelease();
         pointerActive = false;
@@ -508,9 +556,11 @@ export function useChatViewport(options: ViewportOptions) {
         write(desired);
         card.querySelector<HTMLElement>('[role="group"]')?.focus({ preventScroll: true });
         land(card, inset);
+        startLanding({ element: card, offset: inset });
       },
       // Back to the newest message, and following it again from there.
       latest: () => {
+        stopLanding();
         cancelRelease();
         scrolling.removeAttribute("data-keyboard-underlay");
         pointerActive = false;
@@ -528,6 +578,7 @@ export function useChatViewport(options: ViewportOptions) {
     report();
     return () => {
       readingSent.current = mode === "reading" ? sentKey : null;
+      stopLanding();
       stopTravel();
       observer.disconnect();
       scrolling.removeEventListener("scroll", onScroll);

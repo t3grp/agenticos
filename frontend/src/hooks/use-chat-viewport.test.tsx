@@ -380,6 +380,116 @@ it("grows the reserve and steps a revealed question to the nearest whole pixel w
   expect(Math.abs(card.getBoundingClientRect().top - 24)).toBeLessThan(0.5);
 });
 
+it("re-lands a revealed question when layout above it settles a pixel later", () => {
+  vi.useFakeTimers();
+  try {
+    questionTop = 1260.25;
+    const view = render(<Harness />);
+    const scrolling = view.getByTestId("scroll");
+    let settled = scrolling.scrollTop;
+    Object.defineProperty(scrolling, "scrollTop", {
+      configurable: true,
+      get: () => settled,
+      set: (top: number) => {
+        settled = Math.ceil(top);
+      },
+    });
+    fireEvent.click(view.getByRole("button", { name: "Reveal question" }));
+    expect(scrolling.scrollTop).toBe(1236);
+    // Revealing again while the landing is still being checked queues no
+    // second loop and leaves the card where the first reveal put it.
+    fireEvent.click(view.getByRole("button", { name: "Reveal question" }));
+    expect(scrolling.scrollTop).toBe(1236);
+
+    // The synchronous landing measured the card at its inset, then layout
+    // above it shrank a pixel with no transcript resize to restore from:
+    // the card sat 0.75px above its inset until the next frame re-landed it.
+    questionTop -= 1;
+    act(() => vi.advanceTimersByTime(20));
+    expect(scrolling.scrollTop).toBe(1235);
+    const card = view.container.querySelector<HTMLElement>("[data-question-pending]")!;
+    expect(Math.abs(card.getBoundingClientRect().top - 24)).toBeLessThan(0.5);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("stops re-landing once a revealed question holds, and checks again after an anchor restore", () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(<Harness />);
+    const scrolling = view.getByTestId("scroll");
+    fireEvent.click(view.getByRole("button", { name: "Reveal question" }));
+    expect(scrolling.scrollTop).toBe(1236);
+    // Three stable frames end the check: later drift with no resize is not
+    // fought, so the reader is never pulled back by a stale landing.
+    act(() => vi.advanceTimersByTime(100));
+    questionTop -= 1;
+    act(() => vi.advanceTimersByTime(100));
+    expect(scrolling.scrollTop).toBe(1236);
+
+    // A resize restores the anchor synchronously and restarts the check, so
+    // drift after that restore is caught on the next frame.
+    act(() => resized?.());
+    expect(scrolling.scrollTop).toBe(1235);
+    questionTop -= 1;
+    act(() => vi.advanceTimersByTime(20));
+    expect(scrolling.scrollTop).toBe(1234);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("ends the landing check at once when the reader scrolls", () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(<Harness />);
+    const scrolling = view.getByTestId("scroll");
+    fireEvent.click(view.getByRole("button", { name: "Reveal question" }));
+    expect(scrolling.scrollTop).toBe(1236);
+    fireEvent.wheel(scrolling, { deltaY: 10 });
+    questionTop -= 1;
+    act(() => vi.advanceTimersByTime(100));
+    expect(scrolling.scrollTop).toBe(1236);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("ends the landing check when the revealed question leaves the transcript", () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(<Harness />);
+    const scrolling = view.getByTestId("scroll");
+    fireEvent.click(view.getByRole("button", { name: "Reveal question" }));
+    expect(scrolling.scrollTop).toBe(1236);
+    view.container.querySelector("[data-question-pending]")?.remove();
+    act(() => vi.advanceTimersByTime(100));
+    expect(scrolling.scrollTop).toBe(1236);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("caps the landing check when layout above the question never settles", () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(<Harness />);
+    const scrolling = view.getByTestId("scroll");
+    fireEvent.click(view.getByRole("button", { name: "Reveal question" }));
+    expect(scrolling.scrollTop).toBe(1236);
+    // A pixel of drift every frame is followed for thirty frames, then the
+    // check gives up rather than chasing the layout for good.
+    for (let frame = 0; frame < 35; frame++) {
+      questionTop -= 1;
+      act(() => vi.advanceTimersByTime(16));
+    }
+    expect(scrolling.scrollTop).toBe(1206);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("leaves the viewport and composer focus alone when the pending question has settled", () => {
   const view = render(<Harness pending={false} />);
   const scrolling = view.getByTestId("scroll");
