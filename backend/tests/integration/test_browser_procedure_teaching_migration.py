@@ -121,7 +121,7 @@ async def test_procedure_teaching_follows_the_published_t3_teaching_chain():
         "0492_merge_t3_v11260",
         "0497_interactions_model_api",
     )
-    assert scripts.get_heads() == ["0513_merge_t3_v11320"]
+    assert scripts.get_heads() == ["0514_defer_account_delete_fks"]
 
 
 async def test_upgrade_downgrade_preserves_existing_proposals_and_matches_every_model_column(

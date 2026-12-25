@@ -442,9 +442,17 @@ class Message(Base, TimestampMixin):
     ordinal: Mapped[int] = mapped_column(
         BigInteger, Identity(always=False, start=1, increment=1), nullable=False
     )
+    # The check is deferred, as on a report's links to its message and
+    # conversation: deleting the author deletes their conversation and
+    # clears them from the message, and PostgreSQL rechecks a message
+    # written in that transaction when the `SET NULL` updates it, so an
+    # immediate check can see the conversation already gone before the
+    # cascade reaches the message, in an order that follows the RI
+    # trigger names. The cascade still runs during the delete; a message
+    # left pointing at no conversation fails at commit.
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("conversations.id", ondelete="CASCADE"),
+        ForeignKey("conversations.id", ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
         nullable=False,
         index=True,
     )

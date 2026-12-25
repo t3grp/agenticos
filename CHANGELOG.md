@@ -19,6 +19,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- Deleting an account whose conversation and messages a content report
+  still links to no longer fails on a foreign-key check that ran before
+  the links were cleared. Migration `0514_defer_account_delete_fks`
+  defers those three checks to commit; the report survives with its
+  excerpt and the links nulled, as before.
+
 ## [1.132.0] - 2026-12-23
 
 ### Added
