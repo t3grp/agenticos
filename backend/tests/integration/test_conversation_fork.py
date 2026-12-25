@@ -623,14 +623,16 @@ async def test_copy_locks_fence_concurrent_payload_changes(db: AsyncSession, tar
         db, source=source, through=answer, message_limit=10, tool_call_limit=10
     )
     assert counts == conversation_repo.ForkRowCounts(1, 1)
+    statement = None
     if target == "message":
         statement = update(Message).where(Message.id == answer.id).values(content="Changed")
     elif target == "tool_call":
         statement = update(ToolCall).where(ToolCall.id == call.id).values(result="Changed")
     elif target == "new_message":
-        statement = insert(Message).values(
-            conversation_id=source.id, role="assistant", content="Late"
-        )
+        # Through the writer every message goes through, which locks the
+        # parent before inserting: the deferred foreign-key check (0514) no
+        # longer fences a raw insert, so the parent lock is the fence.
+        pass
     elif target == "new_call":
         statement = insert(ToolCall).values(
             message_id=answer.id,
@@ -645,18 +647,27 @@ async def test_copy_locks_fence_concurrent_payload_changes(db: AsyncSession, tar
         statement = (
             update(Conversation).where(Conversation.id == source.id).values(summary_messages=[])
         )
+
+    async def attempt(session: AsyncSession) -> None:
+        if statement is None:
+            await conversation_repo.create_message(
+                session, conversation_id=source.id, role="assistant", content="Late"
+            )
+        else:
+            await session.execute(statement)
+
     assert db.bind is not None
     async with AsyncSession(bind=db.bind, expire_on_commit=False) as other:
         await other.execute(text("SET LOCAL lock_timeout = '100ms'"))
         with pytest.raises(DBAPIError) as failed:
-            await other.execute(statement)
+            await attempt(other)
         assert getattr(failed.value.orig, "sqlstate", None) == "55P03"
         await other.rollback()
         fork = await conversation_repo.fork_conversation(
             db, source=source, through=answer, copy_bytes=0
         )
         await db.commit()
-        await other.execute(statement)
+        await attempt(other)
         await other.commit()
     assert (
         await db.scalar(select(Message.content).where(Message.conversation_id == fork.id))

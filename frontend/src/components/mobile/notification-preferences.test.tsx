@@ -142,6 +142,17 @@ it("renews a focused-chat lease and reports lease failures without retaining lis
     vi.advanceTimersByTime(30_000);
   });
   expect(env.focus).toHaveBeenCalledTimes(count);
+  // English only in this fork: /pl is a retired prefix middleware redirects
+  // away, so the locale-prefixed room is /en/room.
+  env.path = "/en/room";
+  const room = render(<MobilePushFocus />);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(env.focus).toHaveBeenLastCalledWith("c");
+  room.unmount();
+  env.focus.mockClear();
   env.path = "/runs";
   env.shell = null;
   render(<MobilePushFocus />).unmount();
@@ -152,5 +163,5 @@ it("renews a focused-chat lease and reports lease failures without retaining lis
   const pending = render(<MobilePushFocus />);
   pending.unmount();
   await act(async () => {});
-  expect(env.focus).toHaveBeenCalledTimes(count);
+  expect(env.focus).not.toHaveBeenCalled();
 });

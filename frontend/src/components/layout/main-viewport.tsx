@@ -13,7 +13,7 @@ export function MainViewport({ children }: { children: ReactNode }) {
   useConsoleTitle(main);
   const pathname = stripLocale(usePathname());
   const rememberRow = usePhoneRowReturn(main, pathname);
-  const chat = pathname === "/chat";
+  const chat = pathname === "/chat" || pathname === "/room";
   // Overview fills the frame with panes of its own, as chat does.
   const flush = chat || pathname === "/overview";
   const settings = /^\/(?:settings|admin)(?:\/|$)|^\/orgs\/[^/]+\//.test(pathname);

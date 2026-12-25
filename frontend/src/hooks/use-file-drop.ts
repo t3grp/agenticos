@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 /** The DOM's own name for "this drag carries files" - a constant, not copy. */
 const FILES = "Files"; /* i18n-exempt: a DataTransfer type name, defined by the DOM */
@@ -8,13 +8,10 @@ const FILES = "Files"; /* i18n-exempt: a DataTransfer type name, defined by the 
 interface FileDropOptions {
   /** What to do with the files somebody dropped. */
   onFiles: (files: File[]) => void;
+  /** With two composers on screen, only the one under the pointer takes the drop. */
+  area?: RefObject<HTMLElement | null>;
   /** Do not accept anything, and draw nothing. */
   disabled?: boolean;
-  /**
-   * Whether a file held over `target` is this caller's; anywhere, by default. Two
-   * chats on one page each say where theirs ends, or both would take the file.
-   */
-  accepts?: (target: Element) => boolean;
 }
 
 /**
@@ -37,10 +34,11 @@ interface FileDropOptions {
  * draggable rows must behave as it always did, so anything without `Files` in
  * its `dataTransfer` is left entirely alone - not even prevented.
  */
-export function useFileDrop({ onFiles, disabled = false, accepts }: FileDropOptions): {
+export function useFileDrop({ onFiles, disabled = false, area }: FileDropOptions): {
   isDragging: boolean;
+  dropArea: HTMLElement | null;
 } {
-  const [isDragging, setIsDragging] = useState(false);
+  const [target, setTarget] = useState<HTMLElement | null>(null);
   const depth = useRef(0);
 
   // Read through a ref inside the listeners so the effect does not re-subscribe
@@ -48,15 +46,13 @@ export function useFileDrop({ onFiles, disabled = false, accepts }: FileDropOpti
   // dependencies change, and re-binding four window listeners mid-drag drops the
   // drag.
   const handler = useRef(onFiles);
-  const mine = useRef(accepts);
   useEffect(() => {
     handler.current = onFiles;
-    mine.current = accepts;
-  }, [onFiles, accepts]);
+  }, [onFiles]);
 
   const stop = useCallback(() => {
     depth.current = 0;
-    setIsDragging(false);
+    setTarget(null);
   }, []);
 
   useEffect(() => {
@@ -68,14 +64,15 @@ export function useFileDrop({ onFiles, disabled = false, accepts }: FileDropOpti
     const carriesFiles = (event: DragEvent): event is DragEvent & { dataTransfer: DataTransfer } =>
       event.dataTransfer !== null && Array.from(event.dataTransfer.types).includes(FILES);
 
-    const isMine = (event: DragEvent) =>
-      !(event.target instanceof Element) || (mine.current?.(event.target) ?? true);
+    const accepts = (event: DragEvent) =>
+      !area || (event.target instanceof Node && area.current?.contains(event.target));
 
     const onEnter = (event: DragEvent) => {
       if (!carriesFiles(event)) return;
       event.preventDefault();
+      if (!accepts(event)) return;
       depth.current += 1;
-      setIsDragging(isMine(event));
+      setTarget(area?.current ?? document.body);
     };
     const onOver = (event: DragEvent) => {
       // Required on every `dragover`, not just on enter: without it the drop is
@@ -83,7 +80,7 @@ export function useFileDrop({ onFiles, disabled = false, accepts }: FileDropOpti
       if (carriesFiles(event)) event.preventDefault();
     };
     const onLeave = (event: DragEvent) => {
-      if (!carriesFiles(event)) return;
+      if (!carriesFiles(event) || !accepts(event)) return;
       depth.current -= 1;
       if (depth.current <= 0) stop();
     };
@@ -91,7 +88,7 @@ export function useFileDrop({ onFiles, disabled = false, accepts }: FileDropOpti
       if (!carriesFiles(event)) return;
       event.preventDefault();
       stop();
-      if (!isMine(event)) return;
+      if (!accepts(event)) return;
       const files = Array.from(event.dataTransfer.files);
       if (files.length > 0) handler.current(files);
     };
@@ -113,7 +110,7 @@ export function useFileDrop({ onFiles, disabled = false, accepts }: FileDropOpti
       // The listeners are gone, so nothing will ever take the overlay down.
       stop();
     };
-  }, [disabled, stop]);
+  }, [area, disabled, stop]);
 
-  return { isDragging };
+  return { isDragging: target !== null, dropArea: area ? target : null };
 }

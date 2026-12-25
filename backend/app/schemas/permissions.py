@@ -11,6 +11,7 @@ NAVIGATION_ITEM_IDS = (
     "overview",
     "today",
     "chat",
+    "rooms",
     "inbox",
     "agentMessages",
     "allApps",

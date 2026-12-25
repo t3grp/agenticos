@@ -29,6 +29,41 @@ describe("dropping a file anywhere on the page", () => {
     expect(result.current.isDragging).toBe(true);
   });
 
+  it("switches the highlighted pane while crossing between two composers", () => {
+    const room = document.createElement("section");
+    const thread = document.createElement("section");
+    document.body.append(room, thread);
+    const mainFiles = vi.fn();
+    const replyFiles = vi.fn();
+    const main = { current: room };
+    const reply = { current: thread };
+    try {
+      const { result } = renderHook(() => ({
+        main: useFileDrop({ onFiles: mainFiles, area: main }),
+        reply: useFileDrop({ onFiles: replyFiles, area: reply }),
+      }));
+      act(() => void room.dispatchEvent(drag("dragenter")));
+      expect(result.current.main.dropArea).toBe(room);
+      expect(result.current.reply.isDragging).toBe(false);
+      act(() => {
+        thread.dispatchEvent(drag("dragenter"));
+        room.dispatchEvent(drag("dragleave"));
+      });
+      expect(result.current.main.isDragging).toBe(false);
+      expect(result.current.reply.dropArea).toBe(thread);
+      act(() => void thread.dispatchEvent(drag("drop", { files: [FILE] })));
+      expect(replyFiles).toHaveBeenCalledExactlyOnceWith([FILE]);
+      const outside = drag("drop", { files: [FILE] });
+      act(() => void window.dispatchEvent(outside));
+      expect(outside.defaultPrevented).toBe(true);
+      expect(mainFiles).not.toHaveBeenCalled();
+      expect(replyFiles).toHaveBeenCalledTimes(1);
+    } finally {
+      room.remove();
+      thread.remove();
+    }
+  });
+
   it("stays put over every element the pointer crosses", () => {
     // `dragenter` and `dragleave` fire per element, so a transcript full of cards
     // is a stream of both - counted rather than believed, or the overlay flickers
@@ -139,26 +174,5 @@ describe("dropping a file anywhere on the page", () => {
     window.dispatchEvent(drag("drop", { files: [FILE] }));
 
     expect(onFiles).not.toHaveBeenCalled();
-  });
-
-  it("gives a file to the one of two chats it is dropped on, and never opens it", () => {
-    const [left, right] = [document.createElement("div"), document.createElement("div")];
-    document.body.append(left, right);
-    const [onLeft, onRight] = [vi.fn(), vi.fn()];
-    const drop = (onFiles: () => void, own: Element) =>
-      renderHook(() => useFileDrop({ onFiles, accepts: (target) => own.contains(target) })).result;
-    const [first, second] = [drop(onLeft, left), drop(onRight, right)];
-
-    act(() => void right.dispatchEvent(drag("dragenter")));
-    expect(first.current.isDragging).toBe(false);
-    expect(second.current.isDragging).toBe(true);
-
-    const over = drag("drop", { files: [FILE] });
-    act(() => void right.dispatchEvent(over));
-    expect(over.defaultPrevented).toBe(true);
-    expect(onLeft).not.toHaveBeenCalled();
-    expect(onRight).toHaveBeenCalledWith([FILE]);
-    left.remove();
-    right.remove();
   });
 });

@@ -61,6 +61,7 @@ def _run(
     user_id: uuid.UUID | None = None,
 ) -> Any:
     return MagicMock(
+        source_room_ids=None,
         id=RUN,
         user_id=user_id,
         initiated_by_publisher_fallback=False,
@@ -404,6 +405,13 @@ class TestDeciding:
             ),
             patch(f"{_MODULE}.agent_run_repo.get_approval", AsyncMock(return_value=pending)),
             patch(f"{_MODULE}.agent_run_repo.get_run", AsyncMock(return_value=_run("api"))),
+            # The run belongs to an ordinary chat. The caller can review the
+            # transcript and no room needs a notification.
+            patch(
+                "app.services.room.conversation_repo.may_review_transcript",
+                AsyncMock(return_value=True),
+            ),
+            patch("app.services.approvals.RoomService.is_room", AsyncMock(return_value=False)),
         ):
             service = ParkedRunService(db, runner=MagicMock(), approvals=ApprovalService(db))
             await service.decide(_person(), APPROVAL, approved=True, note=None)

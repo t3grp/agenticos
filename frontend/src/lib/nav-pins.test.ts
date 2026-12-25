@@ -183,10 +183,11 @@ describe("preference versions", () => {
       "allApps",
       "marketplace",
       "today",
+      "rooms",
       "overview",
     ]);
     // Overview is the only entry added since the previous version.
-    expect(effectivePins(["navPinsFormatV4", "chat"], true)).toEqual(["chat", "overview"]);
+    expect(effectivePins(["navPinsFormatV5", "chat"], true)).toEqual(["chat", "overview"]);
     // Unpinning it saves under the current marker and stays unpinned.
     const unpinned = toggledPins(["chat", "allApps", "marketplace"], "marketplace");
     expect(effectivePins(storedPins(unpinned), true)).toEqual(["chat", "allApps"]);

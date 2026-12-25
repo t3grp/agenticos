@@ -340,3 +340,8 @@ version = "13.0.0"
     ):
         lock.write_text(entry.replace(original, updated))
         assert not audit_dependencies.pillow_exceptions(lock)
+
+
+def test_the_platform_does_not_use_what_the_pillow_exception_covers() -> None:
+    app = Path(__file__).parents[1] / "app"
+    assert not [path for path in app.rglob("*.py") if "ImageMath" in path.read_text("utf-8")]

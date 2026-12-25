@@ -352,6 +352,7 @@ async def test_ending_a_membership_wipes_the_persons_accounts() -> None:
             agent_embed_repo=AsyncMock(pause_for_owner=AsyncMock(return_value=0)),
             member_repo=AsyncMock(),
             resource_grant_repo=AsyncMock(),
+            RoomService=MagicMock(return_value=AsyncMock()),
         ),
     ):
         await member_module.end_membership(db, membership)

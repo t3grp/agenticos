@@ -35,10 +35,16 @@ describe("staleQueries", () => {
       qk.notifications.all(),
       qk.outcomes.all(),
     ]);
+    // A room's message is a conversation change, and moves its members' unread counts.
     expect(staleQueries(change("conversation"))).toEqual([
       qk.conversations.all(),
       qk.projects.all(),
+      qk.rooms.list(ORG),
       qk.overview.all(),
+    ]);
+    expect(staleQueries(change("room"))).toEqual([
+      qk.rooms.all(),
+      qk.conversationShares.accessAll(),
     ]);
     expect(staleQueries(change("run"))).toEqual([
       qk.runs.all(),
@@ -59,6 +65,10 @@ describe("staleQueries", () => {
       qk.datasets.all(),
       qk.improvements.all(),
     ]);
+    expect(staleQueries(change("presence"))).toEqual([qk.presence.of(ORG, "row-1")]);
+    // Only who is on that one table is read again, never the table itself.
+    expect(staleQueries(change("table_viewers"))).toEqual([qk.tables.viewers("row-1")]);
+    expect(staleQueries({ ...change("table_viewers"), id: null })).toEqual([]);
     expect(staleQueries(change("knowledge_gap"))).toEqual([
       qk.knowledgeGaps.all(),
       qk.improvements.all(),

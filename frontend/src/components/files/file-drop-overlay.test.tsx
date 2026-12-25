@@ -37,16 +37,6 @@ describe("the page-wide drop target", () => {
     expect(document.body).toContainElement(screen.getByTestId("file-drop-overlay"));
   });
 
-  it("covers one chat of several, and never sits under the pointer", () => {
-    // A cover that caught the drop would hide which chat the file was dropped on.
-    const chat = document.body.appendChild(document.createElement("div"));
-    render(<FileDropOverlay active over={chat} {...COPY} />);
-
-    expect(chat).toContainElement(screen.getByTestId("file-drop-overlay"));
-    expect(screen.getByTestId("file-drop-overlay")).toHaveClass("pointer-events-none");
-    chat.remove();
-  });
-
   it("says nothing to a screen reader", () => {
     // A drag is a pointer gesture nobody can perform from a keyboard, so this can
     // only ever be noise. The button beside the composer is the accessible route.

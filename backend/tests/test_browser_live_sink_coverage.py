@@ -24,6 +24,7 @@ def _deps(chat: AsyncMock | None, *, with_run: bool) -> SimpleNamespace:
         agent_id=uuid4(),
         user_id=str(uuid4()),
         audience=None,
+        source_room_ids=(),
     )
 
 

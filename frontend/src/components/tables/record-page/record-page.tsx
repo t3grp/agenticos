@@ -10,6 +10,7 @@ import { ErrorState, LoadingState } from "@/components/states";
 import { Button, Card } from "@/components/ui";
 import { ResourceIcon } from "@/components/ui/resource-icon";
 import { useTable, useTableRecord } from "@/hooks/use-tables";
+import { useViewing } from "@/hooks/use-table-viewers";
 import { getErrorMessage } from "@/lib/api-error";
 import { ROUTES } from "@/lib/constants";
 import { canWriteRecord } from "@/lib/table-record-access";
@@ -18,6 +19,7 @@ import type { RecordRead } from "@/types/tables";
 import { cardHeading } from "../kanban-card";
 import { RecordBodySection } from "../record-body-section";
 import { RecordFieldList, useRecordEditing } from "../record-fields";
+import { TableViewersBar } from "../table-viewers-bar";
 import { RecordActivity } from "./record-activity";
 import { RecordComments } from "./record-comments";
 import { RecordLinkedFrom } from "./record-linked-from";
@@ -66,6 +68,9 @@ export function RecordPage({ tableId, recordId }: { tableId: string; recordId: s
       ),
     onGone: () => router.push(tableHref),
   });
+  // Opened as a page, the table's own view is gone, so this page says where the
+  // reader is; otherwise colleagues are told they left while they keep editing.
+  useViewing({ tableId, recordId, columnId: null });
 
   if (tableLoading || recordLoading) return <LoadingState variant="pending" />;
   if (tableError || !table || recordError || !record)
@@ -107,6 +112,12 @@ export function RecordPage({ tableId, recordId }: { tableId: string; recordId: s
             </Link>
           </Button>
         }
+      />
+      <TableViewersBar
+        tableId={tableId}
+        recordId={record.id}
+        columns={table.columns}
+        className="mb-3"
       />
       {/* One surface, as a document is: the properties, the document, then the
           conversation, the history and what links here as its sections. */}

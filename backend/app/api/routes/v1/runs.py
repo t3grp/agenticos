@@ -68,7 +68,6 @@ from app.schemas.conversation import MessageList, MessageRead
 from app.schemas.rag_activity import RagCallDetail, RagCallList
 from app.schemas.run_manifest import RunManifestRead
 from app.schemas.run_outcome import RunOutcomeCreate, RunOutcomeList, RunOutcomeRead
-from app.services.approval_authority import may_decide_approval
 from app.services.approvals import withhold
 from app.services.channels.handback import continues_in_chat
 from app.services.parked_runs import waiting_update
@@ -217,6 +216,7 @@ async def list_runs(
     links = await evals.case_links(ctx, evaluated)
     origins = await service.origins(ctx, evaluated)
     previews = await service.previews(
+        ctx,
         [run.id for run in items],
         questions={run_id: link.case_input for run_id, link in links.items()},
     )
@@ -489,7 +489,8 @@ async def get_run_transcript(
     a member appended by hand through `POST /conversations/{id}/messages`, which
     carries `run_id: null`. That reach is deliberate: the run's model read those
     turns as its context, so a reviewer of the run must be able to read them too,
-    and `runs:view` is the wider lens that authorizes it.
+    and `runs:view` is the wider lens that authorizes it. In a room both
+    scopes return an empty page to anyone outside its current membership.
 
     No `require(...)` gate, on purpose: reading a run is authorized rather than
     owned, so the decision belongs to the service, which resolves the run against
@@ -587,8 +588,8 @@ async def get_run_attachment(
     No `require(...)` gate, for the reason the transcript route has none: the
     decision belongs to the service, which resolves the run against the caller's
     organization, checks `runs:view`, and then admits the file only where it hangs
-    on a turn of the run's own conversation - the same reach the transcript
-    grants, and no wider.
+    on a turn of the run's own conversation. Room files, including those
+    produced by the run, return 404 outside the room's current membership.
     """
     chat_file = await service.get_run_attachment(ctx, run_id, file_id)
     return await chat_file_response(chat_file, disposition=disposition)
@@ -639,17 +640,21 @@ async def get_parked_calls(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> 
     exists only for whoever was watching: reloading the conversation lost the
     panel, and the only way to finish the run was the approvals queue on another
     page (#601). Empty for a run that is not parked - including one whose calls
-    were all decided and which is now waiting to be resumed.
+    were all decided and which is now waiting to be resumed. A room run
+    also returns an empty list to anyone outside that room, including approvers.
 
     Gated on `approvals:decide` like the resume and the queue, because the rows
     are offered here to be decided - and narrowed to what the caller may
     decide: a privileged decider reads any run's calls, anybody else only
-    their own run's, from a signed-in session. A colleague's parked run reads
-    as a refusal, not as an empty list. Each row says whether the caller may
-    decide it (`may_decide`) and approve it (`may_approve`).
+    their own run's, from a signed-in session, or a current member of the
+    room the run answers in, who reads without deciding. A colleague's
+    parked run outside that reads as a refusal, not as an empty list. Each
+    row says whether the caller may decide it (`may_decide`) and approve it
+    (`may_approve`), and names the one person it waits for when only their
+    answer will do (`waits_for`).
     """
     run = await service.get_run(ctx, run_id)
-    if not may_decide_approval(ctx, run):
+    if not await service.may_read_parked(ctx, run):
         raise AuthorizationError(
             message="Only the person who started this run, or somebody who may decide approvals, may read its parked calls",
             details={"run_id": str(run_id)},
@@ -705,9 +710,10 @@ async def can_stop_parked_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) 
 async def cancel_parked_run(run_id: UUID, service: AgentRunnerSvc, ctx: Auth) -> Any:
     """Stop a run waiting for a question or approval, without resuming it.
 
-    Console sessions only. The initiating person can stop their run; an approval
-    decider can stop one waiting on approval. Completed and running runs are
-    refused. Spend is preserved, pending calls are closed and the stop is audited.
+    Console sessions only. The initiating person can stop their run. An approval
+    decider can also stop a run awaiting approval. In a room, the decider must
+    still be a member. Completed and running runs are refused. Spend is preserved,
+    pending calls are closed and the stop is audited.
     Returns the persisted tool result, or null if the run was already cancelled.
     """
     return await service.cancel_parked(ctx, run_id)

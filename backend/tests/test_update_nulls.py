@@ -78,6 +78,7 @@ from app.db.models.system_agent_profile import SystemAgentProfile
 from app.db.models.table_view import TableView
 from app.db.models.user import User
 from app.db.models.user_slash_command import UserSlashCommand
+from app.db.models.user_status import UserStatus
 from app.db.models.virtual_table import VirtualTable, VirtualTableRecord
 from app.db.models.virtual_table_trigger import VirtualTableTrigger
 from app.db.models.watch import Watch
@@ -144,11 +145,13 @@ from app.schemas.organization import (
 )
 from app.schemas.overview import OverviewAgentUpdate
 from app.schemas.permissions import RoleNavigationUpdate
+from app.schemas.presence import StatusUpdate
 from app.schemas.project import ProjectUpdate
 from app.schemas.project_resource import ProjectEntrypointUpdate
 from app.schemas.push import ApnsKeyUpdate, PushFocusUpdate, PushPreferencesUpdate
 from app.schemas.resource_grant import VisibilityUpdate
 from app.schemas.retention import RetentionUpdate
+from app.schemas.room import RoomUpdate
 from app.schemas.room_participant import RoomParticipantAutoReplyUpdate
 from app.schemas.room_thread import RoomThreadContextUpdate
 from app.schemas.routine_access import RoutineAccessUpdate
@@ -164,7 +167,7 @@ from app.schemas.system_agent import SystemAgentUpdate
 from app.schemas.table_record_access import RecordGrantUpdate
 from app.schemas.table_view import TableViewUpdate
 from app.schemas.task import TaskUpdate
-from app.schemas.user import AdminAddressConfirmationUpdate, UserUpdate
+from app.schemas.user import AdminAddressConfirmationUpdate, CurrentUserUpdate, UserUpdate
 from app.schemas.user_slash_command import UserSlashCommandUpdate
 from app.schemas.virtual_table import (
     RecordBodyUpdate,
@@ -208,6 +211,8 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     OrganizationDashboardUpdate: None,
     RoleConsoleUpdate: None,
     TaskUpdate: None,
+    # `name` is written to the room's `title`; a null for any field is refused by name.
+    RoomUpdate: Conversation,
     NotificationRouteUpdate: NotificationRoute,
     # Sets `auto_consent` from `enabled`; `confirmed` is checked and audited, never stored.
     ArtifactAutoConsentUpdate: Artifact,
@@ -306,6 +311,8 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     SkillForkUpdate: SkillFork,
     SkillResourceUpdate: SkillResource,
     SkillUpdate: Skill,
+    # Replaces the caller's whole Focus or Away row in the active organization (#3902).
+    StatusUpdate: UserStatus,
     SyncSourceUpdate: SyncSource,
     TableUpdate: VirtualTable,
     TableTriggerUpdate: VirtualTableTrigger,
@@ -313,6 +320,7 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     TriggerUpdate: AgentTrigger,
     UserSlashCommandUpdate: UserSlashCommand,
     UserUpdate: User,
+    CurrentUserUpdate: User,
     # Sets or clears `email_verified_at` from `confirmed`.
     AdminAddressConfirmationUpdate: User,
     VisibilityUpdate: None,

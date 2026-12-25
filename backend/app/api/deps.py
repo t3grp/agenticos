@@ -742,6 +742,15 @@ def get_agent_message_service(db: DBSession) -> AgentMessageService:
 
 
 AgentMessageSvc = Annotated[AgentMessageService, Depends(get_agent_message_service)]
+from app.services.person_card import PersonCardService
+
+
+def get_person_card_service(db: DBSession) -> PersonCardService:
+    return PersonCardService(db)
+
+
+PersonCardSvc = Annotated[PersonCardService, Depends(get_person_card_service)]
+
 from app.services.app_task import AppTaskService
 
 
@@ -1499,6 +1508,59 @@ def get_virtual_table_service(db: DBSession) -> VirtualTableService:
 
 
 VirtualTableSvc = Annotated[VirtualTableService, Depends(get_virtual_table_service)]
+
+from app.services.room import RoomService
+
+
+def get_room_service(db: DBSession) -> RoomService:
+    """Create RoomService instance with database session."""
+    return RoomService(db)
+
+
+RoomSvc = Annotated[RoomService, Depends(get_room_service)]
+
+from app.services.room_activity import RoomActivityService
+
+
+def get_room_activity_service(db: DBSession) -> RoomActivityService:
+    """Create RoomActivityService instance with database session."""
+    return RoomActivityService(db)
+
+
+RoomActivitySvc = Annotated[RoomActivityService, Depends(get_room_activity_service)]
+
+
+from app.services.room_tasks import RoomTaskService
+
+
+def get_room_task_service(db: DBSession) -> RoomTaskService:
+    """Create RoomTaskService instance with database session."""
+    return RoomTaskService(db)
+
+
+RoomTaskSvc = Annotated[RoomTaskService, Depends(get_room_task_service)]
+
+
+from app.services.room_schedule import RoomScheduleService
+
+
+def get_room_schedule_service(db: DBSession) -> RoomScheduleService:
+    """Create RoomScheduleService instance with database session."""
+    return RoomScheduleService(db)
+
+
+RoomScheduleSvc = Annotated[RoomScheduleService, Depends(get_room_schedule_service)]
+
+
+from app.services.room_call import RoomCallService
+
+
+def get_room_call_service(db: DBSession) -> RoomCallService:
+    """Create RoomCallService instance with database session."""
+    return RoomCallService(db)
+
+
+RoomCallSvc = Annotated[RoomCallService, Depends(get_room_call_service)]
 
 
 def get_streaming_virtual_table_service(db: StreamingDBSession) -> VirtualTableService:
@@ -3056,6 +3118,14 @@ def get_nav_pins_service(db: DBSession) -> NavPinsService:
 
 
 NavPinsSvc = Annotated[NavPinsService, Depends(get_nav_pins_service)]
+from app.services.presence import PresenceService
+
+
+def get_presence_service(db: DBSession) -> PresenceService:
+    return PresenceService(db)
+
+
+PresenceSvc = Annotated[PresenceService, Depends(get_presence_service)]
 from app.services.dashboard_preset import DashboardPresetService
 
 

@@ -10,8 +10,8 @@ because a grouping belongs to one reader and a chat can have several.
 Additive: no existing row is read or changed, and dropping the tables loses only
 groupings, which are made again.
 
-Revision ID: 0501_overview_page
-Revises: 0500_merge_t3_v11310
+Revision ID: 0515_overview_page
+Revises: 0514_defer_account_delete_fks
 Create Date: 2026-12-24
 """
 
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "0501_overview_page"
-down_revision: str = "0500_merge_t3_v11310"
+revision: str = "0515_overview_page"
+down_revision: str = "0514_defer_account_delete_fks"
 branch_labels: None = None
 depends_on: None = None
 

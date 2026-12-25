@@ -69,16 +69,23 @@ class ContentReport(Base, TimestampMixin):
         # Deleting an account finds the reports it filed through this column.
         index=True,
     )
-    # `SET NULL`: removing the message is one way a report is settled.
+    # `SET NULL`: removing the message is one way a report is settled. Both
+    # checks are deferred: deleting the writer deletes their conversation
+    # and its messages and clears them from the report, and PostgreSQL
+    # rechecks a report written in that transaction when one `SET NULL`
+    # updates it, so an immediate check can see the other parent already
+    # gone before its own `SET NULL` runs, in an order that follows the
+    # RI trigger names. The checks still fail a surviving dangling
+    # reference at commit.
     message_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("messages.id", ondelete="SET NULL"),
+        ForeignKey("messages.id", ondelete="SET NULL", deferrable=True, initially="DEFERRED"),
         nullable=True,
         index=True,
     )
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("conversations.id", ondelete="SET NULL"),
+        ForeignKey("conversations.id", ondelete="SET NULL", deferrable=True, initially="DEFERRED"),
         nullable=True,
         index=True,
     )

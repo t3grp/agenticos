@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import current_impersonator
 from app.core.background import spawn_after_commit
 from app.core.config import settings
-from app.core.exceptions import AuthorizationError, BadRequestError
+from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext
 from app.db.models.agent_run import (
     CHANNEL_SURFACES,
@@ -58,6 +58,7 @@ from app.services.agent_runner import (
     started_by_a_person,
 )
 from app.services.approval_authority import may_decide_approval
+from app.services.approval_policy import may_resume_parked
 from app.services.approvals import ApprovalService, past_own_platform_call
 from app.services.background_jobs import enqueue
 from app.services.channels.continuation import continue_in_chat
@@ -65,6 +66,7 @@ from app.services.channels.handback import chat_destination, continues_in_chat, 
 from app.services.channels.handback_jobs import queue_segment
 from app.services.channels.prompts import ChannelPrompts
 from app.services.conversation_turns import claim
+from app.services.room import room_input_hidden
 from app.services.secret_requests import SecretRequestService
 from app.services.tool_visibility import hides_calls, shown_as, view_run_result
 from app.worker.jobs import CONTINUE_WEB_CHAT, ContinueWebChat
@@ -349,8 +351,17 @@ class ParkedRunService:
         """
 
         run = await self.runner.get_run(ctx, run_id)
-        if not may_decide_approval(ctx, run) and not await past_own_platform_call(
+        if (run.was_in_room is True or run.source_room_ids) and await room_input_hidden(
             self.db, ctx, run
+        ):
+            # What it answers and what its calls returned are the room's to read.
+            raise NotFoundError(message="Run not found", details={"run_id": str(run_id)})
+        if not may_resume_parked(
+            # Privileged-or-starter authority, never a bare any-scope hold: a
+            # member's `approvals:decide` at `OWN` must not resume a
+            # colleague's run.
+            holds_approvals_decide=may_decide_approval(ctx, run),
+            past_own_platform_call=await past_own_platform_call(self.db, ctx, run),
         ):
             raise AuthorizationError(
                 message="Only the person who started this run, or somebody who may decide approvals, may resume it",

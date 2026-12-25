@@ -26,7 +26,7 @@ from typing import Any
 
 from pydantic import JsonValue
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -45,6 +45,10 @@ class SkillProposal(Base, TimestampMixin):
     """One agent-authored skill change, and who decided about it."""
 
     __tablename__ = "skill_proposals"
+
+    source_room_ids: Mapped[list[uuid.UUID | None] | None] = mapped_column(
+        ARRAY(PG_UUID(as_uuid=True)), nullable=True
+    )
     __table_args__ = (
         # A reviewer's only query: what is waiting, in this organization, newest
         # first. Composite because filtering on status alone would scan every

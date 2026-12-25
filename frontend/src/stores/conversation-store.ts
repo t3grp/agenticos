@@ -2,6 +2,7 @@
 
 import { create, createStore, type StateCreator } from "zustand";
 
+import { withoutRemoved } from "@/lib/room-removal";
 import { scopedStore } from "./chat-scope-context";
 import type { ConversationCost, ConversationMessage } from "@/types";
 import type { RoomThreadMovedStub } from "@/types/room-thread-context";
@@ -69,6 +70,9 @@ export interface ConversationState {
    * arithmetic double-counts exactly the turn somebody had to approve.
    */
   setCurrentCost: (cost: ConversationCost | null) => void;
+  /** Messages taken back in a room, kept out of any page still on its way. */
+  removedIds: ReadonlySet<string>;
+  removeMessages: (ids: string[]) => void;
   setPendingProjectId: (projectId: string | null) => void;
   addMessage: (message: ConversationMessage) => void;
   setLoading: (loading: boolean) => void;
@@ -86,6 +90,7 @@ const initialState = {
   currentMovedThreadStubs: [],
   hasEarlierMessages: false,
   currentCost: null,
+  removedIds: new Set<string>(),
   pendingProjectId: null,
   isLoading: false,
   error: null,
@@ -117,7 +122,7 @@ const conversationState: StateCreator<ConversationState> = (set) => ({
     movedThreadStubs,
   ) =>
     set((state) => ({
-      currentMessages: messages,
+      currentMessages: withoutRemoved(messages, state.removedIds),
       currentCost: cost,
       hasEarlierMessages: hasEarlier,
       loadedTranscript,
@@ -127,6 +132,11 @@ const conversationState: StateCreator<ConversationState> = (set) => ({
 
   invalidateTranscript: () =>
     set((state) => ({ selectionVersion: state.selectionVersion + 1, loadedTranscript: null })),
+  removeMessages: (ids) =>
+    set((state) => {
+      const removedIds = new Set([...state.removedIds, ...ids]);
+      return { removedIds, currentMessages: withoutRemoved(state.currentMessages, removedIds) };
+    }),
 
   setCurrentCost: (cost) => set({ currentCost: cost }),
 
