@@ -27,9 +27,11 @@ depends_on: str | Sequence[str] | None = None
 
 _SURFACE_CHECK = "agent_exposures_ck_exposure_surface_check"
 _CONFIG_CHECK = "channel_bots_ck_channel_bot_feishu_config_check"
+# Fork: 'whatsapp_personal' is a fork surface that predates this migration;
+# dropping it from the check would refuse existing rows on upgrade.
 _SURFACES = (
     "'slack', 'telegram', 'mattermost', 'teams', 'discord', 'sms', 'email', 'imessage', "
-    "'matrix', 'google_chat', 'whatsapp'"
+    "'matrix', 'google_chat', 'whatsapp', 'whatsapp_personal'"
 )
 
 

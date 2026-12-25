@@ -244,7 +244,9 @@ async def test_full_history_preserves_call_ids_and_tool_results():
     result = next(part for part in conversation if part["role"] == "tool")
     assert call["call_id"] == result["call_id"] == "existing-call"
     assert "T3" in result["text"]
-    assert conversation[-1]["text"] == "Continue"
+    assert {"role": "user", "text": "Continue"} in conversation
+    # Harness 1.0 appends a withdrawn-tool note after the prompt.
+    assert "no longer available: `lookup`" in conversation[-1]["text"]
 
 
 async def test_tool_prepare_visibility_is_honored_each_step():

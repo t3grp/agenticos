@@ -93,8 +93,8 @@ const GATE_TABLE: Record<WidgetId, Permission | "app_admin" | "everyone"> = {
 };
 
 describe("the widget catalog", () => {
-  it("holds all sixty-three widgets", () => {
-    expect(WIDGET_IDS).toHaveLength(63);
+  it("holds all sixty-four widgets", () => {
+    expect(WIDGET_IDS).toHaveLength(64);
   });
 
   it.each(WIDGET_IDS)("%s has a title and a description under its own id", (id) => {
