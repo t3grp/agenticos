@@ -685,7 +685,7 @@ organization ID (`org`), agent ID and name (`agent`), root run ID (`run`), and
 `surface` (`dashboard`, `channel`, `api`, or `page`). A linked channel uses
 the message author. API runs use the signed-in member or the issuer of an API
 key with `mcp:personal:use` delegation. MCP Apps requests use the current viewer.
-Calls an agent makes in a [room](https://vstorm-co.github.io/agenticos/console/#rooms) name nobody, because the
+Calls an agent makes in a [room](https://os.t3.group/help/console/#rooms) name nobody, because the
 answer goes to everyone in it. Requests without eligible member identity carry
 only the usual connection authentication.
 

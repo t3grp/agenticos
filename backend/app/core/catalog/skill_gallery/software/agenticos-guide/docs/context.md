@@ -135,7 +135,7 @@ reads out loud when asked the right question. Credentials belong in
 
 A file's editors see the text in it that matches a known attack pattern, in the
 file's editor and on a waiting change to it. The warning blocks nothing. See
-[pattern warnings](https://vstorm-co.github.io/agenticos/security/#pattern-warnings).
+[pattern warnings](https://os.t3.group/help/security/#pattern-warnings).
 
 ## Recap
 

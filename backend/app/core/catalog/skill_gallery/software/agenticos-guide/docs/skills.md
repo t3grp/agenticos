@@ -64,7 +64,7 @@ The preview also shows the text that matches a known attack pattern, such as an
 instruction to ignore the agent's instructions or an HTML comment in `SKILL.md`. A
 skill's editors see the same warning on its page, and its reviewers on a waiting
 change. It never blocks the import or the change. See
-[pattern warnings](https://vstorm-co.github.io/agenticos/security/#pattern-warnings).
+[pattern warnings](https://os.t3.group/help/security/#pattern-warnings).
 
 Fork and Check snapshots retain frontmatter. Catch-up merges unchanged or disjoint top-level metadata changes, and refuses conflicting edits to the same key rather than guessing which license or other metadata to keep. Resolve that metadata explicitly before retrying. A downgrade refuses binary files or preserved frontmatter instead of discarding them.
 
