@@ -1,5 +1,5 @@
 ---
-source_sha: "2453a3b306af"
+source_sha: "08078d4cea7a"
 ---
 
 # Instalación { #install }
@@ -199,7 +199,7 @@ esto recorre esa cadena una vez:
 | Una organización | `Acme`, o `--org` |
 | Un propietario | `admin@example.com` / `admin123`, o `--email` / `--password` |
 | Una entrada en el vault | Tu clave de provider, sellada para esa organización |
-| Un perfil de modelo | `gpt-4.1`, `claude-sonnet-4-6`, `gemini-2.5-pro` o `openai/gpt-4.1`, según de qué provider sea la clave |
+| Un perfil de modelo | `gpt-6-luna`, `claude-sonnet-4-6`, `gemini-2.5-pro` o `openai/gpt-6-luna`, según de qué provider sea la clave |
 | Un agent | **AgenticOS**, publicado si hay una clave. El **Architect** está desactivado por defecto; **Organización → IA y servicios** lo activa |
 
 Ahora abre <http://localhost:3000>, inicia sesión como `admin@example.com` /

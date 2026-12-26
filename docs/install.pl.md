@@ -1,5 +1,5 @@
 ---
-source_sha: "2453a3b306af"
+source_sha: "08078d4cea7a"
 ---
 
 # Instalacja { #install }
@@ -192,7 +192,7 @@ potrzebuje klucza, klucz potrzebuje organizacji — a to przechodzi ten łańcuc
 | Organizację | `Acme` albo `--org` |
 | Właściciela | `admin@example.com` / `admin123` albo `--email` / `--password` |
 | Wpis w vault | Twój klucz providera, zapieczętowany dla tej organizacji |
-| Profil modelu | `gpt-4.1`, `claude-sonnet-4-6`, `gemini-2.5-pro` albo `openai/gpt-4.1`, zależnie od tego, którego providera dotyczy klucz |
+| Profil modelu | `gpt-6-luna`, `claude-sonnet-4-6`, `gemini-2.5-pro` albo `openai/gpt-6-luna`, zależnie od tego, którego providera dotyczy klucz |
 | Agenta | **AgenticOS**, opublikowanego, jeśli jest klucz. **Architekt** jest domyślnie wyłączony; włącza go **Organizacja → AI i usługi** |
 
 Teraz otwórz <http://localhost:3000>, zaloguj się jako `admin@example.com` /

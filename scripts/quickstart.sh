@@ -327,7 +327,7 @@ wizard() {
   if [ -z "$PROVIDER" ]; then
     say ""
     say "  Which model should the first agent use?"
-    say "    1) OpenAI          ${DIM}gpt-4.1${RESET}"
+    say "    1) OpenAI          ${DIM}gpt-6-luna${RESET}"
     say "    2) Anthropic       ${DIM}claude-sonnet-4-6${RESET}"
     say "    3) Google          ${DIM}gemini-2.5-pro${RESET}"
     say "    4) OpenRouter      ${DIM}one key, many models${RESET}"

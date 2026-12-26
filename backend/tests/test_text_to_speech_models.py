@@ -125,6 +125,19 @@ class TestChoosingOne:
 
         assert text_to_speech_models.default_choice() == (first.provider, first.models[0].id)
 
+    def test_the_default_is_not_openai_whose_speech_models_are_retired(self):
+        """Every OpenAI model listed is switched off on 6 January 2027, and OpenAI
+        serves no successor on the endpoint this client calls."""
+        provider, _ = text_to_speech_models.default_choice()
+
+        assert provider != "openai"
+
+    def test_the_default_provider_speaks_without_a_voice_from_the_account(self):
+        """Turning the capability on must be enough to speak."""
+        provider, _ = text_to_speech_models.default_choice()
+
+        assert _provider(provider).account_voices is False
+
 
 class TestPrices:
     def test_a_scheduled_price_takes_effect_on_its_day(self):

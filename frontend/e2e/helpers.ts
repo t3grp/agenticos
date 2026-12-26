@@ -50,7 +50,7 @@ export function seededChatAgent(page: Page): Locator {
 export const SEEDED_AGENT_HANDLE = "@agenticos";
 /** The default model profile bootstrap creates, and the model it points at. */
 export const SEEDED_MODEL_LABEL = "openai default";
-export const SEEDED_MODEL_ID = "gpt-4.1";
+export const SEEDED_MODEL_ID = "gpt-6-luna";
 
 /* ------------------------------------------------------------------ *
  * Fixtures `seed.setup.ts` creates through the UI, because bootstrap  *
