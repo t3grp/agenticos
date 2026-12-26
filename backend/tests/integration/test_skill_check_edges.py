@@ -1225,6 +1225,10 @@ class TestWhatTheCheckMeasuredIsWhatShips:
         evals.finish_all()
         await service.advance(check.id, lab.ctx.organization_id)
         skill_id, own_id, a_id = lab.skill.id, own.id, lab.a.id
+        # Its runs go first: every row here is of one transaction, where Postgres checks
+        # a result's run again as its dataset is cleared, and which of the two foreign
+        # keys acts first is up to their object ids.
+        await db.execute(delete(EvalRun).where(EvalRun.dataset_id == own_id))
         await db.execute(delete(Dataset).where(Dataset.id == own_id))
         db.expire_all()
 
