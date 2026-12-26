@@ -288,6 +288,80 @@ class TestTransportSelection:
         await client.aclose()
 
     @pytest.mark.anyio
+    async def test_sse_identity_signs_the_pinned_client(self, monkeypatch):
+        """A consented signed identity is added to the pinned SSE client,
+        never swapped for an unpinned one."""
+        import mcp.client.sse as sse_mod
+
+        from app.agents import mcp as mcp_mod
+
+        factories: list = []
+        signed: list = []
+
+        def sse_client(url, headers=None, timeout=None, httpx_client_factory=None):
+            factories.append(httpx_client_factory)
+            return _acm(("sse-read", "sse-write"))
+
+        monkeypatch.setattr(sse_mod, "sse_client", sse_client)
+        monkeypatch.setattr(
+            mcp_mod, "sign_requests", lambda client, identity: signed.append((client, identity))
+        )
+        identity = MagicMock()
+        async with _mcp_transport(
+            "https://mcp.atlassian.com/v1/sse", None, timeout=10.0, identity=identity
+        ):
+            pass
+        client = factories[0](headers=None)
+        assert signed == [(client, identity)]
+        await client.aclose()
+
+    @pytest.mark.anyio
+    async def test_probe_and_session_forward_the_identity(self, monkeypatch):
+        """The probe and session layers pass a consented identity through
+        to the transport unchanged."""
+        from app.agents import mcp as mcp_mod
+
+        seen: list = []
+        identity = MagicMock()
+
+        @contextlib.asynccontextmanager
+        async def fake_session(url, headers, *, timeout, **kwargs):
+            seen.append(("session", kwargs))
+            session = MagicMock()
+            session.list_tools = AsyncMock(return_value=MagicMock(tools=[]))
+            yield session
+
+        real_session = mcp_mod.mcp_session
+        monkeypatch.setattr(mcp_mod, "mcp_session", fake_session)
+        assert await mcp_mod.probe_mcp_server("https://example.com/mcp", identity=identity) == []
+        assert seen == [("session", {"identity": identity})]
+        monkeypatch.setattr(mcp_mod, "mcp_session", real_session)
+
+        @contextlib.asynccontextmanager
+        async def fake_transport(url, headers, *, timeout, **kwargs):
+            seen.append(("transport", kwargs))
+            yield ("read", "write")
+
+        class FakeClientSession:
+            def __init__(self, read, write):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            async def initialize(self):
+                return None
+
+        monkeypatch.setattr(mcp_mod, "_mcp_transport", fake_transport)
+        monkeypatch.setattr("mcp.ClientSession", FakeClientSession)
+        async with mcp_mod.mcp_session("https://example.com/mcp", None, identity=identity):
+            pass
+        assert seen[-1] == ("transport", {"identity": identity})
+
+    @pytest.mark.anyio
     async def test_http_url_uses_streamable_client(self, monkeypatch):
         calls: list = []
         import mcp.client.streamable_http as http_mod
