@@ -593,46 +593,55 @@ def test_checkpoint_values_survive_json_without_confusing_user_data_with_tags() 
 
 
 def test_checkpoint_tool_content_keeps_each_capability_it_came_from() -> None:
-    from pydantic_ai._tool_execution import NestedCallContent
+    from pydantic_ai._tool_execution import NestedCallContent, NestedCallSegment
     from pydantic_ai.messages import BinaryContent, TextContent
 
     from app.agents.durable_code import _dump_user_content, _load_user_content
 
-    edited = NestedCallContent([("inner", [TextContent("before")]), ("peer", ["note"])])
+    def seg(capability_id, content):
+        return NestedCallSegment(capability_id=capability_id, content=content)
+
+    edited = NestedCallContent([seg("inner", [TextContent("before")]), seg("peer", ["note"])])
     edited[:] = [TextContent("after")]
     original = {
-        "plain": (
+        "plain": seg(
             "charts",
             [
                 TextContent("chart"),
                 BinaryContent(data=b"raw", media_type="application/octet-stream"),
             ],
         ),
-        "text": (None, "summary"),
-        "empty": (None, []),
-        "nested": (
+        "text": seg(None, "summary"),
+        "empty": seg(None, []),
+        "pending": None,
+        "nested": seg(
             "bridge",
-            NestedCallContent([("inner", [TextContent("hi")]), (None, "plain")]),
+            NestedCallContent([seg("inner", [TextContent("hi")]), seg(None, "plain")]),
         ),
-        "edited": ("bridge", edited),
-        "deep": (
+        "edited": seg("bridge", edited),
+        "deep": seg(
             "bridge",
-            NestedCallContent([("outer", NestedCallContent([("inner", ["deep"])]))]),
+            NestedCallContent([seg("outer", NestedCallContent([seg("inner", ["deep"])]))]),
         ),
     }
     restored = _load_user_content(json.loads(json.dumps(_dump_user_content(original))))
     assert restored["plain"] == original["plain"]
     assert restored["text"] == original["text"]
     assert restored["empty"] == original["empty"]
+    assert restored["pending"] is None
     for call_id in ("nested", "edited", "deep"):
-        capability_id, content = restored[call_id]
-        assert capability_id == "bridge"
-        assert isinstance(content, NestedCallContent)
-        _, original_content = original[call_id]
-        assert isinstance(original_content, NestedCallContent)
-        assert list(content.owned_segments()) == list(original_content.owned_segments())
+        segment = restored[call_id]
+        assert segment is not None
+        assert segment.capability_id == "bridge"
+        assert isinstance(segment.content, NestedCallContent)
+        original_segment = original[call_id]
+        assert original_segment is not None
+        assert isinstance(original_segment.content, NestedCallContent)
+        assert list(segment.content.owned_segments()) == list(
+            original_segment.content.owned_segments()
+        )
     assert _load_user_content({"call": ["bridge", {"nested": [[[], "text"]]}]}) == {
-        "call": ("bridge", NestedCallContent([(None, "text")]))
+        "call": seg("bridge", NestedCallContent([seg(None, "text")]))
     }
     for damaged in (
         {"call": "text"},
@@ -1197,11 +1206,13 @@ async def test_a_continuation_approved_with_a_typed_argument_receives_it_typed()
 
 
 _FIXTURES = Path(__file__).parent / "fixtures"
+_PARKED_ON_0_81 = _FIXTURES / "code_checkpoint_harness_0_81.json"
 _PARKED_ON_0_80 = _FIXTURES / "code_checkpoint_harness_0_80.json"
 _PARKED_ON_0_76 = _FIXTURES / "code_checkpoint_harness_0_76.json"
 # v1.99.0 (Harness 0.75, Monty 1.6.0): `_parked_state` without `script_calls`, on that tag.
 _PARKED_ON_0_75 = _FIXTURES / "code_checkpoint_harness_0_75.json"
 _OLDER_RUNTIMES = [
+    pytest.param(_PARKED_ON_0_81, "harness/0.81.0;monty/1.7.0", id="harness-0.81"),
     pytest.param(_PARKED_ON_0_80, "harness/0.80.0;monty/1.7.0", id="harness-0.80"),
     pytest.param(_PARKED_ON_0_76, "harness/0.76.0;monty/1.7.0", id="harness-0.76"),
     pytest.param(_PARKED_ON_0_75, "harness/0.75.0;monty/1.6.0", id="harness-0.75-monty-1.6"),
@@ -1213,8 +1224,9 @@ async def _parked_state() -> dict[str, object]:
     """Park `_PARKED_SCRIPT` at its gated write and return the state a run stores.
 
     The binary `read` settles before the park, so the history holds a bytes
-    result. `_PARKED_ON_0_80` and `_PARKED_ON_0_76` are this, written by Harness
-    0.80.0 and 0.76.0 with Monty 1.7.0; regenerate one from a checkout on its lock with:
+    result. `_PARKED_ON_0_81`, `_PARKED_ON_0_80` and `_PARKED_ON_0_76` are this,
+    written by Harness 0.81.0, 0.80.0 and 0.76.0 with Monty 1.7.0; regenerate one
+    from a checkout on its lock with:
 
         uv run python -c "import anyio, json; from tests.test_code_continuation
         import _parked_state; print(json.dumps(anyio.run(_parked_state), indent=1))"

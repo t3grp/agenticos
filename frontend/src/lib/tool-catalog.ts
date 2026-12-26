@@ -68,6 +68,7 @@ export type ToolRenderer =
   | "document-picture"
   | "web-search"
   | "rag"
+  | "document-text"
   | "run-python"
   | "coding-agent"
   | "loaded-skill"
@@ -1315,6 +1316,12 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
     captionKey: "searchingDocuments",
     displayNameKey: "knowledgeBaseSearch",
   },
+  read_document: {
+    kind: "knowledge",
+    render: "document-text",
+    captionKey: "readingDocument",
+    displayNameKey: "documentText",
+  },
   // A picture from a document, opened to look at and to show: the picture is the answer.
   view_picture: {
     kind: "image",
@@ -1679,6 +1686,15 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
     render: "generic",
     captionKey: "readingToolResult",
     displayNameKey: "toolResult",
+  },
+
+  // history_shelf - reads back an earlier tool call that was set aside from the
+  // history, its arguments and its result, a page at a time.
+  recall_tool_call: {
+    kind: "read",
+    render: "generic",
+    captionKey: "recallingToolCall",
+    displayNameKey: "earlierStep",
   },
 };
 

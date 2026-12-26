@@ -30,7 +30,7 @@ from pydantic_ai.capabilities import (
     ToolSearch,
     WrapToolExecuteHandler,
 )
-from pydantic_ai.capabilities.abstract import RawToolArgs
+from pydantic_ai.capabilities.abstract import RawToolArgs, _relocates_tools
 from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.settings import ThinkingEffort
@@ -42,6 +42,7 @@ from pydantic_ai.toolsets import (
     PrefixedToolset,
     WrapperToolset,
 )
+from pydantic_ai.toolsets._tool_search import removed_tool_names
 from pydantic_ai.toolsets.abstract import ToolsetTool
 from pydantic_core import SchemaValidator, core_schema
 
@@ -263,14 +264,15 @@ def _function_tool_names(toolset: AbstractToolset[AgentDeps]) -> set[str]:
     return set()
 
 
-def _deferred_owner(ctx: RunContext[AgentDeps], name: str) -> str | None:
-    """The unloaded deferred capability that declares `name`, if one does.
+def _deferred_owners(ctx: RunContext[AgentDeps], name: str) -> list[str]:
+    """The unloaded deferred capabilities that declare `name`, sorted.
 
     Since pydantic-ai 2.82 a deferred capability's tools are absent from the
     step's tool dict until it loads, so the stand-in for a gated name cannot
     read its owner off a registered tool the way it could before; the
     capability registry on the context is where the owner still stands.
     """
+    owners = []
     for capability_id, capability in ctx.capabilities.items():
         if capability.defer_loading is not True or capability_id in ctx.active_capability_ids:
             continue
@@ -278,8 +280,8 @@ def _deferred_owner(ctx: RunContext[AgentDeps], name: str) -> str | None:
         # A callable toolset factory is not entered either: calling it is
         # the setup the deferral exists to postpone.
         if isinstance(toolset, AbstractToolset) and name in _function_tool_names(toolset):
-            return capability_id
-    return None
+            owners.append(capability_id)
+    return sorted(owners)
 
 
 class _ToolsOrUnavailable(dict[str, ToolsetTool[AgentDeps]]):
@@ -318,6 +320,7 @@ class _ToolsOrUnavailable(dict[str, ToolsetTool[AgentDeps]]):
         capability = tool.tool_def.capability_id if tool is not None else None
         if capability is not None and capability in self._ctx.active_capability_ids:
             capability = None
+        owners: list[str] = []
         if (
             capability is None
             and tool is None
@@ -325,7 +328,13 @@ class _ToolsOrUnavailable(dict[str, ToolsetTool[AgentDeps]]):
             and loader is not None
             and self._ctx.is_tool_available(loader.tool_def)
         ):
-            capability = _deferred_owner(self._ctx, str(key))
+            # A deferred capability's tools are not listed until it is loaded,
+            # so an unknown name may be one of theirs - but only a capability
+            # that declares the name earns the route. Naming every unloaded
+            # capability would invent a route for a name none of them holds.
+            owners = _deferred_owners(self._ctx, str(key))
+            if len(owners) == 1:
+                capability = owners[0]
         if (
             capability is not None
             and loader is not None
@@ -333,6 +342,12 @@ class _ToolsOrUnavailable(dict[str, ToolsetTool[AgentDeps]]):
         ):
             metadata[_UNAVAILABLE_ROUTE] = (
                 f"Load capability {capability!r} with `load_capability`, then invoke the tool."
+            )
+        elif len(owners) > 1:
+            named = ", ".join(repr(owner) for owner in owners)
+            metadata[_UNAVAILABLE_ROUTE] = (
+                "It may belong to a capability that is not loaded yet: load the one "
+                f"it belongs to with `load_capability`, then invoke the tool. Not loaded: {named}."
             )
         elif (
             tool is not None and search is not None and self._ctx.is_tool_available(search.tool_def)
@@ -379,6 +394,11 @@ class AnswerUnknownTools(AbstractCapability[AgentDeps]):
     ) -> AbstractToolset[AgentDeps]:
         return _UnknownToolsAnswered(toolset, structured=self.structured)
 
+    async def _refuses_calls_to_withdrawn_tools(self, ctx: RunContext[AgentDeps]) -> bool:
+        # `before_tool_validate` refuses a withdrawn name without spending a retry;
+        # core's own refusal would spend one the stand-in does not have.
+        return False
+
     async def before_tool_validate(
         self,
         ctx: RunContext[AgentDeps],
@@ -389,9 +409,9 @@ class AnswerUnknownTools(AbstractCapability[AgentDeps]):
     ) -> RawToolArgs:
         # `ToolFailed` reaches the model without spending a retry, and before any
         # execution hook - an approval gate - could ask about a tool that is not there.
-        if tool_def.metadata and tool_def.metadata.get(_UNAVAILABLE):
+        if (tool_def.metadata and tool_def.metadata.get(_UNAVAILABLE)) or _withdrawn(ctx, call):
             if self.structured:
-                route = tool_def.metadata.get(_UNAVAILABLE_ROUTE)
+                route = (tool_def.metadata or {}).get(_UNAVAILABLE_ROUTE)
                 message = (
                     "This tool is not registered for direct invocation in the current context."
                 )
@@ -408,6 +428,18 @@ class AnswerUnknownTools(AbstractCapability[AgentDeps]):
                 )
             raise ToolFailed(UNAVAILABLE_TOOL.format(name=call.tool_name))
         return args
+
+
+def _withdrawn(ctx: RunContext[AgentDeps], call: ToolCallPart) -> bool:
+    """Whether core would refuse this call as one history records as withdrawn.
+
+    A capability that moves tools behind its own, as code mode does, records no
+    withdrawal and nothing that reveals a tool again, so core enforces none under it.
+    """
+    root = ctx.tool_manager.root_capability if ctx.tool_manager is not None else None
+    if root is not None and _relocates_tools(root):
+        return False
+    return call.tool_name in removed_tool_names(ctx.messages)
 
 
 async def asks_now(authority: ToolAuthority, call: ToolCallPart, tool_def: ToolDefinition) -> bool:

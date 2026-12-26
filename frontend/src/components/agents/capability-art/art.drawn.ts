@@ -50,6 +50,7 @@ export const DRAWN_HUE: Readonly<Record<string, number>> = {
   burst: 150,
   proof_scenario: 150,
   secret_request: 45,
+  history_shelf: 14,
   run_limits: 18,
   require_verification: 140,
   completion_check: 95,
@@ -587,6 +588,28 @@ const BUSINESS_CENTRAL =
   '<g class="bob"><circle class="ac" cx="152" cy="78" r="7"/></g>' +
   "</svg>";
 
+const HISTORY_SHELF =
+  '<svg viewBox="0 0 240 135" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' +
+  '<polygon class="ishb" points="120,46.5 195.7,90.2 120,133.8 44.3,90.2"/>' +
+  '<g><polygon class="ict" points="120,33.1 195.7,76.8 120,120.5 44.3,76.8"/>' +
+  '<polygon class="icl" points="44.3,82 120,125.7 120,120.5 44.3,76.8"/>' +
+  '<polygon class="icr" points="195.7,82 120,125.7 120,120.5 195.7,76.8"/></g>' +
+  '<g><polygon class="int" points="120,30 195.7,73.7 120,117.4 44.3,73.7"/>' +
+  '<polygon class="inl" points="44.3,76.8 120,120.5 120,117.4 44.3,73.7"/>' +
+  '<polygon class="inr" points="195.7,76.8 120,120.5 120,117.4 195.7,73.7"/></g>' +
+  '<g transform="matrix(0.9 0.5 -0.9 0.5 120 30)"><path class="igrid2" d="M21 3V81M42 3V81M63 3V81M3 21H81M3 42H81M3 63H81"/></g>' +
+  '<g transform="matrix(0.9 0.5 0 1 70 30)">' +
+  '<rect x="0" y="0" width="30" height="8" rx="2" class="mu" />' +
+  '<rect x="0" y="-10" width="30" height="8" rx="2" class="mu" />' +
+  '<rect x="0" y="-20" width="30" height="8" rx="2" class="ac" /></g>' +
+  '<g transform="matrix(0.9 0.5 0 1 118 52)">' +
+  '<rect x="0" y="0" width="40" height="3" rx="1.5" class="mu" />' +
+  '<rect x="0" y="6" width="28" height="3" rx="1.5" class="mu" />' +
+  '<rect x="0" y="12" width="36" height="3" rx="1.5" class="mu" /></g>' +
+  '<g class="bob"><g transform="translate(172 36)"><rect x="-19" y="-9" width="38" height="16" rx="8" class="pp" />' +
+  '<text x="0" y="2.4" class="tx mono s7 mid b" >recall</text></g></g>' +
+  "</svg>";
+
 export const DRAWN_ART: Readonly<Record<string, string>> = {
   external_acp: EXTERNAL_ACP,
   channel_actions: CHANNEL_ACTIONS,
@@ -615,4 +638,5 @@ export const DRAWN_ART: Readonly<Record<string, string>> = {
   proof_scenario: PROOF_SCENARIO,
   secret_request: SECRET_REQUEST,
   business_central: BUSINESS_CENTRAL,
+  history_shelf: HISTORY_SHELF,
 };

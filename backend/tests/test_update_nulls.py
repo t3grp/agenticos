@@ -159,6 +159,7 @@ from app.schemas.secret import SecretUpdate
 from app.schemas.service_connection import ServiceConnectionUpdate
 from app.schemas.session import SessionAppUpdate
 from app.schemas.skill import SkillResourceUpdate, SkillUpdate
+from app.schemas.skill_github import GitHubUpdate
 from app.schemas.skill_version import SkillForkUpdate
 from app.schemas.sync_source import SyncSourceUpdate
 from app.schemas.system_agent import SystemAgentUpdate
@@ -305,6 +306,8 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     SecretUpdate: OrganizationSecret,
     # The caller's own session row, labelled with the app it runs in (#2305).
     SessionAppUpdate: Session,
+    # GitHubUpdate describes a pending diff in the read response and writes no row.
+    GitHubUpdate: None,
     SkillForkUpdate: SkillFork,
     SkillResourceUpdate: SkillResource,
     SkillUpdate: Skill,
@@ -424,6 +427,7 @@ class TestEveryUpdateSchemaIsAccountedFor:
             "AgentDraftUpdate",
             "AgentPinUpdate",
             "ShippedAgentUpdate",
+            "GitHubUpdate",
             "ApplyShippedAgentUpdate",
             "DatasetScoringUpdate",
             "JudgeScorerUpdate",

@@ -19,7 +19,7 @@ from importlib.metadata import version
 import anyio
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai import AbstractToolset, ApprovalRequired, RunContext, ToolDefinition
-from pydantic_ai._tool_execution import NestedCallContent
+from pydantic_ai._tool_execution import NestedCallContent, NestedCallSegment
 from pydantic_ai.exceptions import ModelRetry, ToolFailed
 from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
@@ -108,7 +108,7 @@ def _unpack(value: JsonValue) -> object:
 
 
 def _dump_user_content(
-    user_content: dict[str, tuple[str | None, str | list[UserContent]]],
+    user_content: dict[str, NestedCallSegment | None],
 ) -> dict[str, JsonValue]:
     """Each call's `ToolReturn.content` with the capability it came from.
 
@@ -119,8 +119,10 @@ def _dump_user_content(
     passed through, innermost first.
     """
     return {
-        call_id: [capability_id, _dump_content(content)]
-        for call_id, (capability_id, content) in user_content.items()
+        call_id: (
+            None if segment is None else [segment.capability_id, _dump_content(segment.content)]
+        )
+        for call_id, segment in user_content.items()
     }
 
 
@@ -140,15 +142,20 @@ def _dump_content(content: str | Sequence[UserContent]) -> JsonValue:
 
 def _load_user_content(
     saved: dict[str, JsonValue],
-) -> dict[str, tuple[str | None, str | list[UserContent]]]:
-    loaded: dict[str, tuple[str | None, str | list[UserContent]]] = {}
+) -> dict[str, NestedCallSegment | None]:
+    loaded: dict[str, NestedCallSegment | None] = {}
     for call_id, entry in saved.items():
+        if entry is None:
+            loaded[call_id] = None
+            continue
         if not isinstance(entry, list) or len(entry) != 2:
             raise ValueError("Invalid persisted code tool content")
         capability_id, content = entry
         if capability_id is not None and not isinstance(capability_id, str):
             raise ValueError("Invalid persisted code tool content")
-        loaded[call_id] = (capability_id, _load_content(content))
+        loaded[call_id] = NestedCallSegment(
+            capability_id=capability_id, content=_load_content(content)
+        )
     return loaded
 
 
@@ -161,11 +168,30 @@ def _load_content(content: JsonValue) -> str | list[UserContent]:
         segments = content["nested"]
         if not isinstance(segments, list):
             raise ValueError("Invalid persisted code tool content")
-        return NestedCallContent([_load_segment(segment) for segment in segments])
+        entries = [_load_segment_entry(segment) for segment in segments]
+        expanded = [
+            NestedCallSegment(capability_id=capability_id, content=entry_content)
+            for capability_ids, entry_content in entries
+            for capability_id in capability_ids or [None]
+        ]
+        loaded = NestedCallContent(expanded)
+        if any(len(capability_ids) > 1 for capability_ids, _ in entries):
+            # A segment several capabilities contributed to (an in-place
+            # edit) reloads as one segment per capability holding the same
+            # content, edited back to a single copy: `owned_segments` then
+            # names every contributor again instead of only the outermost.
+            loaded[:] = [
+                item
+                for _, entry_content in entries
+                for item in ([entry_content] if isinstance(entry_content, str) else entry_content)
+            ]
+        return loaded
     raise ValueError("Invalid persisted code tool content")
 
 
-def _load_segment(segment: JsonValue) -> tuple[str | None, str | list[UserContent]]:
+def _load_segment_entry(
+    segment: JsonValue,
+) -> tuple[list[str | None], str | list[UserContent]]:
     if not isinstance(segment, list) or len(segment) != 2:
         raise ValueError("Invalid persisted code tool content")
     raw_capability_ids, content = segment
@@ -176,15 +202,7 @@ def _load_segment(segment: JsonValue) -> tuple[str | None, str | list[UserConten
         if capability_id is not None and not isinstance(capability_id, str):
             raise ValueError("Invalid persisted code tool content")
         capability_ids.append(capability_id)
-    # Rebuild the nesting the capability list was flattened from, innermost
-    # first, so the content is held to each capability in the same order.
-    segment: tuple[str | None, str | list[UserContent]] = (
-        capability_ids[0] if capability_ids else None,
-        _load_content(content),
-    )
-    for capability_id in capability_ids[1:]:
-        segment = capability_id, NestedCallContent([segment])
-    return segment
+    return capability_ids, _load_content(content)
 
 
 def code_owner() -> str | None:
