@@ -262,10 +262,11 @@ class TestTransportSelection:
         import mcp.client.sse as sse_mod
 
         def sse_client(url, headers=None, timeout=None, httpx_client_factory=None):
-            from app.agents.mcp_http import McpHttpClientFactory
-
-            assert isinstance(httpx_client_factory, McpHttpClientFactory)
-            calls.append(("sse", url, headers, timeout))
+            # The pinned factory, wrapped so a signed identity can be added
+            # to the client it builds; calling it still builds the pinned
+            # client and nothing unpinned.
+            assert callable(httpx_client_factory)
+            calls.append(("sse", url, headers, timeout, httpx_client_factory))
             return _acm(("sse-read", "sse-write"))
 
         monkeypatch.setattr(sse_mod, "sse_client", sse_client)
@@ -274,9 +275,17 @@ class TestTransportSelection:
             w,
         ):
             assert (r, w) == ("sse-read", "sse-write")
-        assert calls == [
-            ("sse", "https://mcp.atlassian.com/v1/sse", {"h": "1"}, CONNECT_TIMEOUT_SECS)
-        ]
+        assert calls[0][:4] == (
+            "sse",
+            "https://mcp.atlassian.com/v1/sse",
+            {"h": "1"},
+            CONNECT_TIMEOUT_SECS,
+        )
+        from app.agents.mcp_http import PinnedAsyncClient
+
+        client = calls[0][4](headers={"h": "1"})
+        assert isinstance(client, PinnedAsyncClient)
+        await client.aclose()
 
     @pytest.mark.anyio
     async def test_http_url_uses_streamable_client(self, monkeypatch):
