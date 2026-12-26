@@ -19,6 +19,19 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.134.0-t3.1] - 2026-12-27
+
+Upstream 1.134.0 (below), with fork policy preserved: the tool-call
+judge stays off unless an agent spec adds it and can only refuse a
+call, never approve one; MCP signed member identity sharing stays off
+unless an organization connection opts in; attack-pattern findings
+are warnings only and never block saving or import; decide authority
+stays privileged-only with own-run decide, the approval reviewer
+stays off by default, operator-only trust unchanged, console stays
+English-only, sidebar pins stay. Fork merge revision
+`0518_merge_t3_v11340` joins the chains. The pillow 13.0.0 advisory
+exception carries, expiring when the locked pillow version changes.
+
 ### Upgrading
 
 - OpenAI switches off GPT-4o, GPT-4o mini, GPT-4.1 and GPT-4.1 mini on 14 January 2027, and `gpt-4o-mini-tts`, `tts-1` and `tts-1-hd` on 6 January 2027. Existing model profiles and agents keep the model they were given: before those dates, move profiles on the GPT-4 models to another model such as `gpt-6-luna`, and give agents and organization defaults that speak through OpenAI another speech provider and its key.
@@ -26527,7 +26540,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.133.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.134.0-t3.1...HEAD
+[1.134.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.133.0-t3.1...v1.134.0-t3.1
 [1.134.0]: https://github.com/vstorm-co/agenticos/compare/v1.133.0...v1.134.0
 [1.133.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.132.0-t3.1...v1.133.0-t3.1
 [1.133.0]: https://github.com/vstorm-co/agenticos/compare/v1.132.0...v1.133.0
