@@ -2494,7 +2494,7 @@ def test_published_thread_chain_preserves_saved_profiles_and_matches_models(prev
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0515_overview_page"
+                "0517_merge_overview"
             ]
             row = connection.execute(
                 text(
@@ -2607,7 +2607,7 @@ class TestRoomThreadMigration:
             "0365_merge_t3_v1930",
             "0358_room_thread_context",
         )
-        assert script.get_heads() == ["0515_overview_page"]
+        assert script.get_heads() == ["0517_merge_overview"]
 
     def test_existing_quotes_survive_roundtrip_and_models_match_head(self) -> None:
         reset = _alembic("downgrade", "base")
@@ -2635,7 +2635,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0515_overview_page"]
+                ).all() == ["0517_merge_overview"]
                 rows = connection.execute(
                     text(
                         "SELECT id,reply_to_message_id,thread_root_message_id FROM messages "
@@ -2737,7 +2737,7 @@ class TestRoomThreadMigration:
             with engine.connect() as connection:
                 assert connection.scalars(
                     text("SELECT version_num FROM alembic_version")
-                ).all() == ["0515_overview_page"]
+                ).all() == ["0517_merge_overview"]
             check = _alembic("check")
             assert check.returncode == 0, check.stderr
         finally:
@@ -2940,7 +2940,7 @@ class TestRoomThreadMigration:
         assert resumed.returncode == 0, resumed.stderr
         with engine.connect() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0515_overview_page"
+                "0517_merge_overview"
             ]
             assert connection.execute(
                 text("SELECT content, thread_root_message_id FROM messages WHERE id = :id"),
@@ -3918,7 +3918,7 @@ def test_personal_work_context_upgrades_a_database_at_the_t3_head() -> None:
         assert "personal_context_cache" in inspector.get_table_names()
         with engine.begin() as connection:
             assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [
-                "0515_overview_page"
+                "0517_merge_overview"
             ]
             assert (
                 connection.scalar(
@@ -5950,7 +5950,7 @@ def test_event_delivery_history_index_round_trip_preserves_receipts_and_matches_
         assert result.returncode == 0, result.stderr
         config = Config("alembic.ini")
         heads = ScriptDirectory.from_config(config).get_heads()
-        assert heads == ["0515_overview_page"]
+        assert heads == ["0517_merge_overview"]
         with engine.connect() as db:
             assert (
                 db.execute(text("SELECT version_num FROM alembic_version")).scalars().all() == heads
@@ -6389,3 +6389,110 @@ class TestCalendarPresenceStartsOffForExistingCalendars:
             engine.dispose()
             top = _alembic("upgrade", "head")
             assert top.returncode == 0, top.stderr
+
+
+def test_feishu_migration_ties_region_and_app_to_the_platform_and_guards_downgrade() -> None:
+    """The preview accepts a Feishu bot and surface, refuses a half-described one, and will not
+    downgrade over a customer's Feishu channel."""
+    result = _alembic("downgrade", "base")
+    assert result.returncode == 0, result.stderr
+    result = _alembic("upgrade", "0513_feishu_channel")
+    assert result.returncode == 0, result.stderr
+    engine = create_engine(_url(MIGRATION_DATABASE))
+    org_id, bot_id, plain_id, exposure_id = (uuid4() for _ in range(4))
+    bot = (
+        "INSERT INTO channel_bots (id, organization_id, platform, name, token_encrypted, "
+        "secret_key_version, is_active, webhook_mode, access_policy, feishu_region, "
+        "feishu_app_id, feishu_tenant_key) VALUES (:id, :org, :platform, 'bot', 'sealed', 1, true, true, '{}', "
+        ":region, :app, CASE WHEN :platform = 'feishu' THEN 't_cn' END)"
+    )
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL session_replication_role = replica"))
+            connection.execute(
+                text(bot),
+                {
+                    "id": plain_id,
+                    "org": org_id,
+                    "platform": "telegram",
+                    "region": None,
+                    "app": None,
+                },
+            )
+            connection.execute(
+                text(bot),
+                {
+                    "id": bot_id,
+                    "org": org_id,
+                    "platform": "feishu",
+                    "region": "intl",
+                    "app": "cli_a1b2c3d4e5",
+                },
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO agent_exposures (id, organization_id, agent_id, surface, "
+                    "channel_bot_id, is_active) VALUES (:id, :org, :agent, 'feishu', :bot, true)"
+                ),
+                {"id": exposure_id, "org": org_id, "agent": uuid4(), "bot": bot_id},
+            )
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as connection:
+            assert inspect(connection).has_table("artifact_files")
+            assert (
+                connection.scalar(
+                    text("SELECT channel_bot_id FROM agent_exposures WHERE id = :id"),
+                    {"id": exposure_id},
+                )
+                == bot_id
+            )
+        for platform, region, app in (
+            ("feishu", None, "cli_a1b2c3d4e5"),
+            ("feishu", "eu", "cli_a1b2c3d4e5"),
+            ("feishu", "cn", None),
+            ("telegram", "cn", "cli_a1b2c3d4e5"),
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as connection:
+                connection.execute(text("SET LOCAL session_replication_role = replica"))
+                connection.execute(
+                    text(bot),
+                    {
+                        "id": uuid4(),
+                        "org": org_id,
+                        "platform": platform,
+                        "region": region,
+                        "app": app,
+                    },
+                )
+        refused = _alembic("downgrade", "0512_chat_source_rooms")
+        assert refused.returncode != 0
+        assert "delete the Feishu bots" in refused.stderr
+        with engine.begin() as connection:
+            connection.execute(
+                text("DELETE FROM agent_exposures WHERE id = :id"), {"id": exposure_id}
+            )
+            connection.execute(text("DELETE FROM channel_bots WHERE id = :id"), {"id": bot_id})
+        result = _alembic("downgrade", "0512_chat_source_rooms")
+        assert result.returncode == 0, result.stderr
+        with engine.connect() as connection:
+            columns = set(
+                connection.scalars(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'channel_bots'"
+                    )
+                )
+            )
+            assert not columns & {"feishu_region", "feishu_app_id", "feishu_tenant_key"}
+            for table in ("feishu_card_receipts", "feishu_card_events"):
+                assert (
+                    connection.scalar(text("SELECT to_regclass(:table)"), {"table": table}) is None
+                )
+            assert connection.scalar(
+                text("SELECT 1 FROM channel_bots WHERE id = :id"), {"id": plain_id}
+            )
+        result = _alembic("upgrade", "head")
+        assert result.returncode == 0, result.stderr
+    finally:
+        engine.dispose()

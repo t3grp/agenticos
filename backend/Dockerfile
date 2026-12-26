@@ -81,6 +81,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # result away (#2229).
 RUN python -m compileall -q -j 0 app cli alembic
 
+# The public API's OpenAPI document, built here because building it in a serving
+# process holds an API worker's event loop for seconds and keeps 127 MB.
+RUN .venv/bin/python -m app.api.public_document
+
 
 # Runtime stage
 FROM python:3.15-slim@sha256:41ffdbb4535cfbbf0217721cee1e491b961b3e72f2bd53b5504317a11f3ad381

@@ -146,9 +146,9 @@ Waiver-Schalter der Organisation bleiben bei `owner`, `admin` und `operator`.
 
 Dieselbe Person öffnet ihren eigenen Run, liest sein Transkript und wiederholt ihn ohne `runs:view`; so funktioniert der Link der Ablauf-Benachrichtigung für einen `member`. Sie liest nur ihren eigenen Run, als angemeldete Web-Sitzung mit aktiver Mitgliedschaft und nur solange sie noch `approvals:decide` hält. Sie sieht weder einen Trace-Link noch benachbarte Runs, und das Manifest bleibt bei `runs:view`. API-Schlüssel, Veröffentlicher-Ersatz, Routinen und imitierte Sitzungen erhalten nichts davon.
 
-Der ausdrückliche Scope `mcp:personal:use` erlaubt externen API- oder OAuth-Runs, persönliche MCP-Verbindungen des Zugangsausstellers zu verwenden. Wählen Sie ihn unter **Custom** und bestätigen Sie die Delegation; keine Voreinstellung, auch **Full access** nicht, enthält ihn. Bestehende Zugänge behalten ausschließlich Organisationszugriff. Er gewährt weder persönlichen Speicher noch Gesprächssuche oder Zustimmung zu Routinen. Fortsetzungen nach einer Genehmigung behalten den ursprünglichen Eigentümer und Zugang bei; vor persönlichen Tool-Aufrufen werden verbundene Konten, aktuelle Schlüssel-Scopes sowie der Zugriff auf den Hauptagent und automatisch ausgewählte Subagents erneut geprüft.
+Der ausdrückliche Scope `mcp:personal:use` erlaubt externen API- oder OAuth-Runs, persönliche MCP-Verbindungen des Zugangsausstellers zu verwenden. Wählen Sie ihn unter **Benutzerdefiniert** (Custom) und bestätigen Sie die Delegation; keine Voreinstellung, auch **Full access** nicht, enthält ihn. Bestehende Zugänge behalten ausschließlich Organisationszugriff. Er gewährt weder persönlichen Speicher noch Gesprächssuche oder Zustimmung zu Routinen. Fortsetzungen nach einer Genehmigung behalten den ursprünglichen Eigentümer und Zugang bei; vor persönlichen Tool-Aufrufen werden verbundene Konten, aktuelle Schlüssel-Scopes sowie der Zugriff auf den Hauptagent und automatisch ausgewählte Subagents erneut geprüft.
 
-Für das Genehmigen persönlicher Routinen und Watches ist der ausdrückliche Scope `personal:consent` nötig, ausgewählt unter **Custom** beim Ausstellen eines Schlüssels oder Autorisieren eines MCP-Clients. Er ist in keiner Voreinstellung enthalten, auch nicht in **Full access**. Die Bestätigung erlaubt dem Zugang, dauerhafte Routinen und Watches mit Ihren persönlichen Verbindungen und Daten zu genehmigen; die üblichen Scopes `agents:run` und `runs:view` erlauben das nicht. Bestehende Schlüssel und MCP-Autorisierungen erhalten diese persönliche Zustimmung nicht automatisch.
+Für das Genehmigen persönlicher Routinen und Watches ist der ausdrückliche Scope `personal:consent` nötig, ausgewählt unter **Benutzerdefiniert** beim Ausstellen eines Schlüssels oder Autorisieren eines MCP-Clients. Er ist in keiner Voreinstellung enthalten, auch nicht in **Full access**. Die Bestätigung erlaubt dem Zugang, dauerhafte Routinen und Watches mit Ihren persönlichen Verbindungen und Daten zu genehmigen; die üblichen Scopes `agents:run` und `runs:view` erlauben das nicht. Bestehende Schlüssel und MCP-Autorisierungen erhalten diese persönliche Zustimmung nicht automatisch.
 
 `approvals:decide` beantwortet die Freigabe-Warteschlange der Organisation. Die
 Ausnahme ist ein Plattform-Aufruf, der jedes Mal fragt - der Architect nimmt eine
@@ -460,7 +460,7 @@ Die folgenden geordneten Stufen gelten für Ressourcen außer Agents; siehe [Age
 | `edit_data` | außerdem zu ändern, welche Daten die Seite zeigt - [nur bei Seiten](#a-page-that-reads-data) |
 
 In der Konsole ist das ein Dialog, so wie man ein Dokument teilt: Der Button
-**Share** eines Agents, eines Skills, einer Wissensdatenbank oder einer
+**Freigeben** (Share) eines Agents, eines Skills, einer Wissensdatenbank oder einer
 Kontextdatei - jederzeit nach dem Anlegen, nicht nur dabei - fügt eine Person
 oder Gruppe auf einer Stufe hinzu, listet
 auf, wer Zugriff hat, den Besitzer zuerst, und setzt den **Allgemeinen Zugriff** -
