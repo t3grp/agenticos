@@ -1,215 +1,5 @@
 [
   {
-    "provider": "openai",
-    "api": "openai_speech",
-    "base_url": "https://api.openai.com/v1",
-    "formats": [
-      "mp3",
-      "wav"
-    ],
-    "voices": [
-      {
-        "id": "marin",
-        "name": "Marin",
-        "description": "OpenAI's recommendation for the best quality."
-      },
-      {
-        "id": "cedar",
-        "name": "Cedar",
-        "description": "OpenAI's recommendation for the best quality."
-      },
-      {
-        "id": "alloy",
-        "name": "Alloy",
-        "description": ""
-      },
-      {
-        "id": "ash",
-        "name": "Ash",
-        "description": ""
-      },
-      {
-        "id": "ballad",
-        "name": "Ballad",
-        "description": ""
-      },
-      {
-        "id": "coral",
-        "name": "Coral",
-        "description": ""
-      },
-      {
-        "id": "echo",
-        "name": "Echo",
-        "description": ""
-      },
-      {
-        "id": "fable",
-        "name": "Fable",
-        "description": ""
-      },
-      {
-        "id": "nova",
-        "name": "Nova",
-        "description": ""
-      },
-      {
-        "id": "onyx",
-        "name": "Onyx",
-        "description": ""
-      },
-      {
-        "id": "sage",
-        "name": "Sage",
-        "description": ""
-      },
-      {
-        "id": "shimmer",
-        "name": "Shimmer",
-        "description": ""
-      },
-      {
-        "id": "verse",
-        "name": "Verse",
-        "description": ""
-      }
-    ],
-    "models": [
-      {
-        "id": "gpt-4o-mini-tts",
-        "name": "GPT-4o mini TTS",
-        "description": "Follows spoken-style instructions - tone, pace, accent. Cheap, and the sensible default.",
-        "max_characters": 4096,
-        "takes_instructions": true,
-        "prices": [
-          {
-            "since": "2025-12-15",
-            "usd_per_million_characters": "16.8"
-          }
-        ]
-      },
-      {
-        "id": "tts-1-hd",
-        "name": "TTS-1 HD",
-        "description": "The earlier high-quality model. No style instructions, and nine of the voices.",
-        "max_characters": 4096,
-        "voices": [
-          "alloy",
-          "ash",
-          "coral",
-          "echo",
-          "fable",
-          "onyx",
-          "nova",
-          "sage",
-          "shimmer"
-        ],
-        "prices": [
-          {
-            "since": "2023-11-06",
-            "usd_per_million_characters": "30"
-          }
-        ]
-      },
-      {
-        "id": "tts-1",
-        "name": "TTS-1",
-        "description": "The earlier fast model. Lowest latency of the set, at some cost in quality.",
-        "max_characters": 4096,
-        "voices": [
-          "alloy",
-          "ash",
-          "coral",
-          "echo",
-          "fable",
-          "onyx",
-          "nova",
-          "sage",
-          "shimmer"
-        ],
-        "prices": [
-          {
-            "since": "2023-11-06",
-            "usd_per_million_characters": "15"
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "provider": "elevenlabs",
-    "api": "elevenlabs",
-    "base_url": "https://api.elevenlabs.io/v1",
-    "formats": [
-      "mp3",
-      "wav"
-    ],
-    "voices": [],
-    "models": [
-      {
-        "id": "eleven_multilingual_v2",
-        "name": "Eleven Multilingual v2",
-        "description": "The ElevenLabs quality model, steady over long passages. 29 languages, Polish among them.",
-        "max_characters": 10000,
-        "prices": [
-          {
-            "since": "2024-12-01",
-            "usd_per_million_characters": "80"
-          }
-        ]
-      },
-      {
-        "id": "eleven_flash_v2_5",
-        "name": "Eleven Flash v2.5",
-        "description": "Fast and cheap, and takes the longest text per request - 40,000 characters.",
-        "max_characters": 40000,
-        "prices": [
-          {
-            "since": "2024-12-01",
-            "usd_per_million_characters": "40"
-          }
-        ]
-      },
-      {
-        "id": "eleven_v4",
-        "name": "Eleven v4",
-        "description": "Expressive speech in 90+ languages through the Text to Dialogue API. Requests are split at 2,000 characters for reliable generation.",
-        "max_characters": 2000,
-        "api": "elevenlabs_dialogue",
-        "prices": [
-          {
-            "since": "2026-11-17",
-            "usd_per_million_characters": "80"
-          }
-        ]
-      },
-      {
-        "id": "eleven_v3",
-        "name": "Eleven v3",
-        "description": "Expressive speech and audio tags in 70+ languages. Up to 5,000 characters per request.",
-        "max_characters": 5000,
-        "prices": [
-          {
-            "since": "2026-11-17",
-            "usd_per_million_characters": "80"
-          }
-        ]
-      },
-      {
-        "id": "eleven_flash_v2",
-        "name": "Eleven Flash v2",
-        "description": "Low-latency English speech. Choose Flash v2.5 for multilingual recordings.",
-        "max_characters": 30000,
-        "prices": [
-          {
-            "since": "2026-11-17",
-            "usd_per_million_characters": "40"
-          }
-        ]
-      }
-    ]
-  },
-  {
     "provider": "google",
     "api": "gemini_interactions",
     "base_url": "https://generativelanguage.googleapis.com/v1beta",
@@ -412,6 +202,216 @@
             "usd_per_million_input_tokens": "1.00",
             "usd_per_million_audio_tokens": "12.00",
             "audio_tokens_per_second": 25
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "provider": "elevenlabs",
+    "api": "elevenlabs",
+    "base_url": "https://api.elevenlabs.io/v1",
+    "formats": [
+      "mp3",
+      "wav"
+    ],
+    "voices": [],
+    "models": [
+      {
+        "id": "eleven_multilingual_v2",
+        "name": "Eleven Multilingual v2",
+        "description": "The ElevenLabs quality model, steady over long passages. 29 languages, Polish among them.",
+        "max_characters": 10000,
+        "prices": [
+          {
+            "since": "2024-12-01",
+            "usd_per_million_characters": "80"
+          }
+        ]
+      },
+      {
+        "id": "eleven_flash_v2_5",
+        "name": "Eleven Flash v2.5",
+        "description": "Fast and cheap, and takes the longest text per request - 40,000 characters.",
+        "max_characters": 40000,
+        "prices": [
+          {
+            "since": "2024-12-01",
+            "usd_per_million_characters": "40"
+          }
+        ]
+      },
+      {
+        "id": "eleven_v4",
+        "name": "Eleven v4",
+        "description": "Expressive speech in 90+ languages through the Text to Dialogue API. Requests are split at 2,000 characters for reliable generation.",
+        "max_characters": 2000,
+        "api": "elevenlabs_dialogue",
+        "prices": [
+          {
+            "since": "2026-11-17",
+            "usd_per_million_characters": "80"
+          }
+        ]
+      },
+      {
+        "id": "eleven_v3",
+        "name": "Eleven v3",
+        "description": "Expressive speech and audio tags in 70+ languages. Up to 5,000 characters per request.",
+        "max_characters": 5000,
+        "prices": [
+          {
+            "since": "2026-11-17",
+            "usd_per_million_characters": "80"
+          }
+        ]
+      },
+      {
+        "id": "eleven_flash_v2",
+        "name": "Eleven Flash v2",
+        "description": "Low-latency English speech. Choose Flash v2.5 for multilingual recordings.",
+        "max_characters": 30000,
+        "prices": [
+          {
+            "since": "2026-11-17",
+            "usd_per_million_characters": "40"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "provider": "openai",
+    "api": "openai_speech",
+    "base_url": "https://api.openai.com/v1",
+    "formats": [
+      "mp3",
+      "wav"
+    ],
+    "voices": [
+      {
+        "id": "marin",
+        "name": "Marin",
+        "description": "OpenAI's recommendation for the best quality."
+      },
+      {
+        "id": "cedar",
+        "name": "Cedar",
+        "description": "OpenAI's recommendation for the best quality."
+      },
+      {
+        "id": "alloy",
+        "name": "Alloy",
+        "description": ""
+      },
+      {
+        "id": "ash",
+        "name": "Ash",
+        "description": ""
+      },
+      {
+        "id": "ballad",
+        "name": "Ballad",
+        "description": ""
+      },
+      {
+        "id": "coral",
+        "name": "Coral",
+        "description": ""
+      },
+      {
+        "id": "echo",
+        "name": "Echo",
+        "description": ""
+      },
+      {
+        "id": "fable",
+        "name": "Fable",
+        "description": ""
+      },
+      {
+        "id": "nova",
+        "name": "Nova",
+        "description": ""
+      },
+      {
+        "id": "onyx",
+        "name": "Onyx",
+        "description": ""
+      },
+      {
+        "id": "sage",
+        "name": "Sage",
+        "description": ""
+      },
+      {
+        "id": "shimmer",
+        "name": "Shimmer",
+        "description": ""
+      },
+      {
+        "id": "verse",
+        "name": "Verse",
+        "description": ""
+      }
+    ],
+    "models": [
+      {
+        "id": "gpt-4o-mini-tts",
+        "name": "GPT-4o mini TTS",
+        "description": "OpenAI switches it off on 6 January 2027. Follows spoken-style instructions - tone, pace, accent. Cheap.",
+        "max_characters": 4096,
+        "takes_instructions": true,
+        "prices": [
+          {
+            "since": "2025-12-15",
+            "usd_per_million_characters": "16.8"
+          }
+        ]
+      },
+      {
+        "id": "tts-1-hd",
+        "name": "TTS-1 HD",
+        "description": "OpenAI switches it off on 6 January 2027. The earlier high-quality model. No style instructions, and nine of the voices.",
+        "max_characters": 4096,
+        "voices": [
+          "alloy",
+          "ash",
+          "coral",
+          "echo",
+          "fable",
+          "onyx",
+          "nova",
+          "sage",
+          "shimmer"
+        ],
+        "prices": [
+          {
+            "since": "2023-11-06",
+            "usd_per_million_characters": "30"
+          }
+        ]
+      },
+      {
+        "id": "tts-1",
+        "name": "TTS-1",
+        "description": "OpenAI switches it off on 6 January 2027. The earlier fast model. Lowest latency of the set, at some cost in quality.",
+        "max_characters": 4096,
+        "voices": [
+          "alloy",
+          "ash",
+          "coral",
+          "echo",
+          "fable",
+          "onyx",
+          "nova",
+          "sage",
+          "shimmer"
+        ],
+        "prices": [
+          {
+            "since": "2023-11-06",
+            "usd_per_million_characters": "15"
           }
         ]
       }

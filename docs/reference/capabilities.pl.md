@@ -1891,8 +1891,8 @@ Katalog HTTP obejmuje Eleven v4 przez endpoint text-to-dialogue, z fragmentami d
 | Konfiguracja | Domyślnie | Wartości |
 | --- | --- | --- |
 | `use_organization_defaults` | `false` | Dziedzicz razem providera, model, głos i klucz organizacji; w przeciwnym razie użyj tego bindingu |
-| `provider` | `openai` | `openai`, `elevenlabs`, `google` |
-| `model` | `gpt-4o-mini-tts` | Modele tego providera z `app/core/catalog/text_to_speech_models.json` |
+| `provider` | `google` | `openai`, `elevenlabs`, `google` |
+| `model` | `gemini-3.8-flash-tts` | Modele tego providera z `app/core/catalog/text_to_speech_models.json` |
 | `voice` | pierwszy głos modelu | Domyślny głos agenta; może przełączyć się dla każdego klipu w obrębie `voices`. Głos z katalogu dla OpenAI i Gemini; id z własnej biblioteki głosów dla ElevenLabs |
 | `voices` | brak: dowolny głos modelu | Do 20 głosów, na które agent może się przełączyć dla każdego klipu, każdy jako `id` i - dla głosu z konta - `note` do 120 znaków mówiąca, kto to jest. Pusta lista dopuszcza każdy głos modelu - dla ElevenLabs dowolne id głosu z konta |
 | `output_format` | pierwszy format providera | `mp3`, `wav` (Gemini zwraca tylko `wav`) |

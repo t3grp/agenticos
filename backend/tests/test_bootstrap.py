@@ -144,6 +144,13 @@ class TestProviderDefaults:
         """A bare id is rejected at profile creation, which would break bootstrap."""
         assert "/" in DEFAULT_MODELS["openrouter"]
 
+    @pytest.mark.parametrize("provider", ["openai", "openrouter"])
+    def test_a_new_install_does_not_start_on_a_retired_openai_model(self, provider):
+        """OpenAI switches the GPT-4o and GPT-4.1 families off on 14 January 2027."""
+        model = DEFAULT_MODELS[provider].removeprefix("openai/")
+
+        assert not model.startswith(("gpt-4o", "gpt-4.1"))
+
 
 class TestOrganization:
     @pytest.fixture(autouse=True)

@@ -133,6 +133,12 @@ class TestConfiguration:
         config = TextToSpeechConfig()
 
         assert (config.provider, config.model) == text_to_speech_models.default_choice()
+        assert config.resolved_voice() == "Kore"
+        assert config.resolved_format() == "wav"
+
+    def test_openai_resolves_to_its_first_voice_and_format(self):
+        config = TextToSpeechConfig(provider="openai", model="gpt-4o-mini-tts")
+
         assert config.resolved_voice() == "marin"
         assert config.resolved_format() == "mp3"
 

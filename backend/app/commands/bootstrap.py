@@ -56,10 +56,10 @@ from app.services.user import UserService
 # bare id. This is a shortlist, not the catalog: bootstrap exists to get one
 # agent answering, and every other provider is two clicks away in Settings.
 DEFAULT_MODELS: dict[str, str] = {
-    "openai": "gpt-4.1",
+    "openai": "gpt-6-luna",
     "anthropic": "claude-sonnet-4-6",
     "google": "gemini-2.5-pro",
-    "openrouter": "openai/gpt-4.1",
+    "openrouter": "openai/gpt-6-luna",
 }
 
 
