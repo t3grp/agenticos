@@ -991,7 +991,14 @@ async def retained_payload_usage(
 
 
 def _api_run_identity(job: RunAgent) -> ColumnElement[bool]:
-    """An issuer's other key (or session) must not drive this credential's tools."""
+    """An issuer's other key (or session) must not drive this credential's tools.
+
+    The actor context is part of it too: a correction is only steered into a run
+    admitted under the same impersonation state, so a correction an administrator
+    queued while impersonating the member never joins a run the member asked for
+    themselves, or the other way round (#4267). A payload queued before the flag
+    existed carries none, which is not impersonated.
+    """
     return (
         (BackgroundJob.kind == RUN_AGENT.kind)
         & (BackgroundJob.organization_id == job.organization_id)
@@ -1004,6 +1011,10 @@ def _api_run_identity(job: RunAgent) -> ColumnElement[bool]:
             job.model_dump(
                 mode="json", include={"agent_id", "user_id", "api_key_id", "environment_id"}
             )
+        )
+        & (
+            func.coalesce(BackgroundJob.payload["impersonated"].astext, "false")
+            == ("true" if job.impersonated else "false")
         )
     )
 
