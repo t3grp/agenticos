@@ -365,6 +365,9 @@ class PersonalDataExport(BaseModel):
             "to look for and leave out, how often, and when it last looked."
         ),
     )
+    overview_groups: list[dict[str, Any]] = Field(
+        description="The groups their chats were sorted into on their Overview page.",
+    )
     oauth_grants: list[dict[str, Any]] = Field(
         description=(
             "The clients they let act as them, with the permissions and dates. "

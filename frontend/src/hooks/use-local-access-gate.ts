@@ -135,21 +135,23 @@ export function useLocalAccessGate<A extends unknown[]>(
 /** Ask where an agent may work on this computer, and remember the answer for it. */
 export async function askForComputer(
   agent: Agent,
-  conversationId: string | null,
+  chat: Pick<typeof useConversationStore, "getState">,
   reason?: string,
   coding?: boolean,
 ): Promise<LocalTarget | null> {
   const owner = accountScope();
+  const conversationId = chat.getState().currentConversationId;
   const target = await useLocalAccessStore.getState().request({
     id: agent.id,
     name: agent.name,
     coding: coding ?? !!agent.local_coding_agent,
     reason,
+    asker: chat.getState,
   });
   if (
     target === null ||
     owner !== accountScope() ||
-    useConversationStore.getState().currentConversationId !== conversationId
+    chat.getState().currentConversationId !== conversationId
   )
     return null;
   const store = useWorkOnStore.getState();
@@ -177,6 +179,7 @@ export function useComputerAccessOnUse({
 }): void {
   const desktop = isDesktopShell(useShell());
   const t = useTranslations("chat.localAccess");
+  const chat = useConversationStore.useApi();
   const asked = useRef<ComputerAccessRequest | null>(null);
   useEffect(() => {
     if (pending === null || asked.current === pending) return;
@@ -185,8 +188,7 @@ export function useComputerAccessOnUse({
       respond(false);
       return;
     }
-    const conversationId = useConversationStore.getState().currentConversationId;
-    askForComputer(agent, conversationId, pending.reason, pending.coding)
+    askForComputer(agent, chat, pending.reason, pending.coding)
       .then((target) => {
         respond(target !== null);
       })
@@ -195,5 +197,5 @@ export function useComputerAccessOnUse({
         toast.error(t("failed"));
         respond(false);
       });
-  }, [pending, desktop, agent, respond, t]);
+  }, [pending, desktop, agent, respond, t, chat]);
 }

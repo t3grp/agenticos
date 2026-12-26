@@ -4201,7 +4201,8 @@
       "waiting": "Waiting for approval",
       "fullScreen": "Open full screen",
       "exitFullScreen": "Exit full screen"
-    }
+    },
+    "conversationWrittenElsewhere": "This chat belongs to a project or a team room. Open it in Chat to write in it."
   },
   "approvalFeedback": {
     "savedApproval": "Already approved: {action}",
@@ -8638,6 +8639,18 @@
       "skill-github": {
         "title": "What it follows on GitHub",
         "body": "A linked skill takes its text from a public repository. Check now, read what an update changes, and approve it - or unlink the skill to edit it here."
+      },
+      "overview-chat": {
+        "title": "Your ongoing chat",
+        "body": "One chat that stays put. When another chat stops for your approval or answer, the agent tells you here."
+      },
+      "overview-agent": {
+        "title": "Who you talk to",
+        "body": "Choose which agent keeps this chat. Each agent has its own ongoing conversation with you."
+      },
+      "overview-tasks": {
+        "title": "Tasks and chats",
+        "body": "Your recent chats, grouped by the AI, with what needs you first. Open one to answer it here, or move it to another group."
       }
     },
     "chooseLanguage": "Language",
@@ -37081,5 +37094,52 @@
     },
     "addRoom": "Add a room",
     "resizeList": "Resize the room list"
+  },
+  "overview": {
+    "title": "Overview",
+    "description": "One ongoing chat with your agent, beside everything you have going, in groups. The agent tells you in the chat when something starts waiting on you.",
+    "failed": "Overview could not be loaded.",
+    "chatFailed": "This chat could not be opened.",
+    "agentsFailed": "Your agents could not be loaded.",
+    "agent": "Agent you talk to here",
+    "chooseAgent": "Choose an agent",
+    "chat": "Chat",
+    "tasks": "Tasks",
+    "list": "Tasks and chats",
+    "search": "Search tasks and chats",
+    "groupBy": "Group by",
+    "byTopic": "By topic",
+    "byStatus": "By status",
+    "byAgent": "By agent",
+    "show": "Show",
+    "all": "All",
+    "filter": "{name} {count}",
+    "waiting": "{count, plural, =1 {1 needs you} other {# need you}}",
+    "ungrouped": "Not grouped",
+    "noAgent": "No agent yet",
+    "untitled": "Untitled chat",
+    "empty": "Your chats and tasks from the last 30 days will appear here.",
+    "noMatches": "Nothing matches. Try another filter or search.",
+    "sortingOff": "New chats aren't grouped by topic, because Proactivity is off for this organization.",
+    "sortingOptedOut": "New chats aren't grouped by topic, because you turned proactive suggestions off for yourself.",
+    "turnOnSorting": "Open Proactivity settings",
+    "back": "All tasks",
+    "openInChat": "Open in Chat",
+    "group": "Group",
+    "noAgentTitle": "No agent to talk to yet",
+    "noAgentChoose": "Choose an agent above to start your ongoing chat.",
+    "noAgentPublish": "Publish an agent, and your ongoing chat with it starts here.",
+    "goToAgents": "Go to Agents",
+    "waitingFor": {
+      "approval": "Waiting for your approval",
+      "answer": "Has a question for you"
+    },
+    "status": {
+      "needs_you": "Needs you",
+      "stopped": "Stopped",
+      "working": "Working",
+      "open": "Chat",
+      "done": "Done"
+    }
   }
 }

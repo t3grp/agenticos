@@ -1275,6 +1275,16 @@ THINK_FOR_PERSON = Task(
     timeout=timedelta(minutes=10),
     priority=Priority.BULK,
 )
+# One attempt, like the nightly look: the sweep a few minutes later is the retry. Not
+# bulk work - the person may have just opened the page and be looking at it.
+LOOK_AT_OVERVIEW = Task(
+    kind="look-at-overview",
+    payload_type=ThinkForPerson,
+    pool=Pool.AGENT,
+    max_attempts=1,
+    timeout=timedelta(minutes=5),
+    priority=Priority.SCHEDULED,
+)
 # One attempt: a model call on the maintenance role's budget for one finished run.
 # The conversation is not lost if it fails - the agent can still `remember` - and a
 # retry would pay for the same read twice.
@@ -1533,6 +1543,7 @@ ANALYZE_CHANNEL = Task(
     retry_refusal="Wait for new channel messages; automatic replies are not replayed",
 )
 WATCH_SWEEP = _sweep("watch-sweep")
+OVERVIEW_SWEEP = _sweep("overview-sweep")
 # Three attempts, unlike the sweeps above: a sweep's next tick is the same work
 # again, but the next report is a week or a month away and covers another window,
 # so an occurrence lost to a deploy or an outage was never sent. Each occurrence
@@ -1882,6 +1893,7 @@ TASKS: dict[str, TaskKind] = {
         RECONCILE_ROOM_REQUESTS,
         WORKFLOW_DISPATCH_NODE,
         THINK_FOR_PERSON,
+        LOOK_AT_OVERVIEW,
         EXTRACT_MEMORY,
         LEARN_FROM_CORRECTION,
         DELIVER_MEMORY_INBOX,
@@ -1937,6 +1949,7 @@ TASKS: dict[str, TaskKind] = {
         CHANNEL_OBSERVATION_SWEEP,
         ANALYZE_CHANNEL,
         WATCH_SWEEP,
+        OVERVIEW_SWEEP,
         WEEKLY_USAGE_REPORT,
         MONTHLY_USAGE_REPORT,
         SWEEP_BROWSER_TEACHINGS,

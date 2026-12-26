@@ -31,7 +31,12 @@ vi.mock("@/hooks/use-desktop", () => ({
 function ask(coding = false): Promise<LocalTarget | null> {
   let answer!: Promise<LocalTarget | null>;
   act(() => {
-    answer = useLocalAccessStore.getState().request({ id: "agent-1", name: "AgenticOS", coding });
+    answer = useLocalAccessStore.getState().request({
+      id: "agent-1",
+      name: "AgenticOS",
+      coding,
+      asker: useConversationStore.getState,
+    });
   });
   return answer;
 }
@@ -112,8 +117,19 @@ it("shows the requesting turn's reason before granting remembered access", async
       name: "AgenticOS",
       coding: false,
       reason: "Read the project README to explain its setup.",
+      asker: useConversationStore.getState,
     });
   });
   expect(await screen.findByText("Read the project README to explain its setup.")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+});
+
+it("leaves another chat's question to that chat", () => {
+  mount();
+  act(() => {
+    void useLocalAccessStore
+      .getState()
+      .request({ id: "agent-1", name: "AgenticOS", coding: false, asker: "another chat" });
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

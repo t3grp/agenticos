@@ -207,7 +207,10 @@ function ReadyWidget({
   // The chat's composer takes the launcher's corner, so there the launcher steps
   // out - and a bubble pointing at a launcher that is not there is a message
   // floating over the composer with nothing to answer it from.
-  const overComposer = pageOf(pathname).startsWith("/chat") || pageOf(pathname) === ROUTES.ROOM;
+  const overComposer =
+    pageOf(pathname).startsWith("/chat") ||
+    pageOf(pathname) === ROUTES.ROOM ||
+    pageOf(pathname) === ROUTES.OVERVIEW;
   const speaking =
     !phone &&
     !overComposer &&

@@ -15,6 +15,7 @@ import {
   SEEDED_SKILL_NAME,
   openPermissionMatrix,
   seededChatAgent,
+  callApi,
 } from "./helpers";
 import { contentFits, expectTouchTarget } from "./touch-hit";
 
@@ -61,7 +62,11 @@ for (const platform of ["ios", "android"] as const) {
       await expect(page.getByRole("dialog", { name: "We use cookies" })).toHaveCount(0);
       await expect(page).toHaveURL(/\/dashboard(?:\?.*)?$/, { timeout: 30_000 });
       // The phone app opens the composer only after the account agreed to AI processing.
-      expect((await page.request.post("/api/users/me/ai-processing/consent")).ok()).toBe(true);
+      // `callApi` renews the 15-minute session cookie this shard can outlive.
+      const consent = await callApi(page.request, "post", "/users/me/ai-processing/consent", {
+        headers: {},
+      });
+      expect(consent.ok()).toBe(true);
     });
 
     test("leaves room for close next to a sheet title with an icon and help", async ({ page }) => {

@@ -544,6 +544,7 @@ describe("the navigation definition", () => {
       "rooms",
       "explore",
       "inbox",
+      "overview",
       "today",
       "backgroundWork",
       "organizations",

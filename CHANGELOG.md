@@ -19,10 +19,24 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- **Overview** (`/overview`), above Home: an ongoing chat with an agent of your
+  choice beside your recent chats and tasks. When another chat stops for an
+  approval or an answer, or its task fails, the agent says so in the ongoing chat,
+  once and without a model call, unless somebody else can read that chat. Chats are
+  grouped by the organization's proactivity model, from titles only and inside its
+  per-person limit; a chat a person moves stays where they put it. See
+  [the console](docs/console.md#overview).
+
 ### Upgrading
 
 - OpenAI switches off GPT-4o, GPT-4o mini, GPT-4.1 and GPT-4.1 mini on 14 January 2027, and `gpt-4o-mini-tts`, `tts-1` and `tts-1-hd` on 6 January 2027. Existing model profiles and agents keep the model they were given: before those dates, move profiles on the GPT-4 models to another model such as `gpt-6-luna`, and give agents and organization defaults that speak through OpenAI another speech provider and its key.
 - Text to speech now starts on Google's `gemini-3.8-flash-tts` instead of OpenAI's `gpt-4o-mini-tts`. A binding that names neither a provider nor a model follows the new default and needs a Google key.
+- Migration `0515_overview_page` adds three tables and changes none. `0517_merge_overview`
+  joins it with the 1.133.0 chain. Overview is
+  pinned in the sidebar for everyone, once; unpinning it sticks. Grouping starts
+  only where proactivity is on with a model chosen.
 
 ### Changed
 

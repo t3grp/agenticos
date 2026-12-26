@@ -182,6 +182,9 @@ class LockScope(IntEnum):
     ARTIFACT_FILES_PER_ORG = 48
     #: Creation and autosave share one allowance for Apps with draft history.
     ARTIFACT_DRAFTS_PER_ORG = 49
+    #: One person's Overview: two looks at once would each find the same chat waiting
+    #: and both tell them about it.
+    OVERVIEW_PER_PERSON = 52
 
 
 def _key(subject: UUID) -> int:

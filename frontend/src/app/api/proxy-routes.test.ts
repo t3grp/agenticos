@@ -141,6 +141,7 @@ import * as consoleExperience from "./users/me/console-experience/route";
 import * as sidebarPromotions from "./users/me/sidebar-promotions/route";
 import * as desktopDismissal from "./users/me/sidebar-promotions/desktop-dismissal/route";
 import * as mySuggestions from "./me/suggestions/[[...path]]/route";
+import * as myOverview from "./me/overview/[[...path]]/route";
 import * as myOnboarding from "./me/onboarding/[[...path]]/route";
 import * as myWatches from "./me/watches/[[...path]]/route";
 import * as voice from "./voice/[[...path]]/route";
@@ -268,6 +269,7 @@ const MOUNTED: [string, Record<string, unknown>][] = [
   ["me/dashboard-layout/presets", dashboardPresets],
   ["me/dashboard-layout/presets/[presetId]", dashboardPreset],
   ["me/suggestions", mySuggestions],
+  ["me/overview", myOverview],
   ["me/watches", myWatches],
 ];
 

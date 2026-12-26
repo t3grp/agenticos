@@ -176,6 +176,8 @@ _SUGGESTION_FIELDS = (
     "decided_at",
 )
 
+_OVERVIEW_GROUP_FIELDS = ("id", "organization_id", "name", "reason", "created_at")
+
 _WATCH_FIELDS = (
     "id",
     "organization_id",
@@ -614,6 +616,12 @@ class PersonalDataService:
             watches=personal_data_repo.as_rows(
                 await content_mfa.rows(await personal_data_repo.watches_of(self.db, user_id)),
                 _WATCH_FIELDS,
+            ),
+            overview_groups=personal_data_repo.as_rows(
+                await content_mfa.rows(
+                    await personal_data_repo.overview_groups_of(self.db, user_id)
+                ),
+                _OVERVIEW_GROUP_FIELDS,
             ),
         )
 
