@@ -798,7 +798,7 @@ async def test_a_queued_run_keeps_the_impersonation_it_was_asked_under(monkeypat
         execute=AsyncMock(return_value=("Answer", run)), parked_calls=AsyncMock(return_value=[])
     )
     job = MagicMock(
-        conversation_id=None,
+        conversation_id=uuid.uuid4(),
         file_ids=[],
         execution_token=None,
         parks_questions=False,
@@ -807,8 +807,14 @@ async def test_a_queued_run_keeps_the_impersonation_it_was_asked_under(monkeypat
         app_task_id=None,
         reply=None,
     )
+
+    @asynccontextmanager
+    async def admitted(conversation_id, *, background):
+        yield True
+
     with (
         patch.object(ApiRunService, "_context", new=AsyncMock(return_value=MagicMock())),
+        patch("app.services.api_runs.claim", admitted),
         patch("app.services.api_runs.ConversationService") as conversations,
         patch("app.services.api_runs.load_attached_files", new=AsyncMock(return_value=[])),
         patch("app.services.api_runs.AgentRunnerService", return_value=runner),
