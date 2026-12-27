@@ -3196,6 +3196,14 @@ def get_suggestion_service(db: DBSession) -> SuggestionService:
 
 
 SuggestionSvc = Annotated[SuggestionService, Depends(get_suggestion_service)]
+from app.services.overview import OverviewService
+
+
+def get_overview_service(db: DBSession) -> OverviewService:
+    return OverviewService(db)
+
+
+OverviewSvc = Annotated[OverviewService, Depends(get_overview_service)]
 from app.services.watches import WatchService
 
 

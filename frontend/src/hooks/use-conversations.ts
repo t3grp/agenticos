@@ -816,7 +816,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
     async (conversationId: string, messageId: string): Promise<Conversation | null> => {
       const startedAs = useAuthStore.getState().user?.id;
       const startedIn = useOrgStore.getState().activeOrgId;
-      const startedAt = useConversationStore.getState().currentConversationId;
+      const startedAt = conversationApi.getState().currentConversationId;
       const sameReader = () =>
         stillSameAccount(startedAs) && useOrgStore.getState().activeOrgId === startedIn;
       try {
@@ -826,7 +826,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         if (!sameReader()) return null;
         await invalidateLists();
         if (!sameReader()) return null;
-        if (useConversationStore.getState().currentConversationId === startedAt) {
+        if (conversationApi.getState().currentConversationId === startedAt) {
           await selectConversation(fork.id);
         }
         if (!sameReader()) return null;
@@ -837,7 +837,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
         return null;
       }
     },
-    [invalidateLists, selectConversation, t, tErrors],
+    [conversationApi, invalidateLists, selectConversation, t, tErrors],
   );
 
   const unarchiveConversation = useCallback(

@@ -619,6 +619,9 @@ export async function openConnectionSettings(page: Page): Promise<void> {
   const fold = page.getByRole("button", { name: /^Connection settings ·/ });
   const endpoint = page.locator('[id$="-add-model-endpoint"]:visible');
   await expect(fold.or(endpoint).first()).toBeVisible();
+  // While the stored keys load, the settings stand open by themselves, and they
+  // fold again once the keys arrive: opened before that, they would not stay open.
+  await expect(page.getByText("Reading the vault…")).toBeHidden();
   if ((await fold.isVisible()) && (await fold.getAttribute("aria-expanded")) !== "true") {
     await fold.click();
   }

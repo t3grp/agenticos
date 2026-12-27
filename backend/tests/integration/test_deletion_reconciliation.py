@@ -573,7 +573,7 @@ class TestDeletingAnOrg:
                 await probe.rollback()
 
                 await holder.rollback()  # release the teardown lock
-                await asyncio.wait_for(purge_task, timeout=5.0)
+                await asyncio.wait_for(purge_task, timeout=_FINISHES_SECONDS)
                 assert purge_task.exception() is None
             finally:
                 purge_task.cancel()
@@ -646,7 +646,7 @@ class TestDeletingAnOrg:
                 await probe.rollback()
 
                 await holder.rollback()  # release the teardown lock
-                await asyncio.wait_for(drop_task, timeout=5.0)
+                await asyncio.wait_for(drop_task, timeout=_FINISHES_SECONDS)
                 assert drop_task.exception() is None
             finally:
                 drop_task.cancel()
@@ -892,6 +892,10 @@ class TestDeletingAnOrg:
             assert surviving is not None
             assert surviving.organization_id is None
 
+
+# How long an unblocked delete may take before it counts as hung. It guards against a
+# deadlock and is not a speed limit: a CI runner's disk can stall Postgres for seconds.
+_FINISHES_SECONDS = 60
 
 _RENDEZVOUS_SECONDS = 1.0
 """How long one request waits for the other to take a user lock before carrying on.

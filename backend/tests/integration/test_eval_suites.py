@@ -1700,6 +1700,10 @@ async def test_a_result_shows_its_cases_by_the_dataset_it_checked_not_the_suites
     assert before.summary is not None and before.summary.failing_cases
 
     # Nobody may open a dataset that is gone; the suite's current one is still there.
+    # Its runs go first: every row here is of one transaction, where Postgres checks
+    # a result's run again as its dataset is cleared, and which of the two foreign
+    # keys acts first is up to their object ids.
+    await db.execute(delete(EvalRun).where(EvalRun.dataset_id == old.id))
     await db.delete(old)
     await db.flush()
 

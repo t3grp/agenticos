@@ -12,6 +12,8 @@ export interface LocalAccessAgent {
   coding: boolean;
   /** What the requesting turn needs the computer for. */
   reason?: string;
+  /** The chat that asked, by its own store: two on one page each draw their question. */
+  asker: unknown;
 }
 
 interface LocalAccessState {

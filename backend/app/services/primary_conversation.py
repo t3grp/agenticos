@@ -37,6 +37,15 @@ class PrimaryConversationService:
             title=agent.name,
         )
 
+    async def find(self, ctx: AuthContext, agent_id: UUID) -> UUID | None:
+        """The caller's conversation with this agent if one was ever opened, creating nothing."""
+        return await primary_conversation_repo.get_conversation_id(
+            self.db,
+            organization_id=ctx.organization_id,
+            user_id=ctx.subject_id,
+            agent_id=agent_id,
+        )
+
     async def ensure(
         self,
         *,

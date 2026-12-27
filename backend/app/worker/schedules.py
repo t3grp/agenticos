@@ -122,6 +122,10 @@ SCHEDULES: tuple[Schedule, ...] = (
     # Queue a look for each watch that has come due (#2301). Each watch keeps its
     # own cadence, the most often fifteen minutes; this only finds whose turn it is.
     Schedule("watch-sweep", jobs.WATCH_SWEEP, _MINUTE),
+    # Tell people who use the Overview page what started waiting, and group what is new
+    # there. A page with nothing new queues no job, and a model is asked at most every
+    # ten minutes for one person.
+    Schedule("overview-sweep", jobs.OVERVIEW_SWEEP, timedelta(minutes=2)),
     # A customer is nudged 20 hours into a 24-hour window: every five minutes keeps
     # the nudge well inside the four hours left, and a missed tick costs one more.
     Schedule("whatsapp-nudges", jobs.WHATSAPP_NUDGES, timedelta(minutes=5)),

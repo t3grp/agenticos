@@ -104,6 +104,7 @@ from app.repositories import external_agent as external_agent_repo
 from app.repositories import project as project_repo
 from app.repositories import suggestion as suggestion_repo
 from app.repositories import watch as watch_repo
+from app.repositories import overview as overview_repo
 from app.repositories import teams_conversation as teams_conversation_repo
 from app.repositories import organization_assistant as organization_assistant_repo
 
@@ -163,6 +164,7 @@ __all__ = [
     "project_repo",
     "suggestion_repo",
     "watch_repo",
+    "overview_repo",
     "teams_conversation_repo",
     "organization_assistant_repo",
     "member_repo",

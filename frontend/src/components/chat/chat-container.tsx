@@ -268,6 +268,8 @@ interface ChatContainerProps {
   agentFixed?: boolean;
   /** Files to attach to the next message, handed in from outside (#2063). */
   incomingFiles?: IncomingFiles | null;
+  /** Names what is still queued here, for a page that closes this chat and asks first. */
+  guardId?: string;
   /** The Builder's test panel: what answers, and that every turn is a test (#2074). */
   testing?: ChatTesting;
   /** The console page behind a chat drawn over it, sent as context with each turn (#3904). */
@@ -307,6 +309,7 @@ export function ChatContainer({
   emptyState,
   agentFixed = false,
   incomingFiles = null,
+  guardId,
   testing,
   page = null,
   pins,
@@ -318,7 +321,9 @@ export function ChatContainer({
   // store hands it over, so leaving the chat and coming back does not attach
   // it twice. A caller's own files win.
   const roomPage = useRoomPage();
-  const shared = useComposerIntentStore((state) => (roomPage ? null : state.shared));
+  // Nor is a chat with stores of its own where the app's share sheet leads.
+  const scoped = useInChatScope();
+  const shared = useComposerIntentStore((state) => (roomPage || scoped ? null : state.shared));
   const clearShared = useComposerIntentStore((state) => state.clearShared);
   const [sharedHere, setSharedHere] = useState<IncomingFiles | null>(null);
   if (shared !== null && shared !== sharedHere) setSharedHere(shared);
@@ -440,7 +445,6 @@ export function ChatContainer({
   // Somebody else's thread: its project is read-only until the access result says
   // otherwise. Owned threads need no access read, so they are never read-only here.
   const projectReadOnly = needsAccess && (!access.known || access.conversation?.user_id !== meId);
-  const scoped = useInChatScope();
   // Project access defines the audience; a floating assistant keeps its own composer.
   const roomProjectId =
     scoped || agentFixed
@@ -471,6 +475,14 @@ export function ChatContainer({
   // A room's members write to each other, and no agent answers (#3902): its
   // messages go out as room messages, past the agent, workflow and folder choices.
   const inRoom = (access.conversation?.kind ?? listed?.kind) === "room";
+  // A project's chat or a room in a chat with stores of its own is read there,
+  // and its approvals answered; its own page is where it is written to.
+  const writtenElsewhere =
+    scoped &&
+    !agentFixed &&
+    (inRoom ||
+      (listed?.project_id ?? access.conversation?.project_id ?? null) !== null ||
+      roomVisibility !== null);
   // Seen later, perhaps, than it was opened: by then only if it is still open.
   const readOpen = useCallback(
     (id: string) => {
@@ -839,7 +851,8 @@ export function ChatContainer({
   );
   // Only installed clients have a sealed outbox. In a tab, reloading
   // otherwise loses follow-ups that are waiting for an answer.
-  const queueGuard = useId();
+  const ownGuard = useId();
+  const queueGuard = guardId ?? ownGuard;
   useUnsavedChanges(queueGuard, {
     dirty: queuedMessages.length > 0 && !offlineAvailable(),
     discard: clearQueued,
@@ -1678,6 +1691,7 @@ export function ChatContainer({
         roomParticipants={openConversation?.agents}
         readOnly={readOnly}
         projectReadOnly={projectReadOnly}
+        writtenElsewhere={writtenElsewhere}
         viewOnly={viewOnly}
         accessState={
           access.failed && !newlyCreated
@@ -1716,7 +1730,12 @@ export function ChatContainer({
         // context gauge the model switch has to move.
         onApprovalModeChange={setApprovalMode}
         onRegenerate={
-          readOnly || isRoom || inRoom || compactionStatus === "running" || otherMembersFile
+          readOnly ||
+          isRoom ||
+          inRoom ||
+          writtenElsewhere ||
+          compactionStatus === "running" ||
+          otherMembersFile
             ? undefined
             : handleRegenerate
         }
@@ -1924,6 +1943,8 @@ interface ChatUIProps {
   ownConversation?: Conversation | null;
   roomParticipants?: Conversation["agents"];
   viewOnly?: boolean;
+  /** Read and decided here, written to on its own page. */
+  writtenElsewhere?: boolean;
   readOnly: boolean;
   /** Somebody else's thread, or its access is unknown: its project chip is read-only. */
   projectReadOnly: boolean;
@@ -2128,6 +2149,7 @@ function ChatUIContent({
   ownConversation = null,
   roomParticipants,
   viewOnly = false,
+  writtenElsewhere = false,
   readOnly,
   projectReadOnly,
   accessState,
@@ -2650,7 +2672,8 @@ function ChatUIContent({
   // where the button is crossed out - which then says why.
   const intent = useComposerIntentStore((state) => state.intent);
   const clearIntent = useComposerIntentStore((state) => state.clear);
-  const callRequested = intent === "call" && offerCall && (readiness !== null || readinessFailed);
+  const callRequested =
+    !compact && intent === "call" && offerCall && (readiness !== null || readinessFailed);
   const callOnRequest = useEffectEvent(() => {
     clearIntent();
     if (readiness?.available && !onCall && !isProcessing && !readOnly && !manualCompacting)
@@ -2673,7 +2696,8 @@ function ChatUIContent({
         )}
       </>
     ) : null;
-  const dictateNow = intent === "dictate" && hasAgent && (status !== null || dictationStatusFailed);
+  const dictateNow =
+    !compact && intent === "dictate" && hasAgent && (status !== null || dictationStatusFailed);
   const voiceHint = voiceFailureHint(
     { call: voice.call, onRetry: startCall, onDismiss: voice.dismiss },
     tVoice,
@@ -2744,6 +2768,8 @@ function ChatUIContent({
   // The agent this thread is addressed to, which is the one handing work out.
   const delegatingAgentId = useAgentSelectionStore((state) => state.selectedAgentId);
   const roomDropArea = useRef<HTMLDivElement>(null);
+  // Beside another chat, only what is dropped on this one is its own.
+  const ownDropArea = useRef<HTMLDivElement>(null);
   const threadKey = draftScope + ":" + threadRoot?.id;
   const callAgent = knownAgents.find((agent) => agent.id === selectedAgentId);
   const router = useConsoleRouter();
@@ -3017,6 +3043,7 @@ function ChatUIContent({
       : undefined;
   const surface = (
     <div
+      ref={ownDropArea}
       style={tint}
       className="chat-surface @container/sources-layout relative flex h-full min-h-0 w-full overflow-hidden"
     >
@@ -3298,7 +3325,7 @@ function ChatUIContent({
                           pins={pins}
                           onOpenThread={onOpenThread}
                           canStartThread={canStartThread}
-                          allowReply={!readOnly && (!isRoom || canStartThread)}
+                          allowReply={!readOnly && !writtenElsewhere && (!isRoom || canStartThread)}
                           movedThreadStubs={currentMovedThreadStubs}
                         />
                       </ReaderContext>
@@ -3565,9 +3592,9 @@ function ChatUIContent({
                   />
                 ) : loadingControls ? (
                   <ComposerSkeleton />
-                ) : (viewOnly || accessState) && !onCall ? (
+                ) : (viewOnly || accessState || writtenElsewhere) && !onCall ? (
                   <ConversationAccessNotice
-                    state={accessState ?? "view"}
+                    state={accessState ?? (viewOnly ? "view" : "elsewhere")}
                     onRetry={onRetryAccess}
                     continuing={forkingMessageId != null}
                     onContinue={
@@ -3746,7 +3773,9 @@ function ChatUIContent({
                                 mentionRequest={mentionRequest}
                                 roomId={inRoom ? (conversationId ?? undefined) : undefined}
                                 roomTools={inRoom && !compact}
-                                dropArea={threadRoot ? roomDropArea : undefined}
+                                dropArea={
+                                  threadRoot ? roomDropArea : compact ? ownDropArea : undefined
+                                }
                                 disabled={
                                   sendDisabled ||
                                   manualCompacting ||
@@ -4208,7 +4237,7 @@ function ChatUIContent({
       conversationId={conversationId}
       onReport={onVisualReport}
       onCompose={(text) => setIncoming({ id: Date.now(), files: [], text })}
-      onSend={readOnly || inRoom ? undefined : (text) => sendMessage(text)}
+      onSend={readOnly || inRoom || writtenElsewhere ? undefined : (text) => sendMessage(text)}
       roomSendFor={
         !inRoom || readOnly
           ? undefined

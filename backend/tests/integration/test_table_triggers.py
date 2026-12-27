@@ -280,8 +280,14 @@ class _World:
         async with self.factory() as db:
             rows = await db.execute(
                 select(TableTriggerAdmission)
+                .outerjoin(
+                    VirtualTableOutbox,
+                    VirtualTableOutbox.id == TableTriggerAdmission.outbox_event_id,
+                )
                 .where(TableTriggerAdmission.trigger_id == trigger_id)
-                .order_by(TableTriggerAdmission.created_at)
+                # One pass decides every event in one transaction, so its admissions
+                # share a time; each event was written in a transaction of its own.
+                .order_by(VirtualTableOutbox.created_at, TableTriggerAdmission.created_at)
             )
             return list(rows.scalars())
 

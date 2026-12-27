@@ -63,6 +63,7 @@ from app.db.models.notification_route import NotificationRoute
 from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.organization_assistant import OrganizationAssistant
 from app.db.models.organization_secret import OrganizationSecret
+from app.db.models.overview import OverviewProfile
 from app.db.models.project import Project
 from app.db.models.record_comment import RecordComment
 from app.db.models.resource_grant import ResourceGrant
@@ -142,6 +143,7 @@ from app.schemas.organization import (
     OrganizationMemberUpdate,
     OrganizationUpdate,
 )
+from app.schemas.overview import OverviewAgentUpdate
 from app.schemas.permissions import RoleNavigationUpdate
 from app.schemas.presence import StatusUpdate
 from app.schemas.project import ProjectUpdate
@@ -265,6 +267,7 @@ UPDATE_TARGETS: dict[type[BaseModel], type[DeclarativeBase] | None] = {
     MemorySourceAuthorityUpdate: MemorySourceAuthority,
     ModelProfileUpdate: ModelProfile,
     NotificationPreferenceUpdate: None,
+    OverviewAgentUpdate: OverviewProfile,
     # Several of those pairs at once, each written as the single update does.
     NotificationPreferenceBatchUpdate: None,
     OrgMcpConnectionUpdate: McpConnection,

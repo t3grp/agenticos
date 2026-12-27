@@ -48,6 +48,17 @@ async def look_through_watch(payload: LookThroughWatch) -> int:
         )
 
 
+async def overview_sweep(tick: Tick) -> int:
+    """Queue a look at each Overview page with something new. Returns how many were queued."""
+    async with get_db_context() as db:
+        return await ProactiveService(db).sweep_overviews(now=tick.scheduled_for)
+
+
+async def look_at_overview(payload: ThinkForPerson) -> int:
+    async with get_db_context() as db:
+        return await ProactiveService(db).look_at_overview(payload.organization_id, payload.user_id)
+
+
 async def brief_person(payload: ThinkForPerson) -> int:
     async with get_db_context() as db:
         return await ProactiveService(db).brief(payload.organization_id, payload.user_id)

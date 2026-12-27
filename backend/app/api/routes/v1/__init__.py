@@ -39,6 +39,7 @@ from app.api.routes.v1 import me_app_connections
 from app.api.routes.v1 import org_connected_accounts
 from app.api.routes.v1 import me_onboarding
 from app.api.routes.v1 import me_suggestions
+from app.api.routes.v1 import me_overview
 from app.api.routes.v1 import me_watches
 from app.api.routes.v1 import org_mcp_connections
 from app.api.routes.v1 import service_connections
@@ -345,6 +346,7 @@ v1_router.include_router(
     prefix="/me/connected-accounts",
     tags=["me:connected-accounts"],
 )
+v1_router.include_router(me_overview.router, prefix="/me/overview", tags=["me:overview"])
 v1_router.include_router(me_suggestions.router, prefix="/me/suggestions", tags=["me:suggestions"])
 v1_router.include_router(me_watches.router, prefix="/me/watches", tags=["me:watches"])
 v1_router.include_router(me_agenda.router, prefix="/me/agenda", tags=["me:agenda"])

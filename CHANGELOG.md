@@ -19,6 +19,23 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- **Overview** (`/overview`), above Home: an ongoing chat with an agent of your
+  choice beside your recent chats and tasks. When another chat stops for an
+  approval or an answer, or its task fails, the agent says so in the ongoing chat,
+  once and without a model call, unless somebody else can read that chat. Chats are
+  grouped by the organization's proactivity model, from titles only and inside its
+  per-person limit; a chat a person moves stays where they put it. See
+  [the console](docs/console.md#overview).
+
+### Upgrading
+
+- Migration `0515_overview_page` adds three tables and changes none.
+  `0519_merge_overview` joins it with the 1.134.0 chain. Overview is pinned in the
+  sidebar for everyone, once; unpinning it sticks. Grouping starts only where
+  proactivity is on with a model chosen.
+
 ## [1.134.0-t3.1] - 2026-12-27
 
 Upstream 1.134.0 (below), with fork policy preserved: the tool-call

@@ -40,6 +40,7 @@ describe("staleQueries", () => {
       qk.conversations.all(),
       qk.projects.all(),
       qk.rooms.list(ORG),
+      qk.overview.all(),
     ]);
     expect(staleQueries(change("room"))).toEqual([
       qk.rooms.all(),
@@ -47,6 +48,7 @@ describe("staleQueries", () => {
     ]);
     expect(staleQueries(change("run"))).toEqual([
       qk.runs.all(),
+      qk.overview.all(),
       qk.conversations.list(),
       qk.outcomes.all(),
       qk.projects.all(),

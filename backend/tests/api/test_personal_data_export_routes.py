@@ -83,6 +83,7 @@ def _export() -> PersonalDataExport:
         case_proposals=[],
         suggestions=[],
         watches=[],
+        overview_groups=[],
     )
 
 

@@ -13,7 +13,7 @@ export function ConversationAccessNotice({
   onContinue,
   continuing = false,
 }: {
-  state: "checking" | "error" | "view" | "routine";
+  state: "checking" | "error" | "view" | "routine" | "elsewhere";
   onContinue?: () => void;
   continuing?: boolean;
   onRetry: () => void;
@@ -40,7 +40,9 @@ export function ConversationAccessNotice({
               ? "accessFailed"
               : state === "routine"
                 ? "routineHistoryReadOnly"
-                : "conversationViewOnly",
+                : state === "elsewhere"
+                  ? "conversationWrittenElsewhere"
+                  : "conversationViewOnly",
         )}
       </span>
       {state === "routine" && onContinue && (
