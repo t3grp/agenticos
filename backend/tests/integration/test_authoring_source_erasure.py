@@ -160,7 +160,9 @@ async def test_erasure_during_model_call_discards_the_entire_result(
             finally:
                 discard_deferred(db)
 
-    async with asyncio.timeout(15), asyncio.TaskGroup() as tasks:
+    # Guards against a hang and is not a speed limit: a CI runner's disk can stall
+    # Postgres for seconds in the middle of the account delete.
+    async with asyncio.timeout(60), asyncio.TaskGroup() as tasks:
         tasks.create_task(
             AuthoringWorker(request_id, ctx.organization_id, sessions=worker_session).run()
         )
