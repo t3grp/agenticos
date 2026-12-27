@@ -110,8 +110,11 @@ for (const platform of ["ios", "android"] as const) {
         .toBe(true);
       await sheet.getByRole("button", { name: "More options" }).tap();
       const cancel = sheet.getByRole("button", { name: "Cancel", exact: true });
-      await cancel.scrollIntoViewIfNeeded();
-      await expect(cancel).toBeInViewport({ ratio: 1 });
+      // The fold is still opening, and it can push the footer back out after a scroll.
+      await expect(async () => {
+        await cancel.scrollIntoViewIfNeeded();
+        await expect(cancel).toBeInViewport({ ratio: 1, timeout: 500 });
+      }).toPass({ timeout: 15_000 });
       await cancel.tap();
       await expect(sheet).toBeHidden();
     });
