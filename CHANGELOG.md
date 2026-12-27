@@ -19,6 +19,8 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.134.0-t3.2] - 2026-12-27
+
 ### Added
 
 - **Overview** (`/overview`), above Home: an ongoing chat with an agent of your
@@ -26557,7 +26559,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.134.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.134.0-t3.2...HEAD
+[1.134.0-t3.2]: https://github.com/t3grp/agenticos/compare/v1.134.0-t3.1...v1.134.0-t3.2
 [1.134.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.133.0-t3.1...v1.134.0-t3.1
 [1.134.0]: https://github.com/vstorm-co/agenticos/compare/v1.133.0...v1.134.0
 [1.133.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.132.0-t3.1...v1.133.0-t3.1
