@@ -45,6 +45,7 @@ from app.db.models.deployment_settings import DeploymentSettings
 from app.db.models.diagnostics import DiagnosticsIdentity
 from app.db.models.event_source import EventSourceCredential
 from app.db.models.mcp_connection import McpConnection
+from app.db.models.mcp_identity_key import McpIdentityKey
 from app.db.models.network_connection import NetworkConnection
 from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.personal_model_key import PersonalModelKey
@@ -100,7 +101,9 @@ def _environment_scope(row: ConversationEnvironment) -> VaultScope:
     return VaultScope.organization(row.vault_organization_id)
 
 
-def _deployment_scope(_row: DeploymentSettings | DiagnosticsIdentity) -> VaultScope:
+def _deployment_scope(
+    _row: DeploymentSettings | DiagnosticsIdentity | McpIdentityKey,
+) -> VaultScope:
     return VaultScope.deployment()
 
 
@@ -138,6 +141,7 @@ class SealedTable:
         OrganizationSecret
         | ChannelBot
         | McpConnection
+        | McpIdentityKey
         | NetworkConnection
         | AgentEmbed
         | AgentTrigger
@@ -268,6 +272,13 @@ SEALED_TABLES: tuple[SealedTable, ...] = (
         model=DeploymentSettings,
         columns=("vapid_private_key",),
         version_attr="vapid_key_version",
+        scope=_deployment_scope,
+    ),
+    SealedTable(
+        label="mcp_identity_keys",
+        model=McpIdentityKey,
+        columns=("sealed_private_key",),
+        version_attr="secret_key_version",
         scope=_deployment_scope,
     ),
     SealedTable(

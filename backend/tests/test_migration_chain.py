@@ -269,10 +269,10 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0517_merge_overview"]
-    assert chain.get_revision("0517_merge_overview").down_revision == (
+    assert chain.get_heads() == ["0519_merge_overview"]
+    assert chain.get_revision("0519_merge_overview").down_revision == (
         "0515_overview_page",
-        "0516_merge_t3_v11330",
+        "0518_merge_t3_v11340",
     )
     assert chain.get_revision("0515_overview_page").down_revision == "0514_defer_account_delete_fks"
     assert chain.get_revision("0415_merge_whatsapp_v11100").down_revision == (

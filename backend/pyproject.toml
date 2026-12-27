@@ -1,6 +1,6 @@
 [project]
 name = "agenticos"
-version = "1.133.0"
+version = "1.134.0"
 description = "OS for your agents."
 requires-python = ">=3.15"
 license = { text = "Apache-2.0" }
@@ -27,12 +27,12 @@ dependencies = [
     # is what makes the request's transaction commit before the response is sent
     # (#353), and an older FastAPI answers `TypeError` at import rather than
     # quietly reverting. CI exercises the version recorded in uv.lock.
-    "fastapi>=0.168.3",
+    "fastapi>=0.168.4",
     "uvicorn[standard]>=0.54.0",
     "pydantic[email]>=2.14.4",
     "pydantic-settings>=2.16.3",
     "python-multipart>=0.0.34",
-    "logfire[fastapi,asyncpg,redis,httpx]>=6.2.0",
+    "logfire[fastapi,asyncpg,redis,httpx]>=6.3.0",
     "sqlalchemy[asyncio]>=2.1.9",
     "asyncpg>=0.32.0",
     # Alembic's, not the application's. Every application URL is
@@ -92,10 +92,10 @@ dependencies = [
     # search all build and send their own requests.
     "mcp>=2.3.0",
     # The platform's own MCP server and its OAuth endpoints (#2058, #2059).
-    "fastmcp>=4.2.10",
+    "fastmcp>=4.2.11",
     # The code `fastmcp` wraps, with the extras the platform's server needs;
     # `fastmcp` pins it to its own release.
-    "fastmcp-slim[client,server]>=4.2.10",
+    "fastmcp-slim[client,server]>=4.2.11",
     # Wrapped by three capabilities: `guardrails` (the ready-made secret/PII
     # detectors and the input/output/tool guard edges), `planning` (the plan
     # store, tools and cache-safe tail reminder) and `compaction` (the
@@ -1074,6 +1074,7 @@ include = [
     "app/services/portals/outlook_calendar.py",
     "app/services/portals/registry.py",
     "app/services/mcp_connection.py",
+    "app/services/mcp_identity.py",
     "app/services/app_connections/**",
     "app/services/network_connections/**",
     "app/services/smb_source.py",
@@ -1233,6 +1234,7 @@ include = [
     "app/repositories/ingestion_spend.py",
     "app/repositories/rag_model_call.py",
     "app/repositories/mcp_connection.py",
+    "app/repositories/mcp_identity.py",
     "app/repositories/mcp_server_check.py",
     "app/repositories/organization_secret.py",
     "app/repositories/secret_request.py",
@@ -1364,6 +1366,7 @@ include = [
     "app/schemas/artifact_slides.py",
     "app/schemas/artifact_workspace.py",
     "app/schemas/artifact_share_request.py",
+    "app/schemas/artifact_scan.py",
     "app/repositories/artifact.py",
     "app/repositories/artifact_workspace.py",
     "app/repositories/artifact_share_request.py",
@@ -1395,6 +1398,7 @@ include = [
     "app/services/_artifact_builder_launcher.py",
     "app/services/artifact_render.py",
     "app/services/artifact_thumbnails.py",
+    "app/services/artifact_scan.py",
     "app/api/routes/v1/_artifact_bytes.py",
     "app/api/routes/v1/artifacts.py",
     "app/api/routes/v1/artifact_documents.py",
@@ -2500,6 +2504,7 @@ include = [
     "app/services/portals/outlook_calendar.py",
     "app/services/portals/registry.py",
     "app/services/mcp_connection.py",
+    "app/services/mcp_identity.py",
     "app/services/app_connections/**",
     "app/services/network_connections/**",
     "app/services/smb_source.py",
@@ -2659,6 +2664,7 @@ include = [
     "app/repositories/ingestion_spend.py",
     "app/repositories/rag_model_call.py",
     "app/repositories/mcp_connection.py",
+    "app/repositories/mcp_identity.py",
     "app/repositories/mcp_server_check.py",
     "app/repositories/organization_secret.py",
     "app/repositories/secret_request.py",
@@ -2790,6 +2796,7 @@ include = [
     "app/schemas/artifact_slides.py",
     "app/schemas/artifact_workspace.py",
     "app/schemas/artifact_share_request.py",
+    "app/schemas/artifact_scan.py",
     "app/repositories/artifact.py",
     "app/repositories/artifact_workspace.py",
     "app/repositories/artifact_share_request.py",
@@ -2821,6 +2828,7 @@ include = [
     "app/services/_artifact_builder_launcher.py",
     "app/services/artifact_render.py",
     "app/services/artifact_thumbnails.py",
+    "app/services/artifact_scan.py",
     "app/api/routes/v1/_artifact_bytes.py",
     "app/api/routes/v1/artifacts.py",
     "app/api/routes/v1/artifact_documents.py",

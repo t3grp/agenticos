@@ -29,6 +29,7 @@ import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID
 
@@ -67,6 +68,7 @@ from app.agents.mcp_apps import (
     app_client,
     personal_headers,
     pin_endpoint,
+    sign_requests,
     visible_to_model,
 )
 from app.agents.mcp_http import McpHttpClientFactory
@@ -100,6 +102,8 @@ from app.core.sanitize import NO_PRIVATE_ADDRESSES, mcp_allowlist, validate_webh
 
 if TYPE_CHECKING:
     from mcp import ClientSession
+
+    from app.services.mcp_identity import McpIdentityDispatch
 
 logger = logging.getLogger(__name__)
 
@@ -267,6 +271,7 @@ class McpServerSpec:
     # Whether a tool's MCP Apps page is kept with its call, for web chat to show
     # (the connection's own opt-in, #3450). Off, the page's record is dropped.
     mcp_apps: bool = False
+    identity: McpIdentityDispatch | None = field(default=None, repr=False)
     # Which account this is, as its person reads it, where that is a question:
     # a labelled connection, or one of several accounts on one service. Shown
     # beside the call on an approval, so "Send mail" says from which mailbox.
@@ -436,6 +441,7 @@ async def _mcp_transport(
     *,
     timeout: float,
     credential_origin: str | None = None,
+    identity: McpIdentityDispatch | None = None,
 ) -> AsyncGenerator[tuple[Any, Any]]:
     """Open the right client transport for *url*, yielding `(read, write)`.
 
@@ -453,6 +459,9 @@ async def _mcp_transport(
     """
     factory = McpHttpClientFactory(url, CONNECT_TIMEOUT_SECS, credential_origin)
     if credential_origin is not None:
+        # A managed gateway: the credential stays bound to its origin, and a
+        # signed member identity consented for an organization server is
+        # never sent here.
         from mcp.client.streamable_http import streamable_http_client
 
         async with (
@@ -463,11 +472,28 @@ async def _mcp_transport(
     elif infer_transport_type_from_url(url) == "sse":
         from mcp.client.sse import sse_client
 
+        # The pinned factory either way; a signed identity is added to the
+        # client it builds rather than swapping in an unpinned one.
+        def sse_factory(
+            headers: dict[str, str] | None = None,
+            timeout: httpx2.Timeout | None = None,
+            auth: httpx2.Auth | None = None,
+            follow_redirects: bool = False,
+            *,
+            identity: McpIdentityDispatch | None = None,
+        ) -> Any:
+            client = factory(
+                headers=headers, timeout=timeout, auth=auth, follow_redirects=follow_redirects
+            )
+            if identity is not None:
+                sign_requests(client, identity)
+            return client
+
         async with sse_client(
             url,
             headers=headers or None,
             timeout=CONNECT_TIMEOUT_SECS,
-            httpx_client_factory=factory,
+            httpx_client_factory=partial(sse_factory, identity=identity),
         ) as (
             read,
             write,
@@ -478,7 +504,9 @@ async def _mcp_transport(
 
         limits = httpx2.Timeout(timeout, connect=CONNECT_TIMEOUT_SECS)
         async with factory(headers=headers, timeout=limits) as http_client:
-            if personal_headers(headers):
+            if identity is not None:
+                sign_requests(http_client, identity)
+            elif personal_headers(headers):
                 pin_endpoint(http_client, url)
             async with streamable_http_client(url, http_client=http_client) as (read, write):
                 yield read, write
@@ -490,6 +518,7 @@ async def probe_mcp_server(
     timeout: float | None = None,
     *,
     credential_origin: str | None = None,
+    identity: McpIdentityDispatch | None = None,
 ) -> list[McpToolInfo]:
     """Connect to an MCP server and list its tools.
 
@@ -502,14 +531,14 @@ async def probe_mcp_server(
     HTTP or SSE) is inferred from the URL, matching the toolset layer.
     """
     budget = timeout or HANDSHAKE_TIMEOUT_SECS
-    session_context = (
-        mcp_session(url, headers, timeout=budget)
-        if credential_origin is None
-        else mcp_session(url, headers, timeout=budget, credential_origin=credential_origin)
-    )
+    session_kwargs: dict[str, Any] = {}
+    if credential_origin is not None:
+        session_kwargs["credential_origin"] = credential_origin
+    if identity is not None:
+        session_kwargs["identity"] = identity
     try:
         async with asyncio.timeout(budget):
-            async with session_context as session:
+            async with mcp_session(url, headers, timeout=budget, **session_kwargs) as session:
                 result = await session.list_tools()
     except (Exception, BaseExceptionGroup) as exc:
         if carries_base_exception(exc):
@@ -540,6 +569,7 @@ async def mcp_session(
     *,
     timeout: float = CONNECT_TIMEOUT_SECS,
     credential_origin: str | None = None,
+    identity: McpIdentityDispatch | None = None,
 ) -> AsyncGenerator[ClientSession]:
     """An initialized client session on the server at *url*, closed on exit.
 
@@ -548,11 +578,12 @@ async def mcp_session(
     """
     from mcp import ClientSession
 
-    transport = (
-        _mcp_transport(url, headers, timeout=timeout)
-        if credential_origin is None
-        else _mcp_transport(url, headers, timeout=timeout, credential_origin=credential_origin)
-    )
+    transport_kwargs: dict[str, Any] = {}
+    if credential_origin is not None:
+        transport_kwargs["credential_origin"] = credential_origin
+    if identity is not None:
+        transport_kwargs["identity"] = identity
+    transport = _mcp_transport(url, headers, timeout=timeout, **transport_kwargs)
     async with (
         transport as (read, write),
         ClientSession(read, write) as session,
@@ -665,14 +696,22 @@ def _make_toolset(spec: McpServerSpec) -> Any:
     """
     prefix = tool_prefix(spec.name)
     # A managed credential stays bound to its origin through the pinned
-    # factory below; the app client would carry it without that binding.
+    # factory below; the app client would carry it without that binding, so
+    # it never takes that path - and no signed identity is sent to a managed
+    # gateway either.
     if spec.credential_origin is None and (
-        apps_served(spec) or (not spec.in_process and personal_headers(spec.headers))
+        apps_served(spec)
+        or spec.identity is not None
+        or (not spec.in_process and personal_headers(spec.headers))
     ):
         # A client of our own: one that says it shows pages, and reads a page whole.
         server: Any = MCPToolset(
             app_client(
-                spec.url, spec.headers, init_timeout=CONNECT_TIMEOUT_SECS, pages=apps_served(spec)
+                spec.url,
+                spec.headers,
+                init_timeout=CONNECT_TIMEOUT_SECS,
+                pages=apps_served(spec),
+                identity=spec.identity,
             ),
             id=f"mcp-{prefix}",
             tool_error_behavior="failed",
@@ -1306,12 +1345,12 @@ async def probe_toolsets(specs: list[McpServerSpec]) -> list[tuple[McpServerSpec
         if _answered_recently(key):
             return ResilientMcpToolset(_make_toolset(spec), name=spec.name, key=key)
         try:
-            if spec.credential_origin is None:
-                await probe_mcp_server(spec.url, spec.headers)
-            else:
-                await probe_mcp_server(
-                    spec.url, spec.headers, credential_origin=spec.credential_origin
-                )
+            probe_kwargs: dict[str, Any] = {}
+            if spec.credential_origin is not None:
+                probe_kwargs["credential_origin"] = spec.credential_origin
+            if spec.identity is not None:
+                probe_kwargs["identity"] = spec.identity
+            await probe_mcp_server(spec.url, spec.headers, **probe_kwargs)
         except Exception as exc:
             logger.warning(
                 "Skipping MCP server %r for this turn: %s", spec.name, probe_error_message(exc)
