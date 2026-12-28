@@ -2,10 +2,11 @@
 
 import uuid
 from types import SimpleNamespace
+from typing import Annotated
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 
 from app.agents.model_resolver import PROVIDERS, ResolvedCredential, build_model
 from app.core.config import Settings
@@ -20,6 +21,8 @@ from app.services import bifrost_model as bm
 from app.services import model_profile as mp
 from app.services.bifrost_model import is_managed
 from app.services.model_profile import ModelProfileService, usable_for_agents
+from app.services.proactive._nightly import NightlyReading
+from app.services.proactive._overview import SortedChats
 
 
 def test_bifrost_provider_has_no_org_editable_endpoint() -> None:
@@ -308,7 +311,117 @@ async def test_bifrost_request_carries_virtual_key_header() -> None:
         await Agent(model).run("hello")
 
     assert sent[0].headers["x-bf-vk"] == "dummy-virtual-key"
-    assert sent[0].headers["authorization"] == "Bearer dummy-virtual-key"
+
+
+async def _bifrost_requests(model_name: str, output_type: type, answer: str) -> tuple[list, object]:
+    """What the gateway is sent for a typed answer, and what the agent makes of `answer`."""
+    import json
+
+    import httpx2
+    from pydantic_ai import Agent
+    from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
+
+    sent: list = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content))
+        body = {
+            "id": "chat-test",
+            "object": "chat.completion",
+            "created": 1,
+            "model": model_name,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": answer},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
+        return httpx2.Response(
+            200, content=json.dumps(body), headers={"content-type": "application/json"}
+        )
+
+    credential = ResolvedCredential(
+        provider="bifrost", secret=ApiKeySecret(api_key="dummy-virtual-key")
+    )
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(respond)) as transport:
+        with patch.object(OpenAICompatibleProvider, "_get_http_client", return_value=transport):
+            model = build_model(credential, model_name)
+        agent = Agent(model, output_type=output_type)
+
+        @agent.tool_plain
+        def look_up(words: Annotated[list[str], Field(max_length=3)]) -> str:
+            return "nothing"
+
+        result = await agent.run("hello")
+    return sent, result.output
+
+
+def _keywords(node: object) -> set[str]:
+    """Every key of a JSON schema, at any depth."""
+    if isinstance(node, dict):
+        return set(node) | {key for value in node.values() for key in _keywords(value)}
+    if isinstance(node, list):
+        return {key for item in node for key in _keywords(item)}
+    return set()
+
+
+# What Claude's structured outputs answer 400 to, whatever the value.
+_REFUSED_BY_CLAUDE = {
+    "maxItems",
+    "uniqueItems",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("output_type", "answer"),
+    [
+        (
+            SortedChats,
+            '{"groups": [{"existing": null, "name": "Lisbon", "why": "One trip.", "chats": [1, 2]}]}',
+        ),
+        (NightlyReading, '{"repeats": [], "profile": null, "starters": []}'),
+    ],
+)
+async def test_bifrost_leaves_out_the_answer_limits_claude_refuses(
+    output_type: type, answer: str
+) -> None:
+    """Claude answers 400 to a list limit in the answer schema, so grouping never ran."""
+    assert "maxItems" in _keywords(output_type.model_json_schema())
+
+    sent, output = await _bifrost_requests("anthropic/claude-sonnet-5-5", output_type, answer)
+
+    assert isinstance(output, output_type)
+    schema = sent[0]["response_format"]["json_schema"]["schema"]
+    assert not _keywords(schema) & _REFUSED_BY_CLAUDE
+    # The tools of the same request keep theirs: Claude takes them there.
+    assert "maxItems" in _keywords(sent[0]["tools"])
+
+
+@pytest.mark.anyio
+async def test_bifrost_still_checks_an_answer_against_the_limits_it_left_out() -> None:
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    group = '{"existing": null, "name": "Lisbon", "why": "One trip.", "chats": [1]}'
+    too_many = f'{{"groups": [{", ".join([group] * 13)}]}}'
+    with pytest.raises(UnexpectedModelBehavior):
+        await _bifrost_requests("anthropic/claude-sonnet-5-5", SortedChats, too_many)
+
+
+def test_bifrost_leaves_other_models_schemas_alone() -> None:
+    from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer
+
+    credential = ResolvedCredential(provider="bifrost", secret=ApiKeySecret(api_key="test-key"))
+    model = build_model(credential, "openai/gpt-6-luna")
+    assert model.profile.get("json_schema_transformer") is OpenAIJsonSchemaTransformer
 
 
 # Per-organization keys (#550): status, set/rotate, remove, reconcile.

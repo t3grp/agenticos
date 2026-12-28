@@ -19,6 +19,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Fixed
+
+- On a Claude model behind Bifrost, features that ask the model for a typed answer
+  failed with a 400 before it answered, while chats worked: grouping chats on the
+  Overview page, and the daily briefing and suggestions. The request carried list
+  limits that Claude refuses in an answer schema. They now travel as descriptions,
+  and the answer is still checked against them.
+
 ## [1.134.0-t3.2] - 2026-12-27
 
 ### Added
