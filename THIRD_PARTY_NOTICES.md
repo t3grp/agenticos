@@ -280,7 +280,7 @@ names no author is in the evidence column below.
 | typing-inspection | 0.4.5 | MIT | https://github.com/pydantic/typing-inspection | License-Expression |
 | tzdata | 2026.6 | Apache-2.0 | https://github.com/python/tzdata | License field |
 | uncalled-for | 0.6.2 | MIT | https://github.com/chrisguidry/uncalled-for | License-Expression |
-| urllib3 | 2.8.0 | MIT | https://urllib3.readthedocs.io | License-Expression |
+| urllib3 | 2.8.1 | MIT | https://urllib3.readthedocs.io | License-Expression |
 | uvicorn | 0.54.0 | BSD-3-Clause | https://github.com/Kludex/uvicorn | License-Expression |
 | uvloop | 0.23.0 | MIT | https://github.com/MagicStack/uvloop | License field |
 | watchfiles | 1.3.0 | MIT | https://github.com/samuelcolvin/watchfiles | License field |
