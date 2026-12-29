@@ -47,7 +47,7 @@ dependencies = [
     "greenlet>=3.5.5",
     "pyjwt>=2.15.1",
     "bcrypt>=4.0.0",
-    "authlib>=1.9.11",
+    "authlib>=1.10.0",
     # Imported at module scope in `app/services/rag_document.py`, and until #155
     # declared only in the `dev` group - so `uv sync --no-dev`, which is what the
     # image builds with, was relying on Starlette to pull it in.
@@ -92,10 +92,10 @@ dependencies = [
     # search all build and send their own requests.
     "mcp>=2.3.0",
     # The platform's own MCP server and its OAuth endpoints (#2058, #2059).
-    "fastmcp>=4.2.11",
+    "fastmcp>=4.2.12",
     # The code `fastmcp` wraps, with the extras the platform's server needs;
     # `fastmcp` pins it to its own release.
-    "fastmcp-slim[client,server]>=4.2.11",
+    "fastmcp-slim[client,server]>=4.2.12",
     # Wrapped by three capabilities: `guardrails` (the ready-made secret/PII
     # detectors and the input/output/tool guard edges), `planning` (the plan
     # store, tools and cache-safe tail reminder) and `compaction` (the
