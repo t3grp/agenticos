@@ -3479,6 +3479,7 @@ constraint-dependencies = [
     "filelock>=4.4.2", # GHSA-wr33-425q-xc9r and GHSA-fc9f-wpf7-548x.
     "grpcio>=1.85.5,!=1.86.0", # GHSA-7cp4-9h55-9589: AsyncIO server safety.
     "opentelemetry-api>=1.45.2", # GHSA-mf5v-w3w3-f6cg: bound traceparent parsing.
+    "urllib3>=2.8.1", # Security fixes in urllib3 2.8.1.
 ]
 
 # aiogram 3.31 caps pydantic below 2.14, and every pydantic 2.13 pins a
