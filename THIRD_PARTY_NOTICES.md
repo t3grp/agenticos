@@ -25,7 +25,7 @@ names no author is in the evidence column below.
 |---|---:|---:|
 | MIT | 106 | 289 |
 | Apache-2.0 | 72 | 24 |
-| BSD-3-Clause | 22 | 4 |
+| BSD-3-Clause | 21 | 4 |
 | ISC | 3 | 22 |
 | BSD-2-Clause | 7 | 2 |
 | MPL-2.0 | 6 | 0 |
@@ -39,6 +39,7 @@ names no author is in the evidence column below.
 | Apache-2.0 OR BSD-3-Clause | 1 | 0 |
 | Apache-2.0 OR GPL-2.0-or-later | 1 | 0 |
 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | 1 | 0 |
+| BSD-3-Clause AND MIT | 1 | 0 |
 | CC-BY-4.0 | 0 | 1 |
 | CC0-1.0 | 0 | 1 |
 | LGPL-2.1-or-later | 1 | 0 |
@@ -136,12 +137,12 @@ names no author is in the evidence column below.
 | hpack | 4.2.0 | MIT | https://github.com/python-hyper/hpack/ | License-Expression |
 | http-ece | 1.2.1 | MIT | https://github.com/martinthomson/encrypted-content-encoding | License field |
 | httpcore | 1.0.9 | BSD-3-Clause | https://github.com/encode/httpcore | License-Expression |
-| httpcore2 | 2.18.0 | BSD-3-Clause | https://github.com/pydantic/httpx2/blob/main/src/httpcore2 | License-Expression |
+| httpcore2 | 2.18.4 | BSD-3-Clause | https://github.com/pydantic/httpx2/blob/main/src/httpcore2 | License-Expression |
 | httptools | 0.9.0 | MIT | https://github.com/MagicStack/httptools | License-Expression |
 | httpx | 0.28.1 | BSD-3-Clause | https://github.com/encode/httpx | License field |
 | httpx-sse | 0.4.3 | MIT | https://github.com/florimondmanca/httpx-sse | License field |
 | httpx-ws | 0.10.0 | MIT | https://github.com/frankie567/httpx-ws | classifier |
-| httpx2 | 2.18.0 | BSD-3-Clause | https://github.com/pydantic/httpx2 | License-Expression |
+| httpx2 | 2.18.4 | BSD-3-Clause AND MIT | https://github.com/pydantic/httpx2 | License-Expression |
 | huggingface-hub | 1.18.0 | Apache-2.0 | https://github.com/huggingface/huggingface_hub | License field |
 | hyperframe | 6.1.0 | MIT | https://github.com/python-hyper/hyperframe/ | classifier |
 | idna | 3.20 | BSD-3-Clause | https://github.com/kjd/idna | License-Expression |

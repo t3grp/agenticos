@@ -141,7 +141,7 @@ dependencies = [
     # wherever an object crosses into or out of a vendor SDK, and a library our
     # own code imports is one this manifest names (#1820).
     "httpx[http2]>=0.28.1",
-    "httpx2>=2.18.0",
+    "httpx2>=2.18.4",
     "click>=8.5.1",
     # `cli/commands.py` renders every list the CLI prints. It has no import site
     # under `app/`, which is how it was briefly deleted as dead (#155) - the
