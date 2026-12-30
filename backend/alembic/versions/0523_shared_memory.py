@@ -1,10 +1,10 @@
 """Shared Memory Phase 0: spaces, types, records, files, grants, changes.
 
 Additive only. Knowledge bases, memory claims, context and Virtual Tables
-are untouched; a promoted claim links through ``memory_records.claim_id``.
+are untouched; a promoted claim links through `memory_records.claim_id`.
 A personal space is org-bound (one per user per organization), a workspace
 space is one per organization, and agents/external clients are grantees in
-``memory_grants`` - never owners. ``ResourceGrant`` cannot express agent or
+`memory_grants` - never owners. `ResourceGrant` cannot express agent or
 external subjects, a propose-only level, or cross-org subjects, which is
 why this table exists instead of widening that one.
 

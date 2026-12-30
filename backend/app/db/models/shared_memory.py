@@ -1,17 +1,17 @@
 """Shared Memory: spaces, typed records, files, grants and the change feed.
 
-Phase 0 of the Shared Memory design (``docs/design/shared-memory.md``). A
+Phase 0 of the Shared Memory design (`docs/design/shared-memory.md`). A
 space is owned by a user (personal, bound to one organization) or by an
 organization (workspace); agents and external clients are grantees, never
 owners. Records and files are append-and-supersede: a correction is a new
-row that supersedes the old one, a stale-base write lands as ``conflict``,
-and an agent/external write into a personal space lands as ``proposed``
-until the owner confirms it. Every mutation appends one ``memory_changes``
-row carrying a per-space monotonic ``cursor`` - the "what changed" feed.
+row that supersedes the old one, a stale-base write lands as `conflict`,
+and an agent/external write into a personal space lands as `proposed`
+until the owner confirms it. Every mutation appends one `memory_changes`
+row carrying a per-space monotonic `cursor` - the "what changed" feed.
 
 This is additive beside Virtual Tables, knowledge bases and memory claims:
 none of those tables is read or written here. A promoted claim links back
-through ``memory_records.claim_id`` rather than copying-and-forking.
+through `memory_records.claim_id` rather than copying-and-forking.
 """
 
 import uuid
@@ -270,7 +270,7 @@ class MemoryFile(Base, TimestampMixin):
 class MemoryGrant(Base, TimestampMixin):
     """Who may do what in one space, including cross-org and agent subjects.
 
-    ``ResourceGrant`` cannot express agent or external subjects, a
+    `ResourceGrant` cannot express agent or external subjects, a
     propose-only level, or a subject in another organization, so Shared
     Memory carries its own grant rows rather than widening that table.
     """

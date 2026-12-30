@@ -8,10 +8,10 @@ Decisions carried from the approved design (§13): personal spaces are
 org-bound; agent/external writes are direct in the workspace and proposed
 in a personal space; members create types directly and agents propose
 them; cross-org grants are in v1; device/personal data is out. Mutations
-and shares are audited through ``record_audit``; reads are not (the change
+and shares are audited through `record_audit`; reads are not (the change
 feed is the read-side trail, and auditing every feed poll would drown the
 privileged-action log). Credential-shaped values are blocked on write via
-``app.core.redaction.holds_credential``.
+`app.core.redaction.holds_credential`.
 """
 
 import re
@@ -139,8 +139,8 @@ SEEDED_TYPES: dict[str, tuple[str, dict[str, Any]]] = {
 class MemoryActor:
     """Who is acting: a user, an internal agent, or an external client.
 
-    ``organization_id`` is the actor's home organization context; it is what
-    an ``org``-subject grant matches, and it never by itself grants access
+    `organization_id` is the actor's home organization context; it is what
+    an `org`-subject grant matches, and it never by itself grants access
     to another organization's space.
     """
 
@@ -337,10 +337,10 @@ class SharedMemoryService:
     ) -> MemoryRecord:
         """Append a record, supersede one, propose one, or land a conflict.
 
-        A superseding write must name the ``base_version`` it read; a stale
-        base lands as a ``conflict`` row beside the current one, never as a
+        A superseding write must name the `base_version` it read; a stale
+        base lands as a `conflict` row beside the current one, never as a
         silent overwrite. Non-owner writes into a personal space land as
-        ``proposed`` whatever their grant level.
+        `proposed` whatever their grant level.
         """
         space = await self._space(space_id)
         level = await self._require(actor, space, "propose")
@@ -693,7 +693,7 @@ class SharedMemoryService:
         """Share a space; non-admins with propose access propose the share.
 
         A subject in another organization is the cross-org share: allowed,
-        read-only by default at the caller's choice of ``level``, and
+        read-only by default at the caller's choice of `level`, and
         expiring after 90 days unless the owner names another expiry.
         """
         space = await self._space(space_id)
@@ -810,7 +810,7 @@ class SharedMemoryService:
     async def list_changes(
         self, actor: MemoryActor, space_id: UUID, *, since_cursor: int = 0, limit: int = 100
     ) -> tuple[list[MemoryChange], int]:
-        """Changes after ``since_cursor`` and the cursor to poll from next."""
+        """Changes after `since_cursor` and the cursor to poll from next."""
         space = await self._space(space_id)
         await self._require(actor, space, "read")
         changes = await repo.list_changes(
