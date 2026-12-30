@@ -23,6 +23,7 @@ const page: Overview = {
   agent_id: null,
   conversation_id: null,
   sorting: "on",
+  follow_ups: [],
   groups: [
     { id: "g1", name: "Month end", reason: "It closes the books." },
     { id: "g2", name: "Store opening", reason: "Opening day." },

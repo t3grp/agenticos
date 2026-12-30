@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import messages from "../../../messages/en.json";
 import { ApiError } from "@/lib/api-client";
-import type { Overview, OverviewItem } from "@/lib/overview-api";
+import type { FollowUp, Overview, OverviewItem } from "@/lib/overview-api";
 
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
 
@@ -18,12 +18,16 @@ const api = vi.hoisted(() => ({
   openOverview: vi.fn(),
   chooseOverviewAgent: vi.fn(),
   moveOverviewChat: vi.fn(),
+  settleFollowUp: vi.fn(),
+  snoozeFollowUp: vi.fn(),
 }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const can = vi.hoisted(() => vi.fn(() => true));
 const agents = vi.hoisted(() => ({ list: [] as unknown[], error: null as Error | null }));
 const org = vi.hoisted(() => ({ id: "org-1" }));
 
 vi.mock("@/lib/overview-api", async (original) => ({ ...(await original()), ...api }));
+vi.mock("sonner", () => ({ toast }));
 vi.mock("@/hooks/use-organizations", () => ({ useTenantId: () => org.id }));
 vi.mock("@/hooks/use-permissions", () => ({
   usePermissions: () => ({ can, isLoaded: true, isLoading: false }),
@@ -73,6 +77,7 @@ const PAGE: Overview = {
   agent_id: "a1",
   conversation_id: "home",
   sorting: "on",
+  follow_ups: [],
   groups: [
     { id: "g1", name: "Month end", reason: "It closes the books." },
     { id: "g2", name: "Store opening", reason: "Opening day." },
@@ -105,6 +110,8 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/overview");
   useUnsavedChangesStore.setState({ sources: {}, prompt: null });
   api.moveOverviewChat.mockResolvedValue(undefined);
+  api.settleFollowUp.mockResolvedValue(undefined);
+  api.snoozeFollowUp.mockResolvedValue(undefined);
   agents.list = [
     { id: "a1", name: "Chief of Staff", status: "published", can_run: true },
     { id: "a2", name: "Finance Analyst", status: "published", can_run: true },
@@ -330,4 +337,88 @@ it("says the agents could not be loaded rather than that there are none", async 
   show({ ...PAGE, agent_id: null, conversation_id: null });
   expect(await screen.findByText("Your agents could not be loaded.")).toBeInTheDocument();
   expect(screen.queryByText("No agent to talk to yet")).toBeNull();
+});
+
+function followUp(id: string, title: string, over: Partial<FollowUp> = {}): FollowUp {
+  return {
+    id,
+    title,
+    offer: "",
+    quote: `I'll ${title}`,
+    conversation_id: "shelf",
+    said_at: "2026-12-20T10:00:00Z",
+    due_at: null,
+    is_all_day: false,
+    remind_at: null,
+    ...over,
+  };
+}
+
+const PROMISES: Overview = {
+  ...PAGE,
+  follow_ups: [
+    followUp("f1", "Send the numbers", { due_at: "2020-01-03T12:00:00Z", is_all_day: true }),
+    followUp("f2", "Book the room", { due_at: "2099-01-02T12:30:00Z" }),
+    followUp("f3", "Call Priya"),
+  ],
+};
+
+it("lists what the person said they would do, and opens where they said it", async () => {
+  const user = userEvent.setup();
+  show(PROMISES);
+  const list = within(await screen.findByRole("region", { name: "Follow-ups" }));
+  expect(list.getByText("Was due Fri, Jan 3")).toBeInTheDocument();
+  expect(list.getByText(/^Due Fri, Jan 2, .*30/)).toBeInTheDocument();
+  expect(list.getAllByRole("listitem")).toHaveLength(3);
+
+  await user.type(screen.getByPlaceholderText("Search tasks and chats"), "shelving");
+  expect(screen.queryByRole("region", { name: "Follow-ups" })).toBeNull();
+  await user.clear(screen.getByPlaceholderText("Search tasks and chats"));
+
+  await user.click(screen.getByRole("button", { name: /^Call Priya/ }));
+  expect(screen.getByTestId("opened")).toHaveTextContent("shelf");
+});
+
+it("marks a follow-up done and takes it back", async () => {
+  const user = userEvent.setup();
+  show(PROMISES);
+  await screen.findByRole("region", { name: "Follow-ups" });
+  api.readOverview.mockResolvedValue({ ...PROMISES, follow_ups: PROMISES.follow_ups.slice(1) });
+  await user.click(screen.getByRole("button", { name: "Mark “Send the numbers” done" }));
+  expect(api.settleFollowUp).toHaveBeenCalledWith("f1", "done");
+  await waitFor(() => expect(screen.queryByText("Send the numbers")).toBeNull());
+
+  await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  const [said, options] = toast.success.mock.calls[0]!;
+  expect(said).toBe("Marked as done.");
+  api.readOverview.mockResolvedValue(PROMISES);
+  act(() => options.action.onClick());
+  expect(await screen.findByText("Send the numbers")).toBeInTheDocument();
+  expect(api.settleFollowUp).toHaveBeenLastCalledWith("f1", "open");
+  expect(toast.success).toHaveBeenCalledTimes(1);
+});
+
+it("puts a follow-up back when the server refuses to dismiss it", async () => {
+  const user = userEvent.setup();
+  show(PROMISES);
+  api.settleFollowUp.mockRejectedValueOnce(new ApiError(404, "Follow-up not found"));
+  await user.click(await screen.findByRole("button", { name: "Dismiss “Book the room”" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  expect(screen.getByText("Book the room")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Dismiss “Book the room”" }));
+  await waitFor(() =>
+    expect(toast.success.mock.calls[0]?.[0]).toBe("Dismissed. Your agent won't bring it up again."),
+  );
+});
+
+it("snoozes a follow-up until the time picked", async () => {
+  const user = userEvent.setup();
+  show(PROMISES);
+  await user.click(await screen.findByRole("button", { name: "Snooze “Call Priya”" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Tomorrow morning" }));
+  expect(api.snoozeFollowUp).toHaveBeenCalledWith("f3", "tomorrow");
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenCalledWith("Your agent will check in again tomorrow morning."),
+  );
+  expect(screen.getByText("Call Priya")).toBeInTheDocument();
 });

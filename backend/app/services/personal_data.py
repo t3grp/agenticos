@@ -177,6 +177,20 @@ _SUGGESTION_FIELDS = (
 )
 
 _OVERVIEW_GROUP_FIELDS = ("id", "organization_id", "name", "reason", "created_at")
+_FOLLOW_UP_FIELDS = (
+    "id",
+    "organization_id",
+    "conversation_id",
+    "title",
+    "offer",
+    "quote",
+    "said_at",
+    "due_at",
+    "is_all_day",
+    "status",
+    "remind_at",
+    "settled_at",
+)
 
 _WATCH_FIELDS = (
     "id",
@@ -622,6 +636,10 @@ class PersonalDataService:
                     await personal_data_repo.overview_groups_of(self.db, user_id)
                 ),
                 _OVERVIEW_GROUP_FIELDS,
+            ),
+            follow_ups=personal_data_repo.as_rows(
+                await content_mfa.rows(await personal_data_repo.follow_ups_of(self.db, user_id)),
+                _FOLLOW_UP_FIELDS,
             ),
         )
 

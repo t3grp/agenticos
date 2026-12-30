@@ -1,6 +1,6 @@
 """Keeping a person's Overview page current: telling them what waits, and grouping their chats.
 
-Two halves of one look, on one job per person:
+One look, on one job per person. Follow-ups are its part in `_follow_ups`; here are:
 
 - **Saying what started waiting.** Reads run states and calls no model.
 - **Grouping.** One model call over the *titles* of chats nobody has placed yet, on
@@ -28,6 +28,7 @@ from app.db.models.user import User
 from app.repositories import overview_repo, user_repo
 from app.services.authz import PrincipalService
 from app.services.overview import ChatState, OverviewService, Standing
+from app.services.proactive._follow_ups import FollowUpLook
 from app.services.proactive._thinker import ProactiveThinker
 
 logger = logging.getLogger(__name__)
@@ -126,6 +127,7 @@ class OverviewLook:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
         self.overview = OverviewService(db)
+        self.follow_ups = FollowUpLook(db)
 
     async def _reader(
         self, organization_id: UUID, user_id: UUID
@@ -173,23 +175,29 @@ class OverviewLook:
         return new, placed
 
     async def due(self, organization_id: UUID, user_id: UUID, *, now: datetime) -> bool:
-        """Whether a look would find anything to say or to sort, without calling a model."""
+        """Whether a look would find anything to say, to read or to sort, without calling a model."""
         reader = await self._reader(organization_id, user_id)
         if reader is None:
             return False
-        ctx, _ = reader
+        ctx, user = reader
         standing = await self.overview.standing(ctx)
         if await self.overview.unraised(ctx, standing):
+            return True
+        if await self.follow_ups.due(ctx, user, standing, now=now):
             return True
         return await self._unsorted(ctx, user_id, standing, now=now) is not None
 
     async def look(self, organization_id: UUID, user_id: UUID) -> int:
-        """Tell the person what waits, then group what is new. Returns how many chats were placed."""
+        """Tell the person what waits and is coming up, then read and group what is new.
+
+        Returns how many chats were placed in a group.
+        """
         reader = await self._reader(organization_id, user_id)
         if reader is None:
             return 0
         ctx, user = reader
         await self.overview.raise_waiting(ctx)
+        await self.follow_ups.look(ctx, user)
         now = datetime.now(UTC)
         standing = await self.overview.standing(ctx)
         found = await self._unsorted(ctx, user_id, standing, now=now)

@@ -29,12 +29,33 @@ export interface OverviewGroup {
   reason: string;
 }
 
+export type FollowUpStatus = "open" | "done" | "dismissed";
+export type SnoozeUntil = "later" | "tomorrow" | "next_week";
+
+/** Something the person said they would do, read from a private chat of theirs. */
+export interface FollowUp {
+  id: string;
+  title: string;
+  /** What an agent could prepare for it; empty when nothing. */
+  offer: string;
+  /** The person's own words it was read from. */
+  quote: string;
+  conversation_id: string;
+  said_at: string;
+  due_at: string | null;
+  /** They named a day and no time. */
+  is_all_day: boolean;
+  /** When the agent checks in next; null once it did. */
+  remind_at: string | null;
+}
+
 export interface Overview {
   /** The agent the person talks to here; null when they may run none yet. */
   agent_id: string | null;
   conversation_id: string | null;
   /** `off` where the organization has proactivity off, `opted_out` where the person has. */
   sorting: "on" | "off" | "opted_out";
+  follow_ups: FollowUp[];
   groups: OverviewGroup[];
   items: OverviewItem[];
 }
@@ -58,4 +79,12 @@ export async function moveOverviewChat(
   groupId: string | null,
 ): Promise<void> {
   await apiClient.put(`${ROOT}/chats/${conversationId}/group`, { group_id: groupId });
+}
+
+export async function settleFollowUp(id: string, status: FollowUpStatus): Promise<void> {
+  await apiClient.put(`${ROOT}/follow-ups/${id}/status`, { status });
+}
+
+export async function snoozeFollowUp(id: string, until: SnoozeUntil): Promise<void> {
+  await apiClient.put(`${ROOT}/follow-ups/${id}/snooze`, { until });
 }

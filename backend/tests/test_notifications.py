@@ -2994,6 +2994,36 @@ class TestTheBriefingWithNoModel:
         assert written.calls == []
 
 
+class TestFollowUpsDue:
+    @pytest.mark.anyio
+    async def test_it_counts_them_in_the_app_and_names_none(self, written):
+        from app.db.models.notification import NotificationChannel
+
+        person, org = uuid.uuid4(), uuid.uuid4()
+        now = datetime(2026, 12, 31, 6, tzinfo=UTC)
+        with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members(person)):
+            for count in (1, 3):
+                await NotificationService(MagicMock()).follow_ups_due(
+                    organization_id=org, user_id=person, count=count, now=now
+                )
+
+        one, three = written.calls
+        assert one["summary"] == "A follow-up is coming up."
+        assert three["summary"] == "3 follow-ups are coming up."
+        assert three["render_context"] == {"wording": "follow_ups_due", "count": 3}
+        assert three["channels"] == {NotificationChannel.IN_APP}
+        assert three["context_url"] == f"/overview?org={org}"
+
+    @pytest.mark.anyio
+    async def test_somebody_who_left_hears_nothing(self, written):
+        with patch(f"{MODULE}.member_repo.list_member_ids_for", new=_members()):
+            await NotificationService(MagicMock()).follow_ups_due(
+                organization_id=uuid.uuid4(), user_id=uuid.uuid4(), count=1, now=datetime.now(UTC)
+            )
+
+        assert written.calls == []
+
+
 class TestSuggestionsReady:
     """#2301: the night's proposals announced once, however many there are."""
 

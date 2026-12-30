@@ -368,6 +368,12 @@ class PersonalDataExport(BaseModel):
     overview_groups: list[dict[str, Any]] = Field(
         description="The groups their chats were sorted into on their Overview page.",
     )
+    follow_ups: list[dict[str, Any]] = Field(
+        description=(
+            "What they said in their own chats they would do, as their Overview page keeps "
+            "it: their words, when it is due, and whether they settled it."
+        ),
+    )
     oauth_grants: list[dict[str, Any]] = Field(
         description=(
             "The clients they let act as them, with the permissions and dates. "

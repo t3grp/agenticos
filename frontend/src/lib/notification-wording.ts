@@ -216,6 +216,8 @@ export function wordedSummary(
     }
     case "briefing_needs_model":
       return t("kind.briefingNeedsModel");
+    case "follow_ups_due":
+      return t("kind.followUpsDue", { count: Number(v("count")) });
     case "ingestion_failed":
       return t("kind.ingestionFailed", { file: v("filename"), error: v("error_message") });
     case "sync_completed":

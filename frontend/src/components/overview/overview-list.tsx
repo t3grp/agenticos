@@ -23,14 +23,17 @@ import { cn, timeAgo } from "@/lib/utils";
 import { useOrgStore } from "@/stores/org-store";
 import { Perm } from "@/types/permissions";
 
+import { FollowUps, type FollowUpActions } from "./follow-ups";
 import { OverviewStatusBadge } from "./overview-status";
 
 /** The person's chats and tasks in groups, with what waits on them first. */
 export function OverviewList({
   overview,
+  followUpActions,
   onOpen,
 }: {
   overview: Overview;
+  followUpActions: FollowUpActions;
   onOpen: (conversationId: string) => void;
 }) {
   const t = useTranslations("overview");
@@ -104,6 +107,10 @@ export function OverviewList({
         </div>
       </div>
       <div className="min-h-0 flex-1 scrollbar-thin space-y-3 overflow-y-auto overscroll-contain px-4 pb-6">
+        {/* A search or a filter is about the chats below, so it puts these away. */}
+        {status === "all" && search.trim() === "" && (
+          <FollowUps followUps={overview.follow_ups} actions={followUpActions} onOpen={onOpen} />
+        )}
         {grouping === "topic" && overview.sorting !== "on" && overview.items.length > 0 && (
           <SortingOff sorting={overview.sorting} />
         )}

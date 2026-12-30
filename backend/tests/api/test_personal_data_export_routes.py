@@ -84,6 +84,7 @@ def _export() -> PersonalDataExport:
         suggestions=[],
         watches=[],
         overview_groups=[],
+        follow_ups=[],
     )
 
 

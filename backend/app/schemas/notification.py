@@ -148,6 +148,7 @@ _WORDINGS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "briefing": (("count",), ()),
     "morning": ((), ("findings", "finished", "waiting", "problems", "learned")),
     "briefing_needs_model": ((), ()),
+    "follow_ups_due": (("count",), ()),
     "ingestion_failed": (("filename", "error_message"), ()),
     "sync_completed": (
         ("collection_name", "ingested", "updated", "skipped", "removed", "failed"),

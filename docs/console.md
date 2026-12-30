@@ -489,6 +489,27 @@ chat is in a project, is a team room or is shared with somebody, nothing is post
 and the list alone says what waits. Approvals that belong to no chat stay in the
 [Inbox](#the-inbox).
 
+**It checks in on what you said you would do.** When you write "I'll send Priya the
+numbers by Friday" in a private chat, that becomes a **follow-up** at the top of the
+list, with your own words, when it is due and a link back to the chat. Before it is due
+the agent checks in with one message in the ongoing chat, says what it could prepare,
+such as a draft, and the bell counts it. Nothing is sent to anybody and nothing is
+started until you ask for it there. Something due at a set time comes up two hours
+before, or the working afternoon before when it is due first thing; something due on a
+day comes up as your working day starts; something with no date comes up once, about
+three days later. Your time zone and working hours come from your profile.
+
+Each follow-up is raised once. **Done** and **Dismiss** take it off the list and can be
+undone; **Snooze** asks again in three hours, tomorrow morning or next week. Saying in a
+private chat that something is done, dropped or moved updates it too.
+
+A model reads for follow-ups about two minutes after you stop writing, at most once in
+ten minutes, under the same switch and limit as topics below. It reads only what you
+wrote in the last three days, in chats nobody else can open: never an agent's answers,
+files or tool results, nor a project, a team room, a shared or archived chat, a
+delegated task or a routine. Deleting the chat deletes its follow-ups, and settled ones
+are deleted after about 30 days.
+
 **Tasks and chats** on the right lists your chats from the last 30 days, up to 100. What
 needs you comes first. Group the list **By topic**, **By status** or **By agent**, or
 show only what needs you. Archived chats are left
@@ -502,11 +523,12 @@ Chat** is where you write in it.
 person. It reads chat titles only, never messages, and at most once in ten minutes.
 Each group says why its chats belong together. **Group**, above an open chat, puts it in
 another of those groups or in none, and a chat you moved is never moved back by the
-model. While proactivity is off, for the organization or for you, no groups are made:
-the page says so, and grouping by status or agent still works.
+model. While proactivity is off, for the organization or for you, no groups are made, no
+chats are read for follow-ups and nothing is checked in about: the page says so, and
+grouping by status or agent still works.
 
-Background work for this page stops 14 days after you last opened it. Your groups are in
-your personal data export. On a phone, the chat and the list are two tabs.
+Background work for this page stops 14 days after you last opened it. Your groups and
+follow-ups are in your personal data export. On a phone, the chat and the list are two tabs.
 
 ## The inbox { #the-inbox }
 

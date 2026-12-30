@@ -249,6 +249,7 @@ from app.db.models.project_filesystem import ProjectFilesystemBinding, ProjectFi
 from app.db.models.suggestion import RoutineFindingRevision, Suggestion
 from app.db.models.watch import Watch
 from app.db.models.overview import OverviewGroup, OverviewPlacement, OverviewProfile
+from app.db.models.personal_follow_up import PersonalFollowUp
 from app.db.models.whatsapp_customer import WhatsAppCustomer, WhatsAppHeldRun
 from app.db.models.teams_conversation import TeamsConversation
 from app.db.models.oauth import (
@@ -387,6 +388,7 @@ __all__ = [
     "OverviewGroup",
     "OverviewPlacement",
     "OverviewProfile",
+    "PersonalFollowUp",
     "WhatsAppCustomer",
     "WhatsAppHeldRun",
     "TeamsConversation",

@@ -38,8 +38,18 @@ type Pane = "chat" | "tasks";
 export function OverviewPage() {
   const t = useTranslations("overview");
   const common = useTranslations("common");
-  const { scope, overview, error, retry, openFailed, reopen, chooseAgent, choosingAgent, move } =
-    useOverview();
+  const {
+    scope,
+    overview,
+    error,
+    retry,
+    openFailed,
+    reopen,
+    chooseAgent,
+    choosingAgent,
+    move,
+    followUpActions,
+  } = useOverview();
   const { agents, isLoading: agentsLoading, error: agentsError } = useAgents();
   const client = useQueryClient();
   const leave = useUnsavedChangesStore((state) => state.leave);
@@ -216,7 +226,7 @@ export function OverviewPage() {
           )}
           {/* Hidden rather than unmounted: going back keeps the search and the folded groups. */}
           <div className={cn("flex min-h-0 flex-1 flex-col", openedId !== null && "hidden")}>
-            <OverviewList overview={overview} onOpen={open} />
+            <OverviewList overview={overview} followUpActions={followUpActions} onOpen={open} />
           </div>
         </section>
       </div>
