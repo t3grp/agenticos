@@ -3488,8 +3488,18 @@ class ConversationService:
                         conversation_id, msg_schema.run_id
                     )
                 enriched.append(msg_schema)
-            return await self.shown_calls(enriched, ctx), total, cost, getattr(conversation, "requires_rooms", False)
-        return await self.shown_calls(list(items), ctx), total, cost, getattr(conversation, "requires_rooms", False)
+            return (
+                await self.shown_calls(enriched, ctx),
+                total,
+                cost,
+                getattr(conversation, "requires_rooms", False),
+            )
+        return (
+            await self.shown_calls(list(items), ctx),
+            total,
+            cost,
+            getattr(conversation, "requires_rooms", False),
+        )
 
     async def as_read(
         self, conversation: Conversation, ctx: AuthContext | None
