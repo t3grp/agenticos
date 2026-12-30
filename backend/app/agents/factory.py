@@ -1372,14 +1372,18 @@ _GRAMMAR_KEYS = frozenset(
 def _grammar_expresses(node: object) -> bool:
     """Whether a provider's strict-mode grammar accepts `node` and every schema under it.
 
-    It cannot express a free JSON value (`{}`, no type at all), numeric or length
-    bounds, or `minItems` above one. Unknown keywords take the locally validated
+    It cannot express a free JSON value (`{}`, no type at all), an object whose keys
+    are not named in advance (a schema under `additionalProperties`: Claude's rewrite
+    closes it, and every entry is lost without an error), numeric or length bounds,
+    or `minItems` above one. Unknown keywords take the locally validated
     non-strict path rather than hiding an unvisited child schema.
     """
     if not isinstance(node, dict):
         # Draft-07 tuple-form items are outside the strict compatibility contract.
         return node is not True and not isinstance(node, list)
     if not _TYPED & node.keys() or node.keys() - _GRAMMAR_KEYS or node.get("minItems", 0) > 1:
+        return False
+    if isinstance(node.get("additionalProperties"), dict):
         return False
     declared = node.get("type")
     array = declared == "array" or (isinstance(declared, list) and "array" in declared)

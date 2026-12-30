@@ -2,12 +2,13 @@
 
 import uuid
 from types import SimpleNamespace
-from typing import Annotated
+from typing import Annotated, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pydantic import Field, SecretStr
 
+from app.agents.factory import _output_type
 from app.agents.model_resolver import PROVIDERS, ResolvedCredential, build_model
 from app.core.config import Settings
 from app.core.exceptions import AuthorizationError, BadRequestError, ConfigurationError
@@ -311,10 +312,16 @@ async def test_bifrost_request_carries_virtual_key_header() -> None:
         await Agent(model).run("hello")
 
     assert sent[0].headers["x-bf-vk"] == "dummy-virtual-key"
+    assert sent[0].headers["authorization"] == "Bearer dummy-virtual-key"
 
 
-async def _bifrost_requests(model_name: str, output_type: type, answer: str) -> tuple[list, object]:
-    """What the gateway is sent for a typed answer, and what the agent makes of `answer`."""
+async def _bifrost_requests(
+    model_name: str, output_type: Any, answer: str, *, by_tool: bool = False
+) -> tuple[list, object]:
+    """What the gateway is sent for a typed answer, and what the agent makes of `answer`.
+
+    `by_tool` answers with a call to the output tool rather than in the message.
+    """
     import json
 
     import httpx2
@@ -322,6 +329,16 @@ async def _bifrost_requests(model_name: str, output_type: type, answer: str) -> 
     from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
 
     sent: list = []
+    call = {
+        "id": "c1",
+        "type": "function",
+        "function": {"name": "final_result", "arguments": answer},
+    }
+    message = (
+        {"role": "assistant", "content": None, "tool_calls": [call]}
+        if by_tool
+        else {"role": "assistant", "content": answer}
+    )
 
     def respond(request: httpx2.Request) -> httpx2.Response:
         sent.append(json.loads(request.content))
@@ -333,8 +350,8 @@ async def _bifrost_requests(model_name: str, output_type: type, answer: str) -> 
             "choices": [
                 {
                     "index": 0,
-                    "message": {"role": "assistant", "content": answer},
-                    "finish_reason": "stop",
+                    "message": message,
+                    "finish_reason": "tool_calls" if by_tool else "stop",
                 }
             ],
             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
@@ -414,6 +431,26 @@ async def test_bifrost_still_checks_an_answer_against_the_limits_it_left_out() -
     too_many = f'{{"groups": [{", ".join([group] * 13)}]}}'
     with pytest.raises(UnexpectedModelBehavior):
         await _bifrost_requests("anthropic/claude-sonnet-5-5", SortedChats, too_many)
+
+
+@pytest.mark.anyio
+async def test_bifrost_keeps_the_entries_of_an_answer_with_open_keys() -> None:
+    """Claude's native output closes such an object, and the entries were lost without an error."""
+    prices = {"type": "object", "additionalProperties": {"type": "number"}}
+    outputs, _ = _output_type(
+        {"type": "object", "properties": {"prices": prices}, "required": ["prices"]}
+    )
+    assert isinstance(outputs, list)
+
+    sent, output = await _bifrost_requests(
+        "anthropic/claude-sonnet-5-5", outputs[0], '{"prices": {"tea": 2.5}}', by_tool=True
+    )
+
+    assert output == {"prices": {"tea": 2.5}}
+    assert "response_format" not in sent[0]
+    answer = next(t for t in sent[0]["tools"] if t["function"]["name"] == "final_result")
+    asked = answer["function"]["parameters"]["properties"]["prices"]
+    assert asked["additionalProperties"] == {"type": "number"}
 
 
 def test_bifrost_leaves_other_models_schemas_alone() -> None:

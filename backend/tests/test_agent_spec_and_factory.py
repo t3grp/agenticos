@@ -1832,6 +1832,17 @@ class TestAStructuredAnswer:
             (_shaped({"type": "object", "additionalProperties": True}), False),
             (_shaped({"type": "array", "items": True}), False),
             (_shaped({"type": "object", "additionalProperties": False}), None),
+            ({"type": "object", "additionalProperties": {"type": "string"}}, False),
+            (_shaped({"type": "object", "additionalProperties": {"type": "string"}}), False),
+            (
+                {
+                    **_shaped({"$ref": "#/$defs/Prices"}),
+                    "$defs": {
+                        "Prices": {"type": "object", "additionalProperties": {"type": "number"}}
+                    },
+                },
+                False,
+            ),
             (_shaped({"type": "array", "items": {"type": "string"}, "minItems": 1}), None),
             (_shaped({"type": "array", "minItems": 3}), False),
             (_shaped({"type": "integer", "maximum": 5}), False),

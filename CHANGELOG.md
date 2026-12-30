@@ -26,6 +26,10 @@ Two things are versioned separately from this file and worth knowing about:
   Overview page, and the daily briefing and suggestions. The request carried list
   limits that Claude refuses in an answer schema. They now travel as descriptions,
   and the answer is still checked against them.
+- An agent whose answer shape has an object with open keys (a schema under
+  `additionalProperties`) gets its entries back on a Claude model that thinks by
+  default. Claude's own answer format closes such an object, so it came back empty
+  without an error; the answer is now asked for as a tool call and checked here.
 
 ## [1.135.0-t3.1] - 2026-12-30
 
