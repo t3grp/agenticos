@@ -10,6 +10,12 @@
 </p>
 
 <p>
+  <b>AgenticOS Cloud</b><br>
+  No server? We run a private one for your company, $29 per person a month.<br>
+  <a href="https://buy.stripe.com/4gMcN4awwgkZcwPelm73G00?locale=en"><img src="https://img.shields.io/badge/Get%20my%20workspace-5B3FD6?style=for-the-badge" alt="Get my workspace"></a>
+</p>
+
+<p>
   🏆 <b>Built by Vstorm — a recipient of the 2026 Open Agentic AI Innovation Award.</b><br>Recognized by the Agentic AI Foundation for adopting AGENTS.md and integrating MCP in its open-source framework.<br><a href="https://aaif.io/blog/winners-of-the-first-aaif-annual-technical-excellence-awards">Read the AAIF announcement</a> &middot; <a href="https://vstorm.co/agentic-ai/open-agentic-ai-standards-aaif-award/">The work behind the award</a>
 </p>
 
@@ -56,7 +62,9 @@
   <a href="README.pl.md">Polski</a> &middot;
   <a href="README.de.md">Deutsch</a> &middot;
   <a href="README.es.md">Español</a> &middot;
-  <a href="README.tr.md">Türkçe</a>
+  <a href="README.tr.md">Türkçe</a> &middot;
+  <a href="README.it.md">Italiano</a> &middot;
+  <a href="README.ro.md">Română</a>
 </p>
 
 </div>

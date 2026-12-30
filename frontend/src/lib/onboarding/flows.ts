@@ -163,6 +163,8 @@ export interface OrgState {
   canEditTaskBoard?: boolean | null;
   /** Below the organization's agent limit, or no limit: New agent is enabled. */
   hasRoomForAgent: boolean;
+  /** The organization has Rooms turned on. Absent means on. */
+  roomsEnabled?: boolean;
 }
 
 /**
@@ -1547,6 +1549,9 @@ export const FLOWS: Record<FlowId, CreationFlow> = {
         permission: Perm.roomsCreate,
         target: "chat-room-create",
         optional: true,
+        // Rooms switched off for the organization: the step would end on the
+        // "Rooms are disabled" page.
+        include: (state) => state.roomsEnabled !== false,
       },
     ],
   },

@@ -1,4 +1,5 @@
 "use client";
+import { useRoomsEnabled } from "@/hooks/use-organizations";
 import { SidebarPins } from "@/components/explore/catalog";
 
 /**
@@ -166,6 +167,7 @@ export function SidebarNav({
   const { can, hiddenNavigationItems, isLoaded } = usePermissions();
   const { user } = useAuthStore();
   const { pinnedIds, ready, toggle } = useNavPins();
+  const roomsEnabled = useRoomsEnabled();
   const t = useTranslations("nav");
 
   const { navigation, problem, retry } = useConsolePresentation();
@@ -185,6 +187,7 @@ export function SidebarNav({
   // see is not pinnable, not current, and not in More.
   const allowed = navigation === null ? null : new Set(navigation);
   const isVisible = (item: NavItem) =>
+    (roomsEnabled || item.labelKey !== "rooms") &&
     (allowed === null || allowed.has(item.labelKey)) &&
     navItemVisible(item, can, hiddenNavigationItems, isLoaded);
   const { fixed, pinned, current, sidebarSections, more } = buildNavLayout({

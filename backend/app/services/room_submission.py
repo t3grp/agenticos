@@ -638,7 +638,7 @@ class RoomSubmissionService:
             include_favourite=False,
             ctx=ctx,
         )
-        items, total, _ = await self.conversations.transcript(
+        items, total, _, _requires_rooms = await self.conversations.transcript(
             conversation_id,
             organization_id=ctx.organization_id,
             user_id=ctx.subject_id,

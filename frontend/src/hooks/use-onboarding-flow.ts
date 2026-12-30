@@ -16,7 +16,7 @@ import { useModelProviders } from "@/hooks/use-model-providers";
 import { useOrgMcpConnections } from "@/hooks/use-org-mcp-connections";
 import { useOrgTriggers } from "@/hooks/use-org-triggers";
 import { useGroups } from "@/hooks/use-groups";
-import { useOrganizationList } from "@/hooks/use-organizations";
+import { useOrganizationList, useRoomsEnabled } from "@/hooks/use-organizations";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSkills } from "@/hooks/use-skills";
 import { useTables } from "@/hooks/use-tables";
@@ -131,6 +131,7 @@ function useOrgSnapshot(flowId: FlowId | null): {
   const mcp = useOrgMcpConnections();
   const personalMcp = useMcpConnections();
   const orgs = useOrganizationList();
+  const roomsEnabled = useRoomsEnabled();
   // The active organization's, which is the one in the groups page's URL: the
   // page adopts the organization it names before its own requests go out.
   const groups = useGroups(useOrgStore((state) => state.activeOrgId) ?? "");
@@ -216,6 +217,7 @@ function useOrgSnapshot(flowId: FlowId | null): {
           hasRunnableAgent: anyRunnable.canCreate,
           hasRoomForAgent: !isAtAgentLimit(agentCeiling.ceiling),
           hasNetworkRuntime: networkConnections.available === true,
+          roomsEnabled,
         }
       : null,
   };

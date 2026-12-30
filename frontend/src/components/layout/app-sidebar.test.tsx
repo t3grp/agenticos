@@ -30,6 +30,7 @@ vi.mock("@/hooks/use-permissions", () => ({
     isLoaded: navigation.isLoaded,
   }),
 }));
+vi.mock("@/hooks/use-organizations", () => ({ useRoomsEnabled: () => true }));
 const recentProjects = vi.fn<() => { id: string; name: string; has_unread_chats?: boolean }[]>(
   () => [],
 );

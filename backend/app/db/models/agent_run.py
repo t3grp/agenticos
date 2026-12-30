@@ -138,6 +138,7 @@ class RunSurface(enum.StrEnum):
     DISCORD = "discord"
     MATRIX = "matrix"
     GOOGLE_CHAT = "google_chat"
+    ZALO = "zalo"
     FEISHU = "feishu"
     # A run nobody typed into: the agent-triggers heartbeat fired it on a
     # schedule. The one member here assigned by a machine rather than a surface a
@@ -176,6 +177,7 @@ CHANNEL_SURFACES = frozenset(
         RunSurface.IMESSAGE,
         RunSurface.WHATSAPP_PERSONAL,
         RunSurface.WHATSAPP,
+        RunSurface.ZALO,
     }
 )
 
