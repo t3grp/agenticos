@@ -76,10 +76,10 @@ from app.repositories import (
     room_repo,
     user_repo,
 )
-from app.repositories import organization as organization_repo
 from app.repositories import (
     conversation_message_pin as conversation_message_pin_repo,
 )
+from app.repositories import organization as organization_repo
 from app.repositories import (
     queued_message_receipt as queued_message_receipt_repo,
 )

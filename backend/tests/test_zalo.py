@@ -545,6 +545,7 @@ class TestRegisteringABot:
             patch(
                 "app.services.channel_bot.channel_bot_repo.update", new=AsyncMock(return_value=bot)
             ) as update,
+            patch("app.services.channel_bot.record_audit", new=AsyncMock()),
         ):
             await service.update(bot.id, ChannelBotUpdate(token="999999:new-token"), MagicMock())
         stored = update.await_args.kwargs["update_data"]["webhook_secret_encrypted"]

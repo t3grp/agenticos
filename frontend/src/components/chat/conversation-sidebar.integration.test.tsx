@@ -16,7 +16,6 @@ import userEvent from "@testing-library/user-event";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-
 import type { Conversation } from "@/types/conversation";
 import type { User } from "@/types";
 import { MainChatContext } from "./main-chat-context";
