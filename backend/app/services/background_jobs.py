@@ -12,6 +12,8 @@ queued it, and a Prefect submission made after the commit was lost if the
 process died between the two (#1349).
 """
 
+import hashlib
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -80,6 +82,90 @@ async def enqueue[P: Payload](
         schedule_name=schedule_name,
         idempotency_key=idempotency_key,
     )
+
+
+def derive_idempotency_key(
+    *, organization_id: UUID, kind: str, source_id: str, version: int = 1
+) -> str:
+    """The stable key for one logical step over one source record (#609).
+
+    A step that may be queued again for the same source - an extraction or
+    matching pass re-run after a cron retry, say - derives its key here
+    instead of inventing a string per caller, so a replay lands on the job
+    already queued and a deliberate re-run under a new payload or schema
+    bumps `version` and queues afresh. The source id is hashed, never stored:
+    it may name a record the queue's panel should not repeat.
+    """
+    if not kind.strip() or not source_id.strip():
+        raise ValueError("kind and source_id must not be empty")
+    if version < 1:
+        raise ValueError("version must be at least 1")
+    material = "\0".join((str(organization_id), kind, source_id, f"v{version}"))
+    return f"{kind}:{hashlib.sha256(material.encode()).hexdigest()}"
+
+
+@dataclass(frozen=True)
+class EnqueuedJob:
+    """What `enqueue_idempotent` queued, or found already queued."""
+
+    id: UUID
+    replayed: bool
+    """`True` when the key already held a job and nothing was queued again."""
+
+
+async def enqueue_idempotent[P: Payload](
+    db: AsyncSession,
+    task: Task[P],
+    payload: P,
+    *,
+    organization_id: UUID,
+    idempotency_key: str,
+    run_after: datetime | None = None,
+    priority: Priority | None = None,
+    concurrency_key: str | None = None,
+) -> EnqueuedJob:
+    """Queue `task` once per `idempotency_key`, however often it is asked (#609).
+
+    Insert-or-ignore over the queue's own unique index: the first call queues
+    the job in `db`'s transaction; a replay - a cron retry, a redelivered
+    source, a step re-run for the same record - answers with the job already
+    there and `replayed=True`, instead of raising `IntegrityError` into a
+    transaction the caller then has to rescue. The insert runs in a savepoint
+    so losing that race rolls back only the insert. A key already used for a
+    different kind of job is refused: it names one logical step, and quietly
+    answering with another step's job would skip work nobody ran.
+
+    `organization_id` is required because the index is per organization; a
+    job with no organization can never conflict, so it can never replay.
+    Derive the key with `derive_idempotency_key` so a payload or schema
+    change is a new version, not a silent replay of the old step.
+    """
+    try:
+        async with db.begin_nested():
+            job_id = await enqueue(
+                db,
+                task,
+                payload,
+                organization_id=organization_id,
+                run_after=run_after,
+                priority=priority,
+                concurrency_key=concurrency_key,
+                idempotency_key=idempotency_key,
+            )
+    except IntegrityError:
+        existing = await background_job_repo.get_by_idempotency_key(
+            db, organization_id=organization_id, idempotency_key=idempotency_key
+        )
+        if existing is None:
+            raise
+        if existing.kind != task.kind:
+            raise AlreadyExistsError(
+                message="This idempotency key was already used for a different job",
+                details={"id": str(existing.id), "kind": existing.kind},
+            ) from None
+        return EnqueuedJob(id=existing.id, replayed=True)
+    assert job_id is not None, "no dedupe key is passed, so nothing drops the enqueue"
+    return EnqueuedJob(id=job_id, replayed=False)
 
 
 async def tell_owners_paused(
