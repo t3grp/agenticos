@@ -560,6 +560,11 @@ class SharedMemoryService:
                 status = "conflict"
         if status == "current" and not self._writes_directly(actor, space, level):
             status = "proposed"
+        if status == "current" and current is not None:
+            # Before the insert: the partial unique index allows one current
+            # row per path, so the old head must leave `current` first.
+            current.status = "superseded"
+            await repo.flush(self.db)
         memory_file = await repo.create_file(
             self.db,
             space_id=space.id,
@@ -574,9 +579,6 @@ class SharedMemoryService:
             supersedes_id=current.id if current is not None else None,
             **actor.author_fields,
         )
-        if status == "current" and current is not None:
-            current.status = "superseded"
-            await repo.flush(self.db)
         kind = {
             "current": "file.written",
             "proposed": "file.proposed",
@@ -626,6 +628,7 @@ class SharedMemoryService:
                     "write a fresh version against the current head"
                 )
             target.status = "superseded"
+            await repo.flush(self.db)
         memory_file.status = "current"
         await repo.flush(self.db)
         await self._change(
@@ -898,11 +901,12 @@ class SharedMemoryService:
                 self.db, organization_id=space.organization_id, user_id=actor.user_id
             )
             if member is not None:
-                member_level = (
-                    "write"
-                    if space.owner_kind == "org"
-                    else ("read" if space.visibility in ("team", "org") else None)
-                )
+                if space.owner_kind == "org":
+                    # Org owners/admins administer the workspace space; other
+                    # members write directly (design D2).
+                    member_level = "admin" if member.role in ("owner", "admin") else "write"
+                else:
+                    member_level = "read" if space.visibility in ("team", "org") else None
                 if member_level is not None and (
                     best is None or _LEVEL_RANK[member_level] > _LEVEL_RANK[best]
                 ):
