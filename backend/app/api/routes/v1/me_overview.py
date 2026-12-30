@@ -10,7 +10,13 @@ from uuid import UUID
 from fastapi import APIRouter, status
 
 from app.api.deps import Auth, OverviewSvc
-from app.schemas.overview import OverviewAgentUpdate, OverviewMove, OverviewRead
+from app.schemas.overview import (
+    FollowUpSnooze,
+    FollowUpStatusChoice,
+    OverviewAgentUpdate,
+    OverviewMove,
+    OverviewRead,
+)
 
 router = APIRouter()
 
@@ -41,3 +47,27 @@ async def move_overview_chat(
 ) -> Any:
     """Move one of the person's chats to another group, where it stays."""
     await service.move(ctx, conversation_id, data.group_id)
+
+
+@router.put(
+    "/follow-ups/{follow_up_id}/status",
+    response_model=None,
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def settle_follow_up(
+    follow_up_id: UUID, data: FollowUpStatusChoice, service: OverviewSvc, ctx: Auth
+) -> Any:
+    """Mark something the person said they would do as done, dismiss it, or take that back."""
+    await service.settle_follow_up(ctx, follow_up_id, data.status)
+
+
+@router.put(
+    "/follow-ups/{follow_up_id}/snooze",
+    response_model=None,
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def snooze_follow_up(
+    follow_up_id: UUID, data: FollowUpSnooze, service: OverviewSvc, ctx: Auth
+) -> Any:
+    """Check in about it again later."""
+    await service.snooze_follow_up(ctx, follow_up_id, data.until)

@@ -9,7 +9,16 @@ deleting the person, the organization or a chat takes its rows along.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy import false as sql_false
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -42,6 +51,10 @@ class OverviewProfile(Base, TimestampMixin):
     """When a model was last asked to group their chats, whether or not it answered."""
     sort_failures: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     """How many of those calls in a row gave no answer. Each one doubles the wait."""
+    followed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    """When a model last read their private chats for follow-ups, whether or not it answered."""
+    follow_failures: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    """How many of those readings in a row gave no answer, as `sort_failures` counts."""
 
     def __repr__(self) -> str:
         return f"<OverviewProfile(org={self.organization_id}, user={self.user_id})>"
@@ -106,6 +119,8 @@ class OverviewPlacement(Base, TimestampMixin):
     """Whether the person placed it. A model never moves a chat the person placed."""
     raised_for: Mapped[str | None] = mapped_column(String(80), nullable=True)
     """The pause or failure the agent already told them about, so it is said once."""
+    followed_to: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    """The `ordinal` of the last message here read for follow-ups, so each is read once."""
 
     def __repr__(self) -> str:
         return f"<OverviewPlacement(conversation={self.conversation_id}, group={self.group_id})>"

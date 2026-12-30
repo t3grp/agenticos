@@ -19,6 +19,17 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- **Follow-ups** on Overview. What a person says they will do in a private chat is
+  kept with their words and when it is due, and the agent checks in once in the
+  ongoing chat before then. Done, Snooze and Dismiss are on the list; nothing is
+  sent or started without the person asking. It reads only their own messages in
+  chats nobody else can open, runs under the **Daily briefing & suggestions**
+  switch, model and per-person limit, and is part of the personal data export.
+  Migration `0523_personal_follow_ups` adds one table and three columns. See
+  [Overview](docs/console.md#overview).
+
 ## [1.135.0-t3.1] - 2026-12-30
 
 Upstream 1.135.0 (below), with fork policy preserved: operator-only

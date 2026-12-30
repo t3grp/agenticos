@@ -1810,6 +1810,33 @@ class NotificationService:
             use_savepoint=True,
         )
 
+    async def follow_ups_due(
+        self, *, organization_id: UUID, user_id: UUID, count: int, now: datetime
+    ) -> None:
+        """An agent checked in on the person's Overview about what they said they would do.
+
+        In the app only, and without what it is about: the message in their own chat
+        says that, and a bell row can be read over a shoulder.
+        """
+        recipients = await member_repo.list_member_ids_for(
+            self.db, organization_id=organization_id, user_ids=[user_id]
+        )
+        if not recipients:
+            return
+        await self._center.write(
+            recipients=list(recipients),
+            event_type=NotificationEventType.FINDING,
+            channels={NotificationChannel.IN_APP},
+            occurrence_id=f"follow-ups:{user_id}:{now.isoformat()}",
+            summary=(
+                "A follow-up is coming up." if count == 1 else f"{count} follow-ups are coming up."
+            ),
+            context_url=self._link("/overview", organization_id),
+            render_context={"wording": "follow_ups_due", "count": count},
+            organization_id=organization_id,
+            use_savepoint=True,
+        )
+
     async def run_failed(self, run: AgentRun, *, agent: Agent, error: str | None) -> None:
         """The mirror of `run_completed`, for the run that did not finish
         cleanly - same audience, same surface exclusion, same publisher-

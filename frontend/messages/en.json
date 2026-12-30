@@ -15377,7 +15377,8 @@
       },
       "routineAccessExpanded": "{named, select, yes {{routine}} other {Your routine}} trusts its agent and now also reaches: {sources}",
       "memoryDeadlineChange": "{name} · {change, select, changed {Deadline changed} cancelled {Deadline cancelled} other {Deadline needs review}} · {before} → {after} · {source, select, gmail {Gmail} webhook {Signed webhook} other {Reviewed memory}}",
-      "briefingNeedsModel": "Suggestions are on but no model is chosen yet. Choose one in AI & services."
+      "briefingNeedsModel": "Suggestions are on but no model is chosen yet. Choose one in AI & services.",
+      "followUpsDue": "{count, plural, one {A follow-up is} other {# follow-ups are}} coming up."
     },
     "needsAttention": "Needs attention",
     "repeated": "Repeated {count} times",
@@ -37201,8 +37202,8 @@
     "untitled": "Untitled chat",
     "empty": "Your chats and tasks from the last 30 days will appear here.",
     "noMatches": "Nothing matches. Try another filter or search.",
-    "sortingOff": "New chats aren't grouped by topic, because Proactivity is off for this organization.",
-    "sortingOptedOut": "New chats aren't grouped by topic, because you turned proactive suggestions off for yourself.",
+    "sortingOff": "New chats aren't grouped by topic and follow-ups aren't kept, because Proactivity is off for this organization.",
+    "sortingOptedOut": "New chats aren't grouped by topic and follow-ups aren't kept, because you turned proactive suggestions off for yourself.",
     "turnOnSorting": "Open Proactivity settings",
     "back": "All tasks",
     "openInChat": "Open in Chat",
@@ -37211,6 +37212,29 @@
     "noAgentChoose": "Choose an agent above to start your ongoing chat.",
     "noAgentPublish": "Publish an agent, and your ongoing chat with it starts here.",
     "goToAgents": "Go to Agents",
+    "followUps": {
+      "title": "Follow-ups",
+      "said": "You said: “{quote}”",
+      "due": "Due {when}",
+      "wasDue": "Was due {when}",
+      "done": "Done",
+      "doneNamed": "Mark “{title}” done",
+      "snoozeNamed": "Snooze “{title}”",
+      "dismissNamed": "Dismiss “{title}”",
+      "markedDone": "Marked as done.",
+      "dismissed": "Dismissed. Your agent won't bring it up again.",
+      "undo": "Undo",
+      "snooze": {
+        "later": "In 3 hours",
+        "tomorrow": "Tomorrow morning",
+        "next_week": "Next week"
+      },
+      "snoozed": {
+        "later": "Your agent will check in again in 3 hours.",
+        "tomorrow": "Your agent will check in again tomorrow morning.",
+        "next_week": "Your agent will check in again next week."
+      }
+    },
     "waitingFor": {
       "approval": "Waiting for your approval",
       "answer": "Has a question for you"

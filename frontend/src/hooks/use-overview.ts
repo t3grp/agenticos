@@ -12,7 +12,12 @@ import {
   moveOverviewChat,
   openOverview,
   readOverview,
+  settleFollowUp,
+  snoozeFollowUp,
+  type FollowUp,
+  type FollowUpStatus,
   type Overview,
+  type SnoozeUntil,
 } from "@/lib/overview-api";
 import { qk } from "@/lib/query-keys";
 import { useAuthStore } from "@/stores/auth-store";
@@ -33,6 +38,7 @@ export function useOverview() {
   const ready = !!tenant && !!userId;
   const client = useQueryClient();
   const tErrors = useTranslations("errors");
+  const t = useTranslations("overview.followUps");
   const key = qk.overview.page(scope);
   type Key = typeof key;
   const keep = (of: Key, page: Overview) => client.setQueryData(of, page);
@@ -91,6 +97,44 @@ export function useOverview() {
     onSettled: (_moved, _error, { of }) => client.invalidateQueries({ queryKey: of }),
   });
 
+  const settle = useMutation({
+    mutationFn: ({ followUp, status }: { of: Key; followUp: FollowUp; status: FollowUpStatus }) =>
+      settleFollowUp(followUp.id, status),
+    onMutate: async ({ of, followUp }) => {
+      await client.cancelQueries({ queryKey: of });
+      const before = client.getQueryData<Overview>(of);
+      if (before)
+        keep(of, {
+          ...before,
+          follow_ups: before.follow_ups.filter((other) => other.id !== followUp.id),
+        });
+      return { before };
+    },
+    onSuccess: (_settled, { of, followUp, status }) => {
+      if (status === "open") return;
+      toast.success(t(status === "done" ? "markedDone" : "dismissed"), {
+        action: {
+          label: t("undo"),
+          onClick: () => settle.mutate({ of, followUp, status: "open" }),
+        },
+      });
+    },
+    onError: (error, { of }, context) => {
+      if (context?.before) keep(of, context.before);
+      failed(error);
+    },
+    onSettled: (_settled, _error, { of }) => client.invalidateQueries({ queryKey: of }),
+  });
+  const snooze = useMutation({
+    mutationFn: ({ followUp, until }: { of: Key; followUp: FollowUp; until: SnoozeUntil }) =>
+      snoozeFollowUp(followUp.id, until),
+    onSuccess: (_snoozed, { until }) => {
+      toast.success(t(`snoozed.${until}`));
+    },
+    onError: failed,
+    onSettled: (_snoozed, _error, { of }) => client.invalidateQueries({ queryKey: of }),
+  });
+
   return {
     scope,
     overview: query.data ?? null,
@@ -103,5 +147,11 @@ export function useOverview() {
     choosingAgent: chooseAgent.isPending,
     move: (conversationId: string, groupId: string | null) =>
       move.mutate({ of: key, conversationId, groupId }),
+    followUpActions: {
+      settle: (followUp: FollowUp, status: FollowUpStatus) =>
+        settle.mutate({ of: key, followUp, status }),
+      snooze: (followUp: FollowUp, until: SnoozeUntil) =>
+        snooze.mutate({ of: key, followUp, until }),
+    },
   };
 }

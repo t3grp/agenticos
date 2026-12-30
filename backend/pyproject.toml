@@ -1978,6 +1978,10 @@ include = [
     "app/schemas/overview.py",
     "app/services/overview.py",
     "app/api/routes/v1/me_overview.py",
+    # What the person said they would do, on that page.
+    "app/db/models/personal_follow_up.py",
+    "app/repositories/personal_follow_up.py",
+    "app/services/follow_up_times.py",
     "app/worker/tasks/proactive_tasks.py",
     # Watches over a person's own connections, and the presets they start from.
     "app/services/watches.py",
@@ -3412,6 +3416,10 @@ include = [
     "app/schemas/overview.py",
     "app/services/overview.py",
     "app/api/routes/v1/me_overview.py",
+    # What the person said they would do, on that page.
+    "app/db/models/personal_follow_up.py",
+    "app/repositories/personal_follow_up.py",
+    "app/services/follow_up_times.py",
     "app/worker/tasks/proactive_tasks.py",
     # Watches over a person's own connections, and the presets they start from.
     "app/services/watches.py",

@@ -99,6 +99,7 @@ from app.db.models.organization import Organization, OrganizationMember
 from app.db.models.outcome import Outcome
 from app.db.models.overview import OverviewGroup
 from app.db.models.personal_context import PersonalContextCache
+from app.db.models.personal_follow_up import PersonalFollowUp
 from app.db.models.personal_model_generation import PersonalModelGeneration
 from app.db.models.personal_model_key import PersonalModelKey
 from app.db.models.project_tracking import ProjectTracking
@@ -568,6 +569,12 @@ async def watches_of(db: AsyncSession, user_id: UUID) -> list[Watch]:
 async def overview_groups_of(db: AsyncSession, user_id: UUID) -> list[OverviewGroup]:
     """The groups a model sorted their chats into, named from the chats' own titles."""
     result = await db.execute(select(OverviewGroup).where(OverviewGroup.user_id == user_id))
+    return list(result.scalars().all())
+
+
+async def follow_ups_of(db: AsyncSession, user_id: UUID) -> list[PersonalFollowUp]:
+    """What a model read in their chats that they said they would do, in their own words."""
+    result = await db.execute(select(PersonalFollowUp).where(PersonalFollowUp.user_id == user_id))
     return list(result.scalars().all())
 
 

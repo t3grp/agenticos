@@ -38,6 +38,41 @@ class OverviewGroupRead(BaseSchema):
     reason: str
 
 
+class FollowUpRead(BaseSchema):
+    """Something the person said they would do, and is not settled yet."""
+
+    id: UUID
+    title: str
+    offer: str = Field(description="What an agent could prepare for it; empty when nothing.")
+    quote: str = Field(description="The person's own words it was read from.")
+    conversation_id: UUID = Field(description="The chat they said it in.")
+    said_at: datetime
+    due_at: datetime | None
+    is_all_day: bool = Field(description="They named a day and no time, so only the day counts.")
+    remind_at: datetime | None = Field(
+        description="When the agent checks in next; null once it did."
+    )
+
+
+class FollowUpStatusChoice(BaseSchema):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["open", "done", "dismissed"] = Field(
+        description="`open` takes a done or dismissed one back."
+    )
+
+
+class FollowUpSnooze(BaseSchema):
+    model_config = ConfigDict(extra="forbid")
+
+    until: Literal["later", "tomorrow", "next_week"] = Field(
+        description=(
+            "When to check in again: in three hours, or as the person's next day or next "
+            "week starts, on their own clock and working hours."
+        )
+    )
+
+
 class OverviewRead(BaseSchema):
     agent_id: UUID | None = Field(
         description="The agent the person talks to on the page; null when they may run none yet."
@@ -50,6 +85,9 @@ class OverviewRead(BaseSchema):
             "Whether new chats are grouped by a model. `off` where the organization has "
             "proactivity off or no model for it, `opted_out` where the person turned it off."
         )
+    )
+    follow_ups: list[FollowUpRead] = Field(
+        description="What the person said they would do, the soonest due first."
     )
     groups: list[OverviewGroupRead]
     items: list[OverviewItem]

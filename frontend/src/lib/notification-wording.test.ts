@@ -137,6 +137,8 @@ describe("wordedSummary", () => {
     expect(say({ wording: "briefing_needs_model" })).toBe(
       "Suggestions are on but no model is chosen yet. Choose one in AI & services.",
     );
+    expect(say({ wording: "follow_ups_due", count: "1" })).toBe("A follow-up is coming up.");
+    expect(say({ wording: "follow_ups_due", count: "3" })).toBe("3 follow-ups are coming up.");
     expect(say({ wording: "resource_shared", resource_name: "Q3", group_name: "Sales" })).toBe(
       "“Q3” was shared with Sales.",
     );
