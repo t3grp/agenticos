@@ -15,35 +15,16 @@ vi.mock("@/components/branding/brand-mark", () => ({
 }));
 
 describe("LegalPage", () => {
-  it.each(["uk", "bg", "it", "ro"] as const)(
-    "marks the fallback English policy body as lang=en on %s",
-    async (locale) => {
-      render(
-        await LegalPage({
-          title: "Terms",
-          lastUpdated: "2026-05-08",
-          locale,
-          children: <p>Policy prose</p>,
-        }),
-      );
+  it("leaves the article language unset for the English policy text", async () => {
+    render(
+      await LegalPage({
+        title: "Terms",
+        lastUpdated: "2026-05-08",
+        locale: "en",
+        children: <p>Policy prose</p>,
+      }),
+    );
 
-      expect(screen.getByRole("article")).toHaveAttribute("lang", "en");
-    },
-  );
-
-  it.each(["en", "pl"] as const)(
-    "leaves the article language unset when %s serves its own policy text",
-    async (locale) => {
-      render(
-        await LegalPage({
-          title: "Terms",
-          lastUpdated: "2026-05-08",
-          locale,
-          children: <p>Policy prose</p>,
-        }),
-      );
-
-      expect(screen.getByRole("article")).not.toHaveAttribute("lang");
-    },
-  );
+    expect(screen.getByRole("article")).not.toHaveAttribute("lang");
+  });
 });

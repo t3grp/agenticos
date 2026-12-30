@@ -140,6 +140,7 @@ function aRun(id: string, modelLabel: string): AgentRun {
     cost_usd: "1.000000",
     cost_is_partial: false,
     logfire_trace_id: null,
+    retry_of_run_id: null,
     error: null,
     started_at: "2026-08-04T09:00:00Z",
     ended_at: "2026-08-04T09:00:30Z",

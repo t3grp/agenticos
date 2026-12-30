@@ -20,7 +20,7 @@ import * as invalidation from "@/lib/coalesced-invalidation";
 import { wipeDeviceCache, type OfflineRecords } from "@/lib/offline/device-cache";
 import { SealedStore } from "@/lib/offline/sealed-store";
 import { qk } from "@/lib/query-keys";
-import type { ConversationMessagesResponse, User } from "@/types";
+import type { ConversationMessagesResponse } from "@/types";
 import type { RoomThreadMovedStub } from "@/types/room-thread-context";
 import {
   useAgentSelectionStore,

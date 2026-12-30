@@ -76,6 +76,7 @@ from app.repositories import (
     room_repo,
     user_repo,
 )
+from app.repositories import organization as organization_repo
 from app.repositories import (
     conversation_message_pin as conversation_message_pin_repo,
 )
@@ -88,7 +89,6 @@ from app.repositories import (
 from app.repositories import (
     room_participant as room_participant_repo,
 )
-from app.repositories import organization as organization_repo
 from app.schemas.conversation import (
     ChatPerson,
     ChatReader,

@@ -204,6 +204,9 @@ PHRASES: dict[str, dict[str, str]] = {
     "run.status.timed_out": {
         "en": "stopped (timed out)",
         "fr": "arrêtée (délai dépassé)",
+        "bg": "спряна (изтече времето)",  # noqa: RUF001 - Bulgarian Cyrillic
+        "it": "interrotta (tempo scaduto)",
+        "ro": "oprită (timp expirat)",
     },
     "command.stop.requested": {
         "en": (

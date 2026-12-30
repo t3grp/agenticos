@@ -171,7 +171,7 @@ async def test_every_destination_read_surface_requires_private_source_access(
         ctx=member_ctx,
     )
     assert opened.id == destination.id
-    messages, _, _ = await conversations.transcript(
+    messages, _, _, _requires_rooms = await conversations.transcript(
         destination.id,
         organization_id=room.ctx.organization_id,
         user_id=member.id,

@@ -273,7 +273,7 @@ async def test_main_history_is_opt_in_and_aggregates_are_not_limited_by_the_page
     )
     all_rows = await conversation_repo.get_messages_by_conversation(db, room.conversation.id)
     assert [row.id for row in all_rows] == [root.id, first.id, second.id, quote.id, empty_root.id]
-    page, total, _ = await ConversationService(db).transcript(
+    page, total, _, _requires_rooms = await ConversationService(db).transcript(
         room.conversation.id,
         organization_id=room.ctx.organization_id,
         user_id=room.user.id,
