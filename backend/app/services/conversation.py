@@ -3418,7 +3418,7 @@ class ConversationService:
                 ),
                 total,
                 await self._cost(conversation_id),
-                conversation.requires_rooms,
+                getattr(conversation, "requires_rooms", False),
             )
         await self._attach_replies(items)
         if items and user_id is not None and getattr(conversation, "kind", "chat") == "room":
@@ -3488,8 +3488,8 @@ class ConversationService:
                         conversation_id, msg_schema.run_id
                     )
                 enriched.append(msg_schema)
-            return await self.shown_calls(enriched, ctx), total, cost, conversation.requires_rooms
-        return await self.shown_calls(list(items), ctx), total, cost, conversation.requires_rooms
+            return await self.shown_calls(enriched, ctx), total, cost, getattr(conversation, "requires_rooms", False)
+        return await self.shown_calls(list(items), ctx), total, cost, getattr(conversation, "requires_rooms", False)
 
     async def as_read(
         self, conversation: Conversation, ctx: AuthContext | None

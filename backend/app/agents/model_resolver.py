@@ -438,6 +438,8 @@ class _BifrostProvider(OpenAICompatibleProvider):
         self._client = self._client.with_options(
             default_headers={BIFROST_VIRTUAL_KEY_HEADER: api_key}
         )
+
+
 class _TrustedRouterProvider(OpenAICompatibleProvider):
     """TrustedRouter, told the application's name so its usage is attributed to it.
 

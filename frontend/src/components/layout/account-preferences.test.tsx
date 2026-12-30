@@ -271,5 +271,4 @@ describe("LanguageMenu", () => {
 
     expect(env.choose).toHaveBeenCalledExactlyOnceWith("en");
   });
-
 });

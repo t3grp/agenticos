@@ -135,7 +135,7 @@ async def test_latest_messages_carry_the_cursor_and_the_same_reader_scope(
 
 
 async def test_message_reads_can_include_thread_replies(service: AsyncMock) -> None:
-    service.transcript = AsyncMock(return_value=([], 0, None))
+    service.transcript = AsyncMock(return_value=([], 0, None, False))
     async with _client() as client:
         response = await client.get(
             f"{settings.API_V1_STR}/conversations/{CONVERSATION_ID}/messages",

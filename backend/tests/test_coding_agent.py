@@ -800,7 +800,9 @@ class TestNearABudgetCap:
                 assert holding
                 answer = await _call(shell)
 
-        assert answer == NEAR_THE_CAP.format(label="Claude Code")
+        report = CodingReport.model_validate_json(answer)
+        assert report.outcome == "failed"
+        assert report.answer == NEAR_THE_CAP.format(label="Claude Code")
         assert shell.started == []
         assert guard.run_state.in_flight == 0
 
