@@ -586,3 +586,46 @@ async def test_actor_validation_and_repr(db: AsyncSession) -> None:
     changes, _ = await service.list_changes(actors["owner"], personal.id)
     assert "MemoryChange" in repr(changes[0])
     assert not repo.grant_is_live(grant.__class__(status="revoked"))
+
+
+async def test_approving_a_conflict_whose_head_moved_is_refused(db: AsyncSession) -> None:
+    service, org, _other, owner, _m, _o, _agent, actors = await _world(db)
+    personal = await service.ensure_personal_space(organization_id=org.id, user_id=owner.id)
+    first = await service.write_record(
+        actors["owner"],
+        personal.id,
+        type_name="status",
+        fields={"subject": "s", "state": "one"},
+    )
+    conflict = await service.write_record(
+        actors["owner"],
+        personal.id,
+        type_name="status",
+        fields={"subject": "s", "state": "stale"},
+        supersedes_id=first.id,
+        base_version=99,
+    )
+    assert conflict.status == "conflict"
+    await service.write_record(
+        actors["owner"],
+        personal.id,
+        type_name="status",
+        fields={"subject": "s", "state": "two"},
+        supersedes_id=first.id,
+        base_version=1,
+    )
+    with pytest.raises(ConflictError):
+        await service.approve_record(actors["owner"], conflict.id)
+
+    file_first = await service.write_file(
+        actors["owner"], personal.id, path="x.md", content_text="one"
+    )
+    file_conflict = await service.write_file(
+        actors["owner"], personal.id, path="x.md", content_text="stale", base_version=99
+    )
+    assert file_conflict.status == "conflict" and file_first.version == 1
+    await service.write_file(
+        actors["owner"], personal.id, path="x.md", content_text="two", base_version=1
+    )
+    with pytest.raises(ConflictError):
+        await service.approve_file(actors["owner"], file_conflict.id)
