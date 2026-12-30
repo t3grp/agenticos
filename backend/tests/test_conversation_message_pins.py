@@ -294,7 +294,7 @@ async def test_transcript_pin_status_is_enriched_for_the_authenticated_reader(
     service = ConversationService(db)
     _mock_transcript_reads(monkeypatch, service, messages=[_transcript_message()])
 
-    items, total, _cost = await service.transcript(
+    items, total, _cost, _requires_rooms = await service.transcript(
         CONVERSATION_ID,
         organization_id=ORG_ID,
         user_id=USER_ID,
@@ -326,7 +326,7 @@ async def test_room_thread_transcript_enriches_its_root_and_replies_for_the_read
         AsyncMock(return_value={THREAD_ROOT_ID, MESSAGE_ID}),
     )
 
-    items, total, _cost = await service.transcript(
+    items, total, _cost, _requires_rooms = await service.transcript(
         CONVERSATION_ID,
         organization_id=ORG_ID,
         user_id=USER_ID,
@@ -349,7 +349,7 @@ async def test_transcript_does_not_query_or_expose_personal_pin_status_outside_p
     service = ConversationService(db)
     _mock_transcript_reads(monkeypatch, service, messages=[_transcript_message()])
 
-    items, _total, _cost = await service.transcript(
+    items, _total, _cost, _requires_rooms = await service.transcript(
         CONVERSATION_ID,
         organization_id=ORG_ID,
         user_id=USER_ID if for_model else None,

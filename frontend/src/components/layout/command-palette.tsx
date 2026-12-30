@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoomsEnabled } from "@/hooks/use-organizations";
 import { useConsolePresentation } from "@/components/settings/console-experience-provider";
 import { presentedNavigation } from "@/lib/nav-sections";
 import { COMMAND_ITEM_FOCUS, MENU_ROW, SEARCH_FIELD_FOCUS } from "@/components/ui/control-styles";
@@ -89,6 +90,7 @@ export function CommandPalette() {
   const common = useTranslations("common");
   const { user, logout } = useAuth();
   const { can, hiddenNavigationItems, isLoaded } = usePermissions();
+  const roomsEnabled = useRoomsEnabled();
   const { apiUrl } = usePublicConfig();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -99,8 +101,10 @@ export function CommandPalette() {
     .filter((group) => !group.adminOnly || admin)
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) =>
-        navItemVisible(item, can, hiddenNavigationItems, isLoaded),
+      items: group.items.filter(
+        (item) =>
+          (roomsEnabled || item.labelKey !== "rooms") &&
+          navItemVisible(item, can, hiddenNavigationItems, isLoaded),
       ),
     }));
   const visibleHrefs = new Set(

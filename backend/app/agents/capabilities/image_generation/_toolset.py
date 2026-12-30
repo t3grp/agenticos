@@ -32,7 +32,7 @@ from pydantic_ai.toolsets import FunctionToolset
 from app.agents.capabilities._failures import steer
 from app.agents.capabilities._generated import admit, store_generated
 from app.agents.capabilities._metered import MeteredModel
-from app.agents.capabilities.budget import can_afford_ambient_call
+from app.agents.capabilities.budget import ambient_call_admission
 from app.agents.deps import AgentDeps
 from app.agents.observability import inherited_instrumentation
 from app.services import image_generation
@@ -117,45 +117,46 @@ def build_image_toolset(
             # the preview and test paths that build without a key: the run
             # survives, and nothing is spent or stored.
             return steer(ctx, "Image generation has no API key configured.")
-        if not await can_afford_ambient_call():
-            return "Not made: this run has spent its budget."
-        slot = await admit(ctx, estimate_bytes=RESERVED_BYTES, verdict="Not made")
-        if isinstance(slot, str):
-            return slot
-        async with slot:
-            async with image_generation.open_image_model(
-                model_id, api_key, single_request=False
-            ) as provider_model:
-                try:
-                    image = await image_generation.generate_image(
-                        MeteredModel(provider_model),
-                        prompt=prompt,
-                        tool=ImageGenerationTool(**tool_settings),
-                        instrument=inherited_instrumentation(ctx.agent),
-                        single_request=False,
-                    )
-                except (UserError, UnexpectedModelBehavior) as exc:
-                    # Returned strings are stored and streamed verbatim. Only the
-                    # exception's type may cross the tool boundary (#681, #695).
-                    logger.exception("Image generation failed")
-                    return steer(
-                        ctx,
-                        f"Image generation failed ({type(exc).__name__}). "
-                        "Rephrase the prompt, or answer without an image.",
-                    )
+        async with ambient_call_admission(wait_seconds=0) as admitted:
+            if not admitted:
+                return "Not made: this run has spent its budget."
+            slot = await admit(ctx, estimate_bytes=RESERVED_BYTES, verdict="Not made")
+            if isinstance(slot, str):
+                return slot
+            async with slot:
+                async with image_generation.open_image_model(
+                    model_id, api_key, single_request=False
+                ) as provider_model:
+                    try:
+                        image = await image_generation.generate_image(
+                            MeteredModel(provider_model),
+                            prompt=prompt,
+                            tool=ImageGenerationTool(**tool_settings),
+                            instrument=inherited_instrumentation(ctx.agent),
+                            single_request=False,
+                        )
+                    except (UserError, UnexpectedModelBehavior) as exc:
+                        # Returned strings are stored and streamed verbatim. Only the
+                        # exception's type may cross the tool boundary (#681, #695).
+                        logger.exception("Image generation failed")
+                        return steer(
+                            ctx,
+                            f"Image generation failed ({type(exc).__name__}). "
+                            "Rephrase the prompt, or answer without an image.",
+                        )
 
-            image_format = image.format or "png"
-            stored = await store_generated(
-                ctx, image.data, filename=f"image.{image_format}", slot=slot
-            )
+                image_format = image.format or "png"
+                stored = await store_generated(
+                    ctx, image.data, filename=f"image.{image_format}", slot=slot
+                )
 
-            return GeneratedImage(
-                filename=stored.filename,
-                url=stored.url,
-                media_type=image.media_type,
-                prompt=prompt,
-                workspace_path=stored.workspace_path,
-            ).model_dump_json()
+                return GeneratedImage(
+                    filename=stored.filename,
+                    url=stored.url,
+                    media_type=image.media_type,
+                    prompt=prompt,
+                    workspace_path=stored.workspace_path,
+                ).model_dump_json()
 
     toolset: FunctionToolset[Any] = FunctionToolset()
     toolset.add_function(generate_image, takes_ctx=True)

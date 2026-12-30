@@ -115,6 +115,7 @@ vi.mock("@/hooks/use-mcp-connections", () => ({
 }));
 vi.mock("@/hooks/use-organizations", () => ({
   useOrganizationList: () => ({ data: rig.orgs, isLoading: false, isFetching: false }),
+  useRoomsEnabled: () => true,
 }));
 vi.mock("@/hooks/use-network-connections", () => ({
   useNetworkConnections: (options?: { enabled?: boolean }) => {

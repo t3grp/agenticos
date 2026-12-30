@@ -89,6 +89,7 @@ class FoundConversation:
     message_id: UUID
     thread_root_message_id: UUID | None
     matched_at: datetime
+    requires_rooms: bool = False
 
 
 @dataclass(frozen=True)
@@ -226,6 +227,7 @@ async def _search(
                 message_id=hit.message_id,
                 thread_root_message_id=hit.thread_root_message_id,
                 matched_at=hit.matched_at,
+                requires_rooms=hit.requires_rooms,
             )
             for hit in hits
         ]
