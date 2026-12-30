@@ -152,7 +152,8 @@ async def test_records_supersede_conflict_propose_and_validate(db: AsyncSession)
         )
     ]
     assert (await service.get_record(actors["agent"], proposed.id)).id == proposed.id
-    with pytest.raises(NotFoundError):
+    # A member with no grant on the personal space is refused outright.
+    with pytest.raises(AuthorizationError):
         await service.get_record(actors["member"], proposed.id)
     rejected = await service.reject_record(actors["owner"], proposed.id)
     assert rejected.status == "rejected"
