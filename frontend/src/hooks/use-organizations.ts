@@ -9,7 +9,8 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { ApiError, getErrorMessage } from "@/lib/api-error";
 import { invalidateSpeechSettings } from "@/lib/dictation-api";
-import { readThrough } from "@/lib/offline/device-cache";
+import { keepOrganizations, readThrough } from "@/lib/offline/device-cache";
+import { roomPolicyQueries } from "@/lib/live-updates";
 import { qk } from "@/lib/query-keys";
 import { useOrgStore } from "@/stores";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
@@ -39,11 +40,18 @@ import type {
  * React Query owns the list: cached across navigations, deduped, no refetch
  * storms. Mutations patch the cache directly so the UI stays instant.
  */
-export function useOrganizationList() {
+export function useOrganizationList(enabled = true) {
   return useQuery({
     queryKey: qk.organizations.list(),
-    queryFn: async () =>
-      (await readThrough("organizations", () => apiClient.get<OrganizationList>("/orgs"))).items,
+    queryFn: async ({ signal }) =>
+      (
+        await readThrough("organizations", async () => {
+          const list = await apiClient.get<OrganizationList>("/orgs");
+          signal.throwIfAborted();
+          return list;
+        })
+      ).items,
+    enabled,
     networkMode: "offlineFirst",
   });
 }
@@ -66,6 +74,15 @@ export function useTenantId(): string | null {
   const activeOrgId = useOrgStore((state) => state.activeOrgId);
   const { data: orgs } = useOrganizationList();
   return activeOrgId ?? (orgs ? serverFallbackOrg(orgs)?.id : null) ?? null;
+}
+
+/** Whether the active organization's Rooms are available. */
+export function useRoomsEnabled(): boolean {
+  const selected = useOrgStore((state) => state.activeOrgId);
+  // The dashboard's active organization guard owns the fetch.
+  const { data: orgs } = useOrganizationList(false);
+  const org = selected ? orgs?.find((item) => item.id === selected) : serverFallbackOrg(orgs ?? []);
+  return org?.rooms_enabled !== false;
 }
 
 /**
@@ -339,6 +356,26 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setRoomsEnabled = useCallback(
+    async (id: string, enabled: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        rooms_enabled: enabled,
+      });
+      await queryClient.cancelQueries({ queryKey: qk.organizations.list() });
+      const items = writeCache((prev) =>
+        prev.some((org) => org.id === id)
+          ? prev.map((org) => (org.id === id ? updated : org))
+          : [...prev, updated],
+      );
+      if (items) await keepOrganizations({ items, total: items.length });
+      await Promise.all(
+        roomPolicyQueries().map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+      return updated;
+    },
+    [writeCache, queryClient],
+  );
+
   // Five fields in one request, because the server validates them together: a
   // provider without its model, or `server` without either, is refused whole.
   const setMalwareScan = useCallback(
@@ -463,6 +500,7 @@ export function useOrganizations() {
     setGraphMailboxEnabled,
     setTailscaleEnabled,
     setBifrostEnabled,
+    setRoomsEnabled,
     setMfaPolicy,
     setVoiceSettings,
     deleteOrg,

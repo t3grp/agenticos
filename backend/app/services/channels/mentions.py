@@ -120,6 +120,7 @@ _SURFACES: dict[str, RunSurface] = {
     "imessage": RunSurface.IMESSAGE,
     "whatsapp_personal": RunSurface.WHATSAPP_PERSONAL,
     "whatsapp": RunSurface.WHATSAPP,
+    "zalo": RunSurface.ZALO,
     "discord": RunSurface.DISCORD,
     "matrix": RunSurface.MATRIX,
 }

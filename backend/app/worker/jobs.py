@@ -208,6 +208,8 @@ class ChannelMessage(Payload):
         "matrix",
         "whatsapp_personal",
         "google_chat",
+        "google_chat",
+        "zalo",
         "feishu",
     ]
     platform_user_id: str

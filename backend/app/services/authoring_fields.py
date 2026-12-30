@@ -110,6 +110,7 @@ REACHES_OUTSIDE = frozenset(
         "google_sheets",
         "google_slides",
         "business_central",
+        "http_files",
         "imap_mail",
         "microsoft_files",
         "mirage",

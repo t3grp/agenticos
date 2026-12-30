@@ -6,7 +6,7 @@ import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { ApiError, getErrorMessage } from "@/lib/api-error";
-import { useTenantGuard, useTenantId } from "@/hooks/use-organizations";
+import { useRoomsEnabled, useTenantGuard, useTenantId } from "@/hooks/use-organizations";
 import { apiClient } from "@/lib/api-client";
 import { invalidateSoon } from "@/lib/coalesced-invalidation";
 import { readConversation, readThrough } from "@/lib/offline/device-cache";
@@ -211,6 +211,7 @@ export function useWidgetConversations(
 }
 
 export function useConversations(query: Partial<ConversationQuery> = {}, enabled = true) {
+  const roomsEnabled = useRoomsEnabled();
   const tErrors = useTranslations("errors");
   const t = useTranslations("chat");
   const queryClient = useQueryClient();
@@ -436,9 +437,9 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
           const stillSelected = () =>
             conversationApi.getState().selectionVersion === selectedBefore;
           try {
-            const msgs = await readConversation(urlId, () =>
-              apiClient.get<ConversationMessagesResponse>(transcriptPath(urlId), { signal }),
-            );
+            const fetch = () =>
+              apiClient.get<ConversationMessagesResponse>(transcriptPath(urlId), { signal });
+            const msgs = await readConversation(urlId, fetch, roomsEnabled, tenant);
             if (!stillCurrent() || !stillAddressed() || !stillSelected()) return;
             clearMessages();
             setCurrentConversationId(urlId);
@@ -490,6 +491,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       conversationApi,
       scoped,
       tenant,
+      roomsEnabled,
       stillSameTenant,
       setError,
       t,
@@ -593,10 +595,14 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       setLoading(true);
       setError(null);
       try {
-        const response = await readConversation(id, () =>
-          apiClient.get<ConversationMessagesResponse>(transcriptPath(id), {
-            signal: controller.signal,
-          }),
+        const response = await readConversation(
+          id,
+          () =>
+            apiClient.get<ConversationMessagesResponse>(transcriptPath(id), {
+              signal: controller.signal,
+            }),
+          roomsEnabled,
+          tenant,
         );
         // Guard against a superseded request resolving after a newer select.
         if (!stillSelected()) return;
@@ -643,6 +649,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       tErrors,
       scoped,
       tenant,
+      roomsEnabled,
       stillSameTenant,
       conversationApi,
     ],
@@ -662,8 +669,11 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       const startedOrg = useOrgStore.getState().activeOrgId;
       let response: ConversationMessagesResponse;
       try {
-        response = await readConversation(id, () =>
-          apiClient.get<ConversationMessagesResponse>(transcriptPath(id)),
+        response = await readConversation(
+          id,
+          () => apiClient.get<ConversationMessagesResponse>(transcriptPath(id)),
+          roomsEnabled,
+          tenant,
         );
       } catch {
         // Keep the transcript. A manual check reports the failure and offers another try.
@@ -721,7 +731,7 @@ export function useConversations(query: Partial<ConversationQuery> = {}, enabled
       );
       return true;
     },
-    [setCurrentMessages, conversationApi, tenant, stillSameTenant],
+    [setCurrentMessages, conversationApi, tenant, roomsEnabled, stillSameTenant],
   );
 
   const [isLoadingEarlier, setLoadingEarlier] = useState(false);
@@ -1185,6 +1195,7 @@ export interface ConversationSearchResult {
   created_at?: string;
   snippet?: string;
   hits?: number;
+  requires_rooms?: boolean;
   /** Who answered in it, when a list row for the thread says so. */
   agents?: Conversation["agents"];
   coding_agents?: Conversation["coding_agents"];
@@ -1196,6 +1207,7 @@ interface MessageSearchResult {
   updated_at: string;
   snippet: string;
   hits: number;
+  requires_rooms?: boolean;
 }
 
 /** Search conversation titles only, including archived conversations. */
@@ -1211,6 +1223,7 @@ export function useConversationTitleSearch(term: string) {
 /** Search both titles and indexed messages; a failed half is an explicit query error. */
 export function useConversationSearch(term: string) {
   const normalized = term.trim();
+  const roomsEnabled = useRoomsEnabled();
   const params = listParams({ ...DEFAULT_QUERY, search: normalized });
   const queryClient = useQueryClient();
   return useQuery({
@@ -1248,6 +1261,7 @@ export function useConversationSearch(term: string) {
           results.set(title.id, {
             id: title.id,
             title: title.title ?? null,
+            requires_rooms: title.requires_rooms ?? title.kind === "room",
             updated_at: title.updated_at || title.created_at,
             ...faces(title.id),
           });
@@ -1255,6 +1269,9 @@ export function useConversationSearch(term: string) {
       }
       return { items: [...results.values()] };
     },
+    // The query retains its previous data when a refetch fails or pauses.
+    select: (data) =>
+      roomsEnabled ? data : { items: data.items.filter((item) => item.requires_rooms === false) },
     enabled: normalized !== "",
   });
 }

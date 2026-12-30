@@ -109,6 +109,7 @@ from app.api.routes.v1 import (
     mattermost_webhook,
     portability,
     projects,
+    zalo_webhook,
 )
 from app.api.routes.v1 import teams_webhook
 from app.api.routes.v1 import whatsapp_webhook
@@ -413,6 +414,7 @@ v1_router.include_router(
 v1_router.include_router(teams_webhook.router, prefix="/teams", tags=["teams"])
 v1_router.include_router(whatsapp_webhook.router, prefix="/whatsapp", tags=["whatsapp"])
 v1_router.include_router(google_chat_webhook.router, prefix="/google-chat", tags=["google-chat"])
+v1_router.include_router(zalo_webhook.router, prefix="/zalo", tags=["zalo"])
 v1_router.include_router(feishu_webhook.router, prefix="/feishu", tags=["feishu"])
 
 v1_router.include_router(organizations.router, prefix="/orgs", tags=["organizations"])

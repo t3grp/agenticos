@@ -62,7 +62,7 @@ from app.db.models.organization_secret import OrganizationSecret
 from app.db.models.rag_document import RAGDocument
 from app.db.models.rag_document_picture import RAGDocumentPicture
 from app.db.models.sandbox_operation import SandboxOperation
-from app.db.models.service_connection import ServiceConnection
+from app.db.models.service_connection import ServiceConnection, ServiceConnectionKind
 from app.db.models.sync_source import SyncSource
 from app.db.models.user import User
 from app.db.models.virtual_table import VirtualTableRecordFile
@@ -177,6 +177,7 @@ OUTBOUND_CAPABILITIES: dict[str, str] = {
         "the shared HTTP, HTTPS or MCP services on the organization's private "
         "network that the binding names, reached over its Tailscale connection"
     ),
+    "http_files": "the configured HTTPS download folder and upload endpoint allowed by the HTTP credential",
     "web_fetch": "whatever address the model asks for",
     "web_research": "DuckDuckGo by default, or the search provider the binding names",
 }
@@ -286,6 +287,18 @@ class Section:
     note: str
     headers: Sequence[str]
     rows: Sequence[Sequence[Any]]
+
+
+_CONNECTION_RECEIVES: dict[str, str] = {
+    ServiceConnectionKind.EMBEDDING.value: "document chunks and search queries",
+    ServiceConnectionKind.OCR.value: "documents and images to read",
+    ServiceConnectionKind.DOCUMENT_PARSER.value: "documents to parse",
+    ServiceConnectionKind.SPEECH.value: (
+        "voice recordings: dictation, channel voice notes, visitors' recordings, "
+        "audio sent to the ML API"
+    ),
+}
+"""What each kind of service connection is sent, for the reviewer reading its row."""
 
 
 def _yes_no(value: bool) -> str:
@@ -472,7 +485,8 @@ async def _collections(db: AsyncSession) -> Section:
 
 
 async def _service_connections(db: AsyncSession) -> Section:
-    """The endpoints a collection or a model profile may be pointed at instead."""
+    """The endpoints a collection, a model profile or the organization's
+    transcription default may be pointed at instead, and what each is sent."""
     result = await db.execute(
         select(
             Organization.name,
@@ -491,6 +505,7 @@ async def _service_connections(db: AsyncSession) -> Section:
         [
             org or "deployment-wide",
             kind,
+            _CONNECTION_RECEIVES[kind],
             provider,
             name,
             base_url,
@@ -502,10 +517,23 @@ async def _service_connections(db: AsyncSession) -> Section:
     return Section(
         title="Service connections",
         note=(
-            "Endpoints collections may be pointed at; an OpenAI-compatible one may be "
-            "outside the deployment. Verify each."
+            "Endpoints collections may be pointed at, and the transcription servers an "
+            "organization's speech-to-text default may name: a speech connection receives "
+            "the voice recordings of every organization that chose it, and the audio of any "
+            "ML API transcription that names it with `service_id` - its own organization's, "
+            "or any organization's for a deployment-wide one, chosen or not. An "
+            "OpenAI-compatible one may be outside the deployment. Verify each."
         ),
-        headers=("Organization", "Kind", "API style", "Name", "Endpoint", "Active", "Vault key"),
+        headers=(
+            "Organization",
+            "Kind",
+            "Receives",
+            "API style",
+            "Name",
+            "Endpoint",
+            "Active",
+            "Vault key",
+        ),
         rows=rows,
     )
 

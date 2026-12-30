@@ -882,6 +882,7 @@ class ConversationRead(ConversationBase, TimestampSchema):
         default="chat",
         description="`chat` for a person's conversation with agents, `room` for one people share by membership (`/rooms`), `direct` for a direct message",
     )
+    requires_rooms: bool = False
     is_favourite: bool = Field(
         default=False,
         description=(
@@ -1099,6 +1100,7 @@ class MessageList(BaseSchema):
     items: list[MessageRead]
     total: int
     moved_thread_stubs: list[RoomThreadMovedStubRead] = Field(default_factory=list)
+    requires_rooms: bool = False
     cost: ConversationCost | None = Field(
         default=None,
         description=(
@@ -1119,6 +1121,7 @@ class ConversationSearchRead(BaseSchema):
     snippet: str
     speaker_role: str
     speaker_name: str | None
+    requires_rooms: bool = False
 
 
 class ConversationSearchList(BaseSchema):

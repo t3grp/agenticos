@@ -30,6 +30,9 @@ export const retiredLocales = [
   "vi",
   "zh-hans",
   "zh-hant",
+  "bg",
+  "it",
+  "ro",
 ] as const;
 
 /** Whether a person can choose a language at all. Every language control hides when not. */

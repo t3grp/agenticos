@@ -198,6 +198,8 @@ export interface Organization {
    * servers: off. The clamd host is null for members without `org:settings`.
    */
   malware_scan?: OrganizationMalwareScan;
+  /** Enabled by default, including snapshots saved before the setting existed. */
+  rooms_enabled?: boolean;
   /**
    * A provider from the speech-to-text catalog: the default agents and channel
    * bots inherit when they transcribe with a provider.
@@ -212,6 +214,8 @@ export interface Organization {
    * dictation waits for another to be chosen.
    */
   speech_to_text_secret_id: string | null;
+  /** The self-hosted server the pair is sent to in place of a key. Absent on older servers. */
+  speech_to_text_service_id?: string | null;
   /** An ISO-639-1 code recordings are pinned to, or `null` to auto-detect. */
   speech_to_text_language: string | null;
   /** The longest dictation in seconds (10-600); the composer's timer stops there. */

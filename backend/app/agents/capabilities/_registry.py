@@ -920,6 +920,7 @@ def _load_builtin_modules() -> None:
         guardrails,
         harness,
         history_shelf,
+        http_files,
         image_generation,
         imap_mail,
         knowledge,
