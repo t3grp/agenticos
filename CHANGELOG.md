@@ -19,6 +19,17 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+### Added
+
+- **Shared Memory Phase 0** (schema + service, no user surface yet):
+  org-bound personal and workspace memory spaces with seeded
+  decision/preference/handoff/status/claim types, JSON-Schema-validated
+  records, files, dedicated grants (including agent, external and cross-org
+  subjects), propose/conflict/supersede writes, a per-space change feed,
+  credential-shaped values blocked on write, and mutation/share audit.
+  Migration `0523_shared_memory` is additive; knowledge bases, memory claims
+  and Virtual Tables are untouched. See `docs/design/shared-memory.md`.
+
 ### Fixed
 
 - On a Claude model behind Bifrost, features that ask the model for a typed answer
@@ -30,6 +41,11 @@ Two things are versioned separately from this file and worth knowing about:
   `additionalProperties`) gets its entries back on a Claude model that thinks by
   default. Claude's own answer format closes such an object, so it came back empty
   without an error; the answer is now asked for as a tool call and checked here.
+
+### Upgrading
+
+- Run the `0523_shared_memory` migration. It only creates the six
+  `memory_*` tables; no existing data moves.
 
 ## [1.135.0-t3.1] - 2026-12-30
 
