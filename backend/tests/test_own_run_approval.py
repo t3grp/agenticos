@@ -188,6 +188,8 @@ class TestDecideEnforcesIt:
             # check must not run against this mock (its expiry is covered by
             # test_approval_expiry.py).
             mcp_app_tool_call_id=None,
+            person_may_answer=False,
+            capability_tool_id=None,
         )
         with (
             patch(

@@ -378,6 +378,7 @@ def test_the_profile_read_names_the_key_and_never_holds_it() -> None:
     profile = _profile(ctx, provider="openai_compatible", base_url=GATEWAY, api="chat")
     profile.member_assertion = _assertion(key_id).model_dump(mode="json")
     profile.context_length = None
+    profile.usage_scope = "organization"
     profile.created_at = profile.updated_at = None
 
     read = ModelProfileRead.model_validate(

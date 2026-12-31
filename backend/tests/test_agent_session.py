@@ -1591,7 +1591,9 @@ class TestATurnThatFinished:
             await session.process_message(_message())
 
         [request] = _sent_events(session)[2][1]["action_requests"]
-        assert (request["may_decide"], request["may_approve"]) == (allowed, allowed)
+        # Fork: the run starter at OWN may decide either way; the own-account
+        # switch only adds authority for calls on somebody else's run.
+        assert (request["may_decide"], request["may_approve"]) == (True, True)
 
     async def test_a_parked_turn_stores_which_calls_are_waiting(self):
         """The panel above is live state; the stored turn is what a reload gets.
