@@ -4,7 +4,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -2724,6 +2724,14 @@ async def sum_cost_window(
     return Decimal(result or 0)
 
 
+def _tested_a_draft() -> ColumnElement[bool]:
+    """Whether a run tested an unpublished draft, which it froze in `test_spec`.
+
+    Every other run holds a JSON `null` there or nothing at all.
+    """
+    return func.jsonb_typeof(AgentRun.test_spec).is_not_distinct_from("object")
+
+
 async def usage_by_version(
     db: AsyncSession,
     *,
@@ -2969,6 +2977,7 @@ async def create_approval(
     plan_approval_id: UUID | None = None,
     always_asks: bool = False,
     platform_call: bool = False,
+    person_may_answer: bool = False,
     mcp_app_tool_call_id: UUID | None = None,
     mcp_app_requester_id: UUID | None = None,
     tool_call_id: str | None = None,
@@ -3013,6 +3022,7 @@ async def create_approval(
         subagent_agent_id=subagent_agent_id,
         always_asks=always_asks,
         platform_call=platform_call,
+        person_may_answer=person_may_answer,
         mcp_app_tool_call_id=mcp_app_tool_call_id,
         mcp_app_requester_id=mcp_app_requester_id,
         status=(
@@ -3090,10 +3100,22 @@ class ChatAsker:
     handle: str | None = None
 
 
+def asked_by_chat_account() -> ColumnElement[bool]:
+    """Whether a chat account that nobody had linked asked, and no member did.
+
+    Such a run acts as its binding's publisher, whom `user_id` then names, or as the
+    agent itself, and then `user_id` is null.
+    """
+    return and_(
+        AgentRun.channel_identity_id.is_not(None),
+        or_(AgentRun.initiated_by_publisher_fallback, AgentRun.runs_as_agent),
+    )
+
+
 async def run_chat_askers(
     db: AsyncSession, *, organization_id: UUID, run_ids: Collection[UUID]
 ) -> dict[UUID, ChatAsker]:
-    """Unverified channel senders, distinct from a run's publisher authority."""
+    """The unverified chat account behind each run that one asked for (`asked_by_chat_account`)."""
     if not run_ids:
         return {}
     rows = await db.execute(
@@ -3104,7 +3126,7 @@ async def run_chat_askers(
         .where(
             AgentRun.organization_id == organization_id,
             AgentRun.id.in_(run_ids),
-            AgentRun.initiated_by_publisher_fallback.is_(True),
+            asked_by_chat_account(),
         )
     )
     return {
@@ -3112,6 +3134,40 @@ async def run_chat_askers(
             platform=identity.platform, name=chat_account_name(identity), bot_name=bot_name
         )
         for run_id, identity, bot_name in rows
+    }
+
+
+class RunStarter(NamedTuple):
+    """Whose authority a run used, and whether that person asked for it.
+
+    Attributes:
+        user_id: The person it ran as, or `None` where it ran as nobody.
+        for_a_visitor: It ran as its surface's publisher for somebody who is not
+            signed in, so `user_id` did not ask.
+        channel_identity_id: The chat account that asked, for a run from a channel.
+    """
+
+    user_id: UUID | None
+    for_a_visitor: bool
+    channel_identity_id: UUID | None = None
+
+
+async def run_starters(
+    db: AsyncSession, *, organization_id: UUID, run_ids: Collection[UUID]
+) -> dict[UUID, RunStarter]:
+    """Who started each of these runs, keyed by run; one query, and none for an empty set."""
+    if not run_ids:
+        return {}
+    rows = await db.execute(
+        select(
+            AgentRun.id,
+            AgentRun.user_id,
+            AgentRun.initiated_by_publisher_fallback,
+            AgentRun.channel_identity_id,
+        ).where(AgentRun.organization_id == organization_id, AgentRun.id.in_(run_ids))
+    )
+    return {
+        run_id: RunStarter(user_id, visitor, account) for run_id, user_id, visitor, account in rows
     }
 
 
@@ -3149,8 +3205,9 @@ class ApprovalRow:
             user has since been deleted, since that column is `SET NULL`.
         triggered_by_email: That person, as something readable.
         asked_in_chat: The chat account that asked, for a run that ran as the
-            binding's publisher. Then both `triggered_by_*` fields are null: the
-            publisher did not trigger it, and naming them is what this replaces.
+            binding's publisher or as the agent itself. Then both `triggered_by_*`
+            fields are null: no member triggered it, and naming the publisher is
+            what this replaces.
         decided_by_email: Who decided, for the record view. Null while the call is
             pending, and after a decider's account is deleted - the decision
             outlives the account, which is the point of an audit trail.
@@ -3197,6 +3254,8 @@ class ApprovalRow:
     """Only a person's answer to this call could let it run, so nobody may approve it unread."""
     platform_call: bool = False
     """One of the platform's own tools, as its binding marked it when the call parked."""
+    person_may_answer: bool = False
+    """The run's own person may answer it without `approvals:decide`."""
     may_approve: bool = False
     """Set by the service: whether an approval from this reader would be accepted."""
     acts_for_user_id: UUID | None = None
@@ -3289,12 +3348,7 @@ async def list_approvals(
     chat_identity = aliased(ChannelIdentity)
     chat_exposure = aliased(AgentExposure)
     chat_bot = aliased(ChannelBot)
-    # A chat account asked, and the run stood in under the binding's publisher.
-    asked_by_stranger = (
-        ToolApproval.mcp_app_tool_call_id.is_(None)
-        & AgentRun.initiated_by_publisher_fallback
-        & AgentRun.channel_identity_id.is_not(None)
-    )
+    asked_by_stranger = and_(ToolApproval.mcp_app_tool_call_id.is_(None), asked_by_chat_account())
     # Apply membership before counting and paging, including the CSV export.
     # A retained run with a deleted room must stay private.
     clauses: list[ColumnElement[bool]] = [
@@ -3343,8 +3397,12 @@ async def list_approvals(
         )
     if narrowing.answerable_by is not None:
         clauses.append(AgentRun.user_id == narrowing.answerable_by)
-        clauses.append(ToolApproval.always_asks.is_(True))
-        clauses.append(ToolApproval.platform_call.is_(True))
+        clauses.append(
+            or_(
+                ToolApproval.person_may_answer.is_(True),
+                and_(ToolApproval.always_asks.is_(True), ToolApproval.platform_call.is_(True)),
+            )
+        )
 
     ordering = ToolApproval.created_at.asc() if oldest_first else ToolApproval.created_at.desc()
     rows = await db.execute(
@@ -3411,6 +3469,7 @@ async def list_approvals(
             created_at=approval.created_at,
             always_asks=approval.always_asks,
             platform_call=approval.platform_call,
+            person_may_answer=approval.person_may_answer,
             acts_for_user_id=run_user_id,
             mcp_app_tool_call_id=approval.mcp_app_tool_call_id,
             mcp_app_requester_id=approval.mcp_app_requester_id,
@@ -3862,6 +3921,20 @@ async def latest_terminal_for_trigger(
     )
 
 
+async def reserve_own_account_approvals(db: AsyncSession, *, organization_id: UUID) -> None:
+    """Leave every waiting call through a person's own account to `approvals:decide`."""
+    await db.execute(
+        sql_update(ToolApproval)
+        .where(
+            ToolApproval.organization_id == organization_id,
+            ToolApproval.status == ApprovalStatus.PENDING.value,
+            ToolApproval.person_may_answer.is_(True),
+        )
+        .values(person_may_answer=False)
+    )
+    await db.flush()
+
+
 async def approved_plans(
     db: AsyncSession, *, run: AgentRun, user_id: UUID, tool_id: str
 ) -> list[ToolApproval]:
@@ -3932,7 +4005,7 @@ async def remembered_tool_approval(
             ToolApproval.decided_by_user_id == user_id,
             ToolApproval.decided_at >= OrganizationMember.joined_at,
             AgentRun.agent_version_id == run.agent_version_id,
-            AgentRun.test_spec.is_(None),
+            ~_tested_a_draft(),
             AgentRun.surface == RunSurface.WEB.value,
             or_(
                 ToolApproval.remember_scope == "agent",
@@ -3946,6 +4019,32 @@ async def remembered_tool_approval(
         .order_by(ToolApproval.decided_at.desc())
         .limit(1)
     )
+
+
+async def forget_tool_consent(db: AsyncSession, approval: ToolApproval) -> None:
+    """Withdraw a remembered choice from every click of this person that made it."""
+    same = [
+        ToolApproval.organization_id == approval.organization_id,
+        ToolApproval.agent_id == approval.agent_id,
+        ToolApproval.tool_id == approval.tool_id,
+        ToolApproval.account.is_not_distinct_from(approval.account),
+        ToolApproval.decided_by_user_id == approval.decided_by_user_id,
+        ToolApproval.remember_scope == approval.remember_scope,
+    ]
+    if approval.remember_scope == "conversation":
+        chat = select(AgentRun.conversation_id).where(AgentRun.id == approval.run_id)
+        same.append(
+            ToolApproval.run_id.in_(
+                select(AgentRun.id).where(AgentRun.conversation_id == chat.scalar_subquery())
+            )
+        )
+    await db.execute(
+        sql_update(ToolApproval)
+        .where(or_(ToolApproval.id == approval.id, and_(*same)))
+        .values(remember_scope=None)
+        .execution_options(synchronize_session=False)
+    )
+    await db.refresh(approval)
 
 
 async def list_tool_consents(

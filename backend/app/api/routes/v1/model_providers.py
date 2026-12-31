@@ -144,7 +144,12 @@ async def create_model_profile(
     data: ModelProfileCreate, service: ModelProfileSvc, ctx: Auth
 ) -> Any:
     """Define a selectable model backed by one of the organization's keys,
-    with optional custom USD token prices."""
+    with optional custom USD token prices.
+
+    On your own OpenAI-compatible endpoint, `member_assertion` makes each request
+    carry a signed statement of the member it is for; its key must be a member
+    assertion key you can see in the vault, stored for that endpoint.
+    """
     profile = await service.create_profile(
         ctx,
         label=data.label,
@@ -157,6 +162,7 @@ async def create_model_profile(
         params=data.params,
         fallback_profile_ids=data.fallback_profile_ids,
         custom_pricing=data.custom_pricing,
+        member_assertion=data.member_assertion,
     )
     return await service.profile_view(ctx, profile)
 
@@ -169,7 +175,7 @@ async def create_model_profile(
 async def update_model_profile(
     profile_id: UUID, data: ModelProfileUpdate, service: ModelProfileSvc, ctx: Auth
 ) -> Any:
-    """Change a model's key, endpoint, API, prices, settings or name in place.
+    """Change a model's key, endpoint, API, prices, settings, member assertion or name in place.
 
     The profile keeps its id, so every agent on it uses the change from its next
     run - rotating a key is one call rather than a new model and a republish of

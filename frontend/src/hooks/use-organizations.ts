@@ -325,6 +325,17 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setMembersApproveOwnAccounts = useCallback(
+    async (id: string, allowed: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        members_approve_own_accounts: allowed,
+      });
+      writeCache((prev) => prev.map((o) => (o.id === id ? updated : o)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setPublicAttribution = useCallback(
     async (id: string, enabled: boolean): Promise<Organization> => {
       const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
@@ -494,6 +505,7 @@ export function useOrganizations() {
     setTableFileLimits,
     setAttachmentReader,
     setRoutinesMayTrustAgent,
+    setMembersApproveOwnAccounts,
     setPublicAttribution,
     setPublicLiveData,
     setMalwareScan,

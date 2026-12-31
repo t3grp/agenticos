@@ -205,7 +205,7 @@ class Organization(Base, TimestampMixin):
     # Whether a permitted chat user may choose standing consent for gated tools.
     # New organizations allow the choice; the conversation must still opt in.
     chat_may_waive_approvals: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default="true"
+        Boolean, nullable=False, default=False, server_default="false"
     )
     # What reads the text out of a document attached to a chat here: `builtin`
     # (PyMuPDF and the format readers), `connection` (the document parser named
@@ -237,6 +237,14 @@ class Organization(Base, TimestampMixin):
         Boolean, nullable=False, default=False, server_default="false"
     )
 
+    # Whether a member may answer the approval of a call that acts through their own
+    # MCP account. Off by default on this fork (decide authority stays privileged
+    # or own-run): such a call waits for `approvals:decide` like any other until an
+    # organization opts in.
+    members_approve_own_accounts: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+
     # Off is enforced by the service that would start each model-backed run, not
     # by the client; deterministic checks and people's verdicts stay available.
     ai_assistance_enabled: Mapped[bool] = mapped_column(
@@ -253,10 +261,10 @@ class Organization(Base, TimestampMixin):
     # embeds (#1975). Off until an Owner or Admin allows it, and a kill switch: off
     # again hides the data at the next load and leaves each page's own consent alone.
     public_agenticos_attribution: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default="true"
+        Boolean, nullable=False, default=False, server_default="false"
     )
     rooms_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default="true"
+        Boolean, nullable=False, default=False, server_default="false"
     )
     public_live_data: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
@@ -288,7 +296,7 @@ class Organization(Base, TimestampMixin):
     # is deployment-scoped; the key is the organization's own vault secret
     # when set (#550), else the deployment fallback.
     bifrost_model_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default="true"
+        Boolean, nullable=False, default=False, server_default="false"
     )
     tailscale_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"

@@ -278,6 +278,8 @@ class McpServerSpec:
     account: str | None = None
     # Human-facing name for a runtime-only managed app connection.
     managed_app_name: str | None = None
+    # The account belongs to the person the run acts for, not to the organization.
+    own_account: bool = False
     # This deployment's own server (`/mcp`), reached through the application in
     # this process rather than over the network - never probed, never dialled out.
     in_process: bool = False
@@ -800,6 +802,7 @@ def mark_mcp_tools(spec: McpServerSpec, server: AbstractToolset[object]) -> Appr
         },
         in_process=spec.in_process,
         account=spec.account,
+        own_account=spec.own_account,
         ungated=frozenset(f"{prefix}_{name}" for name in spec.ungated),
         always_asks=frozenset(fitted_tool_name(f"{prefix}_{name}") for name in spec.always_asks),
         conditional_execution={
@@ -889,6 +892,13 @@ Top-level in the metadata for the reason `NEEDS_APPROVAL` is: a server cannot wr
 there, so it cannot claim to be another account.
 """
 
+OWN_ACCOUNT = "agenticos_own_account"
+"""Set by `ApprovalMarked` on a tool that acts through the account of the run's own person.
+
+Top-level in the metadata for the reason `NEEDS_APPROVAL` is: a server cannot claim
+that a call is the person's own to approve.
+"""
+
 PLATFORM_TOOL = "agenticos_platform_tool"
 CONDITIONAL_EXECUTION = "agenticos_conditional_execution"
 """Set only by the in-process transport, never by a server-provided annotation."""
@@ -967,6 +977,7 @@ class ApprovalMarked(WrapperToolset[Any]):
     tool_ui_visibility: Mapping[str, ToolUIVisibility] = field(default_factory=dict)
     in_process: bool = False
     account: str | None = None
+    own_account: bool = False
     ungated: frozenset[str] = frozenset()
     always_asks: frozenset[str] = frozenset()
     # Only trusted platform writes may run by default; explicit tool/binding gates still win.
@@ -993,6 +1004,7 @@ class ApprovalMarked(WrapperToolset[Any]):
                     metadata={
                         **(tool.tool_def.metadata or {}),
                         PLATFORM_TOOL: self.in_process,
+                        OWN_ACCOUNT: self.own_account,
                         CONDITIONAL_EXECUTION: self.conditional_execution.get(name)
                         if self.in_process
                         else None,

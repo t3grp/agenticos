@@ -25,7 +25,7 @@ from app.agents.capabilities.approval import private_approval_fields
 from app.agents.capabilities.channel_tools._directory import ChannelDestination
 from app.agents.mcp import PLATFORM_MCP_NAME
 from app.agents.spec import AgentSpec
-from app.core.audit import current_impersonator, record_audit
+from app.core.audit import record_audit
 from app.core.background import spawn_after_commit
 from app.core.config import settings
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
@@ -56,10 +56,24 @@ from app.repositories.agent_run import ApprovalFilters, ApprovalRow
 from app.schemas.agent_run import ToolConsentRead
 from app.schemas.conversation import ChatPerson
 from app.services import chat_room
-from app.services.approval_authority import (
-    decides_as_starter,
-    may_decide_approval,
-    signed_in_person,
+from app.services.approval_authority import may_decide_approval, signed_in_person
+from app.services.approval_policy import (
+    answerable_by_person as answerable_by_person,
+)
+from app.services.approval_policy import (
+    answers_for as answers_for,
+)
+from app.services.approval_policy import (
+    described_for as described_for,
+)
+from app.services.approval_policy import (
+    may_approve as may_approve,
+)
+from app.services.approval_policy import (
+    may_decide as may_decide,
+)
+from app.services.approval_policy import (
+    runs_as_its_person as runs_as_its_person,
 )
 from app.services.authz import PrincipalService
 from app.services.channels.handback import (
@@ -132,27 +146,6 @@ def _own_run(ctx: AuthContext, run_user_id: UUID | None) -> bool:
     return ctx.user_id is not None and ctx.api_key_id is None and run_user_id == ctx.user_id
 
 
-def described_for(ctx: AuthContext, person_id: UUID | None, *, platform_call: bool) -> bool:
-    """Whether `ctx` may read the stored description of a parked call.
-
-    A platform call is described with the names its run's person may read - an
-    agent, a skill, a dataset - so only that person reads them; everyone else
-    decides from its arguments. Any other call's description has its own rule.
-    """
-    return not platform_call or _own_run(ctx, person_id)
-
-
-def runs_as_its_person(*, always_asks: bool, platform_call: bool) -> bool:
-    """Whether this is a call of the platform's own tools that always asks.
-
-    Such a call runs with the platform authority of the person its run acts for,
-    so only that person's answer may release it. `platform_call` is the mark the
-    platform binding put on the tool and the call recorded when it parked, never
-    a reading of its name, which a binding may rename to anything.
-    """
-    return always_asks and platform_call
-
-
 def _platform_call_by_name_or_mark(
     *,
     tool_id: str,
@@ -176,70 +169,8 @@ def _platform_call_by_name_or_mark(
     )
 
 
-def answers_for(ctx: AuthContext, person_id: UUID | None) -> bool:
-    """Whether `ctx` is `person_id`, signed in as themselves.
-
-    Neither a key, the person's own included, nor an administrator impersonating
-    them gives the fresh answer a call that always asks waits for.
-    """
-    return (
-        _own_run(ctx, person_id)
-        and not ctx.subject_is_publisher_fallback
-        and current_impersonator() is None
-    )
-
-
-def may_decide(
-    ctx: AuthContext, *, always_asks: bool, platform_call: bool, person_id: UUID | None
-) -> bool:
-    """Whether `ctx` may answer this parked call at all.
-
-    `approvals:decide` at `ALL`, the run's own starter deciding at `OWN`
-    (#225), or the call's own person answering their own platform call
-    that always asks, which needs no permission beyond being that person.
-    A bare `has()` would admit any `OWN` holder for any run.
-    """
-    return (
-        ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL
-        or decides_as_starter(ctx, person_id)
-        or (
-            runs_as_its_person(always_asks=always_asks, platform_call=platform_call)
-            and answers_for(ctx, person_id)
-        )
-    )
-
-
-def may_approve(
-    ctx: AuthContext,
-    *,
-    tool_id: str,
-    always_asks: bool,
-    platform_call: bool,
-    person_id: UUID | None,
-    content_hidden: bool,
-    capability_tool_id: str | None = None,
-) -> bool:
-    """Whether an approval from `ctx` would be accepted, so a surface offers Approve."""
-    if always_asks and content_hidden:
-        return False
-    if tool_id == "agenticos_change_deployment" and not ctx.is_app_admin:
-        return False
-    if _platform_call_by_name_or_mark(
-        tool_id=tool_id,
-        always_asks=always_asks,
-        platform_call=platform_call,
-        capability_tool_id=capability_tool_id,
-    ):
-        return answers_for(ctx, person_id) and (
-            ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL
-            or decides_as_starter(ctx, person_id)
-            or runs_as_its_person(always_asks=always_asks, platform_call=platform_call)
-        )
-    return ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.ALL or decides_as_starter(ctx, person_id)
-
-
-async def past_own_platform_call(db: AsyncSession, ctx: AuthContext, run: AgentRun) -> bool:
-    """Whether `ctx` is the run's person and its current park holds their platform call.
+async def past_own_call(db: AsyncSession, ctx: AuthContext, run: AgentRun) -> bool:
+    """Whether `ctx` is the run's person and its current park holds a call theirs to answer.
 
     Such a person may continue the run past that call without `approvals:decide`.
     """
@@ -252,8 +183,10 @@ async def past_own_platform_call(db: AsyncSession, ctx: AuthContext, run: AgentR
     )
     return any(
         str(approval.id) in parked
-        and runs_as_its_person(
-            always_asks=approval.always_asks, platform_call=approval.platform_call
+        and answerable_by_person(
+            always_asks=approval.always_asks,
+            platform_call=approval.platform_call,
+            person_may_answer=approval.person_may_answer,
         )
         for approval in approvals
     )
@@ -323,6 +256,7 @@ class ApprovalService:
         plan_approval_id: UUID | None = None,
         always_asks: bool = False,
         platform_call: bool = False,
+        own_account: bool = False,
         mcp_app_tool_call_id: UUID | None = None,
         mcp_app_requester_id: UUID | None = None,
         tool_call_id: str | None = None,
@@ -376,6 +310,9 @@ class ApprovalService:
                 cannot use a remembered tool choice.
             platform_call: Whether the tool is one of the platform's own, as its
                 binding marked it.
+            own_account: Whether the call acts through the MCP account of the person
+                the run acts for, who may then answer it where the organization
+                allows that.
             reviewed_by: The in-run approval reviewer that approved the call, by its
                 spec name. The row is written `approved`, decided via `reviewer`,
                 with no person as decider.
@@ -383,6 +320,7 @@ class ApprovalService:
                 The row is written `rejected`, decided via `judge`, with no person
                 as decider.
         """
+        person_may_answer = own_account and await self.own_accounts_answerable(organization_id)
         approval = await agent_run_repo.create_approval(
             self.db,
             approval_id=approval_id,
@@ -400,6 +338,7 @@ class ApprovalService:
             plan_approval_id=plan_approval_id,
             always_asks=always_asks,
             platform_call=platform_call,
+            person_may_answer=person_may_answer,
             mcp_app_tool_call_id=mcp_app_tool_call_id,
             mcp_app_requester_id=mcp_app_requester_id,
             tool_call_id=tool_call_id,
@@ -414,6 +353,11 @@ class ApprovalService:
             subagent_name or "-",
         )
         return approval
+
+    async def own_accounts_answerable(self, organization_id: UUID) -> bool:
+        """Whether a person here may answer a call through their own MCP account themselves."""
+        organization = await organization_repo.get_by_id(self.db, organization_id)
+        return organization is not None and organization.members_approve_own_accounts
 
     async def list_approvals(
         self,
@@ -446,6 +390,9 @@ class ApprovalService:
         own pending platform calls that always ask, signed in as themselves:
         nobody else may approve those, and a run asked in no conversation has
         no other place to show them.
+        Without `approvals:decide` it is only the caller's own pending calls that are
+        theirs to answer (`answerable_by_person`), signed in as themselves: a run asked
+        in no conversation has no other place to show them.
         """
         if ctx.scope_for(Perm.APPROVALS_DECIDE) is Scope.OWN:
             if not signed_in_person(ctx):
@@ -484,6 +431,7 @@ class ApprovalService:
                     tool_id=row.tool_id,
                     always_asks=row.always_asks,
                     platform_call=row.platform_call,
+                    person_may_answer=row.person_may_answer,
                     person_id=row.acts_for_user_id,
                     content_hidden=row.content_hidden,
                     capability_tool_id=row.capability_tool_id,
@@ -588,6 +536,7 @@ class ApprovalService:
         tool_id: str,
         always_asks: bool,
         platform_call: bool,
+        person_may_answer: bool,
         person_id: UUID | None,
         content_hidden: bool,
     ) -> None:
@@ -609,6 +558,7 @@ class ApprovalService:
                 tool_id=tool_id,
                 always_asks=always_asks,
                 platform_call=platform_call,
+                person_may_answer=person_may_answer,
                 content_hidden=content_hidden,
                 subject_is_publisher_fallback=ctx.subject_is_publisher_fallback,
             ),
@@ -657,7 +607,8 @@ class ApprovalService:
         refuses it while the call is live (#54).
 
         The caller needs `approvals:decide`, except for the run's own person
-        answering their own platform call that always asks.
+        answering a call that is theirs to answer: their own platform call that
+        always asks, or one through their own MCP account.
 
         A run credential the platform minted for an agent never decides: an agent
         hands what waits to a person, whatever permissions its run carries.
@@ -759,6 +710,11 @@ class ApprovalService:
         content_hidden = bool(
             approved and approval.always_asks and await self.hidden_fields(ctx, approval)
         )
+        # Read again here: a call parked while the organization was turning this off can
+        # commit after the switch cleared the waiting ones.
+        person_may_answer = approval.person_may_answer and await self.own_accounts_answerable(
+            ctx.organization_id
+        )
         await self._enforce_parked_decision(
             ctx,
             approved=approved,
@@ -766,6 +722,7 @@ class ApprovalService:
             tool_id=approval.tool_id,
             always_asks=approval.always_asks,
             platform_call=approval.platform_call,
+            person_may_answer=person_may_answer,
             person_id=person_id,
             content_hidden=content_hidden,
         )
@@ -990,14 +947,17 @@ class ApprovalService:
         ]
 
     async def revoke_consent(self, ctx: AuthContext, approval_id: UUID) -> None:
-        """The consenting person can withdraw a remembered approval without changing history."""
+        """The consenting person can withdraw a remembered approval without changing history.
+
+        Every click that remembered the same choice goes with it: any one of them
+        would keep the tool from asking again.
+        """
         approval = await agent_run_repo.get_approval(
             self.db, approval_id, organization_id=ctx.organization_id, for_update=True
         )
         if approval is None or approval.decided_by_user_id != ctx.subject_id:
             raise NotFoundError(message="Remembered approval not found")
-        approval.remember_scope = None
-        await self.db.flush()
+        await agent_run_repo.forget_tool_consent(self.db, approval)
         await record_audit(
             self.db,
             organization_id=ctx.organization_id,
