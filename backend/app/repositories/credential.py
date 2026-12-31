@@ -120,6 +120,7 @@ async def create_profile(
     runs_without_key: bool = False,
     personal_owner_user_id: UUID | None = None,
     custom_pricing: dict[str, str | None] | None = None,
+    member_assertion: dict[str, Any] | None = None,
 ) -> ModelProfile:
     profile = ModelProfile(
         organization_id=organization_id,
@@ -136,6 +137,7 @@ async def create_profile(
         runs_without_key=runs_without_key,
         personal_owner_user_id=personal_owner_user_id,
         custom_pricing=custom_pricing,
+        member_assertion=member_assertion,
     )
     db.add(profile)
     await db.flush()

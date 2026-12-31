@@ -59,7 +59,7 @@ from app.services.agent_runner import (
 )
 from app.services.approval_authority import may_decide_approval
 from app.services.approval_policy import may_resume_parked
-from app.services.approvals import ApprovalService, past_own_platform_call
+from app.services.approvals import ApprovalService, past_own_call
 from app.services.background_jobs import enqueue
 from app.services.channels.continuation import continue_in_chat
 from app.services.channels.handback import chat_destination, continues_in_chat, decided_by_a_person
@@ -361,7 +361,7 @@ class ParkedRunService:
             # member's `approvals:decide` at `OWN` must not resume a
             # colleague's run.
             holds_approvals_decide=may_decide_approval(ctx, run),
-            past_own_platform_call=await past_own_platform_call(self.db, ctx, run),
+            past_own_call=await past_own_call(self.db, ctx, run),
         ):
             raise AuthorizationError(
                 message="Only the person who started this run, or somebody who may decide approvals, may resume it",

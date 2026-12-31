@@ -67,6 +67,7 @@ describe("the two sidebars", () => {
       isOpen: true,
       isCollapsed: true,
       chatNavigationExpanded: false,
+      openGroups: ["connections"],
     });
     useSidebarStore.getState().toggleChatNavigation();
 
@@ -78,6 +79,7 @@ describe("the two sidebars", () => {
       drawerMode: "developer",
       isCollapsed: true,
       chatNavigationExpanded: true,
+      openGroups: ["connections"],
     });
   });
 });
@@ -363,4 +365,28 @@ describe("useChatBandsStore", () => {
     expect(useChatBandsStore.getState().folded).toEqual(["week", "older"]);
     expect(useChatBandsStore.getState().opened).toEqual(["today"]);
   });
+});
+
+it.each(["knowledge", "connections", "monitoring"])(
+  "opens %s on the first click and folds it on the second",
+  (group) => {
+    useSidebarStore.setState({ openGroups: [] });
+    useSidebarStore.getState().toggleGroup(group);
+    expect(useSidebarStore.getState().openGroups).toEqual([group]);
+    useSidebarStore.getState().toggleGroup(group);
+    expect(useSidebarStore.getState().openGroups).toEqual([]);
+  },
+);
+
+it.each([
+  ["opened", ["connections", "knowledge"], []],
+  ["closed", ["connections"], ["knowledge"]],
+])("keeps a group that somebody %s as they left it", async (_choice, openGroups, closedGroups) => {
+  window.localStorage.setItem(
+    "agenticos.sidebar",
+    JSON.stringify({ state: { isCollapsed: true, openGroups, closedGroups }, version: 0 }),
+  );
+  await useSidebarStore.persist.rehydrate();
+  expect(useSidebarStore.getState().openGroups).toEqual(openGroups);
+  expect(useSidebarStore.getState().isCollapsed).toBe(true);
 });

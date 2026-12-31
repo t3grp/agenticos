@@ -47,7 +47,7 @@ from app.agents.runtime_questions import (
     RuntimeQuestionResponse,
     normalize_runtime_answers,
 )
-from app.agents.steering import Steer, SteeringInbox
+from app.agents.steering import Steer, SteeringInbox, from_the_room
 from app.agents.subagent_events import SubagentEvent
 from app.agents.visual_reports import VisualReports
 from app.core.config import PRODUCT_NAME, settings
@@ -72,6 +72,7 @@ from app.repositories import agent_repo, agent_run_repo, conversation_repo, memb
 from app.repositories import room as room_repo
 from app.repositories import room_call as room_call_repo
 from app.schemas.agent import QuestionAnswers
+from app.schemas.base import BaseSchema
 from app.schemas.conversation import (
     ChatPerson,
     ConversationMessageFileSource,
@@ -114,6 +115,7 @@ from app.services.agent_runner import (
     UnavailableSkillNotice,
 )
 from app.services.approvals import (
+    ApprovalService,
     may_approve,
     may_decide,
     run_redacts_question_secrets,
@@ -441,11 +443,22 @@ class _Outcome(NamedTuple):
     error: str | None
 
 
+class _RoomNote(BaseSchema):
+    """What a room member added to a turn somebody else asked, on its way to the writer."""
+
+    sender: ChatPerson
+    text: str
+
+
 class _RunAnswerRequest(QuestionAnswers):
     """A socket answer correlated with the card that sent it."""
 
     request_id: str = Field(min_length=1, max_length=128)
     run_id: UUID
+
+
+def _one_line(name: str) -> str:
+    return " ".join(name.split())
 
 
 def _cleared_answers(answers: list[Any]) -> list[Any]:
@@ -1356,7 +1369,7 @@ class AgentSession:
                     conversation_id,
                     token,
                     self._turn_owner(in_room=True),
-                    f"{' '.join((self.user.full_name or self.user.email).split())}\n{text}",
+                    _RoomNote(sender=ChatPerson.of(self.user), text=text).model_dump_json(),
                 )
             ):
                 return
@@ -2423,7 +2436,7 @@ class AgentSession:
 
         def record_accepted_steer(receipt_id: UUID, text: str) -> None:
             if receipt_id not in applied_receipt_ids:
-                timeline.add_steer(text)
+                timeline.add_steer(text, author=self.user.id)
                 applied_receipt_ids.add(receipt_id)
 
         # What others in the room added, as the model and the transcript read it,
@@ -2432,12 +2445,22 @@ class AgentSession:
 
         async def steered(steer: Steer, text: str) -> None:
             # Where it reached the model is where the transcript shows it.
-            if steer.accepted_queue_id is None:
-                timeline.add_steer(text)
-                said = {"said": from_room[text]} if text in from_room else {}
-                await self._emit("steer_applied", {"text": text, **said})
-            else:
+            if steer.accepted_queue_id is not None:
                 record_accepted_steer(steer.accepted_queue_id, text)
+                return
+            sender = steer.by or ChatPerson.of(self.user)
+            said = None if steer.by is None else from_room.get(text)
+            timeline.add_steer(
+                said or text, author=sender.user_id, name=_one_line(sender.name) if said else None
+            )
+            await self._emit(
+                "steer_applied",
+                {
+                    "text": text,
+                    **({"said": said} if said else {}),
+                    "sender": sender.model_dump(mode="json"),
+                },
+            )
 
         async def receipt_applied(receipt_id: UUID, text: str) -> None:
             if (
@@ -2471,10 +2494,14 @@ class AgentSession:
         self._steering = steering
 
         def room_note(note: str) -> None:
-            name, _, said = note.partition("\n")
-            labelled = f"{name} (also in this room): {said}"
-            from_room[labelled] = said
-            steering.add(labelled)
+            try:
+                added = _RoomNote.model_validate_json(note)
+            except ValidationError:
+                # Left by an API process of another version. Its author's tab still holds it.
+                return
+            labelled = from_the_room(_one_line(added.sender.name), added.text)
+            from_room[labelled] = added.text
+            steering.add(labelled, by=added.sender)
 
         visual_reports = VisualReports(send_images=self._visual_images)
         self._visual_reports = visual_reports
@@ -2708,6 +2735,7 @@ class AgentSession:
                     question_tool_call_ids=turn.questions,
                     mcp_origins=turn.mcp_origins,
                     draft_tools=turn.draft_tools,
+                    impersonated=turn.impersonated,
                     reply_to_message_id=thread,
                 )
                 # The save was attempted, so `finally` must not retry an uncertain
@@ -2743,6 +2771,9 @@ class AgentSession:
             if turn.parked:
                 async with get_db_context() as db:
                     decider = await self._chat_context(db)
+                    own_accounts = any(
+                        parked.own_account for parked in turn.parked
+                    ) and await ApprovalService(db).own_accounts_answerable(decider.organization_id)
                 approval = {
                     "run_id": str(turn.run_id),
                     "action_requests": [
@@ -2769,6 +2800,7 @@ class AgentSession:
                                 decider,
                                 always_asks=parked.always_asks,
                                 platform_call=parked.platform_call,
+                                person_may_answer=parked.own_account and own_accounts,
                                 person_id=self.user.id,
                             ),
                             "may_approve": may_approve(
@@ -2776,6 +2808,7 @@ class AgentSession:
                                 tool_id=parked.tool_name,
                                 always_asks=parked.always_asks,
                                 platform_call=parked.platform_call,
+                                person_may_answer=parked.own_account and own_accounts,
                                 person_id=self.user.id,
                                 content_hidden=False,
                                 capability_tool_id=parked.capability_tool_id,
@@ -3049,6 +3082,7 @@ class AgentSession:
             run_id=run.run_id,
             mcp_origins=run.mcp_origins,
             draft_tools=run.draft_tools,
+            impersonated=run.impersonated,
             reply_to_message_id=thread,
         )
         if assistant_msg_id is None:

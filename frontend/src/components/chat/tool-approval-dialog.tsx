@@ -54,7 +54,9 @@ interface ToolApprovalDialogProps {
  * call. Each action therefore also carries the backend's own `can_decide`, which a
  * reloaded panel reads and the live frame leaves absent; and a platform call that
  * always asks runs as its person, who answers it without the permission and is the
- * only one who may approve it - each request says so in `may_decide` and
+ * only one who may approve it, and a call through its person's own MCP account
+ * may be answered by them without the permission where the organization allows
+ * that - each request says so in `may_decide` and
  * `may_approve`. In a batch mixing the two, that person answers their own calls and
  * the rest waits for somebody who may decide it. What stays for somebody who may not
  * decide is the call itself and the sentence saying who can decide: a panel that goes

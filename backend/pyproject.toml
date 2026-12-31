@@ -1,6 +1,6 @@
 [project]
 name = "agenticos"
-version = "1.135.0"
+version = "1.136.0"
 description = "OS for your agents."
 requires-python = ">=3.15"
 license = { text = "Apache-2.0" }
@@ -868,6 +868,9 @@ include = [
     "app/services/run_heartbeat.py",
     # Agent presence: a person's agents and what each is doing for them now.
     "app/core/run_progress.py",
+    # What stops a run mid-call: a gate that fails open lets a stopped agent act.
+    "app/core/run_stop.py",
+    "app/agents/stop_guard.py",
     "app/services/agent_presence.py",
     "app/repositories/agent_presence.py",
     "app/schemas/agent_presence.py",
@@ -1103,6 +1106,10 @@ include = [
     "app/services/media_inspection.py",
     "app/services/media_types.py",
     "app/services/model_profile.py",
+    # Whose name a run's model requests are signed in for a gateway of the
+    # organization's own: a branch nobody exercises is a run billed to the wrong
+    # person.
+    "app/services/model_member.py",
     # Whether an agent can run on a model. A classification that quietly widens
     # hides chat models from every picker; one that narrows lets a speech model
     # through publish (#2487).
@@ -2278,6 +2285,9 @@ include = [
     "app/services/run_heartbeat.py",
     # Agent presence: a person's agents and what each is doing for them now.
     "app/core/run_progress.py",
+    # What stops a run mid-call: a gate that fails open lets a stopped agent act.
+    "app/core/run_stop.py",
+    "app/agents/stop_guard.py",
     "app/services/agent_presence.py",
     "app/repositories/agent_presence.py",
     "app/schemas/agent_presence.py",
@@ -2543,6 +2553,10 @@ include = [
     "app/services/media_inspection.py",
     "app/services/media_types.py",
     "app/services/model_profile.py",
+    # Whose name a run's model requests are signed in for a gateway of the
+    # organization's own: a branch nobody exercises is a run billed to the wrong
+    # person.
+    "app/services/model_member.py",
     # Whether an agent can run on a model. A classification that quietly widens
     # hides chat models from every picker; one that narrows lets a speech model
     # through publish (#2487).

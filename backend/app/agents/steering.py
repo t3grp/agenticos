@@ -27,8 +27,16 @@ if TYPE_CHECKING:
     from pydantic_ai_harness.guardrails import GuardrailResult
 
     from app.agents.deps import AgentDeps
+    from app.schemas.conversation import ChatPerson
 
-__all__ = ["STEER_PREFIX", "Steer", "Steering", "SteeringInbox", "screen_steer"]
+__all__ = [
+    "STEER_PREFIX",
+    "Steer",
+    "Steering",
+    "SteeringInbox",
+    "from_the_room",
+    "screen_steer",
+]
 
 STEER_PREFIX = "[Added by the person while you were working - take it into account from here]"
 
@@ -57,6 +65,10 @@ class Steer:
     """One message, and whether a model request has carried it yet."""
 
     text: str
+    by: ChatPerson | None = None
+    """Who wrote it, where that is not the person whose turn it is."""
+    source_id: str | None = None
+    """The chat app's own id for the message, where it came from one."""
     applied: bool = False
     accepted_queue_id: UUID | None = None
     consumption: SteerConsumption = field(default_factory=SteerConsumption)
@@ -66,8 +78,8 @@ class Steer:
 class SteeringInbox:
     """The messages a person sent to the run they are watching.
 
-    `on_applied` is told each one as it reaches the model, so the surface can
-    show it in place in the turn.
+    `on_applied` is told each one as it reaches the model, with who wrote it, so
+    the surface can show it in place in the turn.
     """
 
     on_applied: Callable[[Steer, str], Awaitable[None]] | None = None
@@ -104,6 +116,8 @@ class SteeringInbox:
                     words,
                     accepted_queue_id=steer.accepted_queue_id,
                     consumption=steer.consumption,
+                    by=steer.by,
+                    source_id=steer.source_id,
                 )
         listener = (session, child)
         self._listeners.append(listener)
@@ -118,6 +132,8 @@ class SteeringInbox:
         *,
         accepted_queue_id: UUID | None = None,
         consumption: SteerConsumption | None = None,
+        by: ChatPerson | None = None,
+        source_id: str | None = None,
     ) -> Steer:
         if accepted_queue_id is not None:
             existing = self.receipt(accepted_queue_id)
@@ -125,6 +141,8 @@ class SteeringInbox:
                 return existing
         steer = Steer(
             text=text,
+            by=by,
+            source_id=source_id,
             accepted_queue_id=accepted_queue_id,
             consumption=SteerConsumption() if consumption is None else consumption,
         )
@@ -136,6 +154,8 @@ class SteeringInbox:
                     words,
                     accepted_queue_id=accepted_queue_id,
                     consumption=steer.consumption,
+                    by=by,
+                    source_id=source_id,
                 )
         return steer
 
@@ -173,9 +193,18 @@ class SteeringInbox:
         """This inbox's own cursor, independent from any child inbox cursor."""
         return [steer for steer in self._steers if not steer.applied]
 
+    def applied_sources(self) -> list[str]:
+        """The chat app's ids of the messages a model request has carried."""
+        return [steer.source_id for steer in self._steers if steer.applied and steer.source_id]
+
     def unapplied(self) -> list[str]:
         """What arrived too late for any request - to be sent as a message of its own."""
         return [steer.text for steer in self._steers if not steer.applied]
+
+
+def from_the_room(name: str, text: str) -> str:
+    """What another person in the room added, as the model reads it."""
+    return f"{name} (also in this room): {text}"
 
 
 def _session_correction(text: str) -> tuple[str | None, str]:

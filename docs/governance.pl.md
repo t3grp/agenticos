@@ -1,5 +1,5 @@
 ---
-source_sha: "24bec7f4366c"
+source_sha: "f9c67e46d3bc"
 ---
 
 # Governance { #governance }
@@ -257,7 +257,11 @@ zaksięgowane dotąd w runie.
 Przeglądarka przegląda jedną stronę naraz i sprawdza każdy krok, zanim go wyśle.
 Zdalny agent A2A i agent programistyczny na własnym komputerze osoby płacą z
 własnych kont, nie z runu: księgują wpis bez ceny, który oznacza koszt runu jako
-dolną granicę, i nie wydają niczego, co liczy limit.
+dolną granicę, i nie wydają niczego, co liczy limit. Taki wpis nie
+blokuje następnego wycenionego żądania agenta: to żądanie nadal można sprawdzić
+względem wydatków, które limit liczy. Lokalny agent działający na kluczu z vaulta
+organizacji już się liczy: nikt nie wie, ile kosztował, więc następne żądanie pod
+limitem w dolarach zostaje odrzucone.
 
 Bramka jest twardym stopem dla runa, który _widzi_ wydatki, a własny koszt runa
 ląduje w jego wierszu dopiero wtedy, gdy run się kończy.
@@ -1145,6 +1149,14 @@ eksporcie ocen dla administratora aplikacji.
 Pokazywany komentarz pochodzi z oceny **negatywnej**, nigdy z pozytywnej, i jest
 najnowszy, gdy tura ściągnęła więcej niż jeden sprzeciw.
 
+**Każde pytanie ma podpis osoby, która je zadała**, z tych samych danych co
+**Asked by** na liście runów: członka organizacji, konto z kanału z dopiskiem, że
+nikt go nie zweryfikował, albo anonimowego uczestnika. „You” stoi tylko nad własnymi
+pytaniami czytającego. Odczyt z `for_model=true` pomija te nazwy, bo na koncie w
+kanale każdy może wpisać dowolną nazwę. Kto nie ma `members:view`, nie widzi nazw
+innych członków: nad takim pytaniem stoi „Prompt”, a przy reakcji widać, ile osób
+ją zostawiło, a z nazwy tylko czytającego.
+
 ### Co pokazują agregaty na dashboardzie { #what-the-dashboards-aggregates-show }
 
 `GET /stats/usage` przyjmuje te same dwie strony i tę samą wartość domyślną.
@@ -1275,8 +1287,9 @@ to zapis tego, co zostało rozstrzygnięte, i niesie nazwisko decydenta oraz jeg
 notatkę, bo sam UUID nie jest śladem odpowiedzialności. Na rozstrzygniętym
 wierszu celowo nie ma żadnych kontrolek.
 
-Wywołujący bez `approvals:decide` widzi tylko własne wywołania platformy, które
-pytają za każdym razem i nadal czekają, gdy jest zalogowany jako on sam; `status`
+Wywołujący bez `approvals:decide` widzi tylko czekające wywołania, na które może
+odpowiedzieć jako osoba runu, zalogowany jako on sam: swoje wywołania platformy,
+które pytają za każdym razem, i wywołania przez własne konto MCP; `status`
 tego nie poszerza. Tak dociera do swojej osoby wywołanie z rutyny, które nie
 powstało w żadnej rozmowie.
 
@@ -1923,7 +1936,10 @@ Pięć właściwości, które warto znać:
   z komunikatem mówiącym, co zmienić. Zatrzymuje się agent, którego operator
   poprosił o zatwierdzenie, o które nigdy nikogo nie proszono.
 - **Zaparkowane wywołanie może nazwać to, co oznaczają jego id.** Narzędzie może
-  opisać własne wywołanie: zapisy do tabel podają nazwę tabeli. Rekord nigdy nie jest nazywany, bo etykieta rekordu
+  opisać własne wywołanie: zapisy do tabel podają nazwę tabeli, a wysyłka z HTTP files podaje
+  nazwę pliku i adres, na który wysyłają go ustawienia agenta, na przykład „Send report.pdf to
+  https://files.example.com/upload”. Wiadomość w komunikatorze i powiadomienie aplikacji na
+  komputer podają to samo. Rekord nigdy nie jest nazywany, bo etykieta rekordu
   to tekst jednej z jego komórek, a zatwierdzenie by go przechowało. Nazwy są
   ustalane jako osoba runa w chwili parkowania wywołania, więc nie pojawia się nic,
   czego ta osoba nie może zobaczyć, i są zapisywane w zatwierdzeniu jako
@@ -1960,6 +1976,10 @@ Kolejka akceptacji należy do organizacji, ale niektóre wywołania cytują to, 
 Gdy delegat prosi o zatwierdzenie tool z bramką, karta w czacie podaje jego nazwę („Asked by …”), tak jak karta Approvals i strona runu. Opublikowany delegat łączy do swojego agenta, jeśli ktoś może wyświetlać agentów; wbudowany specjalista jest tak oznaczony.
 
 Wywołanie platformy, które pyta za każdym razem - zaakceptowanie ulepszenia, publikacja agenta, zaproszenie członka - działa z uprawnieniami platformy osoby, w której imieniu działa run. Dlatego zatwierdzić je może tylko ta osoba, zalogowana jako ona sama: nie inny członek z `approvals:decide`, nie klucz API, także jej własny, i nie administrator w trybie impersonacji. Każdy z `approvals:decide` może je nadal odrzucić. Osoba nie potrzebuje do tego żadnego uprawnienia poza tym, że jest tą osobą, więc Builder albo Member zatwierdza kartę Architekta we własnym czacie i tam wznawia run. Tylko ona może wznowić run po zatwierdzonym wywołaniu platformy.
+
+**Wywołanie przez własne konto MCP osoby.** Agent powiązany z osobistymi kontami MCP wywołuje zewnętrzny serwer kontem osoby, w której imieniu działa run. Takie wywołanie zatwierdza lub odrzuca ta osoba, zalogowana jako ona sama i bez `approvals:decide`: Member odpowiada na nie we własnym czacie, w swoim Inboxie albo w kolejce i tam wznawia run. Nie może tego zrobić inny członek bez tego uprawnienia, klucz API ani administrator w trybie impersonacji. Inaczej niż przy wywołaniu platformy, które pyta za każdym razem, każdy z `approvals:decide` może je nadal zarówno zatwierdzić, jak i odrzucić. Wywołanie przez połączenie należące do organizacji zachowuje regułę kolejki.
+
+Decyduje o tym przełącznik organizacji `members_approve_own_accounts`. Domyślnie jest włączony i znajduje się obok pozostałych przełączników zatwierdzania na stronie członków organizacji. Jego zmiana wymaga `approvals:decide` i trafia do dziennika audytu jako `organization.own_account_approvals_changed`. Wyłączenie zwraca do `approvals:decide` także wywołania, które już czekają; włączenie dotyczy wywołań zgłoszonych od tej chwili. Rozmowa głosowa, akcja kliknięta na stronie MCP App, własny krok MCP w workflow i konto natywnej integracji nadal czekają na kogoś z `approvals:decide`, podobnie jak rezygnacja z zatwierdzeń w całym czacie.
 
 Karta takiego wywołania mówi nazwami, co ono zrobi, odczytanymi jako osoba runu w chwili zaparkowania: agent, próba i jej werdykt, fork skilla albo agenci, których przeniesie zmiana skilla, dataset, na którym działa eval, i podana cena. Akceptacja dotyczy tylko próby nazwanej na karcie. Surowe argumenty zostają w Szczegółach, a wywołanie, którego rekordów osoba nie może odczytać, pokazuje tylko je.
 
@@ -2119,8 +2139,8 @@ pisz pytanie dokładnie pod te narzędzia.
 Serwer MCP platformy wypisuje to, co czeka, przez `list_pending_approvals`, a
 rozstrzyga jedno przez `decide_approval`. Połączenie zawarte własnym kluczem lub
 logowaniem osoby decyduje dokładnie tak, jak ta osoba mogłaby w konsoli: potrzebuje
-`approvals:decide`, poza własnym wywołaniem platformy, a decyzja i jej wpis w
-dzienniku audytu są takie same.
+`approvals:decide`, poza własnym wywołaniem platformy lub wywołaniem przez własne
+konto MCP, a decyzja i jej wpis w dzienniku audytu są takie same.
 
 Własny przebieg agenta nigdy nie decyduje. Jego poświadczenie jest odrzucane
 niezależnie od uprawnień, z linkiem do kolejki, więc agent wypisuje to, co czeka, i
@@ -2641,7 +2661,7 @@ Dlatego odbiorcy są dzieleni według uprawnienia, a nie przycinani do niego:
 | Odbiorca ma | Dostaje |
 | --- | --- |
 | `approvals:decide` | prośbę, z linkiem do kolejki, informacją, czyj to run, i - dla maksymalnie trzech wywołań - co każde robi, z fragmentami jego argumentów ([co jest cytowane](data-protection.md#outside-the-database)) |
-| nic, ale jest osobą, dla której działa run, a wśród wywołań jest jej własne wywołanie platformy, które pyta za każdym razem | prośbę, z tymi samymi szczegółami i linkiem do rozmowy, w której o nie poproszono, albo do jej Inboxa, gdy run nie powstał w żadnej rozmowie, dopóki to wywołanie czeka |
+| nic, ale jest osobą, dla której działa run, a wśród wywołań jest jej własne wywołanie platformy, które pyta za każdym razem, albo wywołanie przez jej własne konto MCP | prośbę, z tymi samymi szczegółami i linkiem do rozmowy, w której o nie poproszono, albo do jej Inboxa, gdy run nie powstał w żadnej rozmowie, dopóki to wywołanie czeka |
 | cokolwiek mniej | _fakt_: run jest wstrzymany, a nie przewrócony, odpowiedzieć musi ktoś, kto może decydować o zatwierdzeniach, i nic się od niego nie wymaga. Podaje, co robi każde wywołanie, jego narzędzie i konto, nigdy argumenty ani to, czyj to run |
 
 Przycięcie zamiast tego zostawiłoby jedyną osobę, która na pewno czeka na ten run

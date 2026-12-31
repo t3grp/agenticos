@@ -108,6 +108,7 @@ def _authorize_parked_reject(principal: Principal, target: ParkedCallTarget) -> 
         holds_approvals_decide=_privileged_or_starter(principal, target),
         always_asks=target.always_asks,
         platform_call=target.platform_call,
+        person_may_answer=target.person_may_answer,
         answers_as_person=_answers_parked_person(principal, target),
     ):
         return Decision(Reason.ALLOWED)
@@ -121,6 +122,7 @@ def _authorize_parked_approve(principal: Principal, target: ParkedCallTarget) ->
         holds_approvals_decide=_privileged_or_starter(principal, target),
         always_asks=target.always_asks,
         platform_call=target.platform_call,
+        person_may_answer=target.person_may_answer,
         answers_as_person=_answers_parked_person(principal, target),
     ):
         return Decision(Reason.NOT_ADMITTED)
@@ -134,8 +136,10 @@ def _authorize_parked_approve(principal: Principal, target: ParkedCallTarget) ->
         tool_id=target.tool_id,
         always_asks=target.always_asks,
         platform_call=target.platform_call,
+        person_may_answer=target.person_may_answer,
         answers_as_person=_answers_parked_person(principal, target),
         content_hidden=target.content_hidden,
+        capability_tool_id=target.capability_tool_id,
     ):
         return Decision(Reason.ALLOWED)
     return Decision(Reason.PERSON_ONLY)

@@ -74,8 +74,10 @@ class ParkedCallTarget:
     tool_id: str
     always_asks: bool
     platform_call: bool
+    person_may_answer: bool = False
     content_hidden: bool = False
     subject_is_publisher_fallback: bool = False
+    capability_tool_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

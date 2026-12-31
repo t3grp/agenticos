@@ -1,5 +1,5 @@
 ---
-source_sha: "24bec7f4366c"
+source_sha: "f9c67e46d3bc"
 ---
 
 # Governance { #governance }
@@ -269,7 +269,12 @@ Der Browser führt eine Browsing-Aufgabe nach der anderen aus und prüft jeden
 Schritt, bevor er gesendet wird. Ein entfernter A2A-Agent und ein Coding-Agent
 auf dem eigenen Computer der Person werden über ihre eigenen Konten abgerechnet,
 nicht über den Run: Sie buchen einen Eintrag ohne Preis, der die Kosten des Runs
-als Untergrenze kennzeichnet, und geben nichts aus, was ein Cap zählt.
+als Untergrenze kennzeichnet, und geben nichts aus, was ein Cap zählt. Ein
+solcher Eintrag blockiert die nächste bepreiste Anfrage des Agenten nicht: Diese
+Anfrage kann weiter gegen die Ausgaben geprüft werden, die das Cap zählt. Ein
+lokaler Agent, der mit einem Schlüssel aus dem Vault der Organisation läuft, zählt
+dagegen: Niemand weiß, was er gekostet hat, also wird die nächste Anfrage unter
+einem Dollar-Cap abgelehnt.
 
 Der Guard ist ein harter Stopp für einen Run, der die Ausgaben _sieht_, und die
 eigenen Kosten eines Runs landen erst auf seiner Zeile, wenn er fertig ist.
@@ -1209,6 +1214,15 @@ statt nur im Bewertungsexport für App-Admins.
 Gezeigt wird der Kommentar einer **negativen** Bewertung, nie einer positiven,
 und der jüngste, wenn ein Turn mehr als einen Einwand auf sich zog.
 
+**Jede Frage nennt, wer sie gestellt hat**, aus denselben Daten wie **Asked by** in
+der Run-Liste: das Mitglied, das Kanalkonto mit dem Hinweis, dass niemand es
+verifiziert hat, oder einen anonymen Teilnehmer. „You“ steht nur über den eigenen
+Fragen des Lesers. Ein Abruf mit `for_model=true` lässt diese Namen weg, denn in
+einem Kanalkonto kann jeder einen beliebigen Namen eintragen. Wer `members:view`
+nicht hat, sieht keine Namen anderer Mitglieder: Über einer solchen Frage steht
+„Prompt“, und eine Reaktion zeigt, wie viele Personen sie hinterlassen haben, und
+nennt nur den Leser selbst.
+
 ### Was die Aggregate des Dashboards zeigen { #what-the-dashboards-aggregates-show }
 
 `GET /stats/usage` nimmt dieselben zwei Seiten und dieselbe Voreinstellung. Die
@@ -1351,8 +1365,9 @@ wurde, und er trägt den Namen und die Notiz der entscheidenden Person, denn ein
 nackte UUID ist keine Spur der Verantwortlichkeit. Auf einer entschiedenen Zeile
 gibt es bewusst keine Bedienelemente.
 
-Wer `approvals:decide` nicht hat, liest nur die eigenen Plattform-Aufrufe, die
-jedes Mal fragen und noch warten, angemeldet als er selbst; `status` erweitert das
+Wer `approvals:decide` nicht hat, liest nur die wartenden Aufrufe, die er als Person
+des Runs beantworten darf, angemeldet als er selbst: die eigenen Plattform-Aufrufe,
+die jedes Mal fragen, und die Aufrufe über das eigene MCP-Konto; `status` erweitert das
 nicht. So erreicht der Aufruf einer Routine, die in keiner Unterhaltung gestellt
 wurde, ihre Person.
 
@@ -2038,7 +2053,11 @@ Fünf Eigenschaften, die man kennen sollte:
   ändern ist. Was aufhört, ist ein Agent, dessen Betreiber um eine Freigabe bat,
   um die nie jemand gebeten wurde.
 - **Ein geparkter Aufruf kann nennen, wofür seine IDs stehen.** Ein Tool kann
-  seinen eigenen Aufruf beschreiben: die Schreibvorgänge in Tabellen nennen den Namen der Tabelle.
+  seinen eigenen Aufruf beschreiben: die Schreibvorgänge in Tabellen nennen den Namen der Tabelle,
+  und ein Upload mit HTTP files nennt den Namen der Datei und die Adresse, an die die
+  Einstellungen des Agents sie senden, etwa „Send report.pdf to
+  https://files.example.com/upload“. Die Nachricht in einer Chat-App und die Mitteilung der
+  Desktop-App nennen dasselbe.
   Ein Datensatz wird nie genannt, denn das Label eines Datensatzes ist der Text
   einer seiner Zellen, und die Freigabe bewahrt es auf. Die Namen werden als die
   Person des Runs aufgelöst, wenn der Aufruf parkt, sodass nichts genannt wird,
@@ -2077,6 +2096,10 @@ Die Freigabe-Warteschlange gehört der Organisation, aber manche Aufrufe zitiere
 Bittet ein Delegat um ein Tool mit Freigabepflicht, nennt die Chat-Karte ihn („Asked by …“), wie der Tab Approvals und die Run-Seite. Ein veröffentlichter Delegat verlinkt auf seinen Agenten, wenn die Person Agenten ansehen darf; ein Inline-Spezialist wird als solcher gekennzeichnet.
 
 Ein Plattform-Aufruf, der jedes Mal fragt - eine Verbesserung annehmen, einen Agent veröffentlichen, ein Mitglied einladen -, läuft mit den Plattform-Rechten der Person, für die sein Run handelt. Deshalb gibt ihn nur diese Person frei, angemeldet als sie selbst: kein anderes Mitglied mit `approvals:decide`, kein API-Schlüssel, auch nicht ihr eigener, und kein Administrator per Impersonierung. Wer `approvals:decide` hat, kann ihn weiterhin ablehnen. Die Person braucht dafür keine Berechtigung außer dieser Person zu sein, also gibt ein Builder oder ein Member die Karte des Architect im eigenen Chat frei und setzt den Run dort fort. Nur sie kann einen Run nach einem freigegebenen Plattform-Aufruf fortsetzen.
+
+**Ein Aufruf über das eigene MCP-Konto der Person.** Ein Agent mit persönlichen MCP-Konten ruft einen externen Server mit dem Konto der Person auf, für die sein Run handelt. Einen solchen Aufruf gibt diese Person frei oder lehnt ihn ab, angemeldet als sie selbst und ohne `approvals:decide`: Ein Member beantwortet ihn im eigenen Chat, im Posteingang oder in der Warteschlange und setzt den Run dort fort. Ein anderes Mitglied ohne diese Berechtigung, ein API-Schlüssel und ein Administrator per Impersonierung können das nicht. Anders als bei einem Plattform-Aufruf, der jedes Mal fragt, kann jeder mit `approvals:decide` ihn weiterhin freigeben und ablehnen. Für einen Aufruf über eine Verbindung der Organisation gilt weiter die Regel der Warteschlange.
+
+Darüber entscheidet der Schalter `members_approve_own_accounts` der Organisation. Er ist standardmäßig aktiv und steht bei den anderen Freigabe-Schaltern auf der Mitgliederseite der Organisation. Ihn zu ändern erfordert `approvals:decide` und wird im Audit-Log als `organization.own_account_approvals_changed` festgehalten. Das Ausschalten gibt auch bereits wartende Aufrufe an `approvals:decide` zurück; das Einschalten gilt für Aufrufe, die ab dann entstehen. Ein Sprachanruf, eine Aktion auf der Seite einer MCP App, der eigene MCP-Schritt eines Workflows und das Konto einer nativen Integration warten weiterhin auf jemanden mit `approvals:decide`, ebenso der Verzicht auf alle Freigaben eines Chats.
 
 Die Karte eines solchen Aufrufs sagt mit Namen, was er tut, gelesen als die Person des Runs, wenn er parkt: der Agent, der Versuch und sein Urteil, der Skill-Fork oder die Agenten, die eine Skill-Änderung verschiebt, das Dataset, auf dem ein Eval läuft, und der genannte Preis. Übernommen wird nur der Versuch, den die Karte nennt. Die rohen Argumente bleiben unter Details, und ein Aufruf, dessen Datensätze die Person nicht lesen kann, zeigt nur diese.
 
@@ -2241,7 +2264,7 @@ Der MCP-Server der Plattform listet mit `list_pending_approvals`, was wartet, un
 entscheidet einen Eintrag mit `decide_approval`. Eine Verbindung mit dem eigenen
 Schlüssel oder der Anmeldung einer Person entscheidet genau so, wie diese Person es
 in der Konsole könnte: Sie braucht `approvals:decide`, außer für den eigenen
-Plattformaufruf, und die Entscheidung samt Audit-Eintrag ist dieselbe.
+Plattformaufruf oder einen Aufruf über das eigene MCP-Konto, und die Entscheidung samt Audit-Eintrag ist dieselbe.
 
 Der eigene Lauf eines Agenten entscheidet nie. Sein Zugang wird unabhängig von
 seinen Berechtigungen abgewiesen, mit dem Link zur Warteschlange, also listet ein
@@ -2800,7 +2823,7 @@ Das Publikum wird also nach der Berechtigung aufgeteilt, statt darauf beschnitte
 | Empfänger hält | Bekommt |
 | --- | --- |
 | `approvals:decide` | die Anfrage, mit dem Link zur Queue, wessen Run es ist, und für bis zu drei Aufrufe, was jeder tut, mit Auszügen seiner Argumente ([was zitiert wird](data-protection.md#outside-the-database)) |
-| nichts, ist aber die Person des Runs, und unter den Aufrufen ist ihr eigener Plattform-Aufruf, der jedes Mal fragt | die Anfrage, mit denselben Angaben und einem Link zur Unterhaltung, in der danach gefragt wurde, oder zu ihrem Posteingang für einen Run ohne Unterhaltung, solange dieser Aufruf wartet |
+| nichts, ist aber die Person des Runs, und unter den Aufrufen ist ihr eigener Plattform-Aufruf, der jedes Mal fragt, oder einer über ihr eigenes MCP-Konto | die Anfrage, mit denselben Angaben und einem Link zur Unterhaltung, in der danach gefragt wurde, oder zu ihrem Posteingang für einen Run ohne Unterhaltung, solange dieser Aufruf wartet |
 | irgendetwas Geringeres | die _Tatsache_: Der Run ist angehalten, nicht gescheitert, antworten muss jemand, der über Freigaben entscheiden darf, und von ihnen wird nichts verlangt. Sie nennt, was jeder Aufruf tut, sein Werkzeug und sein Konto, nie seine Argumente oder wessen Run es ist |
 
 Zu beschneiden würde stattdessen die eine Person, die definitiv auf den Run

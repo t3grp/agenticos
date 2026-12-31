@@ -421,7 +421,14 @@ class TestFinishingAcceptedSteers:
             )
 
         parts = chat.answer.await_args.kwargs["parts"]
-        assert parts.count(MessagePart(type="steer", text="accepted correction")) == 1
+        assert (
+            parts.count(
+                MessagePart(
+                    type="steer", text="accepted correction", author_user_id=session.user.id
+                )
+            )
+            == 1
+        )
         assert not [event for event in _sent_events(session) if event[0] == "steer_applied"]
 
     @pytest.mark.security
@@ -489,7 +496,14 @@ class TestFinishingAcceptedSteers:
             )
 
         parts = chat.answer.await_args.kwargs["parts"]
-        assert parts.count(MessagePart(type="steer", text="accepted correction")) == 1
+        assert (
+            parts.count(
+                MessagePart(
+                    type="steer", text="accepted correction", author_user_id=session.user.id
+                )
+            )
+            == 1
+        )
         assert [event for event in _sent_events(session) if event[0] == "steer_applied"] == [
             (
                 "steer_applied",

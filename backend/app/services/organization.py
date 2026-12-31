@@ -30,6 +30,7 @@ from app.db.models.resource_grant import Visibility
 from app.db.models.service_connection import ServiceConnection, ServiceConnectionKind
 from app.repositories import (
     agent_repo,
+    agent_run_repo,
     credential_repo,
     invitation_repo,
     knowledge_base_repo,
@@ -175,6 +176,7 @@ def _org_read(
         welcome_dm_text=org.welcome_dm_text,
         chat_may_waive_approvals=org.chat_may_waive_approvals,
         routines_may_trust_agent=org.routines_may_trust_agent,
+        members_approve_own_accounts=org.members_approve_own_accounts,
         public_agenticos_attribution=org.public_agenticos_attribution,
         public_live_data=org.public_live_data,
         malware_scan=malware_scan,
@@ -729,6 +731,7 @@ class OrganizationService:
         wants_color = "avatar_color" in data.model_fields_set
         wants_waiver = "chat_may_waive_approvals" in data.model_fields_set
         wants_trust = "routines_may_trust_agent" in data.model_fields_set
+        wants_own_approvals = "members_approve_own_accounts" in data.model_fields_set
         wants_public_data = "public_live_data" in data.model_fields_set
         wants_malware_scan = "malware_scan" in data.model_fields_set
         wants_graph_mailbox = "graph_mailbox_enabled" in data.model_fields_set
@@ -742,6 +745,7 @@ class OrganizationService:
                 "monetary_inputs",
                 "chat_may_waive_approvals",
                 "routines_may_trust_agent",
+                "members_approve_own_accounts",
                 "public_live_data",
                 "malware_scan",
                 "graph_mailbox_enabled",
@@ -776,6 +780,20 @@ class OrganizationService:
         ):
             raise AuthorizationError(
                 message="Changing whether routines may trust their agent requires 'approvals:decide'"
+            )
+        # The own-account switch is organization-wide, like the waiver and
+        # trust switches above: `approvals:decide` at `OWN` decides one
+        # person's runs, flipping this decides what every member may answer,
+        # so it takes the same privileged decider.
+        if wants_own_approvals and not (
+            role_has_at(membership.role, Perm.APPROVALS_DECIDE, Scope.ALL, membership.role_perms)
+            and (key_scopes is None or Perm.APPROVALS_DECIDE in key_scopes)
+        ):
+            raise AuthorizationError(
+                message=(
+                    "Changing whether members may approve calls through their own accounts "
+                    "requires 'approvals:decide'"
+                )
             )
 
         if wants_public_data and not holds(Perm.ORG_SETTINGS):
@@ -1051,6 +1069,27 @@ class OrganizationService:
         if wants_waiver and data.chat_may_waive_approvals is not None:
             org = await organization_repo.set_chat_approval_waiver(
                 self.db, org, allowed=data.chat_may_waive_approvals
+            )
+
+        if (
+            wants_own_approvals
+            and data.members_approve_own_accounts is not None
+            and data.members_approve_own_accounts != org.members_approve_own_accounts
+        ):
+            before = org.members_approve_own_accounts
+            org = await organization_repo.set_own_account_approvals(
+                self.db, org, allowed=data.members_approve_own_accounts
+            )
+            if not org.members_approve_own_accounts:
+                await agent_run_repo.reserve_own_account_approvals(self.db, organization_id=org.id)
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.own_account_approvals_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.members_approve_own_accounts},
             )
 
         if (

@@ -32,7 +32,6 @@ import { usePermissions } from "./use-permissions";
 import { adoptAccountContext, contextSavedBy } from "@/lib/account-context";
 import { adoptAccountLocale, localeChosenBy } from "@/lib/account-locale";
 import { ApiError, getErrorMessage, parseErrorMessage } from "@/lib/api-error";
-import { isPlatformTool } from "@/lib/approval-view";
 import { turnFileSourceFromEvent } from "@/lib/turn-file-source";
 import { clientId } from "@/lib/ids";
 import {
@@ -440,6 +439,9 @@ async function savedRoomPosts(
 
 /** The socket ended before this submission's acceptance was acknowledged. */
 class RunAnswerInterrupted extends Error {}
+
+/** Marks a parked batch the reader was found unable to answer. */
+const notTheirs = (batch: string) => `not-theirs:${batch}`;
 
 export function useChat(options: UseChatOptions = {}) {
   const tErrors = useTranslations("errors");
@@ -2886,9 +2888,12 @@ export function useChat(options: UseChatOptions = {}) {
         case "steer_applied": {
           // The model has it: off the waiting list, and into the turn where it
           // landed - the text after it is the agent acting on it.
-          const { accepted_queue_id, text, run_id } = wsEvent.data as {
+          const { accepted_queue_id, text, said, sender, run_id } = wsEvent.data as {
             accepted_queue_id?: string;
             text?: string;
+            /** Somebody else's words in a room, where `text` is what the agent read. */
+            said?: string;
+            sender?: ChatPerson;
             run_id?: string;
           };
           if (accepted_queue_id) {
@@ -2922,7 +2927,10 @@ export function useChat(options: UseChatOptions = {}) {
               if (accepted_queue_id) appliedQueueSteerIdsRef.current.add(accepted_queue_id);
               updateMessage(currentMessageIdRef.current, (msg) => ({
                 ...msg,
-                parts: [...(msg.parts ?? []), { id: partId, type: "steer", content: text }],
+                parts: [
+                  ...(msg.parts ?? []),
+                  { id: partId, type: "steer", content: said ?? text, steeredBy: { sender } },
+                ],
               }));
             }
           }
@@ -5370,21 +5378,14 @@ export function useChat(options: UseChatOptions = {}) {
       if (calls.length === 0 && message.runWaitingFor !== "approval") return [];
       // Run status is repeated on each segment. One lookup covers them all.
       seenRuns.add(message.runId);
-      // Without `approvals:decide` a person answers only their own platform call; a turn
-      // showing no calls (a delegated child's approval) is still asked, and its rows say whose.
-      // In a room everybody reads what waits, whoever may answer it (#3902).
-      if (
-        !canDecide &&
-        !inRoom &&
-        calls.length > 0 &&
-        !calls.some((call) => isPlatformTool(call.name))
-      )
-        return [];
+      // Asked whatever the reader's role: a tool's name does not say whose account it
+      // acts through, so only the server's rows say who may answer.
       const key = JSON.stringify([
         message.runId,
         calls.length ? calls.map((call) => call.id).sort() : ["run", message.id],
       ]);
-      return offeredApprovalBatchesRef.current.has(key)
+      const offered = offeredApprovalBatchesRef.current;
+      return offered.has(key) || (!canDecide && offered.has(notTheirs(key)))
         ? []
         : [{ message, key, runId: message.runId }];
     });
@@ -5415,8 +5416,12 @@ export function useChat(options: UseChatOptions = {}) {
             if (inRoom) forgetWaiting(runId);
             continue;
           }
-          if (!canDecide && !inRoom && !actionable.some((call) => call.may_decide === true))
+          if (!canDecide && !inRoom && !actionable.some((call) => call.may_decide === true)) {
+            // Read again should the reader gain `approvals:decide` meanwhile.
+            offeredApprovalBatchesRef.current.delete(key);
+            offeredApprovalBatchesRef.current.add(notTheirs(key));
             continue;
+          }
           rememberActionScope("approval", message.id, runId);
           const ids = new Set(actionable.map((call) => call.tool_call_id));
           const owner =

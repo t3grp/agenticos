@@ -196,6 +196,7 @@ class TestListing:
             "openai_chatgpt",
             "smb_account",
             "smtp_account",
+            "member_assertion_key",
         }
         assert all(entry["json_schema"]["properties"] for entry in response.json()["items"])
 

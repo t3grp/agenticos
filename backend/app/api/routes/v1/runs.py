@@ -221,11 +221,7 @@ async def list_runs(
         questions={run_id: link.case_input for run_id, link in links.items()},
     )
     chains = await service.voice_chains(ctx, [run.id for run in items if run.modality == "voice"])
-    channel_runs = [
-        run.id
-        for run in items
-        if run.initiated_by_publisher_fallback and run.channel_identity_id is not None
-    ]
+    channel_runs = [run.id for run in items if run.channel_identity_id is not None]
     askers = await service.run_chat_askers(ctx, channel_runs) if channel_runs else {}
     return AgentRunList(
         items=[
@@ -404,9 +400,7 @@ async def get_run(
         await service.neighbor_run_ids(ctx, run) if reads_all else (None, None)
     )
     askers = (
-        await service.run_chat_askers(ctx, [run.id])
-        if run.initiated_by_publisher_fallback and run.channel_identity_id is not None
-        else {}
+        await service.run_chat_askers(ctx, [run.id]) if run.channel_identity_id is not None else {}
     )
     return AgentRunRead.model_validate(run).model_copy(
         update={
@@ -513,12 +507,18 @@ async def get_run_transcript(
         for_model=for_model,
     )
     ratings = await service.transcript_ratings(ctx, [m.id for m in messages])
+    # A chat account's name is what its owner typed, so a model is not handed one.
+    askers = {} if for_model else await service.transcript_askers(ctx, run, messages)
     return RunTranscript(
         run_id=run.id,
         conversation_id=run.conversation_id,
         items=[
             RunTranscriptMessage.model_validate(m).model_copy(
-                update={**ratings[m.id], **({"reply_to": None} if for_model else {})}
+                update={
+                    **ratings[m.id],
+                    **askers.get(m.id, {}),
+                    **({"reply_to": None} if for_model else {}),
+                }
             )
             for m in messages
         ],
@@ -693,7 +693,7 @@ async def resume_run(
     with a key.
 
     Needs `approvals:decide`, or to be the run's own person, signed in as
-    themselves, continuing it past their own platform call. Only that person may
+    themselves, continuing it past a call that was theirs to answer. Only that person may
     continue a run past an approved platform call that always asks.
     """
     continued = await parked.resume(ctx, run_id)
@@ -880,8 +880,9 @@ async def list_approvals(
     A caller holding `approvals:decide` only at `OWN` sees their own runs'
     approvals here: the queue is the organization's, but the scope answers
     which rows of it are theirs. Without it, only the caller's own pending
-    platform calls that always ask, the ones only they may answer, signed in
-    as themselves; `status` does not widen that.
+    platform calls that always ask, the ones only they may answer, and calls
+    through their own MCP account where the organization allows that, signed
+    in as themselves; `status` does not widen that.
     """
     items, total = await service.list_approvals(
         ctx,
@@ -971,7 +972,9 @@ async def decide_approval(
     improvement, publishing an agent - runs with its run's person's authority, so
     only that person, signed in as themselves, may approve it, and they need no
     permission beyond being that person. Anybody else holding `approvals:decide`
-    may reject it.
+    may reject it. A call through the run's person's own MCP account may be answered
+    by that person without the permission too, unless the organization turned
+    `members_approve_own_accounts` off.
     """
     decided = await service.decide(
         ctx,

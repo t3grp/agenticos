@@ -65,6 +65,8 @@ vi.mock("@/hooks/use-waiting-workflow-questions", () => ({
 const sidebar = {
   isCollapsed: false,
   chatNavigationExpanded: false,
+  openGroups: [] as string[],
+  toggleGroup: vi.fn<(key: string) => void>(),
 };
 vi.mock("@/stores", () => ({
   useAuthStore: () => ({ user: currentUser() }),

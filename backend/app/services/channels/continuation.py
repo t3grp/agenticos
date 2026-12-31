@@ -27,7 +27,7 @@ from app.db.session import get_db_context
 from app.repositories import agent_run_repo, channel_bot_repo, channel_prompt_repo
 from app.services.agent_runner import AgentRunnerService, RunSegment
 from app.services.approval_authority import may_decide_approval
-from app.services.approvals import holds_approved_own_call, past_own_platform_call
+from app.services.approvals import holds_approved_own_call, past_own_call
 from app.services.authz import PrincipalService
 from app.services.channels.base import OutgoingAttachment
 from app.services.channels.handback import REFUSED_NOTICE, ChatNotice, chat_destination
@@ -184,7 +184,7 @@ async def _refusal(
     # lost the authority to decide this one is refused here too. The run's own
     # person is still admitted on their own platform call that always asks,
     # which needs no permission beyond being that person.
-    if not may_decide_approval(decider, run) and not await past_own_platform_call(db, decider, run):
+    if not may_decide_approval(decider, run) and not await past_own_call(db, decider, run):
         return "decider_cannot_decide"
     incoming = await incoming_for_run(
         db, run, bot_id=bot.id, platform_chat_id=destination.platform_chat_id

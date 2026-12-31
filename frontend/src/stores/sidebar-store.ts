@@ -31,6 +31,13 @@ interface SidebarState {
    */
   chatNavigationExpanded: boolean;
   toggleChatNavigation: () => void;
+  /**
+   * The folding groups somebody opened, by label key. Persisted for the same
+   * reason the collapse is: somebody who keeps Connections open wants it open
+   * tomorrow too.
+   */
+  openGroups: string[];
+  toggleGroup: (key: string) => void;
 }
 
 export const useSidebarStore = create<SidebarState>()(
@@ -47,6 +54,13 @@ export const useSidebarStore = create<SidebarState>()(
       chatNavigationExpanded: false,
       toggleChatNavigation: () =>
         set((state) => ({ chatNavigationExpanded: !state.chatNavigationExpanded })),
+      openGroups: [],
+      toggleGroup: (key) =>
+        set((state) => ({
+          openGroups: state.openGroups.includes(key)
+            ? state.openGroups.filter((open) => open !== key)
+            : [...state.openGroups, key],
+        })),
     }),
     {
       name: "agenticos.sidebar",
@@ -56,6 +70,7 @@ export const useSidebarStore = create<SidebarState>()(
         drawerMode: state.drawerMode,
         isCollapsed: state.isCollapsed,
         chatNavigationExpanded: state.chatNavigationExpanded,
+        openGroups: state.openGroups,
       }),
     },
   ),

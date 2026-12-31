@@ -829,16 +829,18 @@ class NotificationService:
             initiator_user_id=run.user_id,
         )
         # Imported here: the approvals service reaches this module through its chat handback.
-        from app.services.approvals import runs_as_its_person
+        from app.services.approvals import answerable_by_person
 
         own = [
             str(approval.id)
             for approval in approvals
-            if runs_as_its_person(
-                always_asks=approval.always_asks, platform_call=approval.platform_call
+            if answerable_by_person(
+                always_asks=approval.always_asks,
+                platform_call=approval.platform_call,
+                person_may_answer=approval.person_may_answer,
             )
         ]
-        # Only the run's person may approve their platform call, so they are told of it
+        # The run's person may answer these themselves, so they are told of them
         # whatever audience the agent's approval alert names, or none.
         person = (
             run.user_id
@@ -1039,10 +1041,10 @@ class NotificationService:
     ) -> tuple[str, str]:
         """The sentence naming who asked, and the in-app summary, for an approval.
 
-        A chat message from an unlinked person runs as the binding's publisher,
-        so "your approval" would be wrong for the publisher who gets this and
-        the email would otherwise never say a stranger asked. Wording only: the
-        audience is still resolved from `run.user_id`.
+        A chat message from an unlinked person runs as the binding's publisher or
+        as the agent itself, so "your approval" would be wrong for whoever gets
+        this and the email would otherwise never say a stranger asked. Wording
+        only: the audience is still resolved from `run.user_id`.
         """
         summary = f"{agent.name} is waiting on your approval"
         if run.surface == RunSurface.WORKFLOW.value:
@@ -1052,7 +1054,8 @@ class NotificationService:
                 f"Asked in the workflow {workflow}.",
                 f"{agent.name} is waiting on your approval in {workflow}",
             )
-        if not (run.initiated_by_publisher_fallback and run.channel_identity_id is not None):
+        by_an_account = run.initiated_by_publisher_fallback or run.runs_as_agent
+        if run.channel_identity_id is None or not by_an_account:
             return "", summary
         identity = await channel_identity_repo.get_by_id(self.db, run.channel_identity_id)
         if identity is None:
@@ -1172,7 +1175,7 @@ class NotificationService:
         if len(excerpt) > ROUTINE_EXCERPT_CHARS:
             excerpt = excerpt[: ROUTINE_EXCERPT_CHARS - 1].rstrip() + "…"
         target = (
-            "/routines" if source_conversation_id is None else f"/chat/{source_conversation_id}"
+            "/routines" if source_conversation_id is None else f"/chat?id={source_conversation_id}"
         )
         path = self._link(target, run.organization_id)
         await self._center.write(

@@ -14,6 +14,7 @@ import {
   InviteMemberDialog,
   OrgAgentsPerChat,
   OrgApprovalWaiver,
+  OrgOwnAccountApprovals,
   OrgRoutineTrust,
   OrgAssistant,
   OrgPublicAttribution,
@@ -496,6 +497,7 @@ export default function OrgMembersPage({ params }: PageProps) {
           {org && <OrgCurrency org={org} />}
           {org && <OrgSpendingLimit org={org} />}
           {org && <OrgApprovalWaiver org={org} />}
+          {org && <OrgOwnAccountApprovals org={org} />}
           {org && <OrgAgentsPerChat org={org} />}
           {org && <OrgAttachmentReader org={org} />}
           {org && <OrgRoutineTrust org={org} />}

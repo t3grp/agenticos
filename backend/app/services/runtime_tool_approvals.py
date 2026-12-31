@@ -58,8 +58,12 @@ async def _decider(
     )
     if ctx is not None and ctx.has_at(Perm.APPROVALS_DECIDE, Scope.ALL):
         return ctx
-    if ctx is not None and runs_as_its_person(
-        always_asks=request.always_asks, platform_call=request.platform_call
+    if ctx is not None and (
+        runs_as_its_person(always_asks=request.always_asks, platform_call=request.platform_call)
+        or (
+            request.own_account
+            and await ApprovalService(db).own_accounts_answerable(channel.organization_id)
+        )
     ):
         run = await agent_run_repo.get_run(
             db, channel.run_id, organization_id=channel.organization_id
@@ -113,6 +117,7 @@ async def decide_live(
                 subagent_agent_id=parked.subagent_agent_id,
                 always_asks=parked.always_asks,
                 platform_call=parked.platform_call,
+                own_account=parked.own_account,
             )
             ctx = await _decider(db, channel, user_id, request)
             hidden = await service.hidden_fields(ctx, row)

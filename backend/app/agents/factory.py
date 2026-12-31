@@ -134,6 +134,7 @@ from app.agents.manifest import (
     RunRecorder,
 )
 from app.agents.mcp import instructions_apart
+from app.agents.member_assertion import MemberSource
 from app.agents.model_fallback import build_chain
 from app.agents.model_resolver import ModelRequestSpec, provider_session
 from app.agents.native_model_spec import NativeContext, NativeModelSpec
@@ -146,6 +147,7 @@ from app.agents.run_step import RecordRunStep
 from app.agents.setup_briefing import SetupBriefing
 from app.agents.spec import AgentSpec, ObservabilitySpec
 from app.agents.steering import Steering
+from app.agents.stop_guard import StopGuard
 from app.agents.subagent_runtime import SUBAGENT_RUNTIME_RESOURCE, SubagentRuntime
 from app.agents.tool_call_ids import UniqueToolCallIds
 from app.agents.tool_errors import ToolErrors
@@ -353,6 +355,7 @@ def build_agent(
     reviewer_models: Mapping[UUID, ModelRequestSpec] | None = None,
     council_models: Mapping[UUID, ModelRequestSpec] | None = None,
     sol_loop_models: Mapping[UUID, ModelRequestSpec] | None = None,
+    model_member: MemberSource | None = None,
     extra_toolsets: list[AbstractToolset[Any]] | None = None,
     extra_capabilities: Sequence[AbstractCapability[AgentDeps]] = (),
     agent_period_spend: PeriodSpendLookup | None = None,
@@ -418,6 +421,10 @@ def build_agent(
         resources: Values resolved from the database for this run - collection
             names, skills - which capabilities need but must never fetch
             themselves.
+        model_member: Who the run's model requests are made for, which a profile
+            that asserts its members signs into each request - the agent's own
+            model, its fallbacks and its reviewers alike. One per run, shared by
+            its delegates; `None` asserts nobody.
         secrets: The unsealed secrets this spec's bindings reference, keyed by
             id. They reach the capability instance and stop there: nothing here
             puts one in `AgentDeps`, in a tool argument or in the model's
@@ -508,6 +515,14 @@ def build_agent(
         extra_toolsets = []
         extra_capabilities = ()
         offer_setup_tools = False
+    reviewer_specs = dict(reviewer_models or {})
+    if model_member is not None:
+        # Every model built here is for the run's member - its reviewers and judges too.
+        model_spec = replace(model_spec, member=model_member)
+        reviewer_specs = {
+            reviewer: replace(model, member=model_member)
+            for reviewer, model in reviewer_specs.items()
+        }
     session_key = conversation_id if conversation_id is not None else run_id
     session_scope = provider_session_scope or (
         ("agent", str(agent_id)) if agent_id is not None else ("inline", spec.name)
@@ -804,7 +819,7 @@ def build_agent(
         # call it refuses is never parked, and inside the isolation guard, so
         # a call isolation answers is never judged.
         AgentPauseGuard(),
-        *_tool_call_judge(spec, reviewer_models or {}, session_key, session_scope, asking=asking),
+        *_tool_call_judge(spec, reviewer_specs, session_key, session_scope, asking=asking),
         gate,
         *configured,
         # Every agent, in text: what it can and cannot do here, from the spec
@@ -840,8 +855,8 @@ def build_agent(
             if spec.loop_guard.enabled
             else []
         ),
-        *_reviewers(spec, reviewer_models or {}, recorder, session_key, session_scope),
-        *_approval_reviewer(spec, reviewer_models or {}, session_key, session_scope),
+        *_reviewers(spec, reviewer_specs, recorder, session_key, session_scope),
+        *_approval_reviewer(spec, reviewer_specs, session_key, session_scope),
         # Off unless the spec asks, and never under a session that asks before
         # every tool: nothing could be folded into a script there.
         *(
@@ -875,6 +890,9 @@ def build_agent(
         UniqueToolCallIds(),
         PrepareTools(_no_model_tools if model_only else _tool_strictness),
         RequestAttempts(recorder),
+        # Last, so a call is held where it executes: past the approval gate, and
+        # inside the task a background tool runs in (#4519).
+        StopGuard(tools=capability_tools(spec), remote_delegates=_remote_delegates(resources)),
     ]
 
     # A provider that routes by conversation (OpenCode Go) sees one session per
