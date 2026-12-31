@@ -498,8 +498,8 @@ describe("what people said about it", () => {
         turn({
           id: "m-1",
           reactions: [
-            { emoji: "🎉", count: 2, mine: false, people: [] },
-            { emoji: "👍", count: 2, mine: true, people: ["Ada"] },
+            { emoji: "🎉", count: 2, mine: false, reacted_by_me: false, people: [] },
+            { emoji: "👍", count: 2, mine: true, reacted_by_me: true, people: ["Ada"] },
           ],
         }),
       ],

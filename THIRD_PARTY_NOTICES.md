@@ -48,6 +48,7 @@ names no author is in the evidence column below.
 | MIT AND Python-2.0.1 AND Apache-2.0 | 1 | 0 |
 | MIT-0 | 1 | 0 |
 | MIT-CMU | 1 | 0 |
+| MPL-2.0 AND (Apache-2.0 OR MIT) | 1 | 0 |
 | Unlicense | 1 | 0 |
 
 ## Backend image (Python)

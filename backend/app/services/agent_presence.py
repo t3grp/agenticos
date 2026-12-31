@@ -28,7 +28,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthorizationError, NotFoundError
-from app.core.permissions import AuthContext, Perm
+from app.core.permissions import AuthContext, Perm, Scope
 from app.db.models.agent import Agent, AgentStatus
 from app.db.models.agent_run import AgentRun, RunStatus, RunSurface
 from app.repositories import agent_presence_repo, agent_repo, conversation_repo
@@ -44,7 +44,7 @@ from app.schemas.agent_presence import (
 from app.services import live_browse
 from app.services.access import AGENT, may_access_architect, resolve_access, visible_resource_ids
 from app.services.agent_runner import AgentRunnerService
-from app.services.approval_policy import may_decide
+from app.services.approval_policy import answerable_by_person, answers_for
 from app.services.authz import PrincipalService
 
 ACTIVE = (
@@ -350,13 +350,16 @@ class AgentPresenceService:
         return asked | {
             kind.run_id
             for kind in kinds
-            if may_decide(
-                ctx,
+            # Only a call that is theirs alone to answer ranks as waiting for
+            # the reader: a privileged decider can answer every call, and the
+            # run's starter at OWN an ordinary one, so neither jumps the queue.
+            if ctx.scope_for(Perm.APPROVALS_DECIDE) is not Scope.ALL
+            and answerable_by_person(
                 always_asks=kind.always_asks,
                 platform_call=kind.platform_call,
                 person_may_answer=kind.person_may_answer,
-                person_id=parked[kind.run_id].user_id,
             )
+            and answers_for(ctx, parked[kind.run_id].user_id)
         }
 
     async def _settled(

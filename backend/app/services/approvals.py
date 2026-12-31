@@ -539,6 +539,7 @@ class ApprovalService:
         person_may_answer: bool,
         person_id: UUID | None,
         content_hidden: bool,
+        capability_tool_id: str | None = None,
     ) -> None:
         """Refuse unless the engine allows this approve or reject."""
         from app.services.authz import (
@@ -561,6 +562,7 @@ class ApprovalService:
                 person_may_answer=person_may_answer,
                 content_hidden=content_hidden,
                 subject_is_publisher_fallback=ctx.subject_is_publisher_fallback,
+                capability_tool_id=capability_tool_id,
             ),
         )
         if decision.allowed:
@@ -725,6 +727,7 @@ class ApprovalService:
             person_may_answer=person_may_answer,
             person_id=person_id,
             content_hidden=content_hidden,
+            capability_tool_id=approval.capability_tool_id,
         )
         # Legacy platform names keep the person-only rule even without the
         # binding's mark; the engine reads the mark alone.

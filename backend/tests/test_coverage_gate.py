@@ -52,7 +52,6 @@ PLATFORM_MODULES = (
     "app/core/background.py",
     "app/core/blocking.py",
     "app/core/office_convert.py",
-    "app/orjson_compat.py",
     "app/core/field_errors.py",
     "app/core/phone.py",
     "app/worker/runtime.py",

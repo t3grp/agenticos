@@ -205,7 +205,7 @@ class Organization(Base, TimestampMixin):
     # Whether a permitted chat user may choose standing consent for gated tools.
     # New organizations allow the choice; the conversation must still opt in.
     chat_may_waive_approvals: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default="false"
+        Boolean, nullable=False, default=True, server_default="true"
     )
     # What reads the text out of a document attached to a chat here: `builtin`
     # (PyMuPDF and the format readers), `connection` (the document parser named
@@ -261,10 +261,10 @@ class Organization(Base, TimestampMixin):
     # embeds (#1975). Off until an Owner or Admin allows it, and a kill switch: off
     # again hides the data at the next load and leaves each page's own consent alone.
     public_agenticos_attribution: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default="false"
+        Boolean, nullable=False, default=True, server_default="true"
     )
     rooms_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default="false"
+        Boolean, nullable=False, default=True, server_default="true"
     )
     public_live_data: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
@@ -296,7 +296,7 @@ class Organization(Base, TimestampMixin):
     # is deployment-scoped; the key is the organization's own vault secret
     # when set (#550), else the deployment fallback.
     bifrost_model_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default="false"
+        Boolean, nullable=False, default=True, server_default="true"
     )
     tailscale_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"

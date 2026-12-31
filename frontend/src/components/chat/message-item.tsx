@@ -404,6 +404,7 @@ export const MessageItem = memo(function MessageItem({
           excerpt: quote?.text ?? replyExcerpt(visibleText || message.content),
           ...(quote ? { selectedText: quote.text } : {}),
           sender: isUser ? message.sender : undefined,
+          account: isUser ? message.account : undefined,
           agentId: isUser ? undefined : agent?.id,
           agentName: isUser ? undefined : agent?.name,
         });

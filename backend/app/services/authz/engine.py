@@ -139,6 +139,7 @@ def _authorize_parked_approve(principal: Principal, target: ParkedCallTarget) ->
         person_may_answer=target.person_may_answer,
         answers_as_person=_answers_parked_person(principal, target),
         content_hidden=target.content_hidden,
+        capability_tool_id=target.capability_tool_id,
     ):
         return Decision(Reason.ALLOWED)
     return Decision(Reason.PERSON_ONLY)

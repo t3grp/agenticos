@@ -390,4 +390,3 @@ it.each([
   expect(useSidebarStore.getState().openGroups).toEqual(openGroups);
   expect(useSidebarStore.getState().isCollapsed).toBe(true);
 });
-

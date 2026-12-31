@@ -77,6 +77,7 @@ class ParkedCallTarget:
     person_may_answer: bool = False
     content_hidden: bool = False
     subject_is_publisher_fallback: bool = False
+    capability_tool_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
