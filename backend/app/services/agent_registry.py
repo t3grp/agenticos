@@ -248,6 +248,10 @@ _SLUG_TRIM = re.compile(r"-{2,}")
 DEFAULT_GRANTED_SCOPES = frozenset(
     {
         "knowledge:read",
+        # Shared Memory's deployment lever, like `conversations:read`:
+        # removing these turns the internal tools off everywhere at once.
+        "memory:read",
+        "memory:write",
         "projects:read",
         "projects:write",
         "conversations:read",

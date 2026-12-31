@@ -18369,6 +18369,14 @@
       "needs": "Nothing extra.",
       "never": "Never shows one person's notes to another. In a group chat the notes belong to the chat."
     },
+    "shared_memory": {
+      "name": "Shared Memory",
+      "does": "Lets bound agents share one memory: typed records, files and a what-changed feed, so a decision one agent records is there for the next.",
+      "example1": "Record a decision every agent should honour",
+      "example2": "Check what changed in workspace memory since yesterday",
+      "needs": "A binding level for the workspace space, and for personal memory if the agent should reach it.",
+      "never": "Never reads a person's personal memory in a group chat or shared conversation, and never shares a space without the owner's approval."
+    },
     "planning": {
       "name": "Planning",
       "does": "Lets the agent write a checklist for a bigger task and tick off each step, so the person sees its progress.",
@@ -19176,6 +19184,16 @@
       "index_limit": {
         "title": "Notes listed at the start",
         "description": "How many notes, by name and one-line description, the agent sees at the start of a private conversation. It reads a note's full text only when it needs it, so a longer list costs a line per note, not the notes."
+      }
+    },
+    "shared_memory": {
+      "workspace_level": {
+        "title": "Workspace memory",
+        "description": "What this agent may do in the organization's shared workspace memory: typed records, files and the change feed every bound agent shares. Writes land directly and carry the agent, run and conversation as provenance. An anonymous run reaches it only through an explicit grant to this agent."
+      },
+      "personal_level": {
+        "title": "Personal memory",
+        "description": "What this agent may do in the personal memory of the person it is alone with. Off by default. It is never reached in a group chat or a shared conversation, and writes are proposed for the owner to approve rather than landing directly."
       }
     },
     "planning": {

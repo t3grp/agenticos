@@ -187,17 +187,6 @@ class MemoryActor:
         }
 
 
-def _same_subject(one: MemoryGrant, other: MemoryGrant) -> bool:
-    return (
-        one.subject_kind == other.subject_kind
-        and one.subject_user_id == other.subject_user_id
-        and one.subject_group_id == other.subject_group_id
-        and one.subject_agent_id == other.subject_agent_id
-        and one.subject_organization_id == other.subject_organization_id
-        and one.external_client_id == other.external_client_id
-    )
-
-
 def _fields_text(fields: dict[str, Any]) -> str:
     import json
 
@@ -282,8 +271,7 @@ class SharedMemoryService:
         if space_kind == "personal":
             if actor.audience_user_id is None or not actor.audience_sole_listener:
                 raise AuthorizationError(
-                    message="Personal memory is reachable only when its owner is "
-                    "the only listener"
+                    message="Personal memory is reachable only when its owner is the only listener"
                 )
             return await self.ensure_personal_space(
                 organization_id=organization_id, user_id=actor.audience_user_id
@@ -887,11 +875,6 @@ class SharedMemoryService:
         await self._require(actor, space, "admin")
         if grant.status != "proposed":
             raise ConflictError(message="Only a proposed share can be approved")
-        for other in await repo.list_grants(self.db, space_id=space.id):
-            if repo.grant_is_live(other) and _same_subject(other, grant):
-                raise ConflictError(
-                    message="This subject already holds a live grant on the space"
-                )
         grant.status = "active"
         grant.granted_by_user_id = actor.user_id
         await repo.flush(self.db)

@@ -1,7 +1,8 @@
 # Shared Memory
 
-Status: **Phase 0 landed as schema + service only** (31 Dec 2026). No routes,
-no MCP surface, no UI, and no user-facing page yet — this document is repo-only
+Status: **Phase 0 landed as schema + service; Phase 1 adds the internal
+agent tools and builder bindings** (31 Dec 2026). No routes, no MCP
+surface, and no user-facing page yet — this document is repo-only
 English until a published page exists, at which point it owes Polish, German
 and Spanish like every published page.
 
@@ -55,9 +56,28 @@ and confirmed stamps, `claim_id` link for promoted claims). Every mutation
 appends one `memory_changes` row with a per-space monotonic cursor allocated
 atomically, which is what `list_changes(since_cursor)` polls.
 
-## Phases after 0
+## Phase 1 (internal tools)
 
-1. Internal agent tools + builder bindings + audience-rule integration.
+The `shared_memory` capability binds an agent to the workspace space
+(default `read`) and the audience user's personal space (default `off`),
+each at `off | read | write | write+propose-share`. Tools:
+`memory_catalog`, `memory_updates(since_cursor)`, `memory_query`,
+`memory_record`, `memory_read_file` / `memory_write_file`, and
+`memory_share` (propose only, always approval-gated). The binding level is
+a ceiling intersected with the run audience's rights in the service —
+never the publisher's. Personal memory resolves only when its owner is
+the sole listener (no room, no shared transcript; #788/#1470); an
+anonymous run reaches workspace memory only through an explicit agent
+grant; event-triggered runs read but do not write. Nothing is injected
+into instructions: results are tool results labelled with provenance
+(agent, run, conversation — on the row, in the feed, and in audit).
+Migration `0524_shared_memory_phase1` adds that provenance to files and
+changes, plus a partial unique index for one live-or-proposed grant per
+subject per space. A binding names a space kind, not an arbitrary or
+cross-org space; a Builder space picker waits for the sharing UI.
+
+## Phases after 1
+
 2. Updates feed surfacing, proposals/conflicts in Overview.
 3. External MCP server + REST on API-key/OAuth auth, scopes, audit,
    onboarding doc.
