@@ -19,6 +19,22 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.136.0-t3.1] - 2027-01-01
+
+Upstream 1.136.0 (below) plus Shared Memory Phase 0 and Phase 1, with
+fork policy preserved: operator-only trust unchanged, the tool-call
+judge stays off unless an agent spec adds it and can only refuse a
+call, never approve one; MCP signed member identity stays off; decide
+authority stays privileged-only with own-run decide, and the new
+own-MCP-account approvals ship opt-in per organization (default off;
+flipping the switch needs `approvals:decide` at `ALL`); the approval
+reviewer stays off by default; Rooms stay on; console stays
+English-only (upstream French desktop/console catalogs not carried).
+Fork merge revisions `0525_merge_t3_v11360` and
+`0526_merge_shared_memory_phase1` join the chains. The pillow 13.0.0
+advisory exception carries, expiring when the locked pillow version
+changes.
+
 ### Added
 
 - **Shared Memory Phase 1** (internal agent tools): the `shared_memory`
@@ -26885,7 +26901,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.135.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.136.0-t3.1...HEAD
+[1.136.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.135.0-t3.1...v1.136.0-t3.1
 [1.135.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.134.0-t3.2...v1.135.0-t3.1
 [1.136.0]: https://github.com/vstorm-co/agenticos/compare/v1.135.0...v1.136.0
 [1.135.0]: https://github.com/vstorm-co/agenticos/compare/v1.134.0...v1.135.0
