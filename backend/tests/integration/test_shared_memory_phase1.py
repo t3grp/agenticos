@@ -22,7 +22,12 @@ from app.agents.audience import RunAudience
 from app.agents.capabilities.shared_memory import _toolset as toolset_module
 from app.agents.capabilities.shared_memory._toolset import SharedMemoryToolset
 from app.agents.deps import AgentDeps
-from app.core.exceptions import AlreadyExistsError, AuthorizationError, ValidationError
+from app.core.exceptions import (
+    AlreadyExistsError,
+    AuthorizationError,
+    NotFoundError,
+    ValidationError,
+)
 from app.db.models.agent import Agent
 from app.db.models.organization import OrganizationMember
 from app.repositories import shared_memory as repo
@@ -502,3 +507,55 @@ async def test_update_checkpoints_are_bound_to_their_space(
     assert denied.startswith("Refused")
     assert "resync" not in denied
     assert str(workspace.id) not in denied
+
+
+async def test_coverage_edges_of_query_grants_and_levels(
+    db: AsyncSession, own_session: None
+) -> None:
+    world = await _world(db)
+    service = world.service
+    owner = _user_actor(world.owner.id, world.org.id)
+    workspace = await service.ensure_workspace_space(organization_id=world.org.id, actor=owner)
+    personal = await service.ensure_personal_space(
+        organization_id=world.org.id, user_id=world.owner.id
+    )
+
+    # Querying a type the space does not hold is a named refusal.
+    with pytest.raises(NotFoundError):
+        await service.query_records(owner, workspace.id, type_name="nope")
+
+    # A revoked grant does not block re-granting the same subject.
+    grant = await service.grant_access(
+        owner,
+        workspace.id,
+        subject_kind="user",
+        subject_user_id=world.member.id,
+        level="read",
+    )
+    await service.revoke_grant(owner, grant.id)
+    again = await service.grant_access(
+        owner,
+        workspace.id,
+        subject_kind="user",
+        subject_user_id=world.member.id,
+        level="read",
+    )
+    assert again.status == "active"
+
+    # An uncapped agent actor naming a member audience gains no member
+    # rights on a personal space.
+    uncapped = MemoryActor(
+        kind="agent",
+        organization_id=world.org.id,
+        agent_id=world.agent.id,
+        audience_user_id=world.member.id,
+    )
+    assert await service.effective_level(uncapped, personal.id) is None
+
+    # A long file reads back truncated at the cap, marked as such.
+    toolset = SharedMemoryToolset(workspace_level="write")
+    ctx = _tool_ctx(world, RunAudience(user_id=world.owner.id))
+    await toolset.memory_write_file(ctx, path="long.md", content="x" * 21_000)
+    read = json.loads(await toolset.memory_read_file(ctx, path="long.md"))
+    assert read["truncated"] is True
+    assert len(read["content"]) == 20_000

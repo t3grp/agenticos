@@ -107,6 +107,10 @@ async def test_a_run_without_an_organization_or_agent_is_refused() -> None:
         _deps(impersonated=True),
     ):
         assert "running in an organization" in await toolset.memory_catalog(_ctx(deps))
+        assert "running in an organization" in await toolset.memory_updates(_ctx(deps))
+        assert "running in an organization" in await toolset.memory_read_file(
+            _ctx(deps), path="a.md"
+        )
 
 
 async def test_an_off_binding_refuses_without_looking_for_another_way() -> None:
