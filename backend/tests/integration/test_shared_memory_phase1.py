@@ -280,7 +280,8 @@ async def test_query_records_and_file_provenance(db: AsyncSession) -> None:
     by_text = await service.query_records(write_run, workspace.id, text="FRIDAY")
     assert len(by_text) == 1
     assert await service.query_records(write_run, workspace.id, text="absent") == []
-    assert len(await service.query_records(write_run, workspace.id, limit=1)) == 1
+    newest = await service.query_records(write_run, workspace.id, limit=1)
+    assert [record.fields["subject"] for record in newest] == ["deploy"]
 
     memory_file = await service.write_file(
         write_run, workspace.id, path="handoffs/plan.md", content_text="# Plan"

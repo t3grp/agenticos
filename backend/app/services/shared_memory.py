@@ -538,7 +538,9 @@ class SharedMemoryService:
         if text:
             needle = text.casefold()
             records = [record for record in records if needle in _fields_text(record.fields)]
-        return records[: max(1, min(limit, 100))]
+        # Newest first: a query answers "what is current", and the oldest
+        # records are the least likely to still be true.
+        return list(reversed(records[-max(1, min(limit, 100)) :]))
 
     async def approve_record(self, actor: MemoryActor, record_id: UUID) -> MemoryRecord:
         record = await repo.get_record(self.db, record_id)
