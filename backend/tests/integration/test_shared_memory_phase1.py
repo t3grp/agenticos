@@ -478,6 +478,27 @@ async def test_update_checkpoints_are_bound_to_their_space(
     assert resync["resync_required"] is True
     assert resync["reason"] == "wrong_space"
     assert resync["changes"] == []
-    ahead = json.loads(await toolset.memory_updates(ctx, since_cursor=head + 10))
+    ahead = json.loads(
+        await toolset.memory_updates(ctx, since_cursor=head + 10, checkpoint_space_id=workspace.id)
+    )
     assert ahead["resync_required"] is True
     assert ahead["reason"] == "cursor_ahead"
+
+    # A bare positive cursor, the old contract, resyncs as checkpoint_missing
+    # even when it is in range for this space.
+    omitted = json.loads(await toolset.memory_updates(ctx, since_cursor=1))
+    assert omitted["resync_required"] is True
+    assert omitted["reason"] == "checkpoint_missing"
+    assert omitted["changes"] == []
+
+    # Zero with no checkpoint is the valid start.
+    start = json.loads(await toolset.memory_updates(ctx, since_cursor=0, limit=1))
+    assert start["space_id"] == str(workspace.id)
+    assert len(start["changes"]) == 1
+
+    # A denied caller gets no resync metadata, checkpoint or not.
+    anonymous_ctx = _tool_ctx(world, RunAudience())
+    denied = await toolset.memory_updates(anonymous_ctx, since_cursor=1)
+    assert denied.startswith("Refused")
+    assert "resync" not in denied
+    assert str(workspace.id) not in denied

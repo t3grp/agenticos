@@ -256,6 +256,7 @@ class SharedMemoryToolset(FunctionToolset[AgentDeps]):
             space: `workspace` or `personal`.
             since_cursor: Only changes after this cursor are returned.
             checkpoint_space_id: The `space_id` that issued `since_cursor`.
+                Required whenever `since_cursor` is above 0.
             limit: Most changes to return, at most one hundred.
 
         Returns:
@@ -280,6 +281,7 @@ class SharedMemoryToolset(FunctionToolset[AgentDeps]):
                     since_cursor=since_cursor,
                     limit=limit,
                     checkpoint_space_id=checkpoint_space_id,
+                    require_checkpoint=True,
                 )
                 return json.dumps(
                     {

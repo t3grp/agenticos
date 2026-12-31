@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.group import GroupMember
@@ -107,13 +107,26 @@ async def list_records(
     statuses: tuple[str, ...],
     type_id: UUID | None,
     limit: int,
+    newest_first: bool = False,
 ) -> list[MemoryRecord]:
     query = select(MemoryRecord).where(
         MemoryRecord.space_id == space_id, MemoryRecord.status.in_(statuses)
     )
     if type_id is not None:
         query = query.where(MemoryRecord.type_id == type_id)
-    result = await db.execute(query.order_by(MemoryRecord.created_at, MemoryRecord.id).limit(limit))
+    if newest_first:
+        # `created_at` is transaction time, so records written together
+        # tie; the change-feed cursor is the space's true write order.
+        cursor = (
+            select(func.max(MemoryChange.cursor))
+            .where(MemoryChange.record_id == MemoryRecord.id)
+            .correlate(MemoryRecord)
+            .scalar_subquery()
+        )
+        query = query.order_by(cursor.desc().nulls_last(), MemoryRecord.id.desc())
+    else:
+        query = query.order_by(MemoryRecord.created_at, MemoryRecord.id)
+    result = await db.execute(query.limit(limit))
     return list(result.scalars().all())
 
 

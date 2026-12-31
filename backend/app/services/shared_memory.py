@@ -532,15 +532,31 @@ class SharedMemoryService:
         fields as JSON - deliberately simple until a retrieval index earns
         its place; it can only narrow what `list_records` already allows.
         """
-        records = await self.list_records(
-            actor, space_id, type_name=type_name, limit=500 if text else limit
+        space = await self._space(space_id)
+        await self._require(actor, space, "read")
+        type_id: UUID | None = None
+        if type_name is not None:
+            memory_type = await repo.get_type_by_name(self.db, space_id=space.id, name=type_name)
+            if memory_type is None:
+                raise NotFoundError(
+                    message="No type with this name in the space",
+                    details={"type_name": type_name},
+                )
+            type_id = memory_type.id
+        # Newest first, by change-feed cursor: a query answers "what is
+        # current", and the oldest records are the least likely to be true.
+        records = await repo.list_records(
+            self.db,
+            space_id=space.id,
+            statuses=("current",),
+            type_id=type_id,
+            limit=500 if text else max(1, min(limit, 100)),
+            newest_first=True,
         )
         if text:
             needle = text.casefold()
             records = [record for record in records if needle in _fields_text(record.fields)]
-        # Newest first: a query answers "what is current", and the oldest
-        # records are the least likely to still be true.
-        return list(reversed(records[-max(1, min(limit, 100)) :]))
+        return records[: max(1, min(limit, 100))]
 
     async def approve_record(self, actor: MemoryActor, record_id: UUID) -> MemoryRecord:
         record = await repo.get_record(self.db, record_id)
@@ -923,6 +939,7 @@ class SharedMemoryService:
         since_cursor: int = 0,
         limit: int = 100,
         checkpoint_space_id: UUID | None = None,
+        require_checkpoint: bool = False,
     ) -> tuple[list[MemoryChange], int]:
         """Changes after `since_cursor` and the cursor to poll from next.
 
@@ -935,6 +952,17 @@ class SharedMemoryService:
         """
         space = await self._space(space_id)
         await self._require(actor, space, "read")
+        if require_checkpoint and since_cursor > 0 and checkpoint_space_id is None:
+            raise ValidationError(
+                message="A cursor without its space id cannot be trusted; "
+                "resync this space from cursor 0 and persist the pair",
+                details={
+                    "resync_required": True,
+                    "reason": "checkpoint_missing",
+                    "space_id": str(space.id),
+                    "head_cursor": space.next_cursor,
+                },
+            )
         if checkpoint_space_id is not None and checkpoint_space_id != space.id:
             raise ValidationError(
                 message="That checkpoint belongs to a different memory space; "
