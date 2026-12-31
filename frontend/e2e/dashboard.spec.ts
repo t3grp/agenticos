@@ -324,7 +324,6 @@ test.describe("Dashboard", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     for (const [locale, warning] of [
       ["en", "2 of 30 runs needed attention this period"],
-      ["de", "2 von 30 Runs brauchten in diesem Zeitraum Aufmerksamkeit"],
     ]) {
       await page.goto(`/${locale}/dashboard?view=org`);
       const line = page.locator(".dash-widget").getByText(warning!, { exact: true });

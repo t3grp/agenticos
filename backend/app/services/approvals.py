@@ -25,6 +25,7 @@ from app.agents.capabilities.approval import private_approval_fields
 from app.agents.capabilities.channel_tools._directory import ChannelDestination
 from app.agents.mcp import PLATFORM_MCP_NAME
 from app.agents.spec import AgentSpec
+from app.core.audit import current_impersonator as current_impersonator
 from app.core.audit import record_audit
 from app.core.background import spawn_after_commit
 from app.core.config import settings
