@@ -1,8 +1,8 @@
 """Shared Memory service: grant-checked spaces, records, files and the feed.
 
-Phase 0 is schema + service only: no routes, no MCP surface, no UI. Later
-phases put internal agent tools and the external MCP/REST skins over this
-same layer, so every authorization decision lives here, not in a skin.
+Phase 0 was schema + service only; Phase 1 puts the internal agent
+tools over this same layer, and the external MCP/REST skin (Phase 3)
+will too, so every authorization decision lives here, not in a skin.
 
 Decisions carried from the approved design (§13): personal spaces are
 org-bound; agent/external writes are direct in the workspace and proposed
@@ -46,8 +46,16 @@ from app.repositories import shared_memory as repo
 
 ActorKind = Literal["user", "agent", "external"]
 Level = Literal["read", "propose", "write", "admin"]
+BindingCap = Literal["read", "write", "propose-share"]
+"""What one agent binding allows, before the run audience narrows it further.
+
+`propose-share` is write plus proposing a share; no binding is admin, so an
+agent can never approve its own proposal or grant access directly.
+"""
 
 _LEVEL_RANK: dict[str, int] = {"read": 1, "propose": 2, "write": 3, "admin": 4}
+_CAP_RANK: dict[str, int] = {"read": 1, "write": 3, "propose-share": 3}
+_RANK_LEVEL: dict[int, str] = {rank: level for level, rank in _LEVEL_RANK.items()}
 _TYPE_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 _BASE_KINDS = {
     "event",
@@ -150,6 +158,16 @@ class MemoryActor:
     external_client_id: str | None = None
     organization_id: UUID | None = None
     run_id: UUID | None = None
+    conversation_id: UUID | None = None
+    binding_cap: BindingCap | None = None
+    """The binding's ceiling for an internal agent run; `None` is uncapped
+    direct service use (Phase 0 callers, a future owner console)."""
+    audience_user_id: UUID | None = None
+    """Who will hear this run, resolved server-side - never the publisher
+    standing in for an unidentified visitor, and never model-supplied."""
+    audience_sole_listener: bool = False
+    """Whether the audience user is the only listener (no room, no shared
+    transcript). Personal memory is reachable only then (#788/#1470)."""
 
     def __post_init__(self) -> None:
         if self.kind == "user" and self.user_id is None:
@@ -167,6 +185,23 @@ class MemoryActor:
             "author_agent_id": self.agent_id if self.kind == "agent" else None,
             "external_client_id": self.external_client_id if self.kind == "external" else None,
         }
+
+
+def _same_subject(one: MemoryGrant, other: MemoryGrant) -> bool:
+    return (
+        one.subject_kind == other.subject_kind
+        and one.subject_user_id == other.subject_user_id
+        and one.subject_group_id == other.subject_group_id
+        and one.subject_agent_id == other.subject_agent_id
+        and one.subject_organization_id == other.subject_organization_id
+        and one.external_client_id == other.external_client_id
+    )
+
+
+def _fields_text(fields: dict[str, Any]) -> str:
+    import json
+
+    return json.dumps(fields, default=str).casefold()
 
 
 class SharedMemoryService:
@@ -227,6 +262,47 @@ class SharedMemoryService:
         space = await self._space(space_id)
         await self._require(actor, space, "read")
         return space
+
+    async def bound_space(
+        self,
+        actor: MemoryActor,
+        *,
+        organization_id: UUID,
+        space_kind: Literal["workspace", "personal"],
+    ) -> MemorySpace:
+        """The space one binding names, created lazily where the run may.
+
+        A binding names a kind, never a space id the model could widen: the
+        organization's workspace, or the audience user's own personal space
+        in that organization. Personal resolves only for its owner alone
+        with the agent; workspace creation needs a member audience, so an
+        anonymous run cannot mint a space - it can only use one an explicit
+        agent grant already reaches.
+        """
+        if space_kind == "personal":
+            if actor.audience_user_id is None or not actor.audience_sole_listener:
+                raise AuthorizationError(
+                    message="Personal memory is reachable only when its owner is "
+                    "the only listener"
+                )
+            return await self.ensure_personal_space(
+                organization_id=organization_id, user_id=actor.audience_user_id
+            )
+        existing = await repo.get_workspace_space(self.db, organization_id=organization_id)
+        if existing is not None:
+            return existing
+        if actor.audience_user_id is None:
+            raise AuthorizationError(
+                message="Workspace memory has not been created for this organization yet"
+            )
+        return await self.ensure_workspace_space(
+            organization_id=organization_id,
+            actor=MemoryActor(kind="user", user_id=actor.audience_user_id),
+        )
+
+    async def effective_level(self, actor: MemoryActor, space_id: UUID) -> str | None:
+        """The level this actor effectively holds in a space, cap included."""
+        return await self._level(actor, await self._space(space_id))
 
     # -- types ------------------------------------------------------------
 
@@ -344,6 +420,8 @@ class SharedMemoryService:
         """
         space = await self._space(space_id)
         level = await self._require(actor, space, "propose")
+        if source_id is None and actor.conversation_id is not None:
+            source_kind, source_id = "conversation", str(actor.conversation_id)
         memory_type = await repo.get_type_by_name(self.db, space_id=space.id, name=type_name)
         if memory_type is None or memory_type.status != "active":
             raise NotFoundError(
@@ -450,6 +528,29 @@ class SharedMemoryService:
             type_id=type_id,
             limit=max(1, min(limit, 500)),
         )
+
+    async def query_records(
+        self,
+        actor: MemoryActor,
+        space_id: UUID,
+        *,
+        type_name: str | None = None,
+        text: str | None = None,
+        limit: int = 20,
+    ) -> list[MemoryRecord]:
+        """Current records, optionally of one type and containing `text`.
+
+        The text match is a case-insensitive substring over the record's
+        fields as JSON - deliberately simple until a retrieval index earns
+        its place; it can only narrow what `list_records` already allows.
+        """
+        records = await self.list_records(
+            actor, space_id, type_name=type_name, limit=500 if text else limit
+        )
+        if text:
+            needle = text.casefold()
+            records = [record for record in records if needle in _fields_text(record.fields)]
+        return records[: max(1, min(limit, 100))]
 
     async def approve_record(self, actor: MemoryActor, record_id: UUID) -> MemoryRecord:
         record = await repo.get_record(self.db, record_id)
@@ -577,6 +678,9 @@ class SharedMemoryService:
             version=version,
             base_version=base_version,
             supersedes_id=current.id if current is not None else None,
+            author_run_id=actor.run_id,
+            source_kind="conversation" if actor.conversation_id is not None else "api",
+            source_id=str(actor.conversation_id) if actor.conversation_id is not None else None,
             **actor.author_fields,
         )
         kind = {
@@ -701,6 +805,11 @@ class SharedMemoryService:
         """
         space = await self._space(space_id)
         actor_level = await self._require(actor, space, "propose")
+        if actor.binding_cap is not None and actor.binding_cap != "propose-share":
+            raise AuthorizationError(
+                message="This binding may not propose a share; that needs a "
+                "write+propose-share binding"
+            )
         subjects = {
             "user": subject_user_id,
             "group": subject_group_id,
@@ -717,19 +826,25 @@ class SharedMemoryService:
             raise ValidationError(message="A grant names one subject, not several")
         if level not in _LEVEL_RANK:
             raise ValidationError(message="Unknown grant level", details={"level": level})
-        for grant in await repo.list_grants(self.db, space_id=space.id):
-            if (
-                repo.grant_is_live(grant)
-                and grant.subject_kind == subject_kind
+        for grant in await repo.list_all_grants(self.db, space_id=space.id):
+            if not (
+                grant.subject_kind == subject_kind
                 and grant.subject_user_id == subject_user_id
                 and grant.subject_group_id == subject_group_id
                 and grant.subject_agent_id == subject_agent_id
                 and grant.subject_organization_id == subject_organization_id
                 and grant.external_client_id == external_client_id
             ):
+                continue
+            if grant.status == "proposed" or repo.grant_is_live(grant):
                 raise AlreadyExistsError(
-                    message="This subject already holds a live grant on the space"
+                    message="This subject already holds a live or proposed grant on the space"
                 )
+            if grant.status == "active":
+                # Expired: revoke before re-granting so the partial unique
+                # index (which cannot predicate on expiry) admits the row.
+                grant.status = "revoked"
+                await repo.flush(self.db)
         cross_org = (
             subject_organization_id is not None and subject_organization_id != space.organization_id
         )
@@ -772,6 +887,11 @@ class SharedMemoryService:
         await self._require(actor, space, "admin")
         if grant.status != "proposed":
             raise ConflictError(message="Only a proposed share can be approved")
+        for other in await repo.list_grants(self.db, space_id=space.id):
+            if repo.grant_is_live(other) and _same_subject(other, grant):
+                raise ConflictError(
+                    message="This subject already holds a live grant on the space"
+                )
         grant.status = "active"
         grant.granted_by_user_id = actor.user_id
         await repo.flush(self.db)
@@ -806,7 +926,7 @@ class SharedMemoryService:
     async def list_grants(self, actor: MemoryActor, space_id: UUID) -> list[MemoryGrant]:
         space = await self._space(space_id)
         await self._require(actor, space, "admin")
-        return await repo.list_grants(self.db, space_id=space.id)
+        return await repo.list_all_grants(self.db, space_id=space.id)
 
     # -- change feed ------------------------------------------------------
 
@@ -866,12 +986,31 @@ class SharedMemoryService:
         return record
 
     async def _level(self, actor: MemoryActor, space: MemorySpace) -> str | None:
+        """The actor's level: grants and membership, narrowed by any binding cap.
+
+        An internal agent run (a binding cap is set) acts with its binding
+        level intersected with the run audience's rights, never the
+        publisher's: the audience member's workspace rights, or an explicit
+        grant to this agent. A personal space is narrower still - only its
+        owner, alone with the agent, reaches it through a binding, whatever
+        grants exist, so personal memory is never read aloud to a room or a
+        shared transcript (#788/#1470). An anonymous run reaches workspace
+        memory only through an explicit agent grant, not an org grant.
+        """
         if (
             actor.kind == "user"
             and space.owner_kind == "user"
             and space.owner_user_id == actor.user_id
         ):
             return "admin"
+        if actor.binding_cap is not None and space.owner_kind == "user":
+            if (
+                not actor.audience_sole_listener
+                or actor.audience_user_id is None
+                or actor.audience_user_id != space.owner_user_id
+            ):
+                return None
+            return _RANK_LEVEL[min(_CAP_RANK[actor.binding_cap], _LEVEL_RANK["admin"])]
         best: str | None = None
         group_ids: set[UUID] = set()
         if actor.kind == "user" and actor.user_id is not None:
@@ -882,7 +1021,11 @@ class SharedMemoryService:
             matches = (
                 (grant.subject_kind == "user" and grant.subject_user_id == actor.user_id)
                 or (grant.subject_kind == "group" and grant.subject_group_id in group_ids)
-                or (grant.subject_kind == "agent" and grant.subject_agent_id == actor.agent_id)
+                or (
+                    grant.subject_kind == "agent"
+                    and actor.agent_id is not None
+                    and grant.subject_agent_id == actor.agent_id
+                )
                 or (
                     grant.subject_kind == "external"
                     and grant.external_client_id == actor.external_client_id
@@ -892,25 +1035,32 @@ class SharedMemoryService:
                     grant.subject_kind == "org"
                     and grant.subject_organization_id == actor.organization_id
                     and actor.organization_id is not None
+                    and not (actor.binding_cap is not None and actor.audience_user_id is None)
                 )
             )
             if matches and (best is None or _LEVEL_RANK[grant.level] > _LEVEL_RANK[best]):
                 best = grant.level
-        if actor.kind == "user" and actor.user_id is not None:
+        member_user_id = actor.user_id if actor.kind == "user" else actor.audience_user_id
+        if member_user_id is not None and actor.kind in ("user", "agent"):
             member = await member_repo.get(
-                self.db, organization_id=space.organization_id, user_id=actor.user_id
+                self.db, organization_id=space.organization_id, user_id=member_user_id
             )
             if member is not None:
                 if space.owner_kind == "org":
                     # Org owners/admins administer the workspace space; other
-                    # members write directly (design D2).
+                    # members write directly (design D2). Through a binding
+                    # this is the audience's right, capped below.
                     member_level = "admin" if member.role in ("owner", "admin") else "write"
-                else:
+                elif actor.kind == "user":
                     member_level = "read" if space.visibility in ("team", "org") else None
+                else:
+                    member_level = None
                 if member_level is not None and (
                     best is None or _LEVEL_RANK[member_level] > _LEVEL_RANK[best]
                 ):
                     best = member_level
+        if best is not None and actor.binding_cap is not None:
+            best = _RANK_LEVEL[min(_LEVEL_RANK[best], _CAP_RANK[actor.binding_cap])]
         return best
 
     async def _require(self, actor: MemoryActor, space: MemorySpace, minimum: Level) -> str:
@@ -1017,6 +1167,8 @@ class SharedMemoryService:
             actor_user_id=actor.user_id if actor.kind == "user" else None,
             actor_agent_id=actor.agent_id if actor.kind == "agent" else None,
             external_client_id=actor.external_client_id if actor.kind == "external" else None,
+            actor_run_id=actor.run_id,
+            conversation_id=actor.conversation_id,
             summary=text,
         )
 
@@ -1034,9 +1186,12 @@ class SharedMemoryService:
                 "actor_kind": actor.kind,
                 "actor_agent_id": str(actor.agent_id) if actor.agent_id else None,
                 "external_client_id": actor.external_client_id,
+                "run_id": str(actor.run_id) if actor.run_id else None,
+                "conversation_id": str(actor.conversation_id) if actor.conversation_id else None,
+                "binding_cap": actor.binding_cap,
                 "subject_id": str(target_id),
             },
         )
 
 
-__all__ = ["SEEDED_TYPES", "MemoryActor", "SharedMemoryService"]
+__all__ = ["SEEDED_TYPES", "BindingCap", "MemoryActor", "SharedMemoryService"]

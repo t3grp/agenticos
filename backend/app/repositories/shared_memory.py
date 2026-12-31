@@ -162,6 +162,16 @@ async def list_grants(db: AsyncSession, *, space_id: UUID) -> list[MemoryGrant]:
     return list(result.scalars().all())
 
 
+async def list_all_grants(db: AsyncSession, *, space_id: UUID) -> list[MemoryGrant]:
+    """Every grant row, proposed and revoked included - the admin's view."""
+    result = await db.execute(
+        select(MemoryGrant)
+        .where(MemoryGrant.space_id == space_id)
+        .order_by(MemoryGrant.created_at, MemoryGrant.id)
+    )
+    return list(result.scalars().all())
+
+
 async def get_grant(db: AsyncSession, grant_id: UUID) -> MemoryGrant | None:
     result = await db.execute(select(MemoryGrant).where(MemoryGrant.id == grant_id))
     return result.scalar_one_or_none()
