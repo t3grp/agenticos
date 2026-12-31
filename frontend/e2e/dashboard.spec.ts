@@ -322,9 +322,7 @@ test.describe("Dashboard", () => {
       route.fulfill({ json: { entries: [{ widget: "outcomes", span: "s4", rows: "r4" }] } }),
     );
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const [locale, warning] of [
-      ["en", "2 of 30 runs needed attention this period"],
-    ]) {
+    for (const [locale, warning] of [["en", "2 of 30 runs needed attention this period"]]) {
       await page.goto(`/${locale}/dashboard?view=org`);
       const line = page.locator(".dash-widget").getByText(warning!, { exact: true });
       await expect(line).toBeVisible();
