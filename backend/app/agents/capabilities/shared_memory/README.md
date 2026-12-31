@@ -23,6 +23,10 @@ explicit grant to the agent; a room or shared transcript never reaches
 personal memory, whatever the binding says (#788/#1470). Writes from an
 event-triggered run are refused, as with memory notes: its prompt carries
 outside content nobody vetted.
+The capability is audience-aware in the factory (without that listing a
+run carries no audience at all), asks for a fresh decision in rooms like
+knowledge search, and its reads are held in isolated/eval runs rather
+than executing live.
 
 ## What it deliberately does not do
 
