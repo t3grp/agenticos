@@ -14777,7 +14777,6 @@ async def test_a_cancelled_run_that_left_its_agent_behind_has_a_partial_cost(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("ending", ["answer", "failure", "cancel"])
 @pytest.mark.parametrize("ending", ["answer", "park", "failure", "cancel"])
 @pytest.mark.parametrize("saved", [False, True], ids=["unsaved", "saved"])
 async def test_required_segment_handback_is_persisted_before_the_terminal_commit(
