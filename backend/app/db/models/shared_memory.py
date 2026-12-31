@@ -244,7 +244,10 @@ class MemoryFile(Base, TimestampMixin):
     author_agent_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
+    author_run_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     external_client_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    source_kind: Mapped[str] = mapped_column(String(32), nullable=False, default="api")
+    source_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     __table_args__ = (
         Index(
@@ -313,6 +316,22 @@ class MemoryGrant(Base, TimestampMixin):
     proposed_by_external_client_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     __table_args__ = (
+        # One live-or-proposed grant per subject per space. The subject id
+        # lives in one of five columns, so the index coalesces them; an
+        # expired active grant is revoked by the service before a re-grant,
+        # because expiry cannot be an index predicate.
+        Index(
+            "uq_memory_grant_live_subject",
+            "space_id",
+            "subject_kind",
+            text("coalesce(subject_user_id::text, '')"),
+            text("coalesce(subject_group_id::text, '')"),
+            text("coalesce(subject_agent_id::text, '')"),
+            text("coalesce(subject_organization_id::text, '')"),
+            text("coalesce(external_client_id, '')"),
+            unique=True,
+            postgresql_where=text("status IN ('active', 'proposed')"),
+        ),
         CheckConstraint(
             "subject_kind IN ('user', 'group', 'agent', 'external', 'org')", name="subject_kind"
         ),
@@ -363,6 +382,8 @@ class MemoryChange(Base):
         PG_UUID(as_uuid=True), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
     external_client_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    actor_run_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     summary: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("clock_timestamp()"), nullable=False

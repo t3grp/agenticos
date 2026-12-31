@@ -240,6 +240,9 @@ CAPABILITIES_STAYING_INSIDE = frozenset(
         # of the capability's own.
         "media",
         "memory_files",
+        # Records, files and share proposals are rows in this deployment's
+        # own database; a share only takes effect when the owner approves.
+        "shared_memory",
         "planning",
         "require_verification",
         "run_limits",

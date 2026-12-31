@@ -1,5 +1,5 @@
 ---
-source_sha: "863d537d5153"
+source_sha: "b8759d3fb72d"
 ---
 
 # Glosario { #glossary }
@@ -179,6 +179,7 @@ se describe en [Capabilities](capabilities.md).
 | Knowledge search | `knowledge` |
 | Media offload | `media` |
 | Memory | `memory_files` |
+| Memoria compartida | `shared_memory` |
 | Mirage (terminal virtual) | `mirage` |
 | Planning | `planning` |
 | Work while tools run | `background_tools` |

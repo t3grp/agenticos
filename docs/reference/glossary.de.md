@@ -1,5 +1,5 @@
 ---
-source_sha: "863d537d5153"
+source_sha: "b8759d3fb72d"
 ---
 
 # Glossar { #glossary }
@@ -178,6 +178,7 @@ Jede ist unter [Capabilities](capabilities.md) beschrieben.
 | Wissenssuche | `knowledge` |
 | Bilder auslagern | `media` |
 | Gedächtnis | `memory_files` |
+| Gemeinsames Gedächtnis | `shared_memory` |
 | Mirage (virtuelles Terminal) | `mirage` |
 | Planung | `planning` |
 | Weiterarbeiten, während Tools laufen | `background_tools` |

@@ -1470,6 +1470,51 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
   },
   recall: { kind: "search", render: "memory", captionKey: "memoryRecalling", staysClosed: true },
 
+  // shared memory - records, files and the change feed bound agents share.
+  // Bookkeeping like the notes above, so all of it stays closed.
+  memory_catalog: {
+    kind: "list",
+    render: "generic",
+    captionKey: "memoryChecking",
+    staysClosed: true,
+  },
+  memory_updates: {
+    kind: "list",
+    render: "generic",
+    captionKey: "memoryChecking",
+    staysClosed: true,
+  },
+  memory_query: {
+    kind: "search",
+    render: "generic",
+    captionKey: "memoryRecalling",
+    staysClosed: true,
+  },
+  memory_record: {
+    kind: "write",
+    render: "generic",
+    captionKey: "memoryRemembering",
+    staysClosed: true,
+  },
+  memory_read_file: {
+    kind: "read",
+    render: "generic",
+    captionKey: "memoryReading",
+    staysClosed: true,
+  },
+  memory_write_file: {
+    kind: "write",
+    render: "generic",
+    captionKey: "memorySaving",
+    staysClosed: true,
+  },
+  memory_share: {
+    kind: "write",
+    render: "generic",
+    captionKey: "memorySharing",
+    staysClosed: true,
+  },
+
   // conversation search - past threads, found and opened. Both answer in Markdown,
   // which the generic renderer already shows as prose.
   search_conversations: {
