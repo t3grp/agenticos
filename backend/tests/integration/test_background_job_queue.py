@@ -15,13 +15,14 @@ import pytest
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.core.exceptions import AlreadyExistsError
 from app.db.models.background_job import BackgroundJob
 from app.db.models.organization import Organization
 from app.db.models.user import User
 from app.repositories import background_job as job_repo
 from app.repositories import background_task_kind as kind_repo
 from app.repositories.background_job import FailOutcome
-from app.services.background_jobs import enqueue
+from app.services.background_jobs import derive_idempotency_key, enqueue, enqueue_idempotent
 from app.worker.jobs import INGEST_DOCUMENT, REAP_STALE_RUNS, IngestDocument, Tick
 
 pytestmark = pytest.mark.anyio
@@ -802,3 +803,100 @@ async def test_ingest_jobs_are_read_for_the_attempt_each_document_is_on(
         started: [("running", (await _status(sessions, running)).started_at)],
         waiting: [("queued", None)],
     }
+
+
+async def test_replaying_an_idempotent_enqueue_queues_exactly_one_job(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """Shadow replay (#609): the same step queued twice is one job, not two.
+
+    The extraction-style step is keyed by organization, kind, source record
+    and version. The replay answers with the first job instead of raising
+    into the caller's transaction, and a version bump - a deliberate re-run
+    under a new schema - is a second job rather than a silent replay.
+    """
+    organization_id, source_id = uuid4(), uuid4()
+    payload = IngestDocument(
+        rag_document_id=source_id,
+        collection_name="docs",
+        filepath="media/_rag_tmp/x.pdf",
+        source_path="x.pdf",
+        replace=False,
+        attempt=1,
+    )
+
+    async def dispatch(version: int) -> tuple[UUID, bool]:
+        key = derive_idempotency_key(
+            organization_id=organization_id,
+            kind=INGEST_DOCUMENT.kind,
+            source_id=str(source_id),
+            version=version,
+        )
+        async with sessions() as db, db.begin():
+            queued = await enqueue_idempotent(
+                db,
+                INGEST_DOCUMENT,
+                payload,
+                organization_id=organization_id,
+                idempotency_key=key,
+            )
+        return queued.id, queued.replayed
+
+    first_id, first_replayed = await dispatch(1)
+    replay_id, replayed = await dispatch(1)
+    assert (first_replayed, replayed) == (False, True)
+    assert replay_id == first_id
+
+    bumped_id, bumped_replayed = await dispatch(2)
+    assert bumped_replayed is False
+    assert bumped_id != first_id
+
+    async with sessions() as db:
+        rows = (
+            (
+                await db.execute(
+                    select(BackgroundJob).where(
+                        BackgroundJob.organization_id == organization_id,
+                        BackgroundJob.idempotency_key.is_not(None),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert {row.id for row in rows} == {first_id, bumped_id}
+
+
+async def test_an_idempotency_key_used_for_another_kind_is_refused(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """One key names one logical step: another kind under it is not a replay."""
+    organization_id = uuid4()
+    key = derive_idempotency_key(
+        organization_id=organization_id, kind="extract", source_id="source-1"
+    )
+    async with sessions() as db, db.begin():
+        await enqueue_idempotent(
+            db,
+            INGEST_DOCUMENT,
+            IngestDocument(
+                rag_document_id=uuid4(),
+                collection_name="docs",
+                filepath="media/_rag_tmp/x.pdf",
+                source_path="x.pdf",
+                replace=False,
+                attempt=1,
+            ),
+            organization_id=organization_id,
+            idempotency_key=key,
+        )
+
+    with pytest.raises(AlreadyExistsError):
+        async with sessions() as db, db.begin():
+            await enqueue_idempotent(
+                db,
+                REAP_STALE_RUNS,
+                Tick(scheduled_for=datetime.now(UTC)),
+                organization_id=organization_id,
+                idempotency_key=key,
+            )
