@@ -23,7 +23,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.capabilities.approval import private_approval_fields
 from app.agents.capabilities.channel_tools._directory import ChannelDestination
-from app.agents.mcp import PLATFORM_MCP_NAME
 from app.agents.spec import AgentSpec
 from app.core.audit import record_audit
 from app.core.background import spawn_after_commit
@@ -144,29 +143,6 @@ def _parked_tool_call_ids(run: AgentRun) -> list[str]:
 
 def _own_run(ctx: AuthContext, run_user_id: UUID | None) -> bool:
     return ctx.user_id is not None and ctx.api_key_id is None and run_user_id == ctx.user_id
-
-
-def _platform_call_by_name_or_mark(
-    *,
-    tool_id: str,
-    always_asks: bool,
-    platform_call: bool,
-    capability_tool_id: str | None,
-) -> bool:
-    """Whether an approval is a platform call for the approve-only restriction.
-
-    The conservative person-only release rule, including legacy platform names:
-    a call whose tool is named `agenticos_*` was the platform's own before the
-    binding marked it, and a missing mark never relaxes the restriction - unless
-    the call parks with a capability's stable id, which says what it is whatever
-    a binding renamed it to. This classification restricts an existing approval;
-    it grants no authority, so it is used only where an approval is granted -
-    never to open the own-person exception, which needs the binding's mark.
-    """
-    return always_asks and (
-        platform_call
-        or (capability_tool_id is None and tool_id.startswith(f"{PLATFORM_MCP_NAME}_"))
-    )
 
 
 async def past_own_call(db: AsyncSession, ctx: AuthContext, run: AgentRun) -> bool:
@@ -729,25 +705,6 @@ class ApprovalService:
             content_hidden=content_hidden,
             capability_tool_id=approval.capability_tool_id,
         )
-        # Legacy platform names keep the person-only rule even without the
-        # binding's mark; the engine reads the mark alone.
-        if (
-            approved
-            and _platform_call_by_name_or_mark(
-                tool_id=approval.tool_id,
-                always_asks=approval.always_asks,
-                platform_call=approval.platform_call,
-                capability_tool_id=approval.capability_tool_id,
-            )
-            and not answers_for(ctx, person_id)
-        ):
-            raise AuthorizationError(
-                message=(
-                    "Only the person this run acts for may approve this platform call, "
-                    "signed in as themselves; you may reject it"
-                ),
-                details={"approval_id": approval_id},
-            )
         if remember_scope is not None:
             if approval.mcp_app_tool_call_id is not None:
                 raise BadRequestError(message="A page action must be approved separately each time")
