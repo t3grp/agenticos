@@ -1,6 +1,6 @@
 """How a bound Shared Memory capability is configured: one level per space."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -8,7 +8,7 @@ BindingLevel = Literal["off", "read", "write", "write+propose-share"]
 """What one binding allows. `write+propose-share` adds proposing a share;
 the owner still approves it, and no binding grants access directly."""
 
-_LEVEL_LABELS = {
+_LEVEL_LABELS: dict[str, Any] = {
     "off": "Off - this agent cannot reach the space",
     "read": "Read - catalog, updates, records and files",
     "write": "Write - read, plus records and files (personal writes are proposed)",
