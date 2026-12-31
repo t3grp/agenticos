@@ -175,6 +175,7 @@ in [Capabilities](https://os.t3.group/help/reference/capabilities/).
 | Knowledge search | `knowledge` |
 | Media offload | `media` |
 | Memory | `memory_files` |
+| Shared Memory | `shared_memory` |
 | Mirage (virtual terminal) | `mirage` |
 | Planning | `planning` |
 | Work while tools run | `background_tools` |
