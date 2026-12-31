@@ -619,6 +619,7 @@ STAYS_INSIDE = frozenset(
         "require_verification",
         "run_limits",
         "secret_request",
+        "shared_memory",
         "skills",
         "system_reminders",
         "text_to_speech",

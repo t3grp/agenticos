@@ -102,6 +102,7 @@ from app.agents.capabilities.memory_files import MEMORY_FILES_CAPABILITY_ID
 from app.agents.capabilities.mirage import MIRAGE_CAPABILITY_ID
 from app.agents.capabilities.proof_scenario import PROOF_SCENARIO_RECORDER_RESOURCE
 from app.agents.capabilities.run_limits import TOOL_NAMES_RESOURCE, tool_names_by_id
+from app.agents.capabilities.shared_memory import SHARED_MEMORY_CAPABILITY_ID
 from app.agents.capabilities.skills._loader import SkillLoader
 from app.agents.capabilities.sol_loop import (
     SOL_LOOP_MODELS_RESOURCE,
@@ -179,6 +180,7 @@ _ASKS_IN_ROOMS = frozenset(
     {
         "knowledge",
         "context",
+        SHARED_MEMORY_CAPABILITY_ID,
         CHANNEL_ACTIONS_CAPABILITY_ID,
         MIRAGE_CAPABILITY_ID,
         *PRODUCTS,
@@ -196,6 +198,7 @@ _AUDIENCE_AWARE = frozenset(
         ARTIFACTS_CAPABILITY_ID,
         BROWSER_CAPABILITY_ID,
         MEMORY_FILES_CAPABILITY_ID,
+        SHARED_MEMORY_CAPABILITY_ID,
         CONVERSATION_SEARCH_CAPABILITY_ID,
         "coding_agent",
         "external_acp",

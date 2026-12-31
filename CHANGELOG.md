@@ -21,6 +21,19 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Shared Memory Phase 1** (internal agent tools): the `shared_memory`
+  capability binds an agent to the workspace memory (default read) and the
+  personal memory of the person it is alone with (default off), each at
+  `off | read | write | write+propose-share`. Tools: `memory_catalog`,
+  `memory_updates`, `memory_query`, `memory_record`,
+  `memory_read_file`/`memory_write_file`, and propose-only `memory_share`.
+  The binding is intersected with the run audience's rights, never the
+  publisher's; personal memory is never reached in a room or shared
+  conversation. Migration `0524_shared_memory_phase1` adds run/conversation
+  provenance to files and the change feed and a partial unique index for
+  one live-or-proposed grant per subject. See
+  `docs/design/shared-memory.md`.
+
 - **Shared Memory Phase 0** (schema + service, no user surface yet):
   org-bound personal and workspace memory spaces with seeded
   decision/preference/handoff/status/claim types, JSON-Schema-validated
@@ -32,8 +45,9 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Upgrading
 
-- Run the `0523_shared_memory` migration. It only creates the six
-  `memory_*` tables; no existing data moves.
+- Run the `0523_shared_memory` and `0524_shared_memory_phase1`
+  migrations. They only create the six `memory_*` tables, add provenance
+  columns and one index; no existing data moves.
 
 ## [1.135.0-t3.1] - 2026-12-30
 
