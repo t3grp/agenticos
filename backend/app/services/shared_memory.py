@@ -916,18 +916,53 @@ class SharedMemoryService:
     # -- change feed ------------------------------------------------------
 
     async def list_changes(
-        self, actor: MemoryActor, space_id: UUID, *, since_cursor: int = 0, limit: int = 100
+        self,
+        actor: MemoryActor,
+        space_id: UUID,
+        *,
+        since_cursor: int = 0,
+        limit: int = 100,
+        checkpoint_space_id: UUID | None = None,
     ) -> tuple[list[MemoryChange], int]:
-        """Changes after `since_cursor` and the cursor to poll from next."""
+        """Changes after `since_cursor` and the cursor to poll from next.
+
+        A cursor is only meaningful for the space that issued it, so a
+        persisted checkpoint binds the pair: when `checkpoint_space_id`
+        names a different space, or the cursor is ahead of this space's
+        head, the poll is refused as a resync rather than silently
+        returning an empty page that skips changes. The read check runs
+        first, so a caller without access learns nothing from the refusal.
+        """
         space = await self._space(space_id)
         await self._require(actor, space, "read")
+        if checkpoint_space_id is not None and checkpoint_space_id != space.id:
+            raise ValidationError(
+                message="That checkpoint belongs to a different memory space; "
+                "resync this space from cursor 0",
+                details={
+                    "resync_required": True,
+                    "reason": "wrong_space",
+                    "space_id": str(space.id),
+                    "head_cursor": space.next_cursor,
+                },
+            )
+        if since_cursor < 0 or since_cursor > space.next_cursor:
+            raise ValidationError(
+                message="That cursor is not one this space issued; resync this space from cursor 0",
+                details={
+                    "resync_required": True,
+                    "reason": "cursor_ahead",
+                    "space_id": str(space.id),
+                    "head_cursor": space.next_cursor,
+                },
+            )
         changes = await repo.list_changes(
             self.db,
             space_id=space.id,
-            since_cursor=max(0, since_cursor),
+            since_cursor=since_cursor,
             limit=max(1, min(limit, 500)),
         )
-        next_cursor = changes[-1].cursor if changes else max(0, since_cursor)
+        next_cursor = changes[-1].cursor if changes else since_cursor
         return changes, next_cursor
 
     # -- internals --------------------------------------------------------

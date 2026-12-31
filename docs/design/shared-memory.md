@@ -73,7 +73,10 @@ into instructions: results are tool results labelled with provenance
 (agent, run, conversation — on the row, in the feed, and in audit).
 Migration `0524_shared_memory_phase1` adds that provenance to files and
 changes, plus a partial unique index for one live-or-proposed grant per
-subject per space. A binding names a space kind, not an arbitrary or
+subject per space. An updates checkpoint is the pair (space id, cursor):
+a checkpoint naming another space, or a cursor ahead of the space's
+head, returns an explicit `resync_required` state after the read check
+instead of an empty page that would silently skip changes. A binding names a space kind, not an arbitrary or
 cross-org space; a Builder space picker waits for the sharing UI.
 
 ## Phases after 1

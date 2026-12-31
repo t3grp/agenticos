@@ -22,7 +22,7 @@ from app.agents.audience import RunAudience
 from app.agents.capabilities.shared_memory import _toolset as toolset_module
 from app.agents.capabilities.shared_memory._toolset import SharedMemoryToolset
 from app.agents.deps import AgentDeps
-from app.core.exceptions import AlreadyExistsError, AuthorizationError
+from app.core.exceptions import AlreadyExistsError, AuthorizationError, ValidationError
 from app.db.models.agent import Agent
 from app.db.models.organization import OrganizationMember
 from app.repositories import shared_memory as repo
@@ -388,3 +388,96 @@ async def test_tools_in_a_room_and_anonymously(db: AsyncSession, own_session: No
     anonymous_ctx = _tool_ctx(world, RunAudience())
     refused = await toolset.memory_catalog(anonymous_ctx)
     assert refused.startswith("Refused")
+
+
+async def test_update_checkpoints_are_bound_to_their_space(
+    db: AsyncSession, own_session: None
+) -> None:
+    """A cursor from another space resyncs explicitly, never silently skips."""
+
+    world = await _world(db)
+    service = world.service
+    owner = _user_actor(world.owner.id, world.org.id)
+    workspace = await service.ensure_workspace_space(organization_id=world.org.id, actor=owner)
+    personal = await service.ensure_personal_space(
+        organization_id=world.org.id, user_id=world.owner.id
+    )
+    write_run = _run_actor(world, cap="write", audience_user_id=world.member.id)
+    for index in range(3):
+        await service.write_record(
+            write_run,
+            workspace.id,
+            type_name="status",
+            fields={"subject": f"job-{index}", "state": "done"},
+        )
+
+    # Same-space pagination, then a valid empty poll at the head.
+    first, cursor = await service.list_changes(
+        write_run, workspace.id, since_cursor=0, limit=2, checkpoint_space_id=workspace.id
+    )
+    assert len(first) == 2
+    rest, head = await service.list_changes(
+        write_run, workspace.id, since_cursor=cursor, checkpoint_space_id=workspace.id
+    )
+    assert rest and head == workspace.next_cursor
+    empty, same = await service.list_changes(
+        write_run, workspace.id, since_cursor=head, checkpoint_space_id=workspace.id
+    )
+    assert empty == [] and same == head
+
+    # Wrong-space checkpoint, in range and ahead: explicit resync, no skip.
+    for bad_cursor in (1, head + 50):
+        with pytest.raises(ValidationError) as caught:
+            await service.list_changes(
+                write_run,
+                workspace.id,
+                since_cursor=bad_cursor,
+                checkpoint_space_id=personal.id,
+            )
+        assert caught.value.details["resync_required"] is True
+        assert caught.value.details["reason"] == "wrong_space"
+        assert caught.value.details["space_id"] == str(workspace.id)
+
+    # A future cursor for the right space resyncs too.
+    with pytest.raises(ValidationError) as caught:
+        await service.list_changes(
+            write_run,
+            workspace.id,
+            since_cursor=head + 1,
+            checkpoint_space_id=workspace.id,
+        )
+    assert caught.value.details["reason"] == "cursor_ahead"
+    assert caught.value.details["head_cursor"] == head
+
+    # The read check precedes any resync metadata.
+    anonymous = _run_actor(world, cap="read", audience_user_id=None, sole_listener=False)
+    with pytest.raises(AuthorizationError):
+        await service.list_changes(
+            anonymous,
+            workspace.id,
+            since_cursor=head + 50,
+            checkpoint_space_id=personal.id,
+        )
+
+    # Through the tool: the pair round-trips, a wrong pair resyncs as JSON.
+    toolset = SharedMemoryToolset(workspace_level="write", personal_level="write")
+    ctx = _tool_ctx(world, RunAudience(user_id=world.owner.id))
+    page = json.loads(await toolset.memory_updates(ctx, since_cursor=0, limit=2))
+    assert page["space_id"] == str(workspace.id)
+    caught_up = json.loads(
+        await toolset.memory_updates(
+            ctx,
+            since_cursor=page["next_cursor"],
+            checkpoint_space_id=uuid.UUID(page["space_id"]),
+        )
+    )
+    assert caught_up["next_cursor"] == head
+    resync = json.loads(
+        await toolset.memory_updates(ctx, since_cursor=1, checkpoint_space_id=personal.id)
+    )
+    assert resync["resync_required"] is True
+    assert resync["reason"] == "wrong_space"
+    assert resync["changes"] == []
+    ahead = json.loads(await toolset.memory_updates(ctx, since_cursor=head + 10))
+    assert ahead["resync_required"] is True
+    assert ahead["reason"] == "cursor_ahead"
