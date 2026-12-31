@@ -630,3 +630,58 @@ async def test_approving_a_conflict_whose_head_moved_is_refused(db: AsyncSession
     )
     with pytest.raises(ConflictError):
         await service.approve_file(actors["owner"], file_conflict.id)
+
+
+async def test_pending_visibility_and_propose_only_writes(db: AsyncSession) -> None:
+    service, org, _other, owner, member, _outsider, agent, actors = await _world(db)
+    personal = await service.ensure_personal_space(organization_id=org.id, user_id=owner.id)
+    workspace = await service.ensure_workspace_space(organization_id=org.id, actor=actors["owner"])
+    await service.grant_access(
+        actors["owner"],
+        personal.id,
+        subject_kind="agent",
+        subject_agent_id=agent.id,
+        level="write",
+    )
+    proposed = await service.write_record(
+        actors["agent"],
+        personal.id,
+        type_name="status",
+        fields={"subject": "s", "state": "draft"},
+    )
+    assert proposed.status == "proposed" and proposed.supersedes_id is None
+    # A read grantee who is neither admin nor author cannot see the proposal.
+    await service.grant_access(
+        actors["owner"],
+        personal.id,
+        subject_kind="user",
+        subject_user_id=member.id,
+        level="read",
+    )
+    with pytest.raises(NotFoundError):
+        await service.get_record(actors["member"], proposed.id)
+    approved = await service.approve_record(actors["owner"], proposed.id)
+    assert approved.status == "current"
+
+    proposed_file = await service.write_file(
+        actors["agent"], personal.id, path="draft.md", content_text="draft"
+    )
+    assert proposed_file.status == "proposed" and proposed_file.supersedes_id is None
+    approved_file = await service.approve_file(actors["owner"], proposed_file.id)
+    assert approved_file.status == "current"
+
+    # A propose-only grant parks even a workspace write as a proposal.
+    await service.grant_access(
+        actors["owner"],
+        workspace.id,
+        subject_kind="agent",
+        subject_agent_id=agent.id,
+        level="propose",
+    )
+    parked = await service.write_record(
+        actors["agent"],
+        workspace.id,
+        type_name="status",
+        fields={"subject": "w", "state": "draft"},
+    )
+    assert parked.status == "proposed"
