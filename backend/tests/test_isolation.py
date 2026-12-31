@@ -795,6 +795,12 @@ class TestTheListOfLiveReads:
             "capability:channel_tools.search_channels",
             "capability:channel_tools.send_channel_file",
             "capability:web_fetch.web_fetch",
+            # Shared Memory reads are live workspace/personal state; an
+            # isolated run must not read them aloud into an eval.
+            "capability:shared_memory.memory_catalog",
+            "capability:shared_memory.memory_updates",
+            "capability:shared_memory.memory_query",
+            "capability:shared_memory.memory_read_file",
             "capability:web_research.web_search",
             # Native account reads still contact their provider.
             "capability:business_central.business_central_find_draft",
