@@ -925,9 +925,11 @@ class SharedMemoryService:
         return grant
 
     async def list_grants(self, actor: MemoryActor, space_id: UUID) -> list[MemoryGrant]:
+        """Live and proposed grants for the admin; revoked history stays out."""
         space = await self._space(space_id)
         await self._require(actor, space, "admin")
-        return await repo.list_all_grants(self.db, space_id=space.id)
+        grants = await repo.list_all_grants(self.db, space_id=space.id)
+        return [grant for grant in grants if grant.status != "revoked"]
 
     # -- change feed ------------------------------------------------------
 
@@ -974,7 +976,7 @@ class SharedMemoryService:
                     "head_cursor": space.next_cursor,
                 },
             )
-        if since_cursor < 0 or since_cursor > space.next_cursor:
+        if since_cursor > space.next_cursor:
             raise ValidationError(
                 message="That cursor is not one this space issued; resync this space from cursor 0",
                 details={
@@ -987,10 +989,10 @@ class SharedMemoryService:
         changes = await repo.list_changes(
             self.db,
             space_id=space.id,
-            since_cursor=since_cursor,
+            since_cursor=max(0, since_cursor),
             limit=max(1, min(limit, 500)),
         )
-        next_cursor = changes[-1].cursor if changes else since_cursor
+        next_cursor = changes[-1].cursor if changes else max(0, since_cursor)
         return changes, next_cursor
 
     # -- internals --------------------------------------------------------
