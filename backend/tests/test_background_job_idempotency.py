@@ -133,6 +133,7 @@ async def test_a_key_used_for_another_kind_is_refused(
             idempotency_key="extract:already-used",
         )
 
+
 async def test_an_integrity_error_with_no_existing_job_is_reraised(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
