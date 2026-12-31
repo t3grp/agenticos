@@ -269,7 +269,7 @@ def test_openbot_features_apply_after_the_published_t3_teaching_chain(
 
 def test_openbot_features_extend_the_published_chain_without_rewriting_it() -> None:
     chain = _chain()
-    assert chain.get_heads() == ["0522_merge_t3_v11350"]
+    assert chain.get_heads() == ["0523_shared_memory"]
     assert chain.get_revision("0519_merge_overview").down_revision == (
         "0515_overview_page",
         "0518_merge_t3_v11340",
