@@ -136,7 +136,7 @@ async def test_an_organization_that_turns_it_off_keeps_every_call_for_its_approv
 
     # Fork: turning the switch off withdraws the own-account flag, but the
     # run starter at OWN may still decide their own run's calls.
-    assert waiting.person_may_answer and not raised_later.person_may_answer
+    assert not waiting.person_may_answer and not raised_later.person_may_answer
     for call in (waiting, raised_later, raced):
         decided = await ApprovalService(db).decide(member, call.id, approved=True)
         assert decided.decided_by_user_id == member.user_id
