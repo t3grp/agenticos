@@ -132,3 +132,23 @@ async def test_a_key_used_for_another_kind_is_refused(
             organization_id=uuid4(),
             idempotency_key="extract:already-used",
         )
+
+async def test_an_integrity_error_with_no_existing_job_is_reraised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_enqueue(db: Any, task: Any, payload: Any, **kwargs: Any) -> UUID:
+        raise IntegrityError("insert", {}, Exception("other violation"))
+
+    async def fake_get(db: Any, *, organization_id: UUID, idempotency_key: str) -> Any:
+        return None
+
+    monkeypatch.setattr(background_jobs, "enqueue", fake_enqueue)
+    monkeypatch.setattr(background_jobs.background_job_repo, "get_by_idempotency_key", fake_get)
+    with pytest.raises(IntegrityError):
+        await enqueue_idempotent(
+            _FakeSession(),  # type: ignore[arg-type]
+            INGEST_DOCUMENT,
+            _payload(),
+            organization_id=uuid4(),
+            idempotency_key="extract:no-existing-job",
+        )
