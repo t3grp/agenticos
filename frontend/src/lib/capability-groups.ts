@@ -5,14 +5,7 @@ const GROUPS = [
   { name: "basics", ids: ["sandbox", "ask_user", "drafts", "clock", "code_execution"] },
   {
     name: "knowledge",
-    ids: [
-      "skills",
-      "context",
-      "memory_files",
-      "shared_memory",
-      "knowledge",
-      "conversation_search",
-    ],
+    ids: ["skills", "context", "memory_files", "shared_memory", "knowledge", "conversation_search"],
   },
   { name: "research", ids: ["web_research", "web_fetch", "browser_use", "computer_use"] },
   {
