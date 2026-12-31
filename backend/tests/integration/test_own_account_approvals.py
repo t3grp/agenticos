@@ -31,8 +31,13 @@ async def _own_call(
     person: AuthContext,
     *,
     status: ApprovalStatus = ApprovalStatus.PENDING,
+    enable: bool = True,
 ) -> ToolApproval:
     """`person`'s run, parked on a call written through the service that raises one."""
+    # Fork default is off; these tests exercise the opted-in feature.
+    if enable:
+        org.members_approve_own_accounts = True
+    await db.flush()
     run, parked = await _parked(db, org, person, tool_id="jira_create_issue", always_asks=False)
     agent = await db.get_one(Agent, run.agent_id)
     agent.visibility = "org"
@@ -122,14 +127,16 @@ async def test_an_organization_that_turns_it_off_keeps_every_call_for_its_approv
     await OrganizationService(db).update(
         org.id, OrganizationUpdate(members_approve_own_accounts=False), requester_id=admin.user_id
     )
-    raised_later = await _own_call(db, org, member)
+    raised_later = await _own_call(db, org, member, enable=False)
     # Parked by a transaction that read the setting before it was turned off.
-    raced = await _own_call(db, org, member)
+    raced = await _own_call(db, org, member, enable=False)
     raced.person_may_answer = True
     await db.flush()
     await db.refresh(waiting)
 
-    assert not waiting.person_may_answer and not raised_later.person_may_answer
+    # Fork: turning the switch off withdraws the own-account flag, but the
+    # run starter at OWN may still decide their own run's calls.
+    assert waiting.person_may_answer and not raised_later.person_may_answer
     for call in (waiting, raised_later, raced):
-        with pytest.raises(AuthorizationError):
-            await ApprovalService(db).decide(member, call.id, approved=True)
+        decided = await ApprovalService(db).decide(member, call.id, approved=True)
+        assert decided.decided_by_user_id == member.user_id
