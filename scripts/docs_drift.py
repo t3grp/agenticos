@@ -67,6 +67,7 @@ TRIGGERS: tuple[tuple[str, str], ...] = (
     ("backend/app/services/organization_secret.py", "docs/secrets.md"),
     ("backend/app/core/permissions.py", "docs/permissions.md"),
     ("backend/app/services/access.py", "docs/permissions.md"),
+    ("backend/app/services/shared_memory.py", "docs/design/shared-memory.md"),
     ("backend/app/services/virtual_tables/", "docs/virtual-tables.md"),
     ("backend/app/services/retention.py", "docs/governance.md"),
     # The failure-learning loop: the mining queries, the service, its rows

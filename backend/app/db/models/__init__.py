@@ -202,6 +202,14 @@ from app.db.models.memory_claim import (
 )
 from app.db.models.primary_conversation import PrimaryConversation
 from app.db.models.system_agent_profile import SystemAgentProfile
+from app.db.models.shared_memory import (
+    MemoryChange,
+    MemoryFile,
+    MemoryGrant,
+    MemoryRecord,
+    MemorySpace,
+    MemoryType,
+)
 from app.db.models.virtual_table import (
     VirtualTable,
     VirtualTableCounter,
@@ -589,6 +597,12 @@ __all__ = [
     "MemoryScopeState",
     "PrimaryConversation",
     "SystemAgentProfile",
+    "MemoryChange",
+    "MemoryFile",
+    "MemoryGrant",
+    "MemoryRecord",
+    "MemorySpace",
+    "MemoryType",
     "VirtualTable",
     "VirtualTableCounter",
     "VirtualTableMedia",

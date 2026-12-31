@@ -1807,6 +1807,12 @@ include = [
     "app/schemas/virtual_table_relation.py",
     "app/services/virtual_tables/**",
     "app/api/routes/v1/virtual_tables.py",
+    # Shared Memory Phase 0: grant-checked spaces/records/files/feed. Every
+    # branch is a refusal or a propose/conflict landing; a skipped one would
+    # leak a personal space or silently overwrite a record.
+    "app/db/models/shared_memory.py",
+    "app/repositories/shared_memory.py",
+    "app/services/shared_memory.py",
     "app/api/routes/v1/_table_responses.py",
     "app/api/routes/v1/_path_convertors.py",
     # Groups, directory group mappings, and signing in with a directory (#1773).
@@ -3241,6 +3247,12 @@ include = [
     "app/schemas/virtual_table_relation.py",
     "app/services/virtual_tables/**",
     "app/api/routes/v1/virtual_tables.py",
+    # Shared Memory Phase 0: grant-checked spaces/records/files/feed. Every
+    # branch is a refusal or a propose/conflict landing; a skipped one would
+    # leak a personal space or silently overwrite a record.
+    "app/db/models/shared_memory.py",
+    "app/repositories/shared_memory.py",
+    "app/services/shared_memory.py",
     "app/api/routes/v1/_table_responses.py",
     "app/api/routes/v1/_path_convertors.py",
     # Groups, directory group mappings, and signing in with a directory (#1773).

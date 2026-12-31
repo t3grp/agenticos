@@ -285,6 +285,7 @@ retranslated is how a stale translation stops being visible.
 | Eval runs — estimate, isolation, baselines, confirmed regressions, model comparison | `docs/evals.md` |
 | Authoring assistant — suggestions from evidence, decisions, checking with evals | `docs/authoring.md` |
 | Virtual Tables — typed records, schema versions, revisions, idempotent writes, the `/tables` API | `docs/virtual-tables.md` |
+| Shared Memory — spaces, typed records, grants, change feed: design and phase status | `docs/design/shared-memory.md` (repo only) |
 | Agent and team tasks: research and proposal only | `docs/design/agent-tasks.md` (repo only) |
 | Room lead routing and handoffs over existing tasks | `docs/design/room-lead-task-handoffs.md` (repo only; implementation and acceptance status) |
 | Shared human/agent chat, mentions, room membership and Agentes comparison | `docs/design/agentes-chat-parity.md` (repo only; behavior and validation boundaries) |
