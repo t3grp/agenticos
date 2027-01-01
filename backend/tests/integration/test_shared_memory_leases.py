@@ -518,3 +518,47 @@ async def test_reassign_conflicts_when_a_concurrent_claim_wins(
             holder_kind="agent",
             holder_agent_id=world.other_agent.id,
         )
+
+
+async def test_a_superseding_task_cannot_bypass_a_live_lease(db: AsyncSession) -> None:
+    """The lease follows the task lineage, not one record version."""
+    world = await _world(db)
+    service = world.service
+    task = await _task(world)
+    lease = await service.claim_task(world.agent_actor, world.workspace.id, task.id)
+    successor = await service.write_record(
+        world.owner_actor,
+        world.workspace.id,
+        type_name="task",
+        fields={"title": "Ship the thing", "state": "in_progress"},
+        supersedes_id=task.id,
+        base_version=task.version,
+    )
+    with pytest.raises(ConflictError) as refused:
+        await service.claim_task(world.other_agent_actor, world.workspace.id, successor.id)
+    assert (refused.value.details or {})["lease_id"] == str(lease.id)
+    with pytest.raises(ConflictError):
+        await service.reassign_task(
+            world.owner_actor,
+            world.workspace.id,
+            successor.id,
+            holder_kind="agent",
+            holder_agent_id=world.other_agent.id,
+        )
+    # Once the lease ends, the successor is claimable.
+    await service.release_lease(world.agent_actor, lease.id)
+    claimed = await service.claim_task(world.other_agent_actor, world.workspace.id, successor.id)
+    assert claimed.record_id == successor.id
+    # And an expired ancestor lease is swept, not a permanent block.
+    await _force_expire(db, claimed)
+    third = await service.write_record(
+        world.owner_actor,
+        world.workspace.id,
+        type_name="task",
+        fields={"title": "Ship the thing", "state": "open"},
+        supersedes_id=successor.id,
+        base_version=successor.version,
+    )
+    reclaimed = await service.claim_task(world.agent_actor, world.workspace.id, third.id)
+    assert reclaimed.record_id == third.id
+    assert claimed.status == "expired"

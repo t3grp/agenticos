@@ -679,6 +679,7 @@ class SharedMemoryService:
         self._check_ttl(ttl_seconds)
         self._refuse_secrets({"note": note})
         record = await self._task_record(space, record_id)
+        await self._require_no_ancestor_lease(space, actor, record)
         await self._sweep_expired(space, actor, record_id=record.id)
         now = datetime.now(UTC)
         lease = await repo.try_create_lease(
@@ -835,6 +836,7 @@ class SharedMemoryService:
         if holder_agent_id is not None and not await repo.agent_exists(self.db, holder_agent_id):
             raise NotFoundError(message="Holder agent not found")
         record = await self._task_record(space, record_id)
+        await self._require_no_ancestor_lease(space, actor, record)
         await self._sweep_expired(space, actor, record_id=record.id)
         previous = await repo.get_active_lease(self.db, record_id=record.id, for_update=True)
         now = datetime.now(UTC)
@@ -1289,6 +1291,36 @@ class SharedMemoryService:
         if record.status != "current":
             raise ConflictError(message="Only a current task record can be claimed")
         return record
+
+    async def _require_no_ancestor_lease(
+        self, space: MemorySpace, actor: MemoryActor, record: MemoryRecord
+    ) -> None:
+        """Refuse when an earlier version of this task is still leased.
+
+        Corrections supersede a task with a new record id, so the unique
+        index alone would let a successor be claimed while the version it
+        replaced is still held - two holders for one task. The lease
+        follows the lineage: it must end (or expire) before any successor
+        can be claimed or reassigned.
+        """
+        ancestor_id = record.supersedes_id
+        while ancestor_id is not None:
+            await self._sweep_expired(space, actor, record_id=ancestor_id)
+            holder = await repo.get_active_lease(self.db, record_id=ancestor_id)
+            if holder is not None:
+                raise ConflictError(
+                    message="An earlier version of this task is still claimed; "
+                    "that lease must end before its successor can be held",
+                    details={
+                        "record_id": str(record.id),
+                        "leased_record_id": str(ancestor_id),
+                        "lease_id": str(holder.id),
+                        "holder_kind": holder.holder_kind,
+                        "expires_at": holder.expires_at.isoformat(),
+                    },
+                )
+            ancestor = await repo.get_record(self.db, ancestor_id)
+            ancestor_id = ancestor.supersedes_id if ancestor is not None else None
 
     @staticmethod
     def _check_ttl(ttl_seconds: int) -> None:

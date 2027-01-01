@@ -91,7 +91,12 @@ holder. A lease carries holder (user, agent or external client),
 heartbeat, expiry (30 seconds to a day, 900 by default) and run/
 conversation provenance. Only the holder heartbeats; an expired lease
 cannot be revived - it ends as `expired` in the change feed and the task
-is reclaimable at once. Expiry surfaces on the next claim on that task,
+is reclaimable at once. The lease follows the task lineage: a
+superseding version cannot be claimed or reassigned while an earlier
+version's lease is live, so correcting a task never creates a second
+holder. The holder is the agent (or user/external client); the lease id
+is the fencing token a later run of the same agent must be handed to
+heartbeat or release, and provenance names the run that last did. Expiry surfaces on the next claim on that task,
 on an explicit sweep, or when a writer polls `list_changes`; read-only
 polls never mutate. Release ends a lease as `released` or `completed`
 (holder or admin); reassignment is explicit and admin/owner-only, ending
