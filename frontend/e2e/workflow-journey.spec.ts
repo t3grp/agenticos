@@ -62,13 +62,18 @@ test("a workflow publishes, returns output and keeps run controls reachable on a
           return "unreachable";
         }
         expect(read.ok()).toBe(true);
-        return (await read.json()).status;
+        const snapshot = await read.json();
+        if (snapshot.id !== run.id) return "stale";
+        if (["failed", "cancelled", "budget_exceeded"].includes(snapshot.status)) {
+          throw new Error(`Workflow run ${run.id} ended with ${snapshot.status}`);
+        }
+        // Check output on the same response so a second GET cannot lose a success.
+        if (snapshot.status === "succeeded") expect(snapshot.output.text).toBe(answer);
+        return snapshot.status;
       },
       { timeout: 30_000 },
     )
     .toBe("succeeded");
-  const saved = await page.request.get(`/api/workflow-runs/${run.id}`);
-  expect((await saved.json()).output.text).toBe(answer);
   const bar = page.getByRole("status").filter({ hasText: "Test run" });
   await expect(bar).toContainText("Succeeded");
   await expect(bar).toContainText("2 steps done");
