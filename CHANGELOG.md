@@ -19,6 +19,20 @@ Two things are versioned separately from this file and worth knowing about:
 
 ## [Unreleased]
 
+## [1.138.0-t3.1] - 2027-01-02
+
+Upstream 1.137.0 and 1.138.0 (below), with fork policy preserved:
+operator-only trust unchanged; the tool-call judge stays off unless an
+agent spec adds it and can only refuse a call, never approve one; MCP
+signed member identity stays off; decide authority stays
+privileged-only with own-run decide, and own-MCP-account approvals
+stay opt-in per organization (default off); the approval reviewer
+stays off by default; Rooms stay on; proactive work stays a decision
+(new organizations default it off); console stays English-only
+(upstream non-English catalogs not carried). Fork merge revision
+`0527_merge_t3_v11380` joins the chains. The pillow 13.0.0 advisory
+exception carries, expiring when the locked pillow version changes.
+
 ## [1.138.0] - 2026-12-31
 
 ### Added
@@ -27374,7 +27388,8 @@ installed hook did nothing.
   codebase has diverged from the generator past the point where a 3-way merge
   helps.
 
-[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.136.0-t3.1...HEAD
+[Unreleased]: https://github.com/t3grp/agenticos/compare/v1.138.0-t3.1...HEAD
+[1.138.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.136.0-t3.1...v1.138.0-t3.1
 [1.136.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.135.0-t3.1...v1.136.0-t3.1
 [1.135.0-t3.1]: https://github.com/t3grp/agenticos/compare/v1.134.0-t3.2...v1.135.0-t3.1
 [1.138.0]: https://github.com/vstorm-co/agenticos/compare/v1.137.0...v1.138.0
