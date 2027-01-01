@@ -614,15 +614,42 @@
   column-gap: var(--chat-welcome-gap);
   align-items: start;
 }
+/* The mark is only the avatar's column here, so it is not a box: its avatar and
+   the capabilities control become grid items. The control gets its own row under
+   the greeting, in the text column, instead of floating over the avatar. */
 .chat-layout .chat-home-timeline [data-chat-welcome-mark] {
-  grid-row: span 2;
-  margin: 0;
-  justify-content: center;
-  align-items: center;
-  min-block-size: var(--chat-welcome-mark-width);
+  display: contents;
+}
+.chat-layout .chat-home-timeline [data-chat-welcome-mark] > span {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  justify-self: center;
+  align-self: center;
 }
 .chat-layout .chat-home-timeline [data-chat-welcome-avatar] {
   animation: none;
+}
+.chat-layout .chat-home-timeline [data-chat-welcome-heading] > h2 {
+  grid-column: 2;
+  grid-row: 1;
+}
+.chat-layout .chat-home-timeline [data-chat-welcome-heading] > p {
+  grid-column: 2;
+  grid-row: 2;
+}
+/* An empty panel is display:none (empty:hidden in chat-welcome.tsx): no row, no gap. */
+.chat-layout .chat-home-timeline [data-chat-welcome-aside] {
+  position: static;
+  grid-column: 2;
+  grid-row: 3;
+  min-inline-size: 0;
+  margin-block-start: 0.75rem;
+}
+.chat-layout .chat-home-timeline [data-chat-welcome-aside] > button {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: start;
 }
 .chat-layout .chat-home-timeline [data-chat-welcome-avatar]::before {
   position: absolute;
