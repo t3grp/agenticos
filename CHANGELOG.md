@@ -546,6 +546,18 @@ changes.
   Migration `0523_shared_memory` is additive; knowledge bases, memory claims
   and Virtual Tables are untouched. See `docs/design/shared-memory.md`.
 
+### Fixed
+
+- On a Claude model behind Bifrost, features that ask the model for a typed answer
+  failed with a 400 before it answered, while chats worked: grouping chats on the
+  Overview page, and the daily briefing and suggestions. The request carried list
+  limits that Claude refuses in an answer schema. They now travel as descriptions,
+  and the answer is still checked against them.
+- An agent whose answer shape has an object with open keys (a schema under
+  `additionalProperties`) gets its entries back on a Claude model that thinks by
+  default. Claude's own answer format closes such an object, so it came back empty
+  without an error; the answer is now asked for as a tool call and checked here.
+
 ### Upgrading
 
 - Run the `0523_shared_memory` and `0524_shared_memory_phase1`

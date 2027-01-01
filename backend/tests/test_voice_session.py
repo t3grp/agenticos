@@ -334,24 +334,35 @@ async def _await_call(session: VoiceCallSession, socket: object, deadline: float
     """Wait for the call with a hard deadline, snapshotting evidence before anything unwinds.
 
     wait_for would cancel the call first and lose what it was stuck on.
+
+    Time the event loop did not run at all is not counted: nothing in the call could
+    have finished in it. A shared runner stopped for 6.4 s and failed a call that was
+    already ending.
     """
     before = asyncio.all_tasks()
     gap = 0.0
+    stalled = 0.0
 
     async def tick() -> None:
-        nonlocal gap
+        nonlocal gap, stalled
         last = time.monotonic()
         while True:
             await asyncio.sleep(0.01)
             now = time.monotonic()
             gap = max(gap, now - last)
+            if now - last > 1.0:
+                stalled += now - last
             last = now
 
     call = asyncio.create_task(session.run(), name="voice-call-run")
     ticker = asyncio.create_task(tick(), name="voice-call-ticker")
     try:
-        done, _ = await asyncio.wait({call}, timeout=deadline)
-        if call in done:
+        began = time.monotonic()
+        while (left := began + deadline + stalled - time.monotonic()) > 0:
+            await asyncio.wait({call}, timeout=left)
+            if call.done():
+                break
+        if call.done():
             call.result()
             return
         mine = asyncio.all_tasks() - before - {ticker, asyncio.current_task()}
@@ -1948,6 +1959,18 @@ async def test_a_call_that_ends_normally_returns_its_result():
 
     assert repo.end.await_args.kwargs["reason"] is VoiceEndReason.USER
     hung.assert_awaited()
+
+
+async def test_a_stalled_machine_does_not_count_as_a_stuck_call():
+    socket = FakeSocket([_START, json.dumps({"type": "end"})])
+    started = _started(FakeRealtime(hold=True))
+
+    # The whole loop stands still for longer than the deadline, then the call ends.
+    _, repo = await _run(
+        socket, started, during_start=lambda _session: time.sleep(1.5), deadline=1.0
+    )
+
+    assert repo.end.await_args.kwargs["reason"] is VoiceEndReason.USER
 
 
 async def test_a_stuck_call_times_out_with_a_sanitized_report():

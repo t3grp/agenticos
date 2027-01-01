@@ -74,6 +74,7 @@ from pydantic_ai.models import (
 )
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.profiles import ModelProfile, merge_profile
 from pydantic_ai.providers import Provider, infer_provider_class
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
@@ -432,12 +433,29 @@ class _BifrostProvider(OpenAICompatibleProvider):
     The gateway ignores `Authorization: Bearer` for virtual keys and answers
     401 `virtual_key_required`, so the deployment key rides as a client
     default header as well; Bearer stays for gateways that accept either.
+
+    It hands an answer schema (`response_format`) on to Claude, whose API answers
+    400 to list and number limits such as `maxItems`. An agent that asks for a typed
+    answer then never runs, while a plain chat works, so for a Claude model those
+    limits are taken out of the request here.
     """
 
     def __init__(self, *, api_key: str, base_url: str) -> None:
         super().__init__("bifrost", base_url=base_url, api_key=api_key)
         self._client = self._client.with_options(
             default_headers={BIFROST_VIRTUAL_KEY_HEADER: api_key}
+        )
+
+    @staticmethod
+    def model_profile(model_name: str) -> ModelProfile | None:
+        profile = OpenAICompatibleProvider.model_profile(model_name)
+        if "claude" not in model_name.lower():
+            return profile
+        # Brings Anthropic's SDK in, which importing this module must not.
+        from app.agents.claude_answer_schema import ClaudeAnswerSchemaTransformer
+
+        return merge_profile(
+            profile, ModelProfile(json_schema_transformer=ClaudeAnswerSchemaTransformer)
         )
 
 
