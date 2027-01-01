@@ -55,7 +55,7 @@ SHARED_MEMORY_CAPABILITY_ID = "shared_memory"
         ),
         CapabilityToolInfo(
             id="memory_leases",
-            description="See who holds which task, and until when.",
+            description="See who holds which task in shared memory, and until when.",
             read_only=True,
         ),
         CapabilityToolInfo(
