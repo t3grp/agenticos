@@ -736,7 +736,7 @@ class SharedMemoryService:
         lease cannot be revived by heartbeat: it is ended and fed, and
         the task must be claimed again, possibly by somebody else.
         """
-        lease = await self._lease(lease_id, for_update=True)
+        lease = await self._lease(lease_id)
         space = await self._space(lease.space_id)
         level = await self._require(actor, space, "write")
         self._require_direct(actor, space, level)
@@ -766,7 +766,7 @@ class SharedMemoryService:
                 message="A lease ends as released or completed", details={"outcome": outcome}
             )
         self._refuse_secrets({"note": note})
-        lease = await self._lease(lease_id, for_update=True)
+        lease = await self._lease(lease_id)
         space = await self._space(lease.space_id)
         level = await self._require(actor, space, "write")
         self._require_direct(actor, space, level)
@@ -1273,8 +1273,8 @@ class SharedMemoryService:
 
     # -- internals --------------------------------------------------------
 
-    async def _lease(self, lease_id: UUID, *, for_update: bool = False) -> MemoryLease:
-        lease = await repo.get_lease(self.db, lease_id, for_update=for_update)
+    async def _lease(self, lease_id: UUID) -> MemoryLease:
+        lease = await repo.get_lease(self.db, lease_id)
         if lease is None:
             raise NotFoundError(message="Lease not found", details={"lease_id": lease_id})
         return lease

@@ -396,8 +396,12 @@ async def test_personal_space_leases_are_owner_only(db: AsyncSession) -> None:
     )
     # A write grant still only proposes in a personal space, and a
     # proposed claim is not ownership.
+    granted_agent = MemoryActor(kind="agent", agent_id=world.agent.id, organization_id=world.org.id)
     with pytest.raises(AuthorizationError):
-        await service.claim_task(world.agent_actor, personal.id, task.id)
+        await service.claim_task(granted_agent, personal.id, task.id)
+    # Its feed poll is a writer's, but propose-only: it must not sweep.
+    changes, _ = await service.list_changes(granted_agent, personal.id)
+    assert changes
 
     lease = await service.claim_task(world.owner_actor, personal.id, task.id)
     assert lease.holder_user_id == world.owner.id

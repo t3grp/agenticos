@@ -249,13 +249,11 @@ async def flush(db: AsyncSession) -> None:
     await db.flush()
 
 
-async def get_lease(
-    db: AsyncSession, lease_id: UUID, *, for_update: bool = False
-) -> MemoryLease | None:
-    query = select(MemoryLease).where(MemoryLease.id == lease_id)
-    if for_update:
-        query = query.with_for_update()
-    result = await db.execute(query)
+async def get_lease(db: AsyncSession, lease_id: UUID) -> MemoryLease | None:
+    """One lease, locked: heartbeat and release serialize on its row."""
+    result = await db.execute(
+        select(MemoryLease).where(MemoryLease.id == lease_id).with_for_update()
+    )
     return result.scalar_one_or_none()
 
 
