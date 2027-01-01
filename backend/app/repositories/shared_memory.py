@@ -5,17 +5,21 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models.agent import Agent
 from app.db.models.group import GroupMember
 from app.db.models.shared_memory import (
     MemoryChange,
     MemoryFile,
     MemoryGrant,
+    MemoryLease,
     MemoryRecord,
     MemorySpace,
     MemoryType,
 )
+from app.db.models.user import User
 
 
 async def get_space(db: AsyncSession, space_id: UUID) -> MemorySpace | None:
@@ -243,3 +247,95 @@ def grant_is_live(grant: MemoryGrant, *, now: datetime | None = None) -> bool:
 
 async def flush(db: AsyncSession) -> None:
     await db.flush()
+
+
+async def get_lease(
+    db: AsyncSession, lease_id: UUID, *, for_update: bool = False
+) -> MemoryLease | None:
+    query = select(MemoryLease).where(MemoryLease.id == lease_id)
+    if for_update:
+        query = query.with_for_update()
+    result = await db.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def get_active_lease(
+    db: AsyncSession, *, record_id: UUID, for_update: bool = False
+) -> MemoryLease | None:
+    query = select(MemoryLease).where(
+        MemoryLease.record_id == record_id, MemoryLease.status == "active"
+    )
+    if for_update:
+        query = query.with_for_update()
+    result = await db.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def try_create_lease(db: AsyncSession, **fields: Any) -> MemoryLease | None:
+    """Insert an active lease, or `None` when the record is already held.
+
+    The partial unique index is the arbiter: a concurrent claim that won
+    the race makes this insert fail, and the savepoint keeps that failure
+    from poisoning the caller's transaction, so the service can answer
+    with a conflict naming the holder instead of a database error.
+    """
+    lease = MemoryLease(**fields)
+    try:
+        async with db.begin_nested():
+            db.add(lease)
+            await db.flush()
+    except IntegrityError:
+        return None
+    await db.refresh(lease)
+    return lease
+
+
+async def expire_stale_leases(
+    db: AsyncSession,
+    *,
+    space_id: UUID,
+    now: datetime,
+    record_id: UUID | None = None,
+) -> list[MemoryLease]:
+    """End every active lease past its expiry, atomically, and return them.
+
+    One UPDATE decides: of two concurrent sweeps only the one whose
+    update matched a row sees it in RETURNING, so the change feed gets
+    exactly one `lease.expired` per lease.
+    """
+    query = (
+        update(MemoryLease)
+        .where(
+            MemoryLease.space_id == space_id,
+            MemoryLease.status == "active",
+            MemoryLease.expires_at <= now,
+        )
+        .values(status="expired", ended_at=now)
+        .returning(MemoryLease)
+    )
+    if record_id is not None:
+        query = query.where(MemoryLease.record_id == record_id)
+    result = await db.execute(query)
+    return list(result.scalars().all())
+
+
+async def list_leases(
+    db: AsyncSession, *, space_id: UUID, statuses: tuple[str, ...], limit: int
+) -> list[MemoryLease]:
+    result = await db.execute(
+        select(MemoryLease)
+        .where(MemoryLease.space_id == space_id, MemoryLease.status.in_(statuses))
+        .order_by(MemoryLease.expires_at, MemoryLease.id)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def user_exists(db: AsyncSession, user_id: UUID) -> bool:
+    result = await db.execute(select(User.id).where(User.id == user_id))
+    return result.scalar_one_or_none() is not None
+
+
+async def agent_exists(db: AsyncSession, agent_id: UUID) -> bool:
+    result = await db.execute(select(Agent.id).where(Agent.id == agent_id))
+    return result.scalar_one_or_none() is not None

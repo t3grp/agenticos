@@ -349,6 +349,76 @@ class MemoryGrant(Base, TimestampMixin):
         )
 
 
+class MemoryLease(Base, TimestampMixin):
+    """One holder's claim on one task record, with expiry and heartbeat.
+
+    A task is a `task`-typed record; the lease is the ownership fact a
+    record cannot be, because ownership must be atomic: the partial unique
+    index admits exactly one `active` lease per record, so two concurrent
+    claims cannot both win however they interleave. An expired lease is
+    not deleted - it ends as `expired` in the change feed, so a stale
+    claim is visible instead of silently accumulating, and the task is
+    reclaimable the moment the expiry passes. History rows stay for
+    provenance: who held it, from which run and conversation, and how it
+    ended (`released`, `completed`, `expired` or `reassigned`).
+    """
+
+    __tablename__ = "memory_leases"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    space_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("memory_spaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    record_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("memory_records.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    holder_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    holder_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    holder_agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
+    )
+    external_client_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    end_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Provenance of the claim (or the latest heartbeat): the run and
+    # conversation that hold the task, so a stuck lease names its owner.
+    run_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "uq_memory_lease_active_record",
+            "record_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+        Index("memory_leases_space_status_expiry_idx", "space_id", "status", "expires_at"),
+        CheckConstraint(f"holder_kind IN ({_ACTOR_KINDS})", name="holder_kind"),
+        CheckConstraint(
+            "status IN ('active', 'released', 'completed', 'expired', 'reassigned')",
+            name="status",
+        ),
+        CheckConstraint("expires_at > heartbeat_at", name="expiry_after_heartbeat"),
+        CheckConstraint("(status = 'active') = (ended_at IS NULL)", name="ended_matches_status"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<MemoryLease(record={self.record_id}, holder={self.holder_kind}, status={self.status})>"
+
+
 class MemoryChange(Base):
     """One append-only change-feed entry, ordered by its per-space cursor."""
 
@@ -373,6 +443,9 @@ class MemoryChange(Base):
     )
     grant_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("memory_grants.id", ondelete="SET NULL"), nullable=True
+    )
+    lease_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("memory_leases.id", ondelete="SET NULL"), nullable=True
     )
     actor_kind: Mapped[str] = mapped_column(String(16), nullable=False)
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(

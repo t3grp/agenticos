@@ -37,6 +37,7 @@ from app.db.models.shared_memory import (
     MemoryChange,
     MemoryFile,
     MemoryGrant,
+    MemoryLease,
     MemoryRecord,
     MemorySpace,
     MemoryType,
@@ -70,6 +71,11 @@ _BASE_KINDS = {
     "custom",
 }
 _CROSS_ORG_GRANT_DAYS = 90
+# Lease lifetimes: long enough to heartbeat through real work, short
+# enough that a dead holder's task comes back the same day.
+LEASE_TTL_DEFAULT_SECONDS = 900
+LEASE_TTL_MIN_SECONDS = 30
+LEASE_TTL_MAX_SECONDS = 86_400
 
 
 def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -127,6 +133,20 @@ SEEDED_TYPES: dict[str, tuple[str, dict[str, Any]]] = {
                 "detail": {"type": "string"},
             },
             ["subject", "state"],
+        ),
+    ),
+    "task": (
+        "task-state",
+        _schema(
+            {
+                "title": {"type": "string"},
+                "detail": {"type": "string"},
+                "state": {
+                    "type": "string",
+                    "enum": ["open", "in_progress", "done", "cancelled"],
+                },
+            },
+            ["title"],
         ),
     ),
     "claim": (
@@ -632,6 +652,255 @@ class SharedMemoryService:
         await self._audit(actor, space, "memory.record_retracted", record.id)
         return record
 
+    # -- task leases ------------------------------------------------------
+
+    async def claim_task(
+        self,
+        actor: MemoryActor,
+        space_id: UUID,
+        record_id: UUID,
+        *,
+        ttl_seconds: int = LEASE_TTL_DEFAULT_SECONDS,
+        note: str | None = None,
+    ) -> MemoryLease:
+        """Claim one task record under a lease; exactly one holder wins.
+
+        The claim is atomic at the database: a partial unique index admits
+        one active lease per task, so a concurrent claim conflicts naming
+        the holder instead of silently sharing the work. A lease is a
+        direct write - in a personal space only the owner can hold one,
+        because a proposed claim is not ownership - and an expired lease
+        on the task is ended (and fed) before the claim is tried, so the
+        task is reclaimable the moment its expiry passes.
+        """
+        space = await self._space(space_id)
+        level = await self._require(actor, space, "write")
+        self._require_direct(actor, space, level)
+        self._check_ttl(ttl_seconds)
+        self._refuse_secrets({"note": note})
+        record = await self._task_record(space, record_id)
+        await self._sweep_expired(space, actor, record_id=record.id)
+        now = datetime.now(UTC)
+        lease = await repo.try_create_lease(
+            self.db,
+            space_id=space.id,
+            record_id=record.id,
+            status="active",
+            heartbeat_at=now,
+            expires_at=now + timedelta(seconds=ttl_seconds),
+            run_id=actor.run_id,
+            conversation_id=actor.conversation_id,
+            **self._holder_fields(actor),
+        )
+        if lease is None:
+            holder = await repo.get_active_lease(self.db, record_id=record.id)
+            raise ConflictError(
+                message="This task is already claimed; heartbeat, release or "
+                "expiry must end that lease before another claim can win",
+                details={
+                    "record_id": str(record.id),
+                    "lease_id": str(holder.id) if holder else None,
+                    "holder_kind": holder.holder_kind if holder else None,
+                    "holder_user_id": str(holder.holder_user_id)
+                    if holder and holder.holder_user_id
+                    else None,
+                    "holder_agent_id": str(holder.holder_agent_id)
+                    if holder and holder.holder_agent_id
+                    else None,
+                    "expires_at": holder.expires_at.isoformat() if holder else None,
+                },
+            )
+        await self._change(
+            space,
+            actor,
+            "lease.claimed",
+            record_id=record.id,
+            lease_id=lease.id,
+            summary=note or f"lease.claimed: {record.fields.get('title', record.id)}",
+        )
+        await self._audit(actor, space, "memory.lease_claimed", lease.id)
+        return lease
+
+    async def heartbeat_lease(
+        self,
+        actor: MemoryActor,
+        lease_id: UUID,
+        *,
+        ttl_seconds: int = LEASE_TTL_DEFAULT_SECONDS,
+    ) -> MemoryLease:
+        """Extend the holder's lease; only the holder may heartbeat it.
+
+        Heartbeats deliberately append no change-feed or audit row - a
+        fleet heartbeating every minute would drown both - the lease row's
+        `heartbeat_at`, run and conversation are the trail. An expired
+        lease cannot be revived by heartbeat: it is ended and fed, and
+        the task must be claimed again, possibly by somebody else.
+        """
+        lease = await self._lease(lease_id, for_update=True)
+        space = await self._space(lease.space_id)
+        level = await self._require(actor, space, "write")
+        self._require_direct(actor, space, level)
+        self._check_ttl(ttl_seconds)
+        if not self._is_holder(actor, lease):
+            raise AuthorizationError(message="Only the lease holder may heartbeat it")
+        await self._require_live(space, actor, lease)
+        now = datetime.now(UTC)
+        lease.heartbeat_at = now
+        lease.expires_at = now + timedelta(seconds=ttl_seconds)
+        lease.run_id = actor.run_id
+        lease.conversation_id = actor.conversation_id
+        await repo.flush(self.db)
+        return lease
+
+    async def release_lease(
+        self,
+        actor: MemoryActor,
+        lease_id: UUID,
+        *,
+        outcome: Literal["released", "completed"] = "released",
+        note: str | None = None,
+    ) -> MemoryLease:
+        """End a lease as released or completed, by its holder or an admin."""
+        if outcome not in ("released", "completed"):
+            raise ValidationError(
+                message="A lease ends as released or completed", details={"outcome": outcome}
+            )
+        self._refuse_secrets({"note": note})
+        lease = await self._lease(lease_id, for_update=True)
+        space = await self._space(lease.space_id)
+        level = await self._require(actor, space, "write")
+        self._require_direct(actor, space, level)
+        if not self._is_holder(actor, lease) and _LEVEL_RANK[level] < _LEVEL_RANK["admin"]:
+            raise AuthorizationError(
+                message="Only the lease holder or a space admin may end this lease"
+            )
+        await self._require_live(space, actor, lease)
+        lease.status = outcome
+        lease.ended_at = datetime.now(UTC)
+        lease.end_note = note
+        await repo.flush(self.db)
+        kind = f"lease.{outcome}"
+        await self._change(
+            space,
+            actor,
+            kind,
+            record_id=lease.record_id,
+            lease_id=lease.id,
+            summary=note or f"{kind}: {lease.record_id}",
+        )
+        await self._audit(actor, space, f"memory.{kind.replace('.', '_')}", lease.id)
+        return lease
+
+    async def reassign_task(
+        self,
+        actor: MemoryActor,
+        space_id: UUID,
+        record_id: UUID,
+        *,
+        holder_kind: ActorKind,
+        holder_user_id: UUID | None = None,
+        holder_agent_id: UUID | None = None,
+        external_client_id: str | None = None,
+        ttl_seconds: int = LEASE_TTL_DEFAULT_SECONDS,
+        note: str | None = None,
+    ) -> MemoryLease:
+        """Hand a task to a named holder; admins and the owner only.
+
+        Delegation is explicit, never a side effect of a claim: the old
+        lease ends as `reassigned` in the feed and the new holder's lease
+        starts in the same transaction. With no live lease this assigns
+        an unclaimed task. An agent binding is capped below admin, so a
+        running agent can claim for itself but never reassign another's
+        work.
+        """
+        space = await self._space(space_id)
+        level = await self._require(actor, space, "admin")
+        self._require_direct(actor, space, level)
+        self._check_ttl(ttl_seconds)
+        self._refuse_secrets({"note": note, "external_client_id": external_client_id})
+        holders: dict[str, Any] = {
+            "user": holder_user_id,
+            "agent": holder_agent_id,
+            "external": external_client_id,
+        }
+        if holder_kind not in holders or not holders[holder_kind]:
+            raise ValidationError(
+                message="A lease names exactly the holder its kind requires",
+                details={"holder_kind": holder_kind},
+            )
+        if sum(1 for value in holders.values() if value) != 1:
+            raise ValidationError(message="A lease names one holder, not several")
+        if holder_user_id is not None and not await repo.user_exists(self.db, holder_user_id):
+            raise NotFoundError(message="Holder user not found")
+        if holder_agent_id is not None and not await repo.agent_exists(self.db, holder_agent_id):
+            raise NotFoundError(message="Holder agent not found")
+        record = await self._task_record(space, record_id)
+        await self._sweep_expired(space, actor, record_id=record.id)
+        previous = await repo.get_active_lease(self.db, record_id=record.id, for_update=True)
+        now = datetime.now(UTC)
+        if previous is not None:
+            previous.status = "reassigned"
+            previous.ended_at = now
+            previous.end_note = note
+            await repo.flush(self.db)
+        lease = await repo.try_create_lease(
+            self.db,
+            space_id=space.id,
+            record_id=record.id,
+            holder_kind=holder_kind,
+            holder_user_id=holder_user_id,
+            holder_agent_id=holder_agent_id,
+            external_client_id=external_client_id,
+            status="active",
+            heartbeat_at=now,
+            expires_at=now + timedelta(seconds=ttl_seconds),
+            run_id=actor.run_id,
+            conversation_id=actor.conversation_id,
+        )
+        if lease is None:
+            raise ConflictError(
+                message="A concurrent claim took this task first; reassign again "
+                "against the lease that won"
+            )
+        kind = "lease.reassigned" if previous is not None else "lease.assigned"
+        await self._change(
+            space,
+            actor,
+            kind,
+            record_id=record.id,
+            lease_id=lease.id,
+            summary=note or f"{kind}: {record.fields.get('title', record.id)} to {holder_kind}",
+        )
+        await self._audit(actor, space, f"memory.{kind.replace('.', '_')}", lease.id)
+        return lease
+
+    async def expire_leases(self, actor: MemoryActor, space_id: UUID) -> list[MemoryLease]:
+        """End every lease in the space past its expiry, feeding each one."""
+        space = await self._space(space_id)
+        level = await self._require(actor, space, "write")
+        self._require_direct(actor, space, level)
+        return await self._sweep_expired(space, actor)
+
+    async def list_leases(
+        self,
+        actor: MemoryActor,
+        space_id: UUID,
+        *,
+        include_ended: bool = False,
+        limit: int = 100,
+    ) -> list[MemoryLease]:
+        """Who holds what in the space, soonest expiry first."""
+        space = await self._space(space_id)
+        await self._require(actor, space, "read")
+        statuses: tuple[str, ...] = (
+            ("active", "released", "completed", "expired", "reassigned")
+            if include_ended
+            else ("active",)
+        )
+        return await repo.list_leases(
+            self.db, space_id=space.id, statuses=statuses, limit=max(1, min(limit, 500))
+        )
+
     # -- files ------------------------------------------------------------
 
     async def write_file(
@@ -953,7 +1222,7 @@ class SharedMemoryService:
         first, so a caller without access learns nothing from the refusal.
         """
         space = await self._space(space_id)
-        await self._require(actor, space, "read")
+        level = await self._require(actor, space, "read")
         if require_checkpoint and since_cursor > 0 and checkpoint_space_id is None:
             raise ValidationError(
                 message="A cursor without its space id cannot be trusted; "
@@ -986,6 +1255,13 @@ class SharedMemoryService:
                     "head_cursor": space.next_cursor,
                 },
             )
+        if _LEVEL_RANK[level] >= _LEVEL_RANK["write"] and self._writes_directly(
+            actor, space, level
+        ):
+            # A writer polling the feed also surfaces expiries: an expired
+            # lease ends here, in the feed, instead of waiting for a claim
+            # on that one task to notice. Read-only polls never mutate.
+            await self._sweep_expired(space, actor)
         changes = await repo.list_changes(
             self.db,
             space_id=space.id,
@@ -996,6 +1272,92 @@ class SharedMemoryService:
         return changes, next_cursor
 
     # -- internals --------------------------------------------------------
+
+    async def _lease(self, lease_id: UUID, *, for_update: bool = False) -> MemoryLease:
+        lease = await repo.get_lease(self.db, lease_id, for_update=for_update)
+        if lease is None:
+            raise NotFoundError(message="Lease not found", details={"lease_id": lease_id})
+        return lease
+
+    async def _task_record(self, space: MemorySpace, record_id: UUID) -> MemoryRecord:
+        record = await self._record_in_space(space, record_id)
+        memory_type = await repo.get_type(self.db, record.type_id)
+        if memory_type is None or memory_type.name != "task" or memory_type.status != "active":
+            raise ValidationError(
+                message="Only a current record of the seeded task type can be claimed"
+            )
+        if record.status != "current":
+            raise ConflictError(message="Only a current task record can be claimed")
+        return record
+
+    @staticmethod
+    def _check_ttl(ttl_seconds: int) -> None:
+        if not LEASE_TTL_MIN_SECONDS <= ttl_seconds <= LEASE_TTL_MAX_SECONDS:
+            raise ValidationError(
+                message=f"A lease lasts {LEASE_TTL_MIN_SECONDS} to "
+                f"{LEASE_TTL_MAX_SECONDS} seconds; heartbeat to keep it",
+                details={"ttl_seconds": ttl_seconds},
+            )
+
+    @staticmethod
+    def _require_direct(actor: MemoryActor, space: MemorySpace, level: str) -> None:
+        if not SharedMemoryService._writes_directly(actor, space, level):
+            raise AuthorizationError(
+                message="A lease is a direct write, and this actor only proposes "
+                "in this space; a proposed claim is not ownership"
+            )
+
+    @staticmethod
+    def _holder_fields(actor: MemoryActor) -> dict[str, Any]:
+        return {
+            "holder_kind": actor.kind,
+            "holder_user_id": actor.user_id if actor.kind == "user" else None,
+            "holder_agent_id": actor.agent_id if actor.kind == "agent" else None,
+            "external_client_id": actor.external_client_id if actor.kind == "external" else None,
+        }
+
+    @staticmethod
+    def _is_holder(actor: MemoryActor, lease: MemoryLease) -> bool:
+        return (
+            lease.holder_kind == actor.kind
+            and lease.holder_user_id == (actor.user_id if actor.kind == "user" else None)
+            and lease.holder_agent_id == (actor.agent_id if actor.kind == "agent" else None)
+            and lease.external_client_id
+            == (actor.external_client_id if actor.kind == "external" else None)
+        )
+
+    async def _require_live(
+        self, space: MemorySpace, actor: MemoryActor, lease: MemoryLease
+    ) -> None:
+        if lease.status != "active":
+            raise ConflictError(
+                message=f"This lease already ended as {lease.status}",
+                details={"lease_id": str(lease.id), "status": lease.status},
+            )
+        if lease.expires_at <= datetime.now(UTC):
+            await self._sweep_expired(space, actor, record_id=lease.record_id)
+            raise ConflictError(
+                message="This lease expired; the task is reclaimable and must be claimed again",
+                details={"lease_id": str(lease.id), "status": "expired"},
+            )
+
+    async def _sweep_expired(
+        self, space: MemorySpace, actor: MemoryActor, *, record_id: UUID | None = None
+    ) -> list[MemoryLease]:
+        expired = await repo.expire_stale_leases(
+            self.db, space_id=space.id, now=datetime.now(UTC), record_id=record_id
+        )
+        for lease in expired:
+            await self._change(
+                space,
+                actor,
+                "lease.expired",
+                record_id=lease.record_id,
+                lease_id=lease.id,
+                summary=f"lease.expired: {lease.holder_kind} lease on {lease.record_id}",
+            )
+            await self._audit(actor, space, "memory.lease_expired", lease.id)
+        return expired
 
     async def _require_membership(self, *, organization_id: UUID, user_id: UUID) -> None:
         member = await member_repo.get(self.db, organization_id=organization_id, user_id=user_id)
@@ -1199,6 +1561,7 @@ class SharedMemoryService:
         file_id: UUID | None = None,
         type_id: UUID | None = None,
         grant_id: UUID | None = None,
+        lease_id: UUID | None = None,
         summary: str | None = None,
     ) -> MemoryChange:
         text = (summary or kind)[:500]
@@ -1213,6 +1576,7 @@ class SharedMemoryService:
             file_id=file_id,
             type_id=type_id,
             grant_id=grant_id,
+            lease_id=lease_id,
             actor_kind=actor.kind,
             actor_user_id=actor.user_id if actor.kind == "user" else None,
             actor_agent_id=actor.agent_id if actor.kind == "agent" else None,
@@ -1244,4 +1608,12 @@ class SharedMemoryService:
         )
 
 
-__all__ = ["SEEDED_TYPES", "BindingCap", "MemoryActor", "SharedMemoryService"]
+__all__ = [
+    "LEASE_TTL_DEFAULT_SECONDS",
+    "LEASE_TTL_MAX_SECONDS",
+    "LEASE_TTL_MIN_SECONDS",
+    "SEEDED_TYPES",
+    "BindingCap",
+    "MemoryActor",
+    "SharedMemoryService",
+]

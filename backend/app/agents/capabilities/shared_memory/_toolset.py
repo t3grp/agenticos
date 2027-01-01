@@ -27,7 +27,13 @@ from app.agents.capabilities._failures import steer
 from app.agents.capabilities.shared_memory._config import BindingLevel
 from app.agents.deps import AgentDeps
 from app.core.exceptions import AppException, ValidationError
-from app.db.models.shared_memory import MemoryChange, MemoryFile, MemoryRecord, MemorySpace
+from app.db.models.shared_memory import (
+    MemoryChange,
+    MemoryFile,
+    MemoryLease,
+    MemoryRecord,
+    MemorySpace,
+)
 from app.db.session import get_db_context
 from app.services.shared_memory import BindingCap, MemoryActor, SharedMemoryService
 
@@ -106,11 +112,27 @@ def _change_view(change: MemoryChange) -> dict[str, Any]:
         "kind": change.kind,
         "summary": change.summary,
         "record_id": str(change.record_id) if change.record_id else None,
+        "lease_id": str(change.lease_id) if change.lease_id else None,
         "file_id": str(change.file_id) if change.file_id else None,
         "actor_kind": change.actor_kind,
         "actor_agent_id": str(change.actor_agent_id) if change.actor_agent_id else None,
         "run_id": str(change.actor_run_id) if change.actor_run_id else None,
         "created_at": change.created_at.isoformat() if change.created_at else None,
+    }
+
+
+def _lease_view(lease: MemoryLease) -> dict[str, Any]:
+    return {
+        "lease_id": str(lease.id),
+        "task_id": str(lease.record_id),
+        "holder_kind": lease.holder_kind,
+        "holder_user_id": str(lease.holder_user_id) if lease.holder_user_id else None,
+        "holder_agent_id": str(lease.holder_agent_id) if lease.holder_agent_id else None,
+        "status": lease.status,
+        "heartbeat_at": lease.heartbeat_at.isoformat(),
+        "expires_at": lease.expires_at.isoformat(),
+        "ended_at": lease.ended_at.isoformat() if lease.ended_at else None,
+        "run_id": str(lease.run_id) if lease.run_id else None,
     }
 
 
@@ -140,6 +162,10 @@ class SharedMemoryToolset(FunctionToolset[AgentDeps]):
         self.add_function(self.memory_read_file, name="memory_read_file")
         self.add_function(self.memory_write_file, name="memory_write_file")
         self.add_function(self.memory_share, name="memory_share")
+        self.add_function(self.memory_leases, name="memory_leases")
+        self.add_function(self.memory_claim_task, name="memory_claim_task")
+        self.add_function(self.memory_heartbeat, name="memory_heartbeat")
+        self.add_function(self.memory_release, name="memory_release")
 
     def _actor(
         self, ctx: RunContext[AgentDeps], space: SpaceKind, *, writing: bool = False
@@ -567,6 +593,170 @@ class SharedMemoryToolset(FunctionToolset[AgentDeps]):
                         "status": grant.status,
                     }
                 )
+        except ValidationError as exc:
+            return steer(ctx, exc.message)
+        except AppException as exc:
+            return f"Refused ({exc.code}): {exc.message}"
+
+    async def memory_leases(
+        self,
+        ctx: RunContext[AgentDeps],
+        space: SpaceKind = "workspace",
+        include_ended: bool = False,
+    ) -> str:
+        """See who holds which task in shared memory, and until when.
+
+        Check before claiming: a task with a live lease has exactly one
+        holder, and claiming it anyway only earns a refusal naming them.
+        An active lease past its `expires_at` is reclaimable - claiming
+        it ends the old lease in the change feed.
+
+        Args:
+            space: `workspace` or `personal`.
+            include_ended: Also return released, completed, expired and
+                reassigned leases, the recent ownership history.
+
+        Returns:
+            JSON list of leases with task id, holder, status, heartbeat
+            and expiry. A refusal is text explaining why.
+        """
+        resolved = self._actor(ctx, space)
+        if isinstance(resolved, str):
+            return resolved
+        organization_id, actor = resolved
+        try:
+            async with get_db_context() as db:
+                service = SharedMemoryService(db)
+                memory_space = await self._space(service, actor, organization_id, space)
+                leases = await service.list_leases(
+                    actor, memory_space.id, include_ended=include_ended
+                )
+                return json.dumps([_lease_view(lease) for lease in leases])
+        except AppException as exc:
+            return f"Refused ({exc.code}): {exc.message}"
+
+    async def memory_claim_task(
+        self,
+        ctx: RunContext[AgentDeps],
+        task_id: UUID,
+        space: SpaceKind = "workspace",
+        ttl_seconds: Annotated[int, Field(ge=30, le=86_400)] = 900,
+        note: str | None = None,
+    ) -> str:
+        """Claim one task for this agent, under a lease that expires.
+
+        Claim before starting work another agent might also pick up: the
+        claim is atomic, so exactly one agent holds a task and everyone
+        else is refused with the holder named. Tasks are `task` records
+        from `memory_query`. Heartbeat with `memory_heartbeat` before
+        the lease expires or the task becomes reclaimable; end it with
+        `memory_release` when done or handing back. In personal memory
+        only the owner can hold a lease, so an agent claim there is
+        refused - a proposed claim is not ownership.
+
+        Args:
+            task_id: The task record's id, from `memory_query`.
+            space: `workspace` or `personal`.
+            ttl_seconds: How long the lease lasts without a heartbeat,
+                30 seconds to a day; 900 by default.
+            note: One line for the change feed, saying what you are doing.
+
+        Returns:
+            JSON with the lease: its id (heartbeat and release name it),
+            holder, heartbeat and expiry. A refusal is text explaining
+            why, including who holds the task when it is claimed.
+        """
+        resolved = self._actor(ctx, space, writing=True)
+        if isinstance(resolved, str):
+            return resolved
+        organization_id, actor = resolved
+        try:
+            async with get_db_context() as db:
+                service = SharedMemoryService(db)
+                memory_space = await self._space(service, actor, organization_id, space)
+                lease = await service.claim_task(
+                    actor, memory_space.id, task_id, ttl_seconds=ttl_seconds, note=note
+                )
+                return json.dumps(_lease_view(lease))
+        except ValidationError as exc:
+            return steer(ctx, exc.message)
+        except AppException as exc:
+            return f"Refused ({exc.code}): {exc.message}"
+
+    async def memory_heartbeat(
+        self,
+        ctx: RunContext[AgentDeps],
+        lease_id: UUID,
+        space: SpaceKind = "workspace",
+        ttl_seconds: Annotated[int, Field(ge=30, le=86_400)] = 900,
+    ) -> str:
+        """Extend this agent's lease on a task it is still working.
+
+        Heartbeat well before `expires_at` on any task that runs long:
+        once the lease expires the task is reclaimable by another agent
+        and a late heartbeat is refused, never revived. Only the holder
+        can heartbeat its lease.
+
+        Args:
+            lease_id: The lease id from `memory_claim_task`.
+            space: `workspace` or `personal`.
+            ttl_seconds: The new lease length from now, 30 seconds to a
+                day; 900 by default.
+
+        Returns:
+            JSON with the lease and its new expiry. A refusal is text
+            explaining why.
+        """
+        resolved = self._actor(ctx, space, writing=True)
+        if isinstance(resolved, str):
+            return resolved
+        organization_id, actor = resolved
+        try:
+            async with get_db_context() as db:
+                service = SharedMemoryService(db)
+                await self._space(service, actor, organization_id, space)
+                lease = await service.heartbeat_lease(actor, lease_id, ttl_seconds=ttl_seconds)
+                return json.dumps(_lease_view(lease))
+        except ValidationError as exc:
+            return steer(ctx, exc.message)
+        except AppException as exc:
+            return f"Refused ({exc.code}): {exc.message}"
+
+    async def memory_release(
+        self,
+        ctx: RunContext[AgentDeps],
+        lease_id: UUID,
+        space: SpaceKind = "workspace",
+        outcome: Literal["released", "completed"] = "released",
+        note: str | None = None,
+    ) -> str:
+        """End this agent's lease: hand the task back, or mark it done.
+
+        Release as soon as the work ends, either way, so the next agent
+        is not waiting on your expiry. `completed` says the task is
+        finished; `released` returns it to the pool unclaimed. Only the
+        holder (or a space admin, outside this tool) can end a lease.
+
+        Args:
+            lease_id: The lease id from `memory_claim_task`.
+            space: `workspace` or `personal`.
+            outcome: `completed` when the task is done, else `released`.
+            note: One line for the change feed: what was done, or why the
+                task is coming back.
+
+        Returns:
+            JSON with the ended lease. A refusal is text explaining why.
+        """
+        resolved = self._actor(ctx, space, writing=True)
+        if isinstance(resolved, str):
+            return resolved
+        organization_id, actor = resolved
+        try:
+            async with get_db_context() as db:
+                service = SharedMemoryService(db)
+                await self._space(service, actor, organization_id, space)
+                lease = await service.release_lease(actor, lease_id, outcome=outcome, note=note)
+                return json.dumps(_lease_view(lease))
         except ValidationError as exc:
             return steer(ctx, exc.message)
         except AppException as exc:
