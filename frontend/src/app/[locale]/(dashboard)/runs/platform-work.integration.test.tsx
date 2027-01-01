@@ -29,6 +29,7 @@ vi.mock("@/lib/file-access", async (original) => ({
 }));
 
 vi.mock("next/navigation", () => ({
+  redirect: vi.fn(),
   useRouter: () => ({ push: vi.fn() }),
   // Reads the address itself, so that a write to it and a step Back are both seen.
   useSearchParams: () =>
@@ -66,6 +67,7 @@ function run(id: string, overrides: Partial<AgentRun> = {}): AgentRun {
     ended_at: "2026-08-04T09:00:30Z",
     parent_run_id: null,
     subagent_task_id: null,
+    retry_of_run_id: null,
     modality: "text",
     voice_chain: null,
     down_rated: false,

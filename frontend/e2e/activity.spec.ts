@@ -129,6 +129,7 @@ test.describe("Activity", () => {
         ended_at: "2026-11-01T10:00:01Z",
         parent_run_id: null,
         subagent_task_id: null,
+        retry_of_run_id: null,
       };
       const runs: AgentRunList = {
         items: [run],

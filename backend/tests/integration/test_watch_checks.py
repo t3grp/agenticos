@@ -37,6 +37,19 @@ from tests.integration.test_routine_incidents import world as world
 pytestmark = pytest.mark.anyio
 
 
+@pytest.fixture(autouse=True)
+async def watches_on(db: AsyncSession, world: World) -> None:
+    """Watches are off until an organization turns them on in this fork.
+
+    Upstream defaults `proactive_watches_enabled` on, so these checks never
+    opt in; the fork keeps proactive work a decision (see `Organization`),
+    and a look in an organization that has not made it is refused before
+    the agent runs, so nothing is found and no watching agent is on duty.
+    """
+    world.org.proactive_watches_enabled = True
+    await db.flush()
+
+
 async def _check(
     db: AsyncSession, world: World, watch: Watch, *, revision: str | None = None
 ) -> AgentRun:

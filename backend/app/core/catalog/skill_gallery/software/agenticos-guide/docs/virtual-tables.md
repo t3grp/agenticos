@@ -784,7 +784,7 @@ may no longer run the agent, that cell is skipped and the rest go on.
 
 The dialog estimates a fill before it starts: how many cells, and what they would cost from
 what this column has cost so far, or, when it has never run, from the agent's recent runs
-without [platform work](https://vstorm-co.github.io/agenticos/governance/#what-the-dashboards-aggregates-show).
+without [platform work](https://os.t3.group/help/governance/#what-the-dashboards-aggregates-show).
 **Start** fills the empty cells; **Fill every cell again** also writes over cells people
 edited. The fill can also run by itself when a record is added, when a column it reads
 changes, or both. A strip above the table shows its progress, what it has cost, and

@@ -28,6 +28,7 @@ vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => ({ can: () => 
 
 const params = new URLSearchParams();
 vi.mock("next/navigation", () => ({
+  redirect: vi.fn(),
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => params,
   usePathname: () => "/runs",

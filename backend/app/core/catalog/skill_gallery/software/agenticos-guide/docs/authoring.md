@@ -48,7 +48,7 @@ A [later outcome](#outcomes) counts as a rating: a `bad` one with the answers
 rated down, its label and note read as their comment, a `good` one as the
 contrast. An unrated run that succeeded says nothing either way and is not read. Neither is
 a test from the Builder's test panel, a delegate's run or
-[platform work](https://vstorm-co.github.io/agenticos/governance/#what-the-dashboards-aggregates-show).
+[platform work](https://os.t3.group/help/governance/#what-the-dashboards-aggregates-show).
 
 The built-in assistant has no tools. A helper agent picked in its place may bind
 `thinking`, `knowledge`, `context` or `skills` and nothing that reaches further, and one that

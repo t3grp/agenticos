@@ -424,7 +424,7 @@ the thread by iterating its runs' transcripts. The detail read also carries
 `prev_run_id` / `next_run_id`, the runs either side *in the same conversation*, so
 stepping through a thread is two arrows rather than trips back to the list.
 
-The arrows step over [platform work](https://vstorm-co.github.io/agenticos/governance/#what-the-dashboards-aggregates-show),
+The arrows step over [platform work](https://os.t3.group/help/governance/#what-the-dashboards-aggregates-show),
 such as the run that suggested follow-up questions, unless it waits for a person's
 decision.
 
