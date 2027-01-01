@@ -56,6 +56,7 @@ from pathlib import PurePosixPath
 from typing import IO, Literal
 from uuid import UUID, uuid4
 
+from app.core.background import spawn_after_rollback
 from app.core.exceptions import AuthorizationError, BadRequestError, NotFoundError
 from app.core.permissions import AuthContext, Perm
 from app.db.models.virtual_table import VirtualTable, VirtualTableRecord, VirtualTableRecordFile
@@ -68,7 +69,7 @@ from app.schemas.virtual_table import (
     ColumnDef,
     RecordFileRead,
 )
-from app.services.file_storage import get_file_storage, sniff_image_header
+from app.services.file_storage import delete_files_best_effort, get_file_storage, sniff_image_header
 from app.services.virtual_tables import quotas
 from app.services.virtual_tables._base import Operations
 from app.services.virtual_tables.record_access import can_write_record
@@ -436,6 +437,10 @@ class RecordFileOperations(Operations):
                 created_by=ctx.user_id,
             )
             await quotas.enforce_storage(self.db, ctx, table.id)
+        # The object is outside the transaction; register its undo before writing.
+        spawn_after_rollback(
+            self.db, delete_files_best_effort([storage_path]), name="record-file-upload-rollback"
+        )
         await get_file_storage().save_stream_at(storage_path, source)
         return row
 
