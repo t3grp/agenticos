@@ -213,8 +213,14 @@ export function ChatWelcome({
           <span className="relative" data-chat-welcome-avatar={quiet && !compact ? "" : undefined}>
             {mark}
           </span>
+          {/* Home lifts this into its own row under the greeting (chat-layout.css). */}
           {aside && !compact && (
-            <div className="absolute inset-y-0 right-0 flex items-center">{aside}</div>
+            <div
+              data-chat-welcome-aside
+              className="absolute inset-y-0 right-0 flex items-center empty:hidden"
+            >
+              {aside}
+            </div>
           )}
         </div>
         <h2
