@@ -59,6 +59,8 @@ def _finished(user_id: uuid.UUID = _MEMBER) -> AgentRun:
     run.is_test = False
     run.tool_args_repaired = 0
     run.modality = "text"
+    run.surface_name = RunSurface.WEB.value
+    run.found_nothing = False
     run.fallback_used = False
     run.input_tokens = run.output_tokens = 0
     run.cache_read_tokens = run.cache_write_tokens = 0

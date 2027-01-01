@@ -30,6 +30,7 @@ vi.mock("@/lib/file-access", async (original) => ({
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
+  permanentRedirect: vi.fn(),
   useRouter: () => ({ push: vi.fn() }),
   // Reads the address itself, so that a write to it and a step Back are both seen.
   useSearchParams: () =>
