@@ -562,3 +562,70 @@ async def test_a_superseding_task_cannot_bypass_a_live_lease(db: AsyncSession) -
     reclaimed = await service.claim_task(world.agent_actor, world.workspace.id, third.id)
     assert reclaimed.record_id == third.id
     assert claimed.status == "expired"
+
+
+async def test_claim_and_supersession_serialize_on_the_lineage(engine: AsyncEngine) -> None:
+    """A claim and a supersession of one task cannot interleave into two
+    holders: the supersession waits on the lineage lock, then the
+    successor it creates is unclaimable while the lease lives."""
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as setup:
+        world = await _world(setup)
+        task = await _task(world)
+        org_id, task_id, space_id = world.org.id, task.id, world.workspace.id
+        owner_actor, agent_actor, other_actor = (
+            world.owner_actor,
+            world.agent_actor,
+            world.other_agent_actor,
+        )
+        user_ids = [world.owner.id, world.member.id, world.outsider.id]
+        await setup.commit()
+
+    async def supersede() -> uuid.UUID:
+        async with factory() as session:
+            record = await SharedMemoryService(session).write_record(
+                owner_actor,
+                space_id,
+                type_name="task",
+                fields={"title": "Ship the thing", "state": "in_progress"},
+                supersedes_id=task_id,
+                base_version=1,
+            )
+            await session.commit()
+            return record.id
+
+    try:
+        async with factory() as claim_session:
+            lease = await SharedMemoryService(claim_session).claim_task(
+                agent_actor, space_id, task_id
+            )
+            pending = asyncio.create_task(supersede())
+            await asyncio.sleep(0.5)
+            assert not pending.done(), "supersession must wait on the lineage lock"
+            await claim_session.commit()
+            successor_id = await asyncio.wait_for(pending, timeout=10)
+        async with factory() as check:
+            with pytest.raises(ConflictError):
+                await SharedMemoryService(check).claim_task(other_actor, space_id, successor_id)
+            await check.rollback()
+        assert lease.status == "active"
+    finally:
+        async with factory() as cleanup:
+            await cleanup.execute(delete(Organization).where(Organization.id == org_id))
+            await cleanup.execute(delete(User).where(User.id.in_(user_ids)))
+            await cleanup.commit()
+
+
+async def test_lock_lineage_tolerates_a_missing_parent(db: AsyncSession) -> None:
+    from app.db.models.shared_memory import MemoryRecord
+
+    world = await _world(db)
+    orphan = MemoryRecord(
+        id=uuid.uuid4(),
+        space_id=world.workspace.id,
+        type_id=uuid.uuid4(),
+        fields={},
+        author_kind="user",
+        supersedes_id=uuid.uuid4(),
+    )
+    await world.service._lock_lineage(orphan)

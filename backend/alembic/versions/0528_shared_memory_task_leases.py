@@ -9,8 +9,8 @@ expired or reassigned, and surface in the change feed through the new
 `memory_changes.lease_id`. Existing spaces gain the seeded `task` type
 here; new spaces seed it with the other builtin types.
 
-Revision ID: 0527_shared_memory_task_leases
-Revises: 0526_merge_shared_memory_phase1
+Revision ID: 0528_shared_memory_task_leases
+Revises: 0527_merge_t3_v11380
 Create Date: 2027-01-01
 """
 
@@ -21,8 +21,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0527_shared_memory_task_leases"
-down_revision: str = "0526_merge_shared_memory_phase1"
+revision: str = "0528_shared_memory_task_leases"
+down_revision: str = "0527_merge_t3_v11380"
 branch_labels: None = None
 depends_on: None = None
 

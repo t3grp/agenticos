@@ -443,6 +443,8 @@ class SharedMemoryService:
         version = 1
         if supersedes_id is not None:
             target = await self._record_in_space(space, supersedes_id)
+            await self._lock_lineage(target)
+            await repo.refresh(self.db, target)
             if target.type_id != memory_type.id:
                 raise ValidationError(message="A record can only supersede its own type")
             if base_version is None:
@@ -588,6 +590,8 @@ class SharedMemoryService:
             raise ConflictError(message="Only a proposed or conflicted record can be approved")
         if record.supersedes_id is not None:
             target = await self._record_in_space(space, record.supersedes_id)
+            await self._lock_lineage(target)
+            await repo.refresh(self.db, target)
             if target.status != "current":
                 raise ConflictError(
                     message="The record this would supersede is no longer current; "
@@ -678,6 +682,9 @@ class SharedMemoryService:
         self._require_direct(actor, space, level)
         self._check_ttl(ttl_seconds)
         self._refuse_secrets({"note": note})
+        record = await self._record_in_space(space, record_id)
+        await self._lock_lineage(record)
+        await repo.refresh(self.db, record)
         record = await self._task_record(space, record_id)
         await self._require_no_ancestor_lease(space, actor, record)
         await self._sweep_expired(space, actor, record_id=record.id)
@@ -835,6 +842,9 @@ class SharedMemoryService:
             raise NotFoundError(message="Holder user not found")
         if holder_agent_id is not None and not await repo.agent_exists(self.db, holder_agent_id):
             raise NotFoundError(message="Holder agent not found")
+        record = await self._record_in_space(space, record_id)
+        await self._lock_lineage(record)
+        await repo.refresh(self.db, record)
         record = await self._task_record(space, record_id)
         await self._require_no_ancestor_lease(space, actor, record)
         await self._sweep_expired(space, actor, record_id=record.id)
@@ -1291,6 +1301,25 @@ class SharedMemoryService:
         if record.status != "current":
             raise ConflictError(message="Only a current task record can be claimed")
         return record
+
+    async def _lock_lineage(self, record: MemoryRecord) -> None:
+        """Lock the root of this record's supersede lineage.
+
+        Claim, reassign, supersession and approval all take this lock
+        before reading current status or inserting a lease, in the same
+        order, so a claim and a supersession of the same task serialize:
+        whichever commits second re-reads the other's result instead of
+        producing two active leases on two versions of one task. The
+        root never changes - supersedes links are immutable - so every
+        version of a task locks the same row.
+        """
+        root = record
+        while root.supersedes_id is not None:
+            parent = await repo.get_record(self.db, root.supersedes_id)
+            if parent is None:
+                break
+            root = parent
+        await repo.lock_record(self.db, root.id)
 
     async def _require_no_ancestor_lease(
         self, space: MemorySpace, actor: MemoryActor, record: MemoryRecord

@@ -91,6 +91,20 @@ async def create_type(db: AsyncSession, **fields: Any) -> MemoryType:
     return memory_type
 
 
+async def lock_record(db: AsyncSession, record_id: UUID) -> None:
+    """Lock one record row for the rest of the transaction.
+
+    The lineage lock: claim, reassign and supersession all lock the
+    task lineage's root record first, so they serialize instead of
+    interleaving into two holders for one logical task.
+    """
+    await db.execute(select(MemoryRecord.id).where(MemoryRecord.id == record_id).with_for_update())
+
+
+async def refresh(db: AsyncSession, row: Any) -> None:
+    await db.refresh(row)
+
+
 async def get_record(db: AsyncSession, record_id: UUID) -> MemoryRecord | None:
     result = await db.execute(select(MemoryRecord).where(MemoryRecord.id == record_id))
     return result.scalar_one_or_none()

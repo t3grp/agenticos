@@ -82,7 +82,7 @@ cross-org space; a Builder space picker waits for the sharing UI.
 ## Task leases (fleet operations, 1 Jan 2027)
 
 Work another agent might pick up is a `task` record claimed under a lease
-(`memory_leases`, migration `0527_shared_memory_task_leases`, which also
+(`memory_leases`, migration `0528_shared_memory_task_leases`, which also
 seeds the `task` type into existing spaces). The lease is a dedicated
 table rather than record fields because ownership must be atomic: a
 partial unique index admits exactly one active lease per task, so two
