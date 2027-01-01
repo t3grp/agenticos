@@ -11,7 +11,7 @@ vi.mock("@/hooks", () => ({
 }));
 
 const SENTENCE =
-  "The daily briefing, memory maintenance and all watches can be limited or switched off in AI & services, a single watch on Routines, and follow-ups and channel decisions in the settings of each agent.";
+  "The daily briefing, memory maintenance and all watches can be limited or switched off in AI & services, a single watch on Schedules, and follow-ups and channel decisions in the settings of each agent.";
 
 const links = () =>
   screen.queryAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
@@ -38,7 +38,7 @@ describe("PlatformWorkLimits", () => {
     render(<PlatformWorkLimits />);
 
     expect(links()).toEqual([
-      ["Routines", "/routines"],
+      ["Schedules", "/routines"],
       ["agent", "/agents"],
     ]);
   });
