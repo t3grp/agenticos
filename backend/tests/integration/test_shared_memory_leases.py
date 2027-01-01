@@ -134,6 +134,7 @@ async def test_claim_is_exclusive_and_names_the_holder(db: AsyncSession) -> None
     with pytest.raises(ConflictError):
         await service.claim_task(world.agent_actor, world.workspace.id, task.id)
 
+    assert "MemoryLease" in repr(lease)
     listed = await service.list_leases(world.member_actor, world.workspace.id)
     assert [entry.id for entry in listed] == [lease.id]
     with pytest.raises(AuthorizationError):
@@ -488,3 +489,28 @@ async def test_the_lease_tool_loop(db: AsyncSession, own_session: None) -> None:
     lease_changes = [c for c in updates["changes"] if c["kind"].startswith("lease.")]
     assert [c["kind"] for c in lease_changes] == ["lease.claimed", "lease.completed"]
     assert all(c["lease_id"] == claimed["lease_id"] for c in lease_changes)
+
+
+async def test_reassign_conflicts_when_a_concurrent_claim_wins(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The insert losing the race after the old lease ended is a conflict,
+    never a second active lease."""
+    from app.services import shared_memory as service_module
+
+    world = await _world(db)
+    task = await _task(world)
+    await world.service.claim_task(world.agent_actor, world.workspace.id, task.id)
+
+    async def lost_race(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(service_module.repo, "try_create_lease", lost_race)
+    with pytest.raises(ConflictError):
+        await world.service.reassign_task(
+            world.owner_actor,
+            world.workspace.id,
+            task.id,
+            holder_kind="agent",
+            holder_agent_id=world.other_agent.id,
+        )
