@@ -47,3 +47,14 @@ than executing live.
 
 Every write carries provenance: the agent, the run and the conversation,
 on the record or file, in the change feed, and in the audit log.
+
+## Task leases
+
+Work another agent might pick up is a `task` record claimed under a lease:
+`memory_leases` shows who holds what, `memory_claim_task` claims
+atomically (exactly one holder; a concurrent claim is refused naming
+them), `memory_heartbeat` extends, `memory_release` hands back or marks
+done. Leases expire (900 seconds by default); an expired lease ends in
+the change feed and the task is reclaimable, so stale claims cannot
+accumulate silently. In personal memory only the owner can hold a lease.
+Reassignment is admin/owner-only in the service, never an agent tool.

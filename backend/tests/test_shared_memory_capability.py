@@ -96,6 +96,10 @@ def test_toolset_is_built_once_and_offers_every_declared_tool() -> None:
         "memory_read_file",
         "memory_write_file",
         "memory_share",
+        "memory_leases",
+        "memory_claim_task",
+        "memory_heartbeat",
+        "memory_release",
     }
 
 
@@ -110,6 +114,10 @@ async def test_a_run_without_an_organization_or_agent_is_refused() -> None:
         assert "running in an organization" in await toolset.memory_updates(_ctx(deps))
         assert "running in an organization" in await toolset.memory_read_file(
             _ctx(deps), path="a.md"
+        )
+        assert "running in an organization" in await toolset.memory_leases(_ctx(deps))
+        assert "running in an organization" in await toolset.memory_claim_task(
+            _ctx(deps), task_id=uuid.uuid4()
         )
 
 
@@ -142,6 +150,12 @@ async def test_an_event_run_reads_but_does_not_write() -> None:
     assert "started by an event" in written
     shared = await toolset.memory_share(_ctx(deps), subject_kind="user", subject_id=str(USER))
     assert "started by an event" in shared
+    claimed = await toolset.memory_claim_task(_ctx(deps), task_id=uuid.uuid4())
+    assert "started by an event" in claimed
+    beaten = await toolset.memory_heartbeat(_ctx(deps), lease_id=uuid.uuid4())
+    assert "started by an event" in beaten
+    released = await toolset.memory_release(_ctx(deps), lease_id=uuid.uuid4())
+    assert "started by an event" in released
 
 
 async def test_an_oversized_file_steers_and_a_bad_subject_id_steers() -> None:
@@ -189,6 +203,10 @@ async def test_authorization_refusals_are_results_on_every_tool(
         await toolset.memory_read_file(_ctx(deps), path="a.md"),
         await toolset.memory_write_file(_ctx(deps), path="a.md", content="x"),
         await toolset.memory_share(_ctx(deps), subject_kind="external", subject_id="ext-1"),
+        await toolset.memory_leases(_ctx(deps)),
+        await toolset.memory_claim_task(_ctx(deps), task_id=uuid.uuid4()),
+        await toolset.memory_heartbeat(_ctx(deps), lease_id=uuid.uuid4()),
+        await toolset.memory_release(_ctx(deps), lease_id=uuid.uuid4()),
     ]
     assert all(result.startswith("Refused") and "no grant" in result for result in results)
 
@@ -210,3 +228,9 @@ async def test_validation_failures_steer_the_model_to_fix_the_call(
     assert "does not match" in written
     shared = await toolset.memory_share(_ctx(deps), subject_kind="user", subject_id=str(USER))
     assert "does not match" in shared
+    claimed = await toolset.memory_claim_task(_ctx(deps), task_id=uuid.uuid4())
+    assert "does not match" in claimed
+    beaten = await toolset.memory_heartbeat(_ctx(deps), lease_id=uuid.uuid4())
+    assert "does not match" in beaten
+    released = await toolset.memory_release(_ctx(deps), lease_id=uuid.uuid4())
+    assert "does not match" in released

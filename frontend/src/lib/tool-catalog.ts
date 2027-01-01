@@ -1508,6 +1508,30 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
     captionKey: "memorySaving",
     staysClosed: true,
   },
+  memory_leases: {
+    kind: "list",
+    render: "generic",
+    captionKey: "memoryChecking",
+    staysClosed: true,
+  },
+  memory_claim_task: {
+    kind: "write",
+    render: "generic",
+    captionKey: "memoryRemembering",
+    staysClosed: true,
+  },
+  memory_heartbeat: {
+    kind: "write",
+    render: "generic",
+    captionKey: "memoryRemembering",
+    staysClosed: true,
+  },
+  memory_release: {
+    kind: "write",
+    render: "generic",
+    captionKey: "memoryRemembering",
+    staysClosed: true,
+  },
   memory_share: {
     kind: "write",
     render: "generic",

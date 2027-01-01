@@ -33,7 +33,7 @@ organization, so grants live in the dedicated `memory_grants` table.
   space**; the owner approves or rejects. Sharing is likewise proposed by
   non-admins and approved by the owner/admin.
 - **Members create types directly; agents propose them.** Seeded types:
-  `decision`, `preference`, `handoff`, `status`, `claim`.
+  `decision`, `preference`, `handoff`, `status`, `claim`, `task`.
 - **Cross-org sharing is in v1**: a grant may name a user, group, agent,
   external client or organization outside the space's organization; an
   org-subject cross-org grant expires after 90 days unless named otherwise.
@@ -78,6 +78,38 @@ a checkpoint naming another space, or a cursor ahead of the space's
 head, returns an explicit `resync_required` state after the read check
 instead of an empty page that would silently skip changes. A binding names a space kind, not an arbitrary or
 cross-org space; a Builder space picker waits for the sharing UI.
+
+## Task leases (fleet operations, 1 Jan 2027)
+
+Work another agent might pick up is a `task` record claimed under a lease
+(`memory_leases`, migration `0528_shared_memory_task_leases`, which also
+seeds the `task` type into existing spaces). The lease is a dedicated
+table rather than record fields because ownership must be atomic: a
+partial unique index admits exactly one active lease per task, so two
+concurrent claims cannot both win and the loser is refused naming the
+holder. A lease carries holder (user, agent or external client),
+heartbeat, expiry (30 seconds to a day, 900 by default) and run/
+conversation provenance. Only the holder heartbeats; an expired lease
+cannot be revived - it ends as `expired` in the change feed and the task
+is reclaimable at once. The lease follows the task lineage: a
+superseding version cannot be claimed or reassigned while an earlier
+version's lease is live, so correcting a task never creates a second
+holder. The holder is the agent (or user/external client); the lease id
+is the fencing token a later run of the same agent must be handed to
+heartbeat or release, and provenance names the run that last did. Expiry surfaces on the next claim on that task,
+on an explicit sweep, or when a writer polls `list_changes`; read-only
+polls never mutate. Release ends a lease as `released` or `completed`
+(holder or admin); reassignment is explicit and admin/owner-only, ending
+the old lease as `reassigned` in the same transaction - an agent binding
+is capped below admin, so a running agent claims for itself but never
+reassigns another's work. A lease is a direct write: in a personal space
+only the owner can hold one, because a proposed claim is not ownership.
+Heartbeats append no feed or audit row (a fleet heartbeating every minute
+would drown both); claim, expiry, release, completion and reassignment
+are fed and audited like every other mutation. Agent tools:
+`memory_leases`, `memory_claim_task`, `memory_heartbeat`,
+`memory_release`. No board UI, routine fleet admin or approval-policy
+dial yet - those are later slices.
 
 ## Phases after 1
 

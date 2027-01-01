@@ -124,7 +124,7 @@ across the sandbox boundary.
 | `skills` | Skills | knowledge | `read_skill_resource` | `knowledge:read` | — | adapted |
 | `context` | Context | knowledge | `list_context`, `read_context` | — | — | as-is |
 | `memory_files` | Memory | knowledge | `list_memory`, `read_memory`, `write_memory`, `edit_memory`, `delete_memory`, `remember`, `recall`, `correct_memory`, `share_memory` | — | — | as-is |
-| `shared_memory` | Shared Memory | knowledge | `memory_catalog`, `memory_updates`, `memory_query`, `memory_record`, `memory_read_file`, `memory_write_file`, `memory_share` | `memory:read`, `memory:write` | — | as-is |
+| `shared_memory` | Shared Memory | knowledge | `memory_catalog`, `memory_updates`, `memory_query`, `memory_record`, `memory_read_file`, `memory_write_file`, `memory_leases`, `memory_claim_task`, `memory_heartbeat`, `memory_release`, `memory_share` | `memory:read`, `memory:write` | — | as-is |
 | `conversation_search` | Past conversations | knowledge | `search_conversations`, `read_conversation` | `conversations:read` | — | as-is |
 | `workflows` | Workflows | automation | `list_workflows`, `run_workflow`, `get_workflow_run` | `workflows:run` | — | as-is |
 | `network_targets` | Network targets | network | `network_request` | `networks:use` | — | as-is |
@@ -265,7 +265,7 @@ and records:
 | `google_slides` | `google_slides_batch_update`, `google_slides_create` |
 | `image_generation` | `generate_image` |
 | `memory_files` | `write_memory`, `edit_memory`, `delete_memory`, `remember`, `correct_memory`, `share_memory` |
-| `shared_memory` | `memory_record`, `memory_write_file`, `memory_share` |
+| `shared_memory` | `memory_record`, `memory_write_file`, `memory_claim_task`, `memory_heartbeat`, `memory_release`, `memory_share` |
 | `microsoft_files` | `microsoft_files_upload_file` |
 | `mirage` | `mirage_ls`, `mirage_read_file`, `mirage_glob`, `mirage_grep`, `mirage_write_file`, `mirage_edit_file`, `mirage_execute` |
 | `monitor` | `start_monitor`, `list_monitors`, `stop_monitor` |

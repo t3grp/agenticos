@@ -54,6 +54,26 @@ SHARED_MEMORY_CAPABILITY_ID = "shared_memory"
             side_effecting=True,
         ),
         CapabilityToolInfo(
+            id="memory_leases",
+            description="See who holds which task in shared memory, and until when.",
+            read_only=True,
+        ),
+        CapabilityToolInfo(
+            id="memory_claim_task",
+            description="Claim one task for this agent, under a lease that expires.",
+            side_effecting=True,
+        ),
+        CapabilityToolInfo(
+            id="memory_heartbeat",
+            description="Extend this agent's lease on a task it is still working.",
+            side_effecting=True,
+        ),
+        CapabilityToolInfo(
+            id="memory_release",
+            description="End this agent's lease: hand the task back, or mark it done.",
+            side_effecting=True,
+        ),
+        CapabilityToolInfo(
             id="memory_share",
             description="Propose sharing a memory space with somebody else.",
             side_effecting=True,

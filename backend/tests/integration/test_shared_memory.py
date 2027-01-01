@@ -68,7 +68,14 @@ async def test_personal_and_workspace_spaces_are_lazy_seeded_and_idempotent(
     assert again.id == personal.id
     assert personal.owner_kind == "user" and personal.visibility == "private"
     types = await service.list_types(actors["owner"], personal.id)
-    assert [t.name for t in types] == ["claim", "decision", "handoff", "preference", "status"]
+    assert [t.name for t in types] == [
+        "claim",
+        "decision",
+        "handoff",
+        "preference",
+        "status",
+        "task",
+    ]
     assert all(t.builtin and t.status == "active" for t in types)
 
     workspace = await service.ensure_workspace_space(organization_id=org.id, actor=actors["owner"])
