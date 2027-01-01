@@ -701,8 +701,10 @@ class TestReading:
 
         with (
             patch("app.services.agent_trigger.agent_trigger_repo") as repo,
+            _member_repo() as members,
             patch("app.services.agent_trigger.resolve_access", new=AsyncMock(side_effect=resolve)),
         ):
+            members.get_names_for_users = AsyncMock(return_value={})
             repo.list_for_agent = AsyncMock(return_value=[mine, theirs])
             reads = await service.list_for_agent(_ctx(), agent.id)
         by_id = {read.id: read for read in reads}
@@ -719,8 +721,10 @@ class TestReading:
         mine.created_by_user_id = _CALLER
         with (
             patch("app.services.agent_trigger.agent_trigger_repo") as repo,
+            _member_repo() as members,
             patch("app.services.agent_trigger.resolve_access", new=AsyncMock(return_value=False)),
         ):
+            members.get_names_for_users = AsyncMock(return_value={})
             repo.list_for_agent = AsyncMock(return_value=[mine])
             reads = await service.list_for_agent(_ctx(), agent.id)
         assert reads[0].can_manage is False
@@ -732,8 +736,10 @@ class TestReading:
         theirs.created_by_user_id = uuid.uuid4()
         with (
             patch("app.services.agent_trigger.agent_trigger_repo") as repo,
+            _member_repo() as members,
             patch("app.services.agent_trigger.resolve_access", new=AsyncMock(return_value=True)),
         ):
+            members.get_names_for_users = AsyncMock(return_value={})
             repo.list_for_agent = AsyncMock(return_value=[theirs])
             reads = await service.list_for_agent(_ctx(), agent.id)
         assert reads[0].can_manage is True
@@ -5781,7 +5787,10 @@ class TestARoutinesOwnBudget:
             repo.list_for_agent = AsyncMock(return_value=rows)
             runs.spend_by_trigger_since = AsyncMock(return_value={spent_row.id: Decimal("2.5")})
             validate.side_effect = lambda row: SimpleNamespace(
-                spent_this_month=None, paused_for_budget=False, can_manage=False
+                spent_this_month=None,
+                paused_for_budget=False,
+                can_manage=False,
+                created_by_user_id=None,
             )
             reads = await service.list_for_agent(_ctx(), agent.id)
 

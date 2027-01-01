@@ -58,7 +58,7 @@ export function AssistantWidget({
   viewer = false,
 }: { defaultAgentId?: string | null; viewer?: boolean } = {}) {
   // A failed read leaves the corner empty on every page rather than an error
-  // following the reader around; Settings → Assistant is where it is said.
+  // following the reader around; Organization → AI & services is where it is said.
   const { assistant } = useAssistant();
   const userId = useAuthStore((state) => state.user?.id ?? null);
   const orgId = useOrgStore((state) => state.activeOrgId);

@@ -121,6 +121,9 @@ const DOM_KEY = /^(?:Enter|Escape|Tab|Arrow(?:Up|Down|Left|Right))$/;
  */
 const TAIL = /^[.,:;](?!\w)/;
 
+/** Messages whose amounts arrive with their currency, so a sign in the text is a second one. */
+const FORMATTED_AMOUNTS = new Set(["pages.runs.monthAgainstCap"]);
+
 function entries(catalog: unknown, prefix = ""): [string, string][] {
   if (typeof catalog === "string") return [[prefix.replace(/\.$/, ""), catalog]];
   return Object.entries(catalog as Record<string, unknown>).flatMap(([key, value]) =>
@@ -196,6 +199,14 @@ describe("en.json", () => {
       })
       .map(([key]) => key);
     expect(offences).toEqual([]);
+  });
+
+  it("adds no currency sign to an amount that brings its own", () => {
+    const offenders = all
+      .filter(([key, value]) => FORMATTED_AMOUNTS.has(key) && value.includes("$"))
+      .map(([key]) => key);
+
+    expect(offenders).toEqual([]);
   });
 
   it("holds no value that opens on punctuation", () => {

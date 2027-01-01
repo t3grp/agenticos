@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { ArtifactDetail } from "../src/types/artifact";
 import type { KBDocument } from "../src/types/knowledge-base";
-import type { AgentRun, CostSummary, ToolApproval } from "../src/types/runs";
+import type { AgentRun, AgentRunList, CostSummary, ToolApproval } from "../src/types/runs";
 
 import { expect, test } from "./fixtures";
 import {
@@ -949,13 +949,14 @@ for (const platform of ["ios", "android"] as const) {
         agent_version_id: null,
         user_id: null,
         surface: "slack",
+        surface_name: "slack",
         status: "completed",
         model_label: null,
         provider: null,
         input_tokens: 40,
         output_tokens: 10,
         cost_usd: "0.05",
-        cost_is_partial: false,
+        cost_is_partial: true,
         logfire_trace_id: null,
         error: null,
         preview: request,
@@ -969,15 +970,18 @@ for (const platform of ["ios", "android"] as const) {
         subagent_task_id: null,
         retry_of_run_id: null,
       };
-      await page.route(/\/api\/runs(?:\?|$)/, (route) =>
-        route.fulfill({ json: { items: [run], total: 1 } }),
-      );
+      const runs: AgentRunList = {
+        items: [run],
+        total: 1,
+        background_left_out: { run_count: 1284, cost_usd: "0.42", partial_run_count: 0 },
+      };
+      await page.route(/\/api\/runs(?:\?|$)/, (route) => route.fulfill({ json: runs }));
       const spend: CostSummary = {
         period_days: null,
         from_date: "2026-11-01T00:00:00Z",
         to_date: "2026-11-02T00:00:00Z",
         month_to_date_usd: "1.25",
-        partial_run_count: 0,
+        partial_run_count: 1,
         by_agent: [
           {
             agent_id: "00000000-0000-4000-8000-000000000001",
@@ -985,8 +989,11 @@ for (const platform of ["ios", "android"] as const) {
             agent_name: "E2E layout spend",
             model_label: null,
             cost_usd: "1.25",
-            run_count: 2,
-            partial_run_count: 0,
+            run_count: 41,
+            partial_run_count: 1,
+            background_usd: "0.25",
+            background_run_count: 40,
+            background_partial_run_count: 1,
             month_to_date_usd: "1.25",
             monthly_cap_usd: null,
           },
@@ -1015,6 +1022,7 @@ for (const platform of ["ios", "android"] as const) {
           expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - 12);
           await expectContained(page);
           if (name.source === "^Runs") {
+            await expectTouchTarget(page.getByRole("button", { name: "Show them", exact: true }));
             const row = page.getByRole("row").filter({ hasText: request });
             await expect(
               row.getByText(request, { exact: true }).filter({ visible: true }),
@@ -1022,9 +1030,13 @@ for (const platform of ["ios", "android"] as const) {
             await expect(
               row.getByText("Slack", { exact: true }).filter({ visible: true }),
             ).toBeVisible();
-            const cost = await row.getByRole("cell", { name: "$0.05", exact: true }).boundingBox();
+            const cell = row.getByRole("cell", { name: /^\$0\.05 .*no price/ });
+            const cost = await cell.boundingBox();
             if (!cost) throw new Error("Expected the run cost to be visible");
             expect(cost.x + cost.width).toBeLessThanOrEqual(width);
+            await expectTouchTarget(cell.getByRole("button"));
+            const scroller = page.locator(".overflow-x-auto").filter({ has: cell });
+            expect(await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
           }
           if (name.source === "^Spend") {
             const cost = await page
@@ -1033,6 +1045,11 @@ for (const platform of ["ios", "android"] as const) {
               .boundingBox();
             if (!cost) throw new Error("Expected the spend cost column");
             expect(cost.x + cost.width).toBeLessThanOrEqual(width);
+            const platformWork = await page
+              .getByRole("cell", { name: /^\$0\.25 .*could not be priced/ })
+              .boundingBox();
+            if (!platformWork) throw new Error("Expected the platform work figure");
+            expect(platformWork.x + platformWork.width).toBeLessThanOrEqual(width);
           }
         }
         const chart = page
