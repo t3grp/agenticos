@@ -401,7 +401,7 @@ class TestWhoAnswersOnEachBot:
 
     @staticmethod
     def _agent(slug: str = "support") -> MagicMock:
-        agent = MagicMock(id=uuid.uuid4(), slug=slug, has_avatar=False)
+        agent = MagicMock(id=uuid.uuid4(), slug=slug, has_avatar=False, avatar_color=4)
         agent.name = slug.title()
         return agent
 
@@ -433,7 +433,9 @@ class TestWhoAnswersOnEachBot:
 
         (row,) = await self._listed(bots=[bot], answering={bot.id: [(self._binding(), agent)]})
 
-        assert [(found.slug, found.name) for found in row.agents] == [("support", "Support")]
+        assert [(found.slug, found.name, found.avatar_color) for found in row.agents] == [
+            ("support", "Support", 4)
+        ]
 
     @pytest.mark.anyio
     async def test_a_bot_names_its_agent_with_the_bindings_id(self):
