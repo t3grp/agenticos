@@ -49,7 +49,14 @@ class ComputerWorkspaceToolset(FunctionToolset[AgentDeps]):
 
     def _actor(self, ctx: RunContext[AgentDeps]) -> WorkspaceActor | str:
         deps = ctx.deps
-        if deps.organization_id is None or deps.agent_id is None or deps.impersonated:
+        if (
+            deps.organization_id is None
+            or deps.agent_id is None
+            or deps.conversation_id is None
+            or deps.impersonated
+        ):
+            # No conversation, no workspace: falling back to the agent id
+            # would silently share one workspace across unrelated runs.
             return _NO_RUN
         user_id: UUID | None = None
         if deps.run_person is not None:
@@ -57,7 +64,7 @@ class ComputerWorkspaceToolset(FunctionToolset[AgentDeps]):
         return WorkspaceActor(
             organization_id=deps.organization_id,
             agent_id=deps.agent_id,
-            thread_id=deps.conversation_id or deps.agent_id,
+            thread_id=deps.conversation_id,
             run_id=deps.run_id,
             user_id=user_id,
         )

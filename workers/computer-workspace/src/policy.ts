@@ -7,8 +7,16 @@ export interface WorkspaceClaims {
   org: string;
   agent: string;
   thread: string;
-  level: "read" | "write";
+  level: "read" | "write" | "operator";
   exp: number;
+  /** The one operation this token authorizes. */
+  op: string;
+  /** SHA-256 of the canonical payload for that operation. */
+  digest: string;
+  /** Exec only: the approved egress allowlist, enforced at the gateway. */
+  egress?: string[];
+  /** Exec only: the approved run's unique id; the DO refuses a replay. */
+  jti?: string;
 }
 
 const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
@@ -61,7 +69,9 @@ export async function verifyToken(
     typeof claims.org !== "string" ||
     typeof claims.agent !== "string" ||
     typeof claims.thread !== "string" ||
-    (claims.level !== "read" && claims.level !== "write") ||
+    (claims.level !== "read" && claims.level !== "write" && claims.level !== "operator") ||
+    typeof claims.op !== "string" ||
+    typeof claims.digest !== "string" ||
     typeof claims.exp !== "number" ||
     claims.exp <= nowSeconds
   ) {
@@ -111,4 +121,63 @@ export function egressAllowed(url: string, allowlist: string[]): boolean {
     return false;
   }
   return parsed.protocol === "https:" && allowlist.includes(parsed.hostname.toLowerCase());
+}
+
+/** Canonical JSON: sorted keys, no spaces - the digest both sides sign. */
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, entry]) => entry !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+  return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`).join(",")}}`;
+}
+
+/** SHA-256 hex of one operation's canonical payload. */
+export async function payloadDigest(operation: string, args: unknown): Promise<string> {
+  const bytes = new TextEncoder().encode(canonicalJson({ op: operation, args }));
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+const READ_OPERATIONS = new Set(["ensure", "list_files", "read_file", "usage"]);
+const WRITE_OPERATIONS = new Set(["write_file", "exec"]);
+
+/**
+ * Whether these claims authorize exactly this call, or the refusal.
+ * The token binds the operation, the payload digest and (for exec) the
+ * approved egress allowlist and run id, so a token minted for one call
+ * cannot be spent on another - approval and the egress ceiling are
+ * enforced at this boundary, not only in the T3OS caller. Destroy is
+ * operator-only: an ordinary write token never confers it.
+ */
+export function authorizeOperation(
+  claims: WorkspaceClaims,
+  operation: string,
+  digest: string,
+  egress: string[] | null,
+): string | null {
+  if (claims.op !== operation) return "token was not minted for this operation";
+  if (claims.digest !== digest) return "token payload does not match this call";
+  if (operation === "destroy") {
+    return claims.level === "operator" ? null : "destroy needs an operator token";
+  }
+  if (READ_OPERATIONS.has(operation)) {
+    return claims.level === "read" || claims.level === "write"
+      ? null
+      : "this token cannot read a workspace";
+  }
+  if (WRITE_OPERATIONS.has(operation) && claims.level !== "write") {
+    return "this token is read-only";
+  }
+  if (operation === "exec") {
+    if (typeof claims.jti !== "string" || claims.jti.length === 0) {
+      return "exec token carries no approved run id";
+    }
+    const approved = egressAllowlist(claims.egress ?? []);
+    if (approved === null || canonicalJson(approved) !== canonicalJson(egress ?? [])) {
+      return "token egress does not match this call";
+    }
+  }
+  return null;
 }

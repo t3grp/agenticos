@@ -17,8 +17,10 @@ import { getWorkspace, withWorkspace } from "@cloudflare/computer";
 import { CodemodeBackend } from "@cloudflare/computer/backends/codemode";
 
 import {
+  authorizeOperation,
   egressAllowlist,
   egressAllowed,
+  payloadDigest,
   verifyToken,
   workspaceName,
   workspacePath,
@@ -88,6 +90,23 @@ class UsageStore extends DurableObject<Env> {
       )
       .toArray();
     return row;
+  }
+
+  /** Claim an approved exec run id once; a replayed token is refused. */
+  async claimExec(jti: string): Promise<boolean> {
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS pilot_exec_runs (jti TEXT PRIMARY KEY, claimed_at TEXT NOT NULL)",
+    );
+    const existing = this.ctx.storage.sql
+      .exec<{ jti: string }>("SELECT jti FROM pilot_exec_runs WHERE jti = ?", jti)
+      .toArray();
+    if (existing.length > 0) return false;
+    this.ctx.storage.sql.exec(
+      "INSERT INTO pilot_exec_runs (jti, claimed_at) VALUES (?, ?)",
+      jti,
+      new Date().toISOString(),
+    );
+    return true;
   }
 
   /** Exit step: drop the whole workspace, files and counters alike. */
@@ -161,11 +180,17 @@ async function handle(
   operation: string,
   args: Record<string, unknown>,
 ): Promise<Response> {
-  const writing = ["write_file", "exec", "destroy"].includes(operation);
-  if (writing && claims.level !== "write") {
-    return error("this token is read-only", 403);
+  const allowlist = operation === "exec" ? egressAllowlist(args.egress_allowlist) : null;
+  if (operation === "exec" && allowlist === null) {
+    return error("egress_allowlist must be bare host names", 400);
   }
+  const digest = await payloadDigest(operation, args);
+  const refusal = authorizeOperation(claims, operation, digest, allowlist);
+  if (refusal !== null) return error(refusal, 403);
   const { stub, ws } = await openWorkspace(env, claims);
+  if (operation === "exec" && !(await stub.claimExec(claims.jti as string))) {
+    return error("this approved run has already been spent", 409);
+  }
   switch (operation) {
     case "ensure":
       return json({ workspace: workspaceName(claims), level: claims.level, backend: "codemode" });
@@ -213,14 +238,13 @@ async function handle(
       if (typeof args.source !== "string" || args.source.length === 0) {
         return error("source must be a non-empty ECMAScript module", 400);
       }
-      const allowlist = egressAllowlist(args.egress_allowlist);
-      if (allowlist === null) return error("egress_allowlist must be bare host names", 400);
+      const approvedEgress = allowlist ?? [];
       const handle_ = await ws.runtime.exec(args.source, {
         backend: "codemode",
         cwd: "/workspace",
         input: (args.input ?? null) as never,
         encoding: "utf8",
-        metadata: { egress_allowlist: JSON.stringify(allowlist) },
+        metadata: { egress_allowlist: JSON.stringify(approvedEgress) },
       });
       const result = await handle_.result();
       await stub.recordExec();
@@ -231,7 +255,7 @@ async function handle(
         stdout: result.stdout,
         stderr: result.stderr,
         value: result.value ?? null,
-        egress_allowlist: allowlist,
+        egress_allowlist: approvedEgress,
       });
     }
     case "usage":

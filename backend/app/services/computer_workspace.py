@@ -13,10 +13,14 @@ governance lives:
   accident, because workspace files and exec leave this deployment for
   Cloudflare's network.
 - **Scoped, short-lived tokens.** Each call mints an HMAC token naming the
-  organization, agent, thread and binding level, expiring in five minutes.
-  The Worker derives the workspace from those claims, so a caller cannot
-  name another organization's - or another thread's - workspace. The shared
-  secret itself never reaches the workspace, the model or a log.
+  organization, agent, thread and binding level, the one operation and its
+  payload digest - and for exec the approved egress allowlist and a unique
+  run id the sidecar spends once - expiring in five minutes. The Worker
+  derives the workspace from those claims and refuses any call the token
+  was not minted for, so approval and the egress ceiling hold at the
+  sidecar boundary. Destroy needs a separate operator token; an ordinary
+  write token never confers it. The shared secret itself never reaches
+  the workspace, the model or a log.
 - **No credentials in the workspace.** Writes and exec source are scanned
   with the platform credential detector and refused on a hit. The pilot
   holds no logins, and a file that looks like one does not land.
@@ -43,7 +47,7 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -89,20 +93,60 @@ def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
-def mint_token(actor: WorkspaceActor, level: BindingLevel, *, secret: str, now: int) -> str:
-    """A five-minute HMAC token the sidecar verifies with the shared secret.
+def _canonical(value: Any) -> Any:
+    """JSON with integral floats as ints, so both sides digest the same bytes."""
+    if isinstance(value, dict):
+        return {key: _canonical(entry) for key, entry in value.items()}
+    if isinstance(value, list):
+        return [_canonical(entry) for entry in value]
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
 
-    The claims are the scope: organization, agent, thread and the binding
-    level this call may use. Nothing else is in it - no user, no run - so
-    the token is worthless outside this one workspace.
+
+def payload_digest(operation: str, args: dict[str, Any]) -> str:
+    """SHA-256 of one operation's canonical payload, as the sidecar computes it."""
+    canonical = json.dumps(
+        _canonical({"op": operation, "args": args}),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def mint_token(
+    actor: WorkspaceActor,
+    level: BindingLevel,
+    *,
+    secret: str,
+    now: int,
+    operation: str,
+    digest: str,
+    egress: list[str] | None = None,
+    run_id: str | None = None,
+) -> str:
+    """A five-minute HMAC token for exactly one call, verified by the sidecar.
+
+    The claims bind the workspace (organization, agent, thread), the level,
+    the operation and the payload digest - and for exec the approved egress
+    allowlist and a unique run id the sidecar spends once. A token minted
+    for one call cannot be spent on another, so approval and the egress
+    ceiling are enforced at the sidecar boundary, not only here.
     """
-    claims = {
+    claims: dict[str, Any] = {
         "org": str(actor.organization_id),
         "agent": str(actor.agent_id),
         "thread": str(actor.thread_id),
         "level": level,
         "exp": now + _TOKEN_TTL_SECONDS,
+        "op": operation,
+        "digest": digest,
     }
+    if egress is not None:
+        claims["egress"] = egress
+    if run_id is not None:
+        claims["jti"] = run_id
     payload = _b64(json.dumps(claims, sort_keys=True, separators=(",", ":")).encode())
     signature = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).digest()
     return f"{payload}.{_b64(signature)}"
@@ -196,13 +240,24 @@ class ComputerWorkspaceService:
         level: BindingLevel,
         *,
         writing: bool,
+        operation: str,
         method: str,
         route: str,
         body: dict[str, Any] | None = None,
         params: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         secret = self._gate(actor, level, writing=writing)
-        token = mint_token(actor, level, secret=secret, now=int(datetime.now(UTC).timestamp()))
+        args: dict[str, Any] = body if body is not None else dict(params or {})
+        token = mint_token(
+            actor,
+            level,
+            secret=secret,
+            now=int(datetime.now(UTC).timestamp()),
+            operation=operation,
+            digest=payload_digest(operation, args),
+            egress=list(body["egress_allowlist"]) if operation == "exec" and body else None,
+            run_id=str(uuid4()) if operation == "exec" else None,
+        )
         url = settings.COMPUTER_WORKSPACE_SIDECAR_URL.rstrip("/") + route
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=_TIMEOUT) as client:
@@ -238,6 +293,7 @@ class ComputerWorkspaceService:
             actor,
             level,
             writing=False,
+            operation="list_files",
             method="GET",
             route="/v1/workspace/files",
             params={"path": _check_path(path)},
@@ -251,6 +307,7 @@ class ComputerWorkspaceService:
             actor,
             level,
             writing=False,
+            operation="read_file",
             method="GET",
             route="/v1/workspace/file",
             params={"path": _check_path(path)},
@@ -273,6 +330,7 @@ class ComputerWorkspaceService:
             actor,
             level,
             writing=True,
+            operation="write_file",
             method="PUT",
             route="/v1/workspace/file",
             body={"path": _check_path(path), "content": content},
@@ -286,7 +344,12 @@ class ComputerWorkspaceService:
         an honest gap with the measurement step in the runbook.
         """
         report = await self._call(
-            actor, level, writing=False, method="GET", route="/v1/workspace/usage"
+            actor,
+            level,
+            writing=False,
+            operation="usage",
+            method="GET",
+            route="/v1/workspace/usage",
         )
         return {
             **report,
@@ -329,6 +392,7 @@ class ComputerWorkspaceService:
                 actor,
                 level,
                 writing=True,
+                operation="exec",
                 method="POST",
                 route="/v1/workspace/exec",
                 body={
@@ -368,4 +432,10 @@ class ComputerWorkspaceService:
             )
 
 
-__all__ = ["BindingLevel", "ComputerWorkspaceService", "WorkspaceActor", "mint_token"]
+__all__ = [
+    "BindingLevel",
+    "ComputerWorkspaceService",
+    "WorkspaceActor",
+    "mint_token",
+    "payload_digest",
+]

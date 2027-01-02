@@ -147,7 +147,16 @@ def test_exec_always_requires_approval() -> None:
 
 
 def test_mint_token_scopes_claims_and_signs_them() -> None:
-    token = mint_token(_actor(), "write", secret=SECRET, now=1000)
+    token = mint_token(
+        _actor(),
+        "write",
+        secret=SECRET,
+        now=1000,
+        operation="exec",
+        digest="abc123",
+        egress=["example.com"],
+        run_id="run-1",
+    )
     payload, signature = token.split(".")
     claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
     assert claims == {
@@ -156,6 +165,10 @@ def test_mint_token_scopes_claims_and_signs_them() -> None:
         "thread": str(THREAD),
         "level": "write",
         "exp": 1300,
+        "op": "exec",
+        "digest": "abc123",
+        "egress": ["example.com"],
+        "jti": "run-1",
     }
     expected = hmac.new(SECRET.encode(), payload.encode(), hashlib.sha256).digest()
     given = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
@@ -367,6 +380,7 @@ async def test_tools_refuse_a_run_without_an_organization_or_agent() -> None:
         _deps(organization_id=None),
         _deps(agent_id=None),
         _deps(impersonated=True),
+        _deps(conversation_id=None),
     ):
         assert "running in an organization" in await toolset.workspace_list_files(_ctx(deps))
         assert "running in an organization" in await toolset.workspace_read_file(
@@ -409,7 +423,7 @@ async def test_tools_answer_with_json_or_a_refusal(monkeypatch: pytest.MonkeyPat
             return {"exit_code": 0, "value": kwargs["module_input"]}
 
         async def usage(self, actor: WorkspaceActor, level: str) -> Any:
-            assert actor.thread_id == AGENT  # no conversation: the agent's own thread
+            assert actor.thread_id == THREAD
             assert actor.user_id is None
             return {"exec_count": 1}
 
@@ -425,5 +439,5 @@ async def test_tools_answer_with_json_or_a_refusal(monkeypatch: pytest.MonkeyPat
     assert json.loads(written)["bytes"] == 2
     ran = await toolset.workspace_exec(_ctx(_deps()), source="s", module_input=7)
     assert json.loads(ran)["value"] == 7
-    usage = await toolset.workspace_usage(_ctx(_deps(conversation_id=None, run_person=None)))
+    usage = await toolset.workspace_usage(_ctx(_deps(run_person=None)))
     assert json.loads(usage)["exec_count"] == 1
