@@ -275,18 +275,25 @@ class RoutineFleetService:
         audits it; one refusal does not roll back the rest.
         """
         target = data.action == "resume"
-        visible = {trigger.id: trigger for trigger, _ in await self._visible(ctx)}
+        # Plain values, snapshotted before any savepoint rollback can expire
+        # the ORM rows they came from (an expired attribute read in an async
+        # session is a lazy load, which raises rather than answering).
+        visible = {
+            trigger.id: (trigger.agent_id, trigger.is_active)
+            for trigger, _ in await self._visible(ctx)
+        }
         items: list[RoutineFleetBulkItem] = []
         for trigger_id in data.trigger_ids:
-            trigger = visible.get(trigger_id)
-            if trigger is None:
+            row = visible.get(trigger_id)
+            if row is None:
                 items.append(
                     RoutineFleetBulkItem(
                         trigger_id=trigger_id, outcome="refused", reason="not_manageable"
                     )
                 )
                 continue
-            if trigger.is_active is target:
+            agent_id, was_active = row
+            if was_active is target:
                 items.append(
                     RoutineFleetBulkItem(
                         trigger_id=trigger_id, outcome="unchanged", is_active=target
@@ -296,7 +303,7 @@ class RoutineFleetService:
             try:
                 async with self.db.begin_nested():
                     updated = await self.triggers.update(
-                        ctx, trigger.agent_id, trigger_id, TriggerUpdate(is_active=target)
+                        ctx, agent_id, trigger_id, TriggerUpdate(is_active=target)
                     )
             except RoutineSourcesRequired:
                 items.append(
@@ -304,7 +311,7 @@ class RoutineFleetService:
                         trigger_id=trigger_id,
                         outcome="refused",
                         reason="setup_required",
-                        is_active=trigger.is_active,
+                        is_active=was_active,
                     )
                 )
             except AppException:
@@ -313,7 +320,7 @@ class RoutineFleetService:
                         trigger_id=trigger_id,
                         outcome="refused",
                         reason="not_manageable",
-                        is_active=trigger.is_active,
+                        is_active=was_active,
                     )
                 )
             else:
