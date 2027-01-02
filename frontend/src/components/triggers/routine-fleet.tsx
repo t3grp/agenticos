@@ -416,9 +416,12 @@ export function RoutineFleet() {
                 </table>
               </div>
 
-              <ul className="space-y-2 md:hidden">
+              {/* Cards, not list items: the routines list below owns the
+                  page's listitems, and a second set with the same names
+                  makes every name-based lookup ambiguous. */}
+              <div className="space-y-2 md:hidden">
                 {items.map((item) => (
-                  <li
+                  <div
                     key={item.trigger_id}
                     className={cn(
                       "border-border bg-card rounded-xl border p-3",
@@ -457,9 +460,9 @@ export function RoutineFleet() {
                         <dd>{cost(item)}</dd>
                       </div>
                     </dl>
-                  </li>
+                  </div>
                 ))}
-              </ul>
+              </div>
 
               <Pager
                 page={page}
