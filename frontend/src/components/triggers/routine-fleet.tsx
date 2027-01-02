@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CalendarClock, Search } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -78,6 +78,13 @@ export function RoutineFleet() {
   const tErrors = useTranslations("errors");
   const tc = useTranslations("common");
   const format = useFormatter();
+  // Relative times read against a minute-ticking clock, passed explicitly so
+  // next-intl needs no global `now` configured.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounced(search);
   const [health, setHealth] = useState<FleetHealth | null>(null);
@@ -140,7 +147,7 @@ export function RoutineFleet() {
   const money = (value: number | string) =>
     format.number(Number(value), { style: "currency", currency: "USD" });
   const when = (value: string | null) =>
-    value === null ? tf("none") : format.relativeTime(new Date(value));
+    value === null ? tf("none") : format.relativeTime(new Date(value), now);
   const nameOf = (item: RoutineFleetItem) => item.name ?? item.agent_name;
 
   const lastRun = (item: RoutineFleetItem) => {
@@ -150,7 +157,7 @@ export function RoutineFleet() {
     const status = RUN_STATUSES.has(item.last_run_status)
       ? t(`fireStatus.${item.last_run_status}` as never)
       : item.last_run_status;
-    return tf("lastRun", { status, when: format.relativeTime(new Date(at)) });
+    return tf("lastRun", { status, when: format.relativeTime(new Date(at), now) });
   };
 
   const failures = (item: RoutineFleetItem) => {
