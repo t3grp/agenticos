@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pydantic import BaseModel, ValidationError
 
 from app.api.routes.v1.agent_triggers import routine_fleet, routine_fleet_bulk
 from app.core.exceptions import NotFoundError
@@ -240,6 +241,27 @@ async def test_bulk_reports_each_routine_on_its_own(monkeypatch: pytest.MonkeyPa
     assert by_id[missing].reason == "not_manageable" and by_id[missing].is_active is None
     # The duplicate id was acted on once.
     assert len(result.items) == 5
+
+
+async def test_bulk_refuses_a_routine_whose_agent_spec_no_longer_parses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken = _trigger()
+
+    class _Spec(BaseModel):
+        name: str
+
+    async def update(ctx, agent_id, trigger_id, data):  # type: ignore[no-untyped-def]
+        return _Spec.model_validate({})
+
+    service = _bulk_service(monkeypatch, [(broken, _agent(broken))], update)
+    result = await service.bulk(
+        _CTX, RoutineFleetBulkRequest(action="pause", trigger_ids=[broken.id])
+    )
+    assert result.refused == 1
+    assert result.items[0].reason == "invalid_agent"
+    assert result.items[0].is_active is True
+    assert issubclass(ValidationError, Exception)
 
 
 async def test_bulk_resume_targets_active(monkeypatch: pytest.MonkeyPatch) -> None:

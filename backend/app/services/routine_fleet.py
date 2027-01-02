@@ -17,6 +17,7 @@ from decimal import Decimal
 from typing import Literal, cast
 from uuid import UUID
 
+from pydantic import ValidationError as SpecValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
@@ -320,6 +321,18 @@ class RoutineFleetService:
                         trigger_id=trigger_id,
                         outcome="refused",
                         reason="not_manageable",
+                        is_active=was_active,
+                    )
+                )
+            except SpecValidationError:
+                # The agent's stored spec no longer parses; one broken agent
+                # must not fail a fleet-wide hygiene batch. The routine is
+                # left exactly as it was and named in the answer.
+                items.append(
+                    RoutineFleetBulkItem(
+                        trigger_id=trigger_id,
+                        outcome="refused",
+                        reason="invalid_agent",
                         is_active=was_active,
                     )
                 )

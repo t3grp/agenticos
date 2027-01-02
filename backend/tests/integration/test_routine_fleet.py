@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.agent import Agent
+from app.db.models.agent import Agent, AgentVersion
 from app.db.models.agent_run import AgentRun
 from app.db.models.agent_trigger import AgentTrigger, TriggerAttempt
 from app.db.models.audit_log import AppAdminAuditLog
@@ -31,8 +31,22 @@ async def _agent(db: AsyncSession, org: Organization, owner: User, name: str = "
         owner_user_id=owner.id,
         name=name,
         slug=f"{name.lower()}-{uuid.uuid4().hex[:8]}",
+        draft_spec={"name": name},
     )
     db.add(agent)
+    await db.flush()
+    # Published, as a routine's agent is in practice: the update path the bulk
+    # action delegates to parses the runnable version's spec.
+    version = AgentVersion(
+        id=uuid.uuid4(),
+        organization_id=org.id,
+        agent_id=agent.id,
+        version=1,
+        spec={"name": name},
+    )
+    db.add(version)
+    await db.flush()
+    agent.current_version_id = version.id
     await db.flush()
     return agent
 

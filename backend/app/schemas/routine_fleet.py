@@ -113,7 +113,7 @@ class RoutineFleetBulkItem(BaseSchema):
     trigger_id: UUID
     outcome: Literal["changed", "unchanged", "refused"]
     reason: str | None = None
-    """Bounded refusal code (`not_manageable`, `setup_required`, `refused`);
+    """Bounded refusal code (`not_manageable`, `setup_required`, `invalid_agent`);
     never a provider error, prompt or credential."""
     is_active: bool | None = None
 
