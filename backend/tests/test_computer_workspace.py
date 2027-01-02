@@ -135,6 +135,7 @@ def test_toolset_is_built_once_and_offers_every_declared_tool() -> None:
     }
 
 
+@pytest.mark.security
 def test_exec_always_requires_approval() -> None:
     from app.agents.capabilities import get
 
@@ -161,6 +162,7 @@ def test_mint_token_scopes_claims_and_signs_them() -> None:
     assert hmac.compare_digest(expected, given)
 
 
+@pytest.mark.security
 async def test_gate_refuses_off_read_only_disabled_and_other_organizations(
     enabled: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -205,6 +207,7 @@ async def test_reads_and_writes_reach_the_sidecar_with_a_scoped_token(enabled: N
     assert json.loads(seen[-1].content) == {"path": "/workspace/a.txt", "content": "hi"}
 
 
+@pytest.mark.security
 async def test_paths_and_credentials_are_refused_before_the_sidecar(enabled: None) -> None:
     service = _service(_ok({}))
     for path in ("/etc/passwd", "/workspace/../secret", "/workspace2/x", "/workspace\\x"):
@@ -276,6 +279,7 @@ async def test_exec_runs_codemode_and_audits_it(
     assert "export default" in details["command_summary"]
 
 
+@pytest.mark.security
 async def test_exec_refusals_are_audited_too(enabled: None, audits: list[dict[str, Any]]) -> None:
     service = _service(_ok({}))
     with pytest.raises(AuthorizationError, match="not in the operator's allowlist"):
@@ -356,6 +360,7 @@ def _deps(**overrides: Any) -> AgentDeps:
     return AgentDeps(**values)
 
 
+@pytest.mark.security
 async def test_tools_refuse_a_run_without_an_organization_or_agent() -> None:
     toolset = ComputerWorkspaceToolset(level="write")
     for deps in (
