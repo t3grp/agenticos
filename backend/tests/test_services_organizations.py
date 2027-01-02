@@ -594,6 +594,26 @@ class TestOrganizationService:
     @pytest.mark.security
     @pytest.mark.anyio
     @pytest.mark.parametrize("role", ["member", "builder", "operator", "viewer"])
+    async def test_nobody_else_switches_captain(self, service, mock_db, role):
+        org = _org_row(name="Acme")
+
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role=role)))
+            ),
+            patch("app.services.organization.record_audit", new=AsyncMock()) as audit,
+            pytest.raises(AuthorizationError),
+        ):
+            await service.update(
+                org.id, OrganizationUpdate(captain_enabled=True), requester_id=uuid.uuid4()
+            )
+
+        assert org.captain_enabled is False
+        audit.assert_not_awaited()
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("role", ["member", "builder", "operator", "viewer"])
     async def test_nobody_else_switches_public_data(self, service, mock_db, role):
         org = _org_row(name="Acme")
 
