@@ -287,6 +287,9 @@ class TestToolDeclarations:
 
     CONFIGS: dict[str, dict[str, Any]] = {
         "external_acp": {"agent_id": "test-agent"},
+        # Builds `None` bound off, which is the default: the widest level
+        # is what makes it offer its tools here.
+        "computer_workspace": {"level": "write"},
         "http_files": {
             "download_folder": "https://example.com/files/",
             "upload_url": "https://example.com/upload",
