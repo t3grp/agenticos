@@ -903,6 +903,7 @@ def _load_builtin_modules() -> None:
         compaction,
         completion_check,
         computer_use,
+        computer_workspace,
         context,
         conversation_search,
         council,

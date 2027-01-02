@@ -287,6 +287,9 @@ class TestToolDeclarations:
 
     CONFIGS: dict[str, dict[str, Any]] = {
         "external_acp": {"agent_id": "test-agent"},
+        # Builds `None` bound off, which is the default: the widest level
+        # is what makes it offer its tools here.
+        "computer_workspace": {"level": "write"},
         "http_files": {
             "download_folder": "https://example.com/files/",
             "upload_url": "https://example.com/upload",
@@ -707,6 +710,8 @@ class TestReadOnlyDeclarations:
             ("shared_memory", "memory_claim_task"),
             ("shared_memory", "memory_heartbeat"),
             ("shared_memory", "memory_release"),
+            ("computer_workspace", "workspace_write_file"),
+            ("computer_workspace", "workspace_exec"),
             ("mirage", "mirage_edit_file"),
             ("mirage", "mirage_execute"),
             ("mirage", "mirage_glob"),
@@ -1430,6 +1435,7 @@ def test_exactly_the_capabilities_a_call_cannot_run_live_say_so():
             "browser_use",
             "mirage",
             "computer_use",
+            "computer_workspace",
             "subagents",
             "background_tools",
             "background_tasks",

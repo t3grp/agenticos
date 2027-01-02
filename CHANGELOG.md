@@ -21,6 +21,14 @@ Two things are versioned separately from this file and worth knowing about:
 
 ### Added
 
+- **Computer Workspace** (pilot, off by default): an agent can keep files
+  in a persistent per-conversation workspace on Cloudflare Computer and
+  run small JavaScript modules against them, each run approved by a
+  person and audited. Nothing runs until the operator deploys the
+  sidecar Worker in `workers/computer-workspace/` and enables it for one
+  organization; no credentials or logins, network egress denied unless
+  the operator allows a host. See
+  `docs/design/computer-workspace-pilot.md`.
 - Captain, opt-in per organization (off by default; an Owner or Admin turns
   it on in organization settings): one ongoing conversation with your agent
   beside a crew tree grouped Needs you, Working and Done, with approvals and

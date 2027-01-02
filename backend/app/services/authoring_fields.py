@@ -100,6 +100,7 @@ REACHES_OUTSIDE = frozenset(
         "coding_agent",
         "council",
         "computer_use",
+        "computer_workspace",
         "excel",
         "external_acp",
         "harness",

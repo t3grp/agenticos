@@ -159,6 +159,13 @@ OUTBOUND_CAPABILITIES: dict[str, str] = {
         "member's approved computer."
     ),
     "computer_use": "the agent's sandbox connection, or the computerd host on COMPUTER_DAEMON_ALLOWED_HOSTS",
+    # Pilot, off unless the operator enables one organization: workspace
+    # files and exec source run on Cloudflare, egress default-deny.
+    "computer_workspace": (
+        "the Cloudflare Computer sidecar the operator configures "
+        "(COMPUTER_WORKSPACE_SIDECAR_URL), with the workspace files and "
+        "module source the agent sends it"
+    ),
     "image_generation": "the image provider named in the binding",
     "knowledge": "the collection's embedding endpoint",
     "sandbox": "the sandbox runtime this deployment configures",

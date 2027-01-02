@@ -1539,6 +1539,39 @@ export const TOOL_CATALOG: Record<string, ToolEntry> = {
     staysClosed: true,
   },
 
+  // computer workspace - the thread's persistent working directory on
+  // Cloudflare. Bookkeeping stays closed; exec opens like run_python.
+  workspace_list_files: {
+    kind: "list",
+    render: "generic",
+    captionKey: "memoryChecking",
+    staysClosed: true,
+  },
+  workspace_read_file: {
+    kind: "read",
+    render: "generic",
+    captionKey: "memoryReading",
+    staysClosed: true,
+  },
+  workspace_write_file: {
+    kind: "write",
+    render: "generic",
+    captionKey: "memorySaving",
+    staysClosed: true,
+  },
+  workspace_exec: {
+    kind: "code",
+    render: "generic",
+    captionKey: "runningCalculations",
+    opensWhenDone: true,
+  },
+  workspace_usage: {
+    kind: "list",
+    render: "generic",
+    captionKey: "memoryChecking",
+    staysClosed: true,
+  },
+
   // conversation search - past threads, found and opened. Both answer in Markdown,
   // which the generic renderer already shows as prose.
   search_conversations: {

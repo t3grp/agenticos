@@ -1828,6 +1828,7 @@ include = [
     "app/db/models/shared_memory.py",
     "app/repositories/shared_memory.py",
     "app/services/shared_memory.py",
+    "app/services/computer_workspace.py",
     "app/api/routes/v1/_table_responses.py",
     "app/api/routes/v1/_path_convertors.py",
     # Groups, directory group mappings, and signing in with a directory (#1773).
@@ -3283,6 +3284,7 @@ include = [
     "app/db/models/shared_memory.py",
     "app/repositories/shared_memory.py",
     "app/services/shared_memory.py",
+    "app/services/computer_workspace.py",
     "app/api/routes/v1/_table_responses.py",
     "app/api/routes/v1/_path_convertors.py",
     # Groups, directory group mappings, and signing in with a directory (#1773).

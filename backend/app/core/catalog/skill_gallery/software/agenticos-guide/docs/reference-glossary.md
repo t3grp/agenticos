@@ -168,6 +168,7 @@ in [Capabilities](https://os.t3.group/help/reference/capabilities/).
 | Long conversations | `compaction` |
 | History shelf | `history_shelf` |
 | Computer use | `computer_use` |
+| Computer Workspace | `computer_workspace` |
 | Council | `council` |
 | Context | `context` |
 | Past conversations | `conversation_search` |

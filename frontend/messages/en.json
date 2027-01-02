@@ -18642,6 +18642,14 @@
       "needs": "A desktop in the agent's own sandbox (the Sandbox capability on its 'desktop' runtime), or one an administrator runs with computerd on a Linux desktop or a Mac, with its token in the organization's vault. Each step is one model request with a screenshot.",
       "never": "Never acts without approval unless that is switched off, never follows instructions shown on the screen, and stops to ask before passwords or payments."
     },
+    "computer_workspace": {
+      "name": "Computer Workspace",
+      "does": "Gives the agent a persistent working directory for this conversation, on Cloudflare Computer: files survive between runs, and small JavaScript modules transform them after a person approves each run.",
+      "example1": "Transform this CSV and keep the result for tomorrow's run",
+      "example2": "Build the report file up over several conversations",
+      "needs": "The operator to enable the pilot for this organization and deploy the sidecar Worker; then a binding level here. Off by default.",
+      "never": "Never holds credentials or logins, never runs code without a person's approval, and never reaches the network unless the operator allows a host."
+    },
     "phone_calls": {
       "name": "Telephone calls",
       "does": "Calls your opted-in verified number, reads a spoken report, or transfers this live call to an allowed contact.",
@@ -19633,6 +19641,12 @@
       "model_profile_id": {
         "title": "Model for next steps",
         "description": "A separate model profile that writes next-step buttons in the background after the answer is saved. It never delays the answer or the next message. A small, cheap model is enough. Empty disables next-step suggestions."
+      }
+    },
+    "computer_workspace": {
+      "level": {
+        "title": "Computer workspace",
+        "description": "What this agent may do in its thread's computer workspace on Cloudflare: a persistent working directory where files survive between runs and small JavaScript modules run against them. Off by default, and only for organizations the operator has enabled. Running code always needs a person's approval, the workspace holds no credentials or logins, and network egress is denied unless the operator allows a host."
       }
     },
     "computer_use": {
