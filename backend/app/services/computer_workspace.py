@@ -1,14 +1,14 @@
 """Computer Workspace pilot: a governed client for the Cloudflare sidecar.
 
-The sidecar Worker (``workers/computer-workspace/``) holds one Durable
+The sidecar Worker (`workers/computer-workspace/`) holds one Durable
 Object workspace per (organization, agent thread) on Cloudflare Computer.
 This service is the only path from T3OS to it, and it is where the pilot's
 governance lives:
 
 - **Off by default, one organization at a time.** Nothing answers until the
-  operator sets ``COMPUTER_WORKSPACE_ENABLED``, names the sidecar and its
+  operator sets `COMPUTER_WORKSPACE_ENABLED`, names the sidecar and its
   shared secret, and lists the organization in
-  ``COMPUTER_WORKSPACE_ORGANIZATION_IDS``. The pilot list holds the T3
+  `COMPUTER_WORKSPACE_ORGANIZATION_IDS`. The pilot list holds the T3
   organization only; a client organization is a new decision, not a config
   accident, because workspace files and exec leave this deployment for
   Cloudflare's network.
@@ -21,7 +21,7 @@ governance lives:
   with the platform credential detector and refused on a hit. The pilot
   holds no logins, and a file that looks like one does not land.
 - **Egress default-deny.** An exec may name hosts only from the operator's
-  ceiling (``COMPUTER_WORKSPACE_EGRESS_ALLOWED_HOSTS``, empty by default);
+  ceiling (`COMPUTER_WORKSPACE_EGRESS_ALLOWED_HOSTS`, empty by default);
   the Worker enforces the per-exec allowlist at its gateway.
 - **Every exec is audited** - command hash and one-line summary, backend,
   egress allowlist, exit code, duration and a cost-estimate field - whether
@@ -281,7 +281,7 @@ class ComputerWorkspaceService:
     async def usage(self, actor: WorkspaceActor, level: BindingLevel) -> dict[str, Any]:
         """What this workspace has run and stored, with the cost field unpriced.
 
-        The estimate stays ``None`` until the pilot measures real Cloudflare
+        The estimate stays `None` until the pilot measures real Cloudflare
         billing per task; a guessed number in an audit trail is worse than
         an honest gap with the measurement step in the runbook.
         """

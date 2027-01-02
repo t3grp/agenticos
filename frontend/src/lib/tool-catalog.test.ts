@@ -48,6 +48,7 @@ describe("the tool catalog", () => {
       "run_acp_agent",
       "run_coding_agent",
       "run_python",
+      "workspace_exec",
       "write_file",
     ]);
   });
