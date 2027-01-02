@@ -110,9 +110,18 @@ export function RoutineFleet() {
   const filtered = debouncedSearch.trim() !== "" || health !== null;
 
   const resetPage = () => setPage(0);
+  // Selection is capped at the bulk endpoint's ceiling, enforced where the
+  // operator selects — never by silently slicing at submit time, which
+  // would drop routines the count said were included.
+  const atLimit = selected.size >= FLEET_BULK_MAX;
+  const hiddenSelected = [...selected].filter(
+    (id) => !items.some((item) => item.trigger_id === id),
+  ).length;
   const toggle = (id: string, on: boolean) =>
     setSelected((current) => {
       const next = new Set(current);
+      // An unselected row's checkbox is disabled at the cap, so `on` here
+      // is always within it; toggleAll enforces the same cap in bulk.
       if (on) next.add(id);
       else next.delete(id);
       return next;
@@ -121,19 +130,21 @@ export function RoutineFleet() {
     setSelected((current) => {
       const next = new Set(current);
       for (const item of manageable) {
-        if (on) next.add(item.trigger_id);
-        else next.delete(item.trigger_id);
+        if (on) {
+          if (next.size >= FLEET_BULK_MAX) break;
+          next.add(item.trigger_id);
+        } else next.delete(item.trigger_id);
       }
       return next;
     });
 
   const act = async (action: FleetBulkAction) => {
+    const submitted = [...selected];
     try {
-      const outcome = await fleet.bulk.mutateAsync({
-        action,
-        triggerIds: [...selected].slice(0, FLEET_BULK_MAX),
-      });
+      const outcome = await fleet.bulk.mutateAsync({ action, triggerIds: submitted });
       setResult(outcome);
+      // Selection is locked while the call is in flight, so the submitted
+      // snapshot is the whole selection; refused routines stay selected.
       setSelected(
         new Set(
           outcome.items.filter((item) => item.outcome === "refused").map((i) => i.trigger_id),
@@ -201,7 +212,9 @@ export function RoutineFleet() {
   const checkbox = (item: RoutineFleetItem) => (
     <Checkbox
       checked={selected.has(item.trigger_id)}
-      disabled={!item.can_manage}
+      disabled={
+        !item.can_manage || fleet.bulk.isPending || (atLimit && !selected.has(item.trigger_id))
+      }
       onCheckedChange={(checked) => toggle(item.trigger_id, checked === true)}
       aria-label={tf("selectOne", { name: nameOf(item) })}
     />
@@ -309,19 +322,40 @@ export function RoutineFleet() {
             <div className="border-border bg-card flex flex-wrap items-center gap-2 rounded-xl border p-2">
               <span className="text-sm font-medium">
                 {tf("selected", { count: selected.size })}
+                {hiddenSelected > 0 && (
+                  <span className="text-muted-foreground font-normal">
+                    {" "}
+                    {tf("selectedHidden", { count: hiddenSelected })}
+                  </span>
+                )}
+                {atLimit && (
+                  <span className="text-muted-foreground font-normal">
+                    {" "}
+                    {tf("selectionLimit", { limit: FLEET_BULK_MAX })}
+                  </span>
+                )}
               </span>
-              <Button size="sm" disabled={fleet.bulk.isPending} onClick={() => void act("pause")}>
+              <Button
+                size="sm"
+                disabled={fleet.bulk.isPending || fleet.isPlaceholderData}
+                onClick={() => void act("pause")}
+              >
                 {tf("pauseSelected")}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                disabled={fleet.bulk.isPending}
+                disabled={fleet.bulk.isPending || fleet.isPlaceholderData}
                 onClick={() => void act("resume")}
               >
                 {tf("resumeSelected")}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={fleet.bulk.isPending}
+                onClick={() => setSelected(new Set())}
+              >
                 {tf("clearSelection")}
               </Button>
             </div>
@@ -365,6 +399,7 @@ export function RoutineFleet() {
                       <th scope="col" className="p-3">
                         <Checkbox
                           checked={allSelected ? true : someSelected ? "indeterminate" : false}
+                          disabled={fleet.bulk.isPending}
                           onCheckedChange={(checked) => toggleAll(checked === true)}
                           aria-label={tf("selectAll")}
                         />

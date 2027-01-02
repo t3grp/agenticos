@@ -14282,6 +14282,8 @@
       "selectAll": "Select all routines on this page",
       "selectOne": "Select {name}",
       "selected": "{count, plural, =1 {1 selected} other {# selected}}",
+      "selectedHidden": "({count} not on this page)",
+      "selectionLimit": "(limit {limit} per bulk action)",
       "pauseSelected": "Pause selected",
       "resumeSelected": "Resume selected",
       "clearSelection": "Clear",

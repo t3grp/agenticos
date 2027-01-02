@@ -177,6 +177,11 @@ describe("RoutineFleet", () => {
         expect.objectContaining({ health: "failing" }),
       ),
     );
+    await user.click(screen.getByRole("combobox", { name: "State" }));
+    await user.click(await screen.findByRole("option", { name: "All states" }));
+    await waitFor(() =>
+      expect(fetchRoutineFleet).toHaveBeenCalledWith(expect.objectContaining({ health: null })),
+    );
     await user.click(screen.getByRole("combobox", { name: "Sort" }));
     await user.click(await screen.findByRole("option", { name: "Sort: cost 30d" }));
     await waitFor(() =>
@@ -349,6 +354,70 @@ describe("RoutineFleet", () => {
       vi.useRealTimers();
     }
     expect(screen.getByText("need attention")).toBeInTheDocument();
+  });
+
+  it("caps selection at the bulk limit across pages, with the limit shown", async () => {
+    const pageOf = (skip: number) =>
+      Array.from({ length: 50 }, (_, index) =>
+        item({
+          trigger_id: `t${skip + index}`,
+          name: `Routine ${skip + index}`,
+          monthly_budget_usd: null,
+        }),
+      );
+    vi.mocked(fetchRoutineFleet).mockImplementation(async (query) =>
+      fleet(pageOf(query.skip ?? 0), 150),
+    );
+    const user = userEvent.setup();
+    renderFleet();
+    const table = await screen.findByRole("table");
+    const selectAll = () =>
+      within(table).getByRole("checkbox", { name: "Select all routines on this page" });
+    await user.click(selectAll());
+    expect(screen.getByText(/50 selected/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /next/i }));
+    await within(table).findByText("Routine 50");
+    // The first page's selection is now hidden, and says so.
+    expect(screen.getByText(/50 not on this page/)).toBeInTheDocument();
+    await user.click(selectAll());
+    expect(screen.getByText(/100 selected/)).toBeInTheDocument();
+    expect(screen.getByText(/limit 100 per bulk action/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /next/i }));
+    await within(table).findByText("Routine 100");
+    // At the cap, an unselected row cannot join the selection.
+    expect(within(table).getByRole("checkbox", { name: "Select Routine 100" })).toBeDisabled();
+    expect(screen.getByText(/100 not on this page/)).toBeInTheDocument();
+    // Select-all at the cap adds nothing rather than overflowing it.
+    await user.click(selectAll());
+    expect(screen.getByText(/100 selected/)).toBeInTheDocument();
+  });
+
+  it("locks selection while a bulk action is in flight", async () => {
+    vi.mocked(fetchRoutineFleet).mockResolvedValue(fleet(rows));
+    let resolveBulk: (value: Awaited<ReturnType<typeof bulkRoutineFleet>>) => void = () => {};
+    vi.mocked(bulkRoutineFleet).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveBulk = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    renderFleet();
+    const table = await screen.findByRole("table");
+    await user.click(within(table).getByRole("checkbox", { name: "Select PR review sweep" }));
+    await user.click(screen.getByRole("button", { name: "Pause selected" }));
+    expect(within(table).getByRole("checkbox", { name: "Select Sync" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
+    await act(async () => {
+      resolveBulk({
+        action: "pause",
+        items: [{ trigger_id: "t1", outcome: "changed", reason: null, is_active: false }],
+        changed: 1,
+        unchanged: 0,
+        refused: 0,
+      });
+    });
+    expect(await screen.findByText(/1 changed · 0 unchanged · 0 refused/)).toBeInTheDocument();
   });
 
   it("pages through the server", async () => {
