@@ -15,6 +15,9 @@ vi.mock("@/components/triggers/routines-list", () => ({
     </div>
   ),
 }));
+vi.mock("@/components/triggers/routine-fleet", () => ({
+  RoutineFleet: () => <div data-testid="routine-fleet" />,
+}));
 vi.mock("@/components/watches/watches-card", () => ({ useCanWatch: () => state.monitor }));
 vi.mock("@/components/triggers/trigger-form-dialog", () => ({
   TriggerFormDialog: () => <div role="dialog" aria-label="schedule" />,
@@ -35,6 +38,7 @@ describe("RoutinesPage", () => {
   it("shows one list without separate agent and watch tabs", () => {
     render(<RoutinesPage />);
     expect(screen.getByTestId("all-routines")).toBeInTheDocument();
+    expect(screen.getByTestId("routine-fleet")).toBeInTheDocument();
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.getByRole("button", { name: "New routine" })).toBeVisible();
   });
