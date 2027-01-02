@@ -60,24 +60,36 @@ async def tile(z: int, x: int, y: int) -> tuple[bytes, str]:
         return kept
     url = tiles.url.replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
     try:
-        async with httpx.AsyncClient(
-            timeout=TILE_TIMEOUT_SECONDS, headers={"User-Agent": USER_AGENT}
-        ) as client:
-            response = await client.get(url)
+        async with (
+            httpx.AsyncClient(
+                timeout=TILE_TIMEOUT_SECONDS,
+                headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
+            ) as client,
+            client.stream("GET", url) as response,
+        ):
+            # Tiles are already compressed image formats. Do not decode arbitrary
+            # transport encodings or buffer an entire oversized upstream body.
+            if (
+                response.status_code != 200
+                or response.headers.get("content-encoding", "identity").lower() != "identity"
+            ):
+                raise ExternalServiceError(message="The map tile server did not send a map tile")
+            body = bytearray()
+            async for chunk in response.aiter_bytes(chunk_size=65536):
+                if len(body) + len(chunk) > TILE_MAX_BYTES:
+                    raise ExternalServiceError(
+                        message="The map tile server did not send a map tile"
+                    )
+                body.extend(chunk)
+            data = bytes(body)
     except httpx.HTTPError as failed:
         # The server's name, never its address: the address may carry the key.
         logger.warning(
             "map_tile_fetch_failed", extra={"server": tiles.name, "error": type(failed).__name__}
         )
         raise ExternalServiceError(message="The map tile server did not answer") from failed
-    data = response.content
     media_type = image_type(data)
-    if (
-        response.status_code != 200
-        or len(data) > TILE_MAX_BYTES
-        or media_type is None
-        or media_type not in _RASTER
-    ):
+    if media_type is None or media_type not in _RASTER:
         logger.warning(
             "map_tile_refused",
             extra={"server": tiles.name, "status": response.status_code, "bytes": len(data)},
