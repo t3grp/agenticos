@@ -145,6 +145,7 @@ _SERVICE_DEPS = (
     # routes, so past their gate the stub answers 404 like the rest; the per-agent
     # routes are ungated and never reach this sweep.
     deps.get_agent_trigger_service,
+    deps.get_routine_fleet_service,
     deps.get_agent_exposure_service,
     # Same shape again: a widget is one agent's public face, so who may publish
     # or take one down is `agents:publish` on that agent, resolved against its
@@ -448,6 +449,16 @@ CALLS: tuple[Call, ...] = (
     # let the service resolve `agents:run` per row.
     Call("GET", "/triggers", Perm.AGENTS_VIEW),
     Call("POST", "/triggers/readiness", Perm.AGENTS_VIEW, body={"trigger_ids": [str(uuid4())]}),
+    # The routine fleet admin: the listing takes the org listing's `agents:view`
+    # door; bulk pause/resume is a write, so its door is `agents:run` (a Viewer
+    # holds view and must be refused). Manage rights resolve per agent inside.
+    Call("GET", "/triggers/fleet", Perm.AGENTS_VIEW),
+    Call(
+        "POST",
+        "/triggers/fleet/bulk",
+        Perm.AGENTS_RUN,
+        body={"action": "pause", "trigger_ids": [str(uuid4())]},
+    ),
     Call("GET", "/trigger-portals", Perm.AGENTS_VIEW),
     # The trigger-templates catalog, gated on `agents:view` like `/trigger-portals`
     # beside it - browsing ready-made schedules, not acting on one agent.

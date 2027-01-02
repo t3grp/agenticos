@@ -1631,6 +1631,23 @@ class AgentTriggerService:
         ):
             await self._deregister_webhook(ctx, trigger)
 
+    async def set_active(
+        self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID, *, is_active: bool
+    ) -> tuple[AgentTrigger, bool]:
+        """Pause or resume one routine; the second value says whether it changed.
+
+        Authorization and the current state are read under the same
+        `_owned(for_update=True)` lock `update` takes, so a no-op answer is
+        only ever given to a caller who may manage the routine, about the
+        state it is actually in — never from a caller's earlier snapshot.
+        An authorized no-op writes nothing: no audit entry, no health reset.
+        """
+        trigger = await self._owned(ctx, agent_id, trigger_id, for_update=True)
+        if trigger.is_active is is_active:
+            return trigger, False
+        updated = await self.update(ctx, agent_id, trigger_id, TriggerUpdate(is_active=is_active))
+        return updated, True
+
     async def update(
         self, ctx: AuthContext, agent_id: UUID, trigger_id: UUID, data: TriggerUpdate
     ) -> AgentTrigger:
