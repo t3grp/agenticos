@@ -1266,6 +1266,16 @@ def get_agent_trigger_service(db: DBSession) -> AgentTriggerService:
 
 AgentTriggerSvc = Annotated[AgentTriggerService, Depends(get_agent_trigger_service)]
 
+from app.services.routine_fleet import RoutineFleetService
+
+
+def get_routine_fleet_service(db: DBSession) -> RoutineFleetService:
+    """Create RoutineFleetService instance with database session."""
+    return RoutineFleetService(db)
+
+
+RoutineFleetSvc = Annotated[RoutineFleetService, Depends(get_routine_fleet_service)]
+
 from app.services.agent_environment import AgentEnvironmentService
 
 

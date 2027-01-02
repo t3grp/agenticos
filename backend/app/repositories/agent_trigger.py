@@ -352,7 +352,7 @@ async def routine_prompts_for_screening(
     return [RoutinePrompt(row.id, row.prompt, row.spec) for row in rows.all()]
 
 
-def _visible_agent(
+def visible_agent_where(
     *, user_id: UUID | None, view_scope: Scope, shared_ids: list[UUID]
 ) -> list[ColumnElement[bool]]:
     """The agent listing's own visibility predicate, applied to a trigger's agent."""
@@ -388,7 +388,7 @@ async def list_for_organization(
     where = [
         AgentTrigger.organization_id == organization_id,
         AgentTrigger.one_shot.is_(False),
-        *_visible_agent(user_id=user_id, view_scope=view_scope, shared_ids=shared_ids),
+        *visible_agent_where(user_id=user_id, view_scope=view_scope, shared_ids=shared_ids),
     ]
     total = (
         await db.execute(
@@ -424,7 +424,7 @@ async def scheduled_before(
     One-shot triggers are included, unlike `list_for_organization`: a task's scheduled
     agent work is one, and a calendar shows it, leaving the task's own visibility to
     the caller. Any other one-shot is its creator's alone, as on the agent's page.
-    Visibility is the agent listing's own (`_visible_agent`), so a calendar never
+    Visibility is the agent listing's own (`visible_agent_where`), so a calendar never
     shows a routine the Routines page hides.
     """
     result = await db.execute(
@@ -441,7 +441,7 @@ async def scheduled_before(
                 AgentTrigger.created_by_user_id == user_id,
                 exists().where(TaskLink.trigger_id == AgentTrigger.id),
             ),
-            *_visible_agent(user_id=user_id, view_scope=view_scope, shared_ids=shared_ids),
+            *visible_agent_where(user_id=user_id, view_scope=view_scope, shared_ids=shared_ids),
         )
         .order_by(AgentTrigger.next_fire_at, AgentTrigger.id)
         .limit(limit)
@@ -472,7 +472,7 @@ async def list_visible_by_ids(
             AgentTrigger.organization_id == organization_id,
             AgentTrigger.id.in_(trigger_ids),
             or_(AgentTrigger.one_shot.is_(False), AgentTrigger.created_by_user_id == user_id),
-            *_visible_agent(user_id=user_id, view_scope=view_scope, shared_ids=shared_ids),
+            *visible_agent_where(user_id=user_id, view_scope=view_scope, shared_ids=shared_ids),
         )
     )
     return list(result.scalars().all())

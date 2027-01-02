@@ -24,7 +24,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
-from app.api.deps import AgentTriggerSvc, Auth, require
+from app.api.deps import AgentTriggerSvc, Auth, RoutineFleetSvc, require
 from app.api.public_api import PUBLIC
 from app.core.permissions import Perm
 from app.schemas.agent_trigger import (
@@ -46,6 +46,13 @@ from app.schemas.portal import (
     PortalTargetRead,
 )
 from app.schemas.routine_access import RoutineAccessReview, RoutineAccessUpdate
+from app.schemas.routine_fleet import (
+    FleetHealth,
+    FleetSort,
+    RoutineFleetBulkRequest,
+    RoutineFleetBulkResult,
+    RoutineFleetList,
+)
 from app.schemas.routine_readiness import TriggerReadinessList, TriggerReadinessRequest
 from app.schemas.trigger_template import TriggerTemplateList, TriggerTemplateRead
 from app.services import trigger_templates
@@ -153,6 +160,67 @@ async def org_trigger_readiness(
     `items`; no answer names a source, account or credential.
     """
     return TriggerReadinessList(items=await service.readiness(ctx, body.trigger_ids))
+
+
+@org_router.get(
+    "/triggers/fleet",
+    response_model=RoutineFleetList,
+    dependencies=[PUBLIC, Depends(require(Perm.AGENTS_VIEW))],
+)
+async def routine_fleet(
+    ctx: Auth,
+    service: RoutineFleetSvc,
+    health: FleetHealth | None = Query(None, description="Only routines in this headline state"),
+    agent_id: UUID | None = Query(None, description="Only this agent's routines"),
+    trigger_type: str | None = Query(None, pattern="^(schedule|event)$"),
+    search: str | None = Query(None, max_length=200, description="Routine or agent name contains"),
+    sort: FleetSort = Query("attention"),
+    window_days: int = Query(30, ge=1, le=365, description="Cost/failure window"),
+    stale_after_days: int = Query(14, ge=1, le=365),
+    skip: int = Query(0, ge=0, description="Items to skip"),
+    limit: int = Query(50, ge=1, le=200, description="Max items to return"),
+) -> Any:
+    """The routine fleet: every routine the caller may see, triaged for an operator.
+
+    One row per routine across the organization's agents with its schedule,
+    last/next fire, headline health (paused, auto-stopped, setup required,
+    budget-paused, overdue, failing, never run, stale, active), consecutive
+    failures, blocked attempts and run cost over the window, plus a summary
+    over the whole visible fleet. Visibility is the org listing's own
+    (`agents:view` scope and per-agent grants); `can_manage` mirrors the
+    write path per row. No prompt, source account or credential is included.
+    """
+    return await service.list_fleet(
+        ctx,
+        health=health,
+        agent_id=agent_id,
+        trigger_type=trigger_type,
+        search=search,
+        sort=sort,
+        window_days=window_days,
+        stale_after_days=stale_after_days,
+        skip=skip,
+        limit=limit,
+    )
+
+
+@org_router.post(
+    "/triggers/fleet/bulk",
+    response_model=RoutineFleetBulkResult,
+    dependencies=[PUBLIC, Depends(require(Perm.AGENTS_VIEW))],
+)
+async def routine_fleet_bulk(
+    body: RoutineFleetBulkRequest, ctx: Auth, service: RoutineFleetSvc
+) -> Any:
+    """Pause or resume up to 100 named routines, each judged on its own.
+
+    Every routine goes through the ordinary per-routine update, so its
+    guards and audit entry are the single-routine ones; the answer reports
+    `changed`, `unchanged` (already in that state, nothing written) or
+    `refused` per routine, with a bounded reason code. A routine the caller
+    cannot see or may not manage is refused without saying which.
+    """
+    return await service.bulk(ctx, body)
 
 
 @router.get("/{agent_id}/triggers", response_model=TriggerList, dependencies=[PUBLIC])
