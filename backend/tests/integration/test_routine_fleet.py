@@ -16,7 +16,9 @@ from app.db.models.organization import Organization
 from app.db.models.user import User
 from app.repositories import agent_trigger_repo
 from app.repositories import routine_fleet as fleet_repo
+from app.schemas.agent_trigger import TriggerCreate, TriggerUpdate
 from app.schemas.routine_fleet import RoutineFleetBulkRequest
+from app.services.agent_trigger import AgentTriggerService
 from app.services.routine_fleet import RoutineFleetService
 from tests.integration.virtual_table_support import ctx_for, make_org, make_user
 
@@ -175,10 +177,18 @@ async def test_bulk_pause_and_resume_are_audited_per_routine(db: AsyncSession) -
     owner = await make_user(db)
     org = await make_org(db, owner=owner)
     agent = await _agent(db, org, owner)
-    first = await _routine(db, agent, owner, name="First")
-    second = await _routine(db, agent, owner, name="Second", is_active=False)
-    service = RoutineFleetService(db)
     ctx = ctx_for(owner, org)
+    # Created through the service, as real routines are: creation admits the
+    # source review a later resume re-checks, which a bare row has not got.
+    triggers = AgentTriggerService(db)
+    first = await triggers.create(
+        ctx, agent.id, TriggerCreate(prompt="First", name="First", interval_seconds=3600)
+    )
+    second = await triggers.create(
+        ctx, agent.id, TriggerCreate(prompt="Second", name="Second", interval_seconds=3600)
+    )
+    await triggers.update(ctx, agent.id, second.id, TriggerUpdate(is_active=False))
+    service = RoutineFleetService(db)
 
     paused = await service.bulk(
         ctx, RoutineFleetBulkRequest(action="pause", trigger_ids=[first.id, second.id])
@@ -207,7 +217,7 @@ async def test_bulk_pause_and_resume_are_audited_per_routine(db: AsyncSession) -
         .scalars()
         .all()
     )
-    assert actions.count("agent.trigger_paused") == 1
+    assert actions.count("agent.trigger_paused") == 2  # setup pause + bulk pause
     assert actions.count("agent.trigger_resumed") == 2
 
 
