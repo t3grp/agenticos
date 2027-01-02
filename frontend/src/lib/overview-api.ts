@@ -30,6 +30,8 @@ export interface OverviewGroup {
 }
 
 export interface Overview {
+  /** Whether this organization turned the Captain surface on. */
+  captain_enabled: boolean;
   /** The agent the person talks to here; null when they may run none yet. */
   agent_id: string | null;
   conversation_id: string | null;

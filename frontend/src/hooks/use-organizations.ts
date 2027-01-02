@@ -76,6 +76,14 @@ export function useTenantId(): string | null {
   return activeOrgId ?? (orgs ? serverFallbackOrg(orgs)?.id : null) ?? null;
 }
 
+/** Whether the active organization turned the Captain surface on. */
+export function useCaptainEnabled(): boolean {
+  const selected = useOrgStore((state) => state.activeOrgId);
+  const { data: orgs } = useOrganizationList(false);
+  const org = selected ? orgs?.find((item) => item.id === selected) : serverFallbackOrg(orgs ?? []);
+  return org?.captain_enabled === true;
+}
+
 /** Whether the active organization's Rooms are available. */
 export function useRoomsEnabled(): boolean {
   const selected = useOrgStore((state) => state.activeOrgId);
@@ -367,6 +375,17 @@ export function useOrganizations() {
     [writeCache],
   );
 
+  const setCaptainEnabled = useCallback(
+    async (id: string, enabled: boolean): Promise<Organization> => {
+      const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
+        captain_enabled: enabled,
+      });
+      writeCache((prev) => prev.map((org) => (org.id === id ? updated : org)));
+      return updated;
+    },
+    [writeCache],
+  );
+
   const setRoomsEnabled = useCallback(
     async (id: string, enabled: boolean): Promise<Organization> => {
       const updated = await apiClient.patch<Organization>(`/orgs/${id}`, {
@@ -513,6 +532,7 @@ export function useOrganizations() {
     setTailscaleEnabled,
     setBifrostEnabled,
     setRoomsEnabled,
+    setCaptainEnabled,
     setMfaPolicy,
     setVoiceSettings,
     deleteOrg,

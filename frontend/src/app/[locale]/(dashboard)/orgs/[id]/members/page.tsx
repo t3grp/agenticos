@@ -28,6 +28,7 @@ import {
   OrgSpendingLimit,
   OrgVoiceSettings,
 } from "@/components/teams";
+import { OrgCaptain } from "@/components/teams/org-captain";
 import { OrgRooms } from "@/components/teams/org-rooms";
 import { useTenantId } from "@/hooks/use-organizations";
 import { DeleteOrganizationAction } from "@/components/orgs/delete-organization-action";
@@ -509,6 +510,7 @@ export default function OrgMembersPage({ params }: PageProps) {
           {org && <OrgBifrost org={org} />}
           {org && <BrowserTeachingPolicy />}
           {org && canSettings && <OrgRooms org={org} />}
+          {org && canSettings && <OrgCaptain org={org} />}
         </SettingsDrafts>
       </section>
       {tab === "security" && org && canSettings && <OrgMfaPolicy org={org} />}

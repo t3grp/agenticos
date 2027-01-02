@@ -10,6 +10,7 @@ export const ROUTES = {
   FORGOT_PASSWORD: "/forgot-password",
   DASHBOARD: "/dashboard",
   OVERVIEW: "/overview",
+  CAPTAIN: "/captain",
   WORK: "/work",
   CHAT: "/chat",
   ROOM: "/room",

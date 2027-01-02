@@ -1,6 +1,7 @@
 import { BackgroundIcon } from "@/components/icons/product-icons";
 import {
   Compass,
+  ShipWheel,
   FlaskConical,
   Activity,
   Bug,
@@ -67,7 +68,7 @@ export type NavItem = {
    * needing re-auth - so a broken one is visible before a run fails on it.
    * Chats and rooms count what is unread in each.
    */
-  count?: "inbox" | "connectionHealth" | "chat" | "rooms";
+  count?: "inbox" | "connectionHealth" | "chat" | "rooms" | "captain";
 };
 
 /** The section hue a group carries - see "Section hues" in `globals.css`. */
@@ -96,6 +97,13 @@ export const NAV_GROUPS: NavGroup[] = [
     labelKey: null,
     domain: "use",
     items: [
+      {
+        labelKey: "captain",
+        href: ROUTES.CAPTAIN,
+        icon: ShipWheel,
+        dataTour: "nav-captain",
+        count: "captain",
+      },
       { labelKey: "overview", href: ROUTES.OVERVIEW, icon: Layers },
       { labelKey: "dashboard", href: ROUTES.DASHBOARD, icon: LayoutDashboard },
       { labelKey: "today", href: ROUTES.TODAY, icon: CalendarClock },

@@ -45,6 +45,13 @@ class OverviewRead(BaseSchema):
     conversation_id: UUID | None = Field(
         description="Their ongoing chat with that agent; null until the page was opened."
     )
+    captain_enabled: bool = Field(
+        default=False,
+        description=(
+            "Whether this organization has turned the Captain surface on. The "
+            "Captain reads this same page; off means its entry stays hidden."
+        ),
+    )
     sorting: OverviewSorting = Field(
         description=(
             "Whether new chats are grouped by a model. `off` where the organization has "

@@ -329,6 +329,13 @@ class TestThePage:
         await seed.db.flush()
         assert (await service.read(seed.ctx)).sorting == "opted_out"
 
+    async def test_it_says_whether_the_organization_turned_captain_on(self, seed: Seed) -> None:
+        service = OverviewService(seed.db)
+        assert (await service.read(seed.ctx)).captain_enabled is False
+        seed.organization.captain_enabled = True
+        await seed.db.flush()
+        assert (await service.read(seed.ctx)).captain_enabled is True
+
     async def test_a_key_has_no_page(self, seed: Seed) -> None:
         ctx = AuthContext(user_id=None, organization_id=seed.organization.id, role="owner")
         with pytest.raises(AuthenticationError):

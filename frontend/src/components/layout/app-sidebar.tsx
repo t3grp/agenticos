@@ -1,5 +1,5 @@
 "use client";
-import { useRoomsEnabled } from "@/hooks/use-organizations";
+import { useCaptainEnabled, useRoomsEnabled } from "@/hooks/use-organizations";
 import { SidebarPins } from "@/components/explore/catalog";
 
 /**
@@ -45,7 +45,7 @@ import { useResponsiveChatShell } from "./responsive-chat-shell";
 import { useMounted } from "@/hooks/use-mounted";
 import { usePhoneLayout } from "@/hooks/use-phone-layout";
 import { useMotionReady } from "@/hooks/use-motion-ready";
-import { InboxCount } from "@/components/inbox/inbox-count";
+import { CaptainCount, InboxCount } from "@/components/inbox/inbox-count";
 import { useNavPins } from "@/hooks/use-nav-pins";
 import { UnreadChatsCount, UnreadRoomsCount } from "@/components/inbox/unread-count";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -97,6 +97,7 @@ function NavLink({
       <NavIcon icon={item.icon} />
       {collapsed ? null : <span className="flex-1 truncate">{label}</span>}
       {item.count === "inbox" && <InboxCount collapsed={collapsed} />}
+      {item.count === "captain" && <CaptainCount collapsed={collapsed} />}
       {item.count === "connectionHealth" && <ConnectionHealthCount collapsed={collapsed} />}
       {item.count === "chat" && <UnreadChatsCount collapsed={collapsed} />}
       {item.count === "rooms" && <UnreadRoomsCount collapsed={collapsed} />}
@@ -168,6 +169,7 @@ export function SidebarNav({
   const { user } = useAuthStore();
   const { pinnedIds, ready, toggle } = useNavPins();
   const roomsEnabled = useRoomsEnabled();
+  const captainEnabled = useCaptainEnabled();
   const t = useTranslations("nav");
 
   const { navigation, problem, retry } = useConsolePresentation();
@@ -188,6 +190,7 @@ export function SidebarNav({
   const allowed = navigation === null ? null : new Set(navigation);
   const isVisible = (item: NavItem) =>
     (roomsEnabled || item.labelKey !== "rooms") &&
+    (captainEnabled || item.labelKey !== "captain") &&
     (allowed === null || allowed.has(item.labelKey)) &&
     navItemVisible(item, can, hiddenNavigationItems, isLoaded);
   const { fixed, pinned, current, sidebarSections, more } = buildNavLayout({

@@ -233,7 +233,9 @@ class OverviewService:
         groups = await overview_repo.list_groups(
             self.db, organization_id=ctx.organization_id, user_id=person
         )
+        organization = await organization_repo.get_by_id(self.db, ctx.organization_id)
         return OverviewRead(
+            captain_enabled=organization is not None and organization.captain_enabled,
             agent_id=standing.agent_id,
             conversation_id=standing.conversation_id,
             sorting=await self.sorting(ctx),

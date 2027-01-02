@@ -72,6 +72,7 @@ function item(id: string, title: string | null, over: Partial<OverviewItem> = {}
 const PAGE: Overview = {
   agent_id: "a1",
   conversation_id: "home",
+  captain_enabled: false,
   sorting: "on",
   groups: [
     { id: "g1", name: "Month end", reason: "It closes the books." },

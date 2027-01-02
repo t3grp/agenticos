@@ -6769,7 +6769,9 @@
     "eventSources": "Event sources",
     "reports": "Reports",
     "marketplace": "Marketplace",
-    "today": "Today"
+    "today": "Today",
+    "captain": "Captain",
+    "captainCount": "{count, plural, =1 {1 needs you} other {# need you}}"
   },
   "navigation": {
     "dashboard": "Dashboard",
@@ -13711,7 +13713,10 @@
     "attachmentReaderDescription": "What turns a PDF, Word file or spreadsheet attached in a chat into text the agent reads.",
     "attachmentReaderHint": "A parser server reads in the background, and Send waits until the file is read. An agent can choose its own reader in its settings.",
     "attachmentReaderSaved": "Chat attachments reader saved.",
-    "attachmentReaderFailed": "The chat attachments reader could not be saved."
+    "attachmentReaderFailed": "The chat attachments reader could not be saved.",
+    "captainDescription": "One Captain conversation beside the crew tree and the decisions waiting on you. Overview, Today and Chat stay as they are.",
+    "captainSaved": "Captain setting saved.",
+    "captainSaveFailed": "Could not save the Captain setting."
   },
   "theme": {
     "darkMode": "Dark mode",
@@ -37303,5 +37308,30 @@
       "open": "Chat",
       "done": "Done"
     }
+  },
+  "captain": {
+    "title": "Captain",
+    "description": "One conversation with your agent, beside the crew it is running for you. It proposes work and starts it only on your word; decisions wait here, never made for you.",
+    "failed": "Captain could not be loaded.",
+    "crew": "Crew",
+    "search": "Search crew threads",
+    "digest": "Crew digest",
+    "digestNeeds": "{count, plural, =1 {1 needs you} other {# need you}}",
+    "digestWorking": "{count} working",
+    "digestDone": "{count} done",
+    "bucket": {
+      "needs": "Needs you",
+      "working": "Working",
+      "done": "Done"
+    },
+    "needsTitle": "{count, plural, =1 {Needs you · 1} other {Needs you · #}}",
+    "answer": "Answer",
+    "untitled": "Untitled chat",
+    "workflowQuestions": "{count, plural, =1 {1 workflow question waits in the Inbox.} other {# workflow questions wait in the Inbox.}}",
+    "empty": "Crew threads from the last 30 days will appear here. Tell the Captain what to do, and it proposes the crew.",
+    "noMatches": "Nothing matches. Try another search.",
+    "offTitle": "Captain is off for this organization",
+    "offDescription": "An Owner or Admin can turn Captain on in organization settings. Overview, Today and Chat keep working either way.",
+    "offSettings": "Open organization settings"
   }
 }

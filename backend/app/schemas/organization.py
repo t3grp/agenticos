@@ -258,6 +258,13 @@ class OrganizationUpdate(MonetaryInputSchema):
             "current setting. Requires 'org:settings'."
         ),
     )
+    captain_enabled: bool | None = Field(
+        default=None,
+        description=(
+            "Enable the Captain surface for this organization. Omit or pass null to "
+            "keep the current setting. Requires 'org:settings'."
+        ),
+    )
     public_live_data: bool | None = Field(
         default=None,
         description=(
@@ -449,6 +456,10 @@ class OrganizationRead(BaseSchema, TimestampSchema):
     )
     rooms_enabled: bool = Field(
         default=True, description="Whether Rooms, Global and direct messages are available"
+    )
+    captain_enabled: bool = Field(
+        default=False,
+        description="Whether the Captain surface is available in this organization",
     )
     public_live_data: bool = Field(
         default=False,
