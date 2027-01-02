@@ -101,6 +101,12 @@ class UsageStore extends DurableObject<Env> {
       .exec<{ jti: string }>("SELECT jti FROM pilot_exec_runs WHERE jti = ?", jti)
       .toArray();
     if (existing.length > 0) return false;
+    // Tokens live five minutes; tombstones older than ten can never be
+    // replayed against a time-valid token, so prune them here.
+    this.ctx.storage.sql.exec(
+      "DELETE FROM pilot_exec_runs WHERE claimed_at < ?",
+      new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+    );
     this.ctx.storage.sql.exec(
       "INSERT INTO pilot_exec_runs (jti, claimed_at) VALUES (?, ?)",
       jti,
@@ -109,9 +115,31 @@ class UsageStore extends DurableObject<Env> {
     return true;
   }
 
-  /** Exit step: drop the whole workspace, files and counters alike. */
+  /**
+   * Exit step: drop the workspace files and counters, but preserve the
+   * spent-exec tombstones. A destroy/recreate inside a token's five-minute
+   * lifetime must not resurrect a spent approved run: the tombstones are
+   * replay state, not disposable user file state. Rows older than the
+   * token lifetime are pruned on claim, so this stays bounded.
+   */
   async destroyWorkspace(): Promise<void> {
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS pilot_exec_runs (jti TEXT PRIMARY KEY, claimed_at TEXT NOT NULL)",
+    );
+    const spent = this.ctx.storage.sql
+      .exec<{ jti: string; claimed_at: string }>("SELECT jti, claimed_at FROM pilot_exec_runs")
+      .toArray();
     await this.ctx.storage.deleteAll();
+    this.ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS pilot_exec_runs (jti TEXT PRIMARY KEY, claimed_at TEXT NOT NULL)",
+    );
+    for (const row of spent) {
+      this.ctx.storage.sql.exec(
+        "INSERT INTO pilot_exec_runs (jti, claimed_at) VALUES (?, ?)",
+        row.jti,
+        row.claimed_at,
+      );
+    }
   }
 }
 
