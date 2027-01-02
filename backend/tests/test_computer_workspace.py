@@ -35,6 +35,7 @@ from app.services.computer_workspace import (
     ComputerWorkspaceService,
     WorkspaceActor,
     mint_token,
+    payload_digest,
 )
 
 pytestmark = pytest.mark.anyio
@@ -173,6 +174,13 @@ def test_mint_token_scopes_claims_and_signs_them() -> None:
     expected = hmac.new(SECRET.encode(), payload.encode(), hashlib.sha256).digest()
     given = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
     assert hmac.compare_digest(expected, given)
+
+
+def test_payload_digest_is_canonical_across_number_spellings() -> None:
+    """Integral floats digest as ints, as the Worker's JSON spells them."""
+    assert payload_digest("exec", {"input": {"n": 21.0, "xs": [1.5, True, None]}}) == (
+        payload_digest("exec", {"input": {"xs": [1.5, True, None], "n": 21}})
+    )
 
 
 @pytest.mark.security
