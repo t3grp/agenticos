@@ -207,7 +207,10 @@ async def routine_fleet(
 @org_router.post(
     "/triggers/fleet/bulk",
     response_model=RoutineFleetBulkResult,
-    dependencies=[PUBLIC, Depends(require(Perm.AGENTS_VIEW))],
+    # A write, so the door is `agents:run` — the permission managing a routine
+    # already demands per row — not the listing's `agents:view`, which a
+    # Viewer holds. Per-agent manage rights still resolve in the service.
+    dependencies=[PUBLIC, Depends(require(Perm.AGENTS_RUN))],
 )
 async def routine_fleet_bulk(
     body: RoutineFleetBulkRequest, ctx: Auth, service: RoutineFleetSvc

@@ -449,13 +449,14 @@ CALLS: tuple[Call, ...] = (
     # let the service resolve `agents:run` per row.
     Call("GET", "/triggers", Perm.AGENTS_VIEW),
     Call("POST", "/triggers/readiness", Perm.AGENTS_VIEW, body={"trigger_ids": [str(uuid4())]}),
-    # The routine fleet admin: same coarse `agents:view` door as the org listing;
-    # row visibility and manage rights resolve per agent in the service.
+    # The routine fleet admin: the listing takes the org listing's `agents:view`
+    # door; bulk pause/resume is a write, so its door is `agents:run` (a Viewer
+    # holds view and must be refused). Manage rights resolve per agent inside.
     Call("GET", "/triggers/fleet", Perm.AGENTS_VIEW),
     Call(
         "POST",
         "/triggers/fleet/bulk",
-        Perm.AGENTS_VIEW,
+        Perm.AGENTS_RUN,
         body={"action": "pause", "trigger_ids": [str(uuid4())]},
     ),
     Call("GET", "/trigger-portals", Perm.AGENTS_VIEW),
