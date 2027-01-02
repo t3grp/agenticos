@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 
 import { PageHeader } from "@/components/dashboard/page-header";
 import { LoadingState } from "@/components/states";
+import { RoutineFleet } from "@/components/triggers/routine-fleet";
 import { RoutinesList } from "@/components/triggers/routines-list";
 import { NewEventTriggerDialog } from "@/components/triggers/new-event-trigger-dialog";
 import { TriggerFormDialog } from "@/components/triggers/trigger-form-dialog";
@@ -79,6 +80,8 @@ export default function RoutinesPage() {
           ) : undefined
         }
       />
+
+      <RoutineFleet />
 
       <div data-tour="routines-list" className="flex flex-1 flex-col">
         <Suspense fallback={<LoadingState variant="skeleton-list" rows={4} />}>

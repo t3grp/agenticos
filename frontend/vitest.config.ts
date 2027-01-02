@@ -82,6 +82,8 @@ export default defineConfig({
         "src/components/triggers/source-consents-panel.tsx",
         "src/components/triggers/action-selection.tsx",
         "src/components/triggers/routine-options.tsx",
+        // The routine fleet admin panel (summary strip + table + bulk bar).
+        "src/components/triggers/routine-fleet.tsx",
         "src/components/chat/tool-results/memory.tsx",
         "src/components/projects/project-tracking-control.tsx",
         "src/components/projects/project-tracking-dialog.tsx",

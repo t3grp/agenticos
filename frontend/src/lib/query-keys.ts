@@ -614,6 +614,10 @@ export const qk = {
     // endpoint, and a mutation on one agent's trigger invalidates both under the
     // shared `all()` prefix.
     orgList: () => ["triggers", "org"] as const,
+    // The fleet admin view, one key per filter/sort/page the server answered.
+    // Under `all()`, so a bulk pause/resume reads it back with the rest.
+    fleet: (search: string, health: string | null, sort: string, skip: number, limit: number) =>
+      ["triggers", "fleet", search, health, sort, skip, limit] as const,
   },
   triggerTemplates: {
     all: () => ["trigger-templates"] as const,
