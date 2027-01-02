@@ -2,7 +2,7 @@ import type { CapabilityCatalogEntry } from "@/types/agents";
 
 /** Product navigation, independent of the registry's execution categories. */
 const GROUPS = [
-  { name: "basics", ids: ["sandbox", "ask_user", "drafts", "clock", "code_execution"] },
+  { name: "basics", ids: ["sandbox", "ask_user", "drafts", "clock", "code_execution", "computer_workspace"] },
   {
     name: "knowledge",
     ids: ["skills", "context", "memory_files", "shared_memory", "knowledge", "conversation_search"],

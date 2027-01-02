@@ -1,0 +1,22 @@
+{
+  // Computer Workspace sidecar (pilot). Deploy steps and the token scopes
+  // it needs: docs/design/computer-workspace-pilot.md. The shared secret is
+  // a Worker secret, never a var:
+  //   wrangler secret put COMPUTER_WORKSPACE_SHARED_SECRET
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "t3os-computer-workspace",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-05-26",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    // The container backend is experimental upstream; the pilot refuses it.
+    "COMPUTER_CONTAINER_ENABLED": "false"
+  },
+  // Worker Loader binding: the codemode backend mints a Dynamic Worker
+  // per exec through it. Dynamic Workers need a Workers Paid plan.
+  "worker_loaders": [{ "binding": "LOADER" }],
+  "durable_objects": {
+    "bindings": [{ "name": "WORKSPACE", "class_name": "ComputerWorkspace" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ComputerWorkspace"] }]
+}

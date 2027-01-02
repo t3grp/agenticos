@@ -1702,6 +1702,25 @@ class Settings(BaseSettings):
     # daemon backend.
     COMPUTER_DAEMON_ALLOWED_HOSTS: list[str] = []
 
+    # The Cloudflare Computer workspace pilot (`computer_workspace`
+    # capability, `workers/computer-workspace/`). Off by default and closed
+    # three ways: the switch, the organization allowlist (the pilot names
+    # the T3 organization only - workspace files and exec run on
+    # Cloudflare, so a client organization is a separate decision), and the
+    # sidecar address plus shared secret, which must match the Worker's
+    # `COMPUTER_WORKSPACE_SHARED_SECRET` secret. The egress list is the
+    # operator ceiling an exec's per-run allowlist must sit inside; empty
+    # denies all egress. The container backend is experimental upstream and
+    # stays off in the pilot; the flag exists so enabling it later is a
+    # reviewed change, not a default. See
+    # `docs/design/computer-workspace-pilot.md`.
+    COMPUTER_WORKSPACE_ENABLED: bool = False
+    COMPUTER_WORKSPACE_ORGANIZATION_IDS: list[UUID] = []
+    COMPUTER_WORKSPACE_SIDECAR_URL: str = ""
+    COMPUTER_WORKSPACE_SHARED_SECRET: SecretStr | None = None
+    COMPUTER_WORKSPACE_EGRESS_ALLOWED_HOSTS: list[str] = []
+    COMPUTER_WORKSPACE_CONTAINER_ENABLED: bool = False
+
     # Hosts an MCP connection's own URL may name although they resolve inside the
     # deployment's network, such as a compose service. A listed host may
     # answer a private address in `app.agents.mcp.validate_mcp_url` for a

@@ -52,6 +52,7 @@ export const DRAWN_HUE: Readonly<Record<string, number>> = {
   secret_request: 45,
   history_shelf: 14,
   shared_memory: 265,
+  computer_workspace: 205,
   run_limits: 18,
   require_verification: 140,
   completion_check: 95,
@@ -634,6 +635,18 @@ const SHARED_MEMORY =
   '<text x="0" y="2.4" class="tx mono s7 mid b" >shared</text></g></g>' +
   "</svg>";
 
+/** A terminal window over a folder: the thread's persistent workspace. */
+const COMPUTER_WORKSPACE =
+  '<svg viewBox="0 0 240 135" aria-hidden="true" preserveAspectRatio="xMidYMid meet">' +
+  '<polygon class="ishb" points="120,46.5 195.7,90.2 120,133.8 44.3,90.2"/>' +
+  '<polygon class="ict" points="120,35 195.7,78.7 120,122.4 44.3,78.7"/>' +
+  '<path class="igrid" d="M76 70L118 94L165 67M118 94V55"/>' +
+  '<g class="breathe"><rect class="inl" x="62" y="38" width="72" height="48" rx="5"/>' +
+  '<path class="igrid2" d="M62 50H134M72 62L82 68L72 74M88 76H104"/></g>' +
+  '<g class="bob"><rect class="inr" x="142" y="62" width="42" height="30" rx="4"/>' +
+  '<path class="igrid2" d="M142 72H184M150 82H176"/></g>' +
+  "</svg>";
+
 export const DRAWN_ART: Readonly<Record<string, string>> = {
   external_acp: EXTERNAL_ACP,
   channel_actions: CHANNEL_ACTIONS,
@@ -664,4 +677,5 @@ export const DRAWN_ART: Readonly<Record<string, string>> = {
   business_central: BUSINESS_CENTRAL,
   history_shelf: HISTORY_SHELF,
   shared_memory: SHARED_MEMORY,
+  computer_workspace: COMPUTER_WORKSPACE,
 };
