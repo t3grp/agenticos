@@ -802,6 +802,9 @@ class TestTheListOfLiveReads:
             "capability:shared_memory.memory_query",
             "capability:shared_memory.memory_read_file",
             "capability:shared_memory.memory_leases",
+            "capability:computer_workspace.workspace_list_files",
+            "capability:computer_workspace.workspace_read_file",
+            "capability:computer_workspace.workspace_usage",
             "capability:web_research.web_search",
             # Native account reads still contact their provider.
             "capability:business_central.business_central_find_draft",

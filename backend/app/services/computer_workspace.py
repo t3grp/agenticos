@@ -288,7 +288,11 @@ class ComputerWorkspaceService:
         report = await self._call(
             actor, level, writing=False, method="GET", route="/v1/workspace/usage"
         )
-        return {**report, "cost_estimate_usd": None}
+        return {
+            **report,
+            "container_enabled": settings.COMPUTER_WORKSPACE_CONTAINER_ENABLED,
+            "cost_estimate_usd": None,
+        }
 
     async def exec(
         self,

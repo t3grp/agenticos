@@ -649,6 +649,7 @@ class TestNothingThatReachesOutIsAdded:
             "channel_tools",
             "coding_agent",
             "computer_use",
+            "computer_workspace",
             "council",
             "excel",
             "external_acp",

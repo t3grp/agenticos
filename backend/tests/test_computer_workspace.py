@@ -226,6 +226,7 @@ async def test_usage_reports_counters_with_an_unpriced_cost(enabled: None) -> No
     report = await service.usage(_actor(), "read")
     assert report["exec_count"] == 3
     assert report["cost_estimate_usd"] is None
+    assert report["container_enabled"] is False
 
 
 async def test_exec_runs_codemode_and_audits_it(

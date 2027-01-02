@@ -305,6 +305,7 @@ these, recorded with the reason `external`:
 | `business_central` | `business_central_find_draft`, `business_central_list_accounts`, `business_central_list_currencies`, `business_central_list_dimension_values`, `business_central_list_dimensions`, `business_central_list_tax_groups`, `business_central_list_vendors`, `business_central_read_draft` |
 | `channel_actions` | `list_chat_connections`, `find_chat_channels`, `read_chat_messages` |
 | `channel_tools` | `get_channel_info`, `list_channel_members`, `search_channels`, `read_channel_history`, `send_channel_file` |
+| `computer_workspace` | `workspace_list_files`, `workspace_read_file`, `workspace_usage` |
 | `excel` | `excel_list_sheets` |
 | `gmail` | `gmail_list_labels`, `gmail_read_message`, `gmail_read_thread`, `gmail_search_threads` |
 | `google_calendar` | `google_calendar_free_busy`, `google_calendar_list_events` |
