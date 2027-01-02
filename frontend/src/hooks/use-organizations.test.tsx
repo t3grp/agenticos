@@ -12,9 +12,11 @@ import {
   useOrganizationList,
   useOrganizations,
   useTenantGuard,
+  useCaptainEnabled,
   useTenantId,
 } from "./use-organizations";
 import { apiClient } from "@/lib/api-client";
+import { qk } from "@/lib/query-keys";
 import { keepOrganizations, wipeDeviceCache } from "@/lib/offline/device-cache";
 import { useAuthStore, useOrgStore } from "@/stores";
 import { useUnsavedChangesStore } from "@/stores/unsaved-changes-store";
@@ -314,6 +316,34 @@ describe("useOrganizations", () => {
       useAuthStore.setState(auth);
       vi.unstubAllGlobals();
     }
+  });
+
+  it("switches Captain on for the organization and patches the list", async () => {
+    const result = await hook([org({ captain_enabled: false })]);
+    vi.mocked(apiClient.patch).mockResolvedValue(org({ captain_enabled: true }));
+
+    await result.current.setCaptainEnabled("org-1", true);
+
+    expect(apiClient.patch).toHaveBeenCalledWith("/orgs/org-1", { captain_enabled: true });
+    await waitFor(() => expect(result.current.orgs[0]?.captain_enabled).toBe(true));
+  });
+
+  it("reads Captain as off until the organization opts in", () => {
+    const seeded = (orgs: Organization[]) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      client.setQueryData(qk.organizations.list(), orgs);
+      return renderHook(() => useCaptainEnabled(), {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+    };
+    expect(seeded([org({ captain_enabled: true })]).result.current).toBe(true);
+    expect(seeded([org()]).result.current).toBe(false);
+    useOrgStore.setState({ activeOrgId: "org-2" });
+    expect(
+      seeded([org({ captain_enabled: true }), org({ id: "org-2" })]).result.current,
+    ).toBe(false);
   });
 
   it("reports a refused rename rather than raising it", async () => {
