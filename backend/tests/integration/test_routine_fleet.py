@@ -258,3 +258,72 @@ async def test_empty_aggregates_answer_empty(db: AsyncSession) -> None:
         )
         == {}
     )
+
+
+async def test_bulk_no_op_still_needs_manage_rights_and_reads_current_state(
+    db: AsyncSession,
+) -> None:
+    """A no-op is not a shortcut around authorization or the locked state.
+
+    A member who can see and run the owner's org-visible agent, but did not
+    create its routines and holds no edit grant, is refused even when the
+    routine is already in the target state — in both directions — and a
+    state change landing after the fleet listing is what the answer reports.
+    """
+    owner = await make_user(db)
+    org = await make_org(db, owner=owner)
+    agent = await _agent(db, org, owner)
+    agent.visibility = "org"
+    paused = await _routine(db, agent, owner, name="Paused", is_active=False)
+    active = await _routine(db, agent, owner, name="Active", is_active=True)
+    member = await make_user(db)
+    service = RoutineFleetService(db)
+    member_ctx = ctx_for(member, org, role="member")
+
+    refused_pause = await service.bulk(
+        member_ctx, RoutineFleetBulkRequest(action="pause", trigger_ids=[paused.id])
+    )
+    assert refused_pause.items[0].outcome == "refused"
+    assert refused_pause.items[0].reason == "not_manageable"
+    assert refused_pause.items[0].is_active is None
+    refused_resume = await service.bulk(
+        member_ctx, RoutineFleetBulkRequest(action="resume", trigger_ids=[active.id])
+    )
+    assert refused_resume.items[0].outcome == "refused"
+    assert refused_resume.items[0].reason == "not_manageable"
+
+    # The owner pausing an already-paused routine is an authorized no-op:
+    # unchanged, and no audit entry is written for it.
+    owner_ctx = ctx_for(owner, org)
+    before = (
+        await db.execute(
+            select(AppAdminAuditLog).where(AppAdminAuditLog.organization_id == org.id)
+        )
+    ).scalars().all()
+    noop = await service.bulk(
+        owner_ctx, RoutineFleetBulkRequest(action="pause", trigger_ids=[paused.id])
+    )
+    assert noop.items[0].outcome == "unchanged"
+    after = (
+        await db.execute(
+            select(AppAdminAuditLog).where(AppAdminAuditLog.organization_id == org.id)
+        )
+    ).scalars().all()
+    assert len(after) == len(before)
+
+    # Someone else pauses `active` after the listing snapshot: the bulk
+    # answer must report the current locked state, not claim a change.
+    original_visible = service._visible
+
+    async def visible_then_flip(ctx):  # type: ignore[no-untyped-def]
+        rows = await original_visible(ctx)
+        active.is_active = False
+        await db.flush()
+        return rows
+
+    service._visible = visible_then_flip  # type: ignore[method-assign]
+    flipped = await service.bulk(
+        owner_ctx, RoutineFleetBulkRequest(action="pause", trigger_ids=[active.id])
+    )
+    assert flipped.items[0].outcome == "unchanged"
+    assert flipped.items[0].is_active is False

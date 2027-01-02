@@ -193,7 +193,7 @@ async def test_an_empty_fleet_is_an_empty_answer(monkeypatch: pytest.MonkeyPatch
     assert result.items == [] and result.total == 0 and result.summary.total == 0
 
 
-def _bulk_service(monkeypatch: pytest.MonkeyPatch, rows, update):  # type: ignore[no-untyped-def]
+def _bulk_service(monkeypatch: pytest.MonkeyPatch, rows, set_active):  # type: ignore[no-untyped-def]
     db = MagicMock()
 
     @asynccontextmanager
@@ -203,7 +203,7 @@ def _bulk_service(monkeypatch: pytest.MonkeyPatch, rows, update):  # type: ignor
     db.begin_nested = nested
     service = RoutineFleetService(db)
     monkeypatch.setattr(service, "_visible", AsyncMock(return_value=rows))
-    service.triggers.update = update  # type: ignore[method-assign]
+    service.triggers.set_active = set_active  # type: ignore[method-assign]
     return service
 
 
@@ -212,18 +212,19 @@ async def test_bulk_reports_each_routine_on_its_own(monkeypatch: pytest.MonkeyPa
     already.is_active = False
     rows = [(row, _agent(row)) for row in (changed, already, setup, refused)]
     outcomes = {
-        changed.id: SimpleNamespace(is_active=False),
+        changed.id: (SimpleNamespace(is_active=False), True),
+        already.id: (SimpleNamespace(is_active=False), False),
         setup.id: RoutineSourcesRequired(),
         refused.id: NotFoundError(),
     }
 
-    async def update(ctx, agent_id, trigger_id, data):  # type: ignore[no-untyped-def]
+    async def set_active(ctx, agent_id, trigger_id, *, is_active):  # type: ignore[no-untyped-def]
         outcome = outcomes[trigger_id]
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
 
-    service = _bulk_service(monkeypatch, rows, update)
+    service = _bulk_service(monkeypatch, rows, set_active)
     missing = uuid.uuid4()
     result = await service.bulk(
         _CTX,
@@ -251,16 +252,16 @@ async def test_bulk_refuses_a_routine_whose_agent_spec_no_longer_parses(
     class _Spec(BaseModel):
         name: str
 
-    async def update(ctx, agent_id, trigger_id, data):  # type: ignore[no-untyped-def]
+    async def set_active(ctx, agent_id, trigger_id, *, is_active):  # type: ignore[no-untyped-def]
         return _Spec.model_validate({})
 
-    service = _bulk_service(monkeypatch, [(broken, _agent(broken))], update)
+    service = _bulk_service(monkeypatch, [(broken, _agent(broken))], set_active)
     result = await service.bulk(
         _CTX, RoutineFleetBulkRequest(action="pause", trigger_ids=[broken.id])
     )
     assert result.refused == 1
     assert result.items[0].reason == "invalid_agent"
-    assert result.items[0].is_active is True
+    assert result.items[0].is_active is None
     assert issubclass(ValidationError, Exception)
 
 
@@ -268,11 +269,11 @@ async def test_bulk_resume_targets_active(monkeypatch: pytest.MonkeyPatch) -> No
     paused = _trigger(is_active=False)
     seen: list[bool] = []
 
-    async def update(ctx, agent_id, trigger_id, data):  # type: ignore[no-untyped-def]
-        seen.append(data.is_active)
-        return SimpleNamespace(is_active=True)
+    async def set_active(ctx, agent_id, trigger_id, *, is_active):  # type: ignore[no-untyped-def]
+        seen.append(is_active)
+        return SimpleNamespace(is_active=True), True
 
-    service = _bulk_service(monkeypatch, [(paused, _agent(paused))], update)
+    service = _bulk_service(monkeypatch, [(paused, _agent(paused))], set_active)
     result = await service.bulk(
         _CTX, RoutineFleetBulkRequest(action="resume", trigger_ids=[paused.id])
     )

@@ -26,7 +26,6 @@ from app.db.models.agent import Agent
 from app.db.models.agent_trigger import AgentTrigger
 from app.repositories import routine_fleet as fleet_repo
 from app.repositories.routine_fleet import RunStats
-from app.schemas.agent_trigger import TriggerUpdate
 from app.schemas.routine_fleet import (
     FleetHealth,
     FleetSort,
@@ -271,57 +270,46 @@ class RoutineFleetService:
         A routine the caller cannot see, or may not manage, is refused as
         `not_manageable` without saying which — ids stay unprobeable, as on
         the per-agent write path. Already in the target state is `unchanged`
-        and writes nothing (no audit entry, no health reset). Each change
-        runs in its own savepoint through the ordinary update path, which
+        and writes nothing (no audit entry, no health reset), but only after
+        the same per-routine manage authorization and locked current-state
+        read a change gets. Each routine runs
+        in its own savepoint through the ordinary update path, which
         audits it; one refusal does not roll back the rest.
         """
         target = data.action == "resume"
-        # Plain values, snapshotted before any savepoint rollback can expire
-        # the ORM rows they came from (an expired attribute read in an async
-        # session is a lazy load, which raises rather than answering).
-        visible = {
-            trigger.id: (trigger.agent_id, trigger.is_active)
-            for trigger, _ in await self._visible(ctx)
-        }
+        # Agent ids only, snapshotted before any savepoint rollback can expire
+        # the ORM rows they came from. State is deliberately not snapshotted:
+        # whether a routine is already in the target state is judged by
+        # `set_active` under the write path's own lock, after its manage
+        # authorization — a no-op answer from this listing would tell a
+        # caller who may not manage the routine that it is already paused,
+        # and would go stale the moment anyone else acted.
+        visible = {trigger.id: trigger.agent_id for trigger, _ in await self._visible(ctx)}
         items: list[RoutineFleetBulkItem] = []
         for trigger_id in data.trigger_ids:
-            row = visible.get(trigger_id)
-            if row is None:
+            agent_id = visible.get(trigger_id)
+            if agent_id is None:
                 items.append(
                     RoutineFleetBulkItem(
                         trigger_id=trigger_id, outcome="refused", reason="not_manageable"
                     )
                 )
                 continue
-            agent_id, was_active = row
-            if was_active is target:
-                items.append(
-                    RoutineFleetBulkItem(
-                        trigger_id=trigger_id, outcome="unchanged", is_active=target
-                    )
-                )
-                continue
             try:
                 async with self.db.begin_nested():
-                    updated = await self.triggers.update(
-                        ctx, agent_id, trigger_id, TriggerUpdate(is_active=target)
+                    updated, changed = await self.triggers.set_active(
+                        ctx, agent_id, trigger_id, is_active=target
                     )
             except RoutineSourcesRequired:
                 items.append(
                     RoutineFleetBulkItem(
-                        trigger_id=trigger_id,
-                        outcome="refused",
-                        reason="setup_required",
-                        is_active=was_active,
+                        trigger_id=trigger_id, outcome="refused", reason="setup_required"
                     )
                 )
             except AppException:
                 items.append(
                     RoutineFleetBulkItem(
-                        trigger_id=trigger_id,
-                        outcome="refused",
-                        reason="not_manageable",
-                        is_active=was_active,
+                        trigger_id=trigger_id, outcome="refused", reason="not_manageable"
                     )
                 )
             except SpecValidationError:
@@ -330,16 +318,15 @@ class RoutineFleetService:
                 # left exactly as it was and named in the answer.
                 items.append(
                     RoutineFleetBulkItem(
-                        trigger_id=trigger_id,
-                        outcome="refused",
-                        reason="invalid_agent",
-                        is_active=was_active,
+                        trigger_id=trigger_id, outcome="refused", reason="invalid_agent"
                     )
                 )
             else:
                 items.append(
                     RoutineFleetBulkItem(
-                        trigger_id=trigger_id, outcome="changed", is_active=updated.is_active
+                        trigger_id=trigger_id,
+                        outcome="changed" if changed else "unchanged",
+                        is_active=updated.is_active,
                     )
                 )
         return RoutineFleetBulkResult(
