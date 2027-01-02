@@ -341,9 +341,9 @@ describe("useOrganizations", () => {
     expect(seeded([org({ captain_enabled: true })]).result.current).toBe(true);
     expect(seeded([org()]).result.current).toBe(false);
     useOrgStore.setState({ activeOrgId: "org-2" });
-    expect(
-      seeded([org({ captain_enabled: true }), org({ id: "org-2" })]).result.current,
-    ).toBe(false);
+    expect(seeded([org({ captain_enabled: true }), org({ id: "org-2" })]).result.current).toBe(
+      false,
+    );
   });
 
   it("reports a refused rename rather than raising it", async () => {
