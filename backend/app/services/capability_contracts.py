@@ -137,6 +137,9 @@ _DOCUMENTATION_STUB: dict[str, Any] = {
 # is exactly the one somebody reaching for this page needs described.
 _DOCUMENTATION_CONFIGS: dict[str, dict[str, Any]] = {
     "external_acp": {"agent_id": "documentation-probe"},
+    # Bound off by default, it builds nothing; the widest level documents
+    # every tool. The prober never calls one, so no sidecar is reached.
+    "computer_workspace": {"level": "write"},
     "http_files": {
         "download_folder": "https://example.com/files/",
         "upload_url": "https://example.com/upload",
