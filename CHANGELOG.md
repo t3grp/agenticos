@@ -29,6 +29,13 @@ Two things are versioned separately from this file and worth knowing about:
   organization; no credentials or logins, network egress denied unless
   the operator allows a host. See
   `docs/design/computer-workspace-pilot.md`.
+- Captain, opt-in per organization (off by default; an Owner or Admin turns
+  it on in organization settings): one ongoing conversation with your agent
+  beside a crew tree grouped Needs you, Working and Done, with approvals and
+  questions waiting on you aggregated into one card and decided inline.
+  Overview, Today and Chat stay beside it; nothing is decided for you, and
+  crew work starts only on your word. Migration `0529_captain_enabled` adds
+  the organization flag; no data moves.
 
 ## [1.138.0-t3.1] - 2027-01-02
 

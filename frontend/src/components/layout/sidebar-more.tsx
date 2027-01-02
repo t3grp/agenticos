@@ -1,6 +1,6 @@
 "use client";
 
-import { useRoomsEnabled } from "@/hooks/use-organizations";
+import { useCaptainEnabled, useRoomsEnabled } from "@/hooks/use-organizations";
 import Link from "next/link";
 import { Ellipsis } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -64,9 +64,12 @@ export function SidebarMore({
   const t = useTranslations("nav");
   const { can } = usePermissions();
   const roomsEnabled = useRoomsEnabled();
+  const captainEnabled = useCaptainEnabled();
   const { hiddenNavigation = [] } = useConsolePresentation();
   const groups = hiddenDestinations(
-    hiddenNavigation.filter((name) => roomsEnabled || name !== "rooms"),
+    hiddenNavigation.filter(
+      (name) => (roomsEnabled || name !== "rooms") && (captainEnabled || name !== "captain"),
+    ),
     can,
   );
   if (groups.length === 0) return null;

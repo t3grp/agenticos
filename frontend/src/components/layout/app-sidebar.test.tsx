@@ -30,7 +30,10 @@ vi.mock("@/hooks/use-permissions", () => ({
     isLoaded: navigation.isLoaded,
   }),
 }));
-vi.mock("@/hooks/use-organizations", () => ({ useRoomsEnabled: () => true }));
+vi.mock("@/hooks/use-organizations", () => ({
+  useRoomsEnabled: () => true,
+  useCaptainEnabled: () => false,
+}));
 const recentProjects = vi.fn<() => { id: string; name: string; has_unread_chats?: boolean }[]>(
   () => [],
 );
@@ -548,6 +551,8 @@ describe("the navigation definition", () => {
       "explore",
       "inbox",
       "overview",
+      // Captain reads the person's own Overview data; the organization opt-in gates it.
+      "captain",
       "today",
       "backgroundWork",
       "organizations",

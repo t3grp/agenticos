@@ -185,6 +185,7 @@ def _org_read(
         bifrost_key_source=bifrost_key_source,
         tailscale_enabled=org.tailscale_enabled,
         rooms_enabled=org.rooms_enabled,
+        captain_enabled=org.captain_enabled,
         text_to_speech=org.text_to_speech,
         speech_to_text_provider=org.speech_to_text_provider,
         speech_to_text_model=org.speech_to_text_model,
@@ -1224,6 +1225,20 @@ class OrganizationService:
                 target_type="organization",
                 target_id=str(org.id),
                 details={"from": before, "to": org.rooms_enabled},
+            )
+        if data.captain_enabled is not None and data.captain_enabled != org.captain_enabled:
+            before = org.captain_enabled
+            org = await organization_repo.set_captain_enabled(
+                self.db, org, enabled=data.captain_enabled
+            )
+            await record_audit(
+                self.db,
+                actor_user_id=requester_id,
+                organization_id=org.id,
+                action="organization.captain_changed",
+                target_type="organization",
+                target_id=str(org.id),
+                details={"from": before, "to": org.captain_enabled},
             )
         if data.public_agenticos_attribution is not None:
             org = await organization_repo.set_public_agenticos_attribution(
