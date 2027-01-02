@@ -296,19 +296,27 @@ async def test_bulk_no_op_still_needs_manage_rights_and_reads_current_state(
     # unchanged, and no audit entry is written for it.
     owner_ctx = ctx_for(owner, org)
     before = (
-        await db.execute(
-            select(AppAdminAuditLog).where(AppAdminAuditLog.organization_id == org.id)
+        (
+            await db.execute(
+                select(AppAdminAuditLog).where(AppAdminAuditLog.organization_id == org.id)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     noop = await service.bulk(
         owner_ctx, RoutineFleetBulkRequest(action="pause", trigger_ids=[paused.id])
     )
     assert noop.items[0].outcome == "unchanged"
     after = (
-        await db.execute(
-            select(AppAdminAuditLog).where(AppAdminAuditLog.organization_id == org.id)
+        (
+            await db.execute(
+                select(AppAdminAuditLog).where(AppAdminAuditLog.organization_id == org.id)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert len(after) == len(before)
 
     # Someone else pauses `active` after the listing snapshot: the bulk
