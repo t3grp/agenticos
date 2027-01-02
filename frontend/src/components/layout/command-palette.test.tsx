@@ -37,6 +37,10 @@ vi.mock("@/hooks/use-permissions", () => ({
   }),
 }));
 vi.mock("@/hooks", () => ({ useAuth: () => ({ user: currentUser(), logout: vi.fn() }) }));
+vi.mock("@/hooks/use-organizations", () => ({
+  useRoomsEnabled: () => true,
+  useCaptainEnabled: () => true,
+}));
 vi.mock("@/lib/api-client", () => ({ apiClient: { get: vi.fn() } }));
 
 const ANSWERS: Record<string, unknown> = {

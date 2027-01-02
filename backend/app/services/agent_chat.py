@@ -351,6 +351,7 @@ _CONSOLE_ROUTES = frozenset(
         "browse",
         "callback",
         "cancel",
+        "captain",
         "channels",
         "chat",
         "chat-rendering",

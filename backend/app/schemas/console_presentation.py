@@ -11,6 +11,7 @@ from app.schemas.console_dashboard import OrganizationDashboardUpdate, StoredOrg
 
 NavigationEntry = Literal[
     "dashboard",
+    "captain",
     "overview",
     "chat",
     "today",

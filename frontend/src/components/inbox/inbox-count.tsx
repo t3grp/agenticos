@@ -20,3 +20,15 @@ export function InboxCount({ collapsed }: { collapsed: boolean }) {
     <NavCount count={waiting} label={t("inboxCount", { count: waiting })} collapsed={collapsed} />
   );
 }
+
+/** How much waits on the person's decision, for the Captain entry. */
+export function CaptainCount({ collapsed }: { collapsed: boolean }) {
+  const t = useTranslations("nav");
+  const approvals = usePendingApprovals();
+  const questions = useWaitingChatQuestions();
+  const workflowQuestions = useWaitingWorkflowQuestions();
+  const waiting = approvals.count + questions.count + workflowQuestions.count;
+  return (
+    <NavCount count={waiting} label={t("captainCount", { count: waiting })} collapsed={collapsed} />
+  );
+}

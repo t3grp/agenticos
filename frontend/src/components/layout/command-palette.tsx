@@ -1,6 +1,6 @@
 "use client";
 
-import { useRoomsEnabled } from "@/hooks/use-organizations";
+import { useCaptainEnabled, useRoomsEnabled } from "@/hooks/use-organizations";
 import { useConsolePresentation } from "@/components/settings/console-experience-provider";
 import { presentedNavigation } from "@/lib/nav-sections";
 import { COMMAND_ITEM_FOCUS, MENU_ROW, SEARCH_FIELD_FOCUS } from "@/components/ui/control-styles";
@@ -91,6 +91,7 @@ export function CommandPalette() {
   const { user, logout } = useAuth();
   const { can, hiddenNavigationItems, isLoaded } = usePermissions();
   const roomsEnabled = useRoomsEnabled();
+  const captainEnabled = useCaptainEnabled();
   const { apiUrl } = usePublicConfig();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -104,6 +105,7 @@ export function CommandPalette() {
       items: group.items.filter(
         (item) =>
           (roomsEnabled || item.labelKey !== "rooms") &&
+          (captainEnabled || item.labelKey !== "captain") &&
           navItemVisible(item, can, hiddenNavigationItems, isLoaded),
       ),
     }));

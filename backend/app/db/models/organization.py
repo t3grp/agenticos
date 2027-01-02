@@ -266,6 +266,12 @@ class Organization(Base, TimestampMixin):
     rooms_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    # The Captain surface: one ongoing chat beside the crew tree and the
+    # needs-you queue. Opt-in per organization, off until an Owner or Admin
+    # turns it on; Overview, Today and Chat stay beside it either way.
+    captain_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     public_live_data: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )

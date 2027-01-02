@@ -526,6 +526,15 @@ async def set_rooms_enabled(db: AsyncSession, org: Organization, *, enabled: boo
     return org
 
 
+async def set_captain_enabled(
+    db: AsyncSession, org: Organization, *, enabled: bool
+) -> Organization:
+    org.captain_enabled = enabled
+    await db.flush()
+    await db.refresh(org)
+    return org
+
+
 async def set_public_live_data(
     db: AsyncSession, org: Organization, *, allowed: bool
 ) -> Organization:

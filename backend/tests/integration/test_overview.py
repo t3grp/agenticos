@@ -35,6 +35,7 @@ from app.db.models.project import Project
 from app.db.models.user import User
 from app.repositories import agent_run as run_repo
 from app.repositories import conversation as conversation_repo
+from app.repositories import organization as organization_repo
 from app.repositories import overview as overview_repo
 from app.schemas.overview import OverviewItem
 from app.services.overview import MAX_RAISED, OverviewService
@@ -328,6 +329,12 @@ class TestThePage:
         seed.user.proactive_opt_out = True
         await seed.db.flush()
         assert (await service.read(seed.ctx)).sorting == "opted_out"
+
+    async def test_it_says_whether_the_organization_turned_captain_on(self, seed: Seed) -> None:
+        service = OverviewService(seed.db)
+        assert (await service.read(seed.ctx)).captain_enabled is False
+        await organization_repo.set_captain_enabled(seed.db, seed.organization, enabled=True)
+        assert (await service.read(seed.ctx)).captain_enabled is True
 
     async def test_a_key_has_no_page(self, seed: Seed) -> None:
         ctx = AuthContext(user_id=None, organization_id=seed.organization.id, role="owner")

@@ -205,6 +205,8 @@ export interface Organization {
   malware_scan?: OrganizationMalwareScan;
   /** Enabled by default, including snapshots saved before the setting existed. */
   rooms_enabled?: boolean;
+  /** Opt-in per organization. Absent on older servers: off. */
+  captain_enabled?: boolean;
   /**
    * A provider from the speech-to-text catalog: the default agents and channel
    * bots inherit when they transcribe with a provider.

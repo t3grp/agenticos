@@ -68,6 +68,7 @@ def _org_row(*, name: str) -> Organization:
         bifrost_model_enabled=True,
         tailscale_enabled=False,
         rooms_enabled=True,
+        captain_enabled=False,
         public_agenticos_attribution=True,
         proactive_enabled=False,
         proactive_days=[1, 2, 3, 4, 5],
@@ -551,6 +552,64 @@ class TestOrganizationService:
                 org.id, OrganizationUpdate(rooms_enabled=False), requester_id=requester
             )
             assert audit.await_count == 1
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("role", ["owner", "admin"])
+    async def test_an_owner_or_admin_switches_captain_and_it_is_audited(
+        self, service, mock_db, role
+    ):
+        org = _org_row(name="Acme")
+        requester = uuid.uuid4()
+
+        async def set_captain(_db, row, *, enabled):
+            row.captain_enabled = enabled
+            return row
+
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role=role)))
+            ),
+            patch("app.services.organization.organization_repo.update", new=AsyncMock()),
+            patch(
+                "app.services.organization.organization_repo.set_captain_enabled",
+                new=AsyncMock(side_effect=set_captain),
+            ),
+            patch("app.services.organization.record_audit", new=AsyncMock()) as audit,
+        ):
+            await service.update(
+                org.id, OrganizationUpdate(captain_enabled=True), requester_id=requester
+            )
+            assert org.captain_enabled is True
+            audit.assert_awaited_once()
+            assert audit.await_args.kwargs["action"] == "organization.captain_changed"
+            assert audit.await_args.kwargs["details"] == {"from": False, "to": True}
+            assert audit.await_args.kwargs["actor_user_id"] == requester
+
+            # Naming the value it already has changes, and records, nothing.
+            await service.update(
+                org.id, OrganizationUpdate(captain_enabled=True), requester_id=requester
+            )
+            assert audit.await_count == 1
+
+    @pytest.mark.security
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("role", ["member", "builder", "operator", "viewer"])
+    async def test_nobody_else_switches_captain(self, service, mock_db, role):
+        org = _org_row(name="Acme")
+
+        with (
+            patch.object(
+                service, "get_for_user", new=AsyncMock(return_value=(org, MagicMock(role=role)))
+            ),
+            patch("app.services.organization.record_audit", new=AsyncMock()) as audit,
+            pytest.raises(AuthorizationError),
+        ):
+            await service.update(
+                org.id, OrganizationUpdate(captain_enabled=True), requester_id=uuid.uuid4()
+            )
+
+        assert org.captain_enabled is False
+        audit.assert_not_awaited()
 
     @pytest.mark.security
     @pytest.mark.anyio
